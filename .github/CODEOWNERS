@@ -17,14 +17,11 @@
 # ------------------------------------------------------------------ Frontend
 /src/frontend/                   @valmtv @Gilgamesh15
 
-# ------------------------------------------------------------------ Shared: both sides review
-# API contract: the generated schema and the frontend types built from it (see #18).
-/docs/openapi.json               @doting212 @LilConsul @valmtv @Gilgamesh15
-/src/frontend/src/lib/api/       @doting212 @LilConsul @valmtv @Gilgamesh15
-
 # ------------------------------------------------------------------ Repo maintainers
 /.github/                        @doting212 @LilConsul
 /src/nginx/                      @doting212 @LilConsul
+# How the edge nginx serves the frontend (dev proxy, static build rules): both sides review.
+/src/nginx/frontend-*.conf       @doting212 @LilConsul @valmtv @Gilgamesh15
 /docker-compose.yml              @doting212 @LilConsul
 /docker-compose.prod.yml         @doting212 @LilConsul
 /Makefile                        @doting212 @LilConsul

@@ -11,7 +11,7 @@ src/
     api/            convertly-api: FastAPI (upload, status, download) + Dockerfile
     worker/         convertly-worker: background conversions (taskiq + Redis, coming) + Dockerfile
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
-  nginx/            edge reverse proxy: / -> frontend, /api/ -> api
+  nginx/            edge nginx: /api/ -> api; / -> Vite (dev) or the static frontend build (prod)
 docker-compose.yml       dev stack: nginx + frontend + api + worker + redis, hot reload
 docker-compose.prod.yml  production stack
 docs/               openapi.json: the API schema the frontend types are generated from
@@ -135,9 +135,9 @@ make down                   # stop
 
 Only the `nginx` service is published, on port 80:
 
-- `http://localhost/` serves the frontend: the Vite dev server in the dev stack, a static build behind its own nginx in prod.
+- `http://localhost/` serves the frontend: proxied to the Vite dev server in the dev stack; in prod the edge nginx builds the frontend and serves the static files itself (no frontend container).
 - `http://localhost/api/` goes to the API, e.g. `http://localhost/api/health` and the docs at `http://localhost/api/docs`.
 
 In the dev stack, Compose Watch copies your edits into the containers: the page hot-reloads, the API restarts on Python changes (including `core`), and the worker restarts. Changing `uv.lock`, `package.json` or `bun.lock` rebuilds the image. There are no bind mounts, so this works on Windows too.
 
-The API, frontend, worker and Redis are reachable only inside the compose network. nginx takes its upload limit from `MAX_UPLOAD_SIZE` in `.env`, so it never rejects a file the API accepts.
+The API, frontend (dev), worker and Redis are reachable only inside the compose network. nginx takes its upload limit from `MAX_UPLOAD_SIZE` in `.env`, so it never rejects a file the API accepts.

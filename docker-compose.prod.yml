@@ -1,6 +1,6 @@
 # Production stack: `make up-prod` (docker compose -f docker-compose.prod.yml up --build).
-# The frontend is a static build behind its own nginx; nothing reloads. The dev stack with hot
-# reload is docker-compose.yml.
+# The edge nginx builds the frontend and serves the static files itself, so there is no frontend
+# container; nothing reloads. The dev stack with hot reload is docker-compose.yml.
 #
 # Only `nginx` is published on the host: the app is at http://localhost/ and the API at
 # http://localhost/api/. The other services are reachable only inside the compose network.
@@ -8,20 +8,17 @@ services:
   nginx:
     build:
       context: src/nginx
+      # The prod stage builds the frontend from this context (COPY --from=frontend).
+      additional_contexts:
+        frontend: src/frontend
     environment:
       # client_max_body_size follows the API's upload limit (read from the root .env).
       MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-104857600}
     ports:
       - "80:80"
     depends_on:
-      frontend:
-        condition: service_healthy
       api:
         condition: service_healthy
-
-  frontend:
-    build:
-      context: src/frontend
 
   api:
     build:

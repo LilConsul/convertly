@@ -17,7 +17,7 @@ bun run build           # typecheck + production build into dist/
 bun run api:types       # regenerate src/lib/api/schema.d.ts from docs/openapi.json
 ```
 
-In Docker, `make up` (repo root) runs the `dev` stage of the [`Dockerfile`](Dockerfile): Vite with HMR behind the edge nginx at http://localhost/. The last stage (a static build behind nginx) is what `make up-prod` and CI build.
+In Docker, `make up` (repo root) runs this [`Dockerfile`](Dockerfile): Vite with HMR behind the edge nginx at http://localhost/. In prod (`make up-prod`) there is no frontend container: [`src/nginx/Dockerfile`](../nginx/Dockerfile) runs `bun run build` and serves `dist/` with the rules in [`frontend-static.conf`](../nginx/frontend-static.conf) (caching, SPA fallback, gzip).
 
 ## Folder structure
 

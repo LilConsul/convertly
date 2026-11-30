@@ -7,8 +7,11 @@
 # http://localhost/api/. The other services are reachable only inside the compose network.
 services:
   nginx:
+    # Own image name: the dev stage proxies to Vite and must never run as the prod edge image.
+    image: convertly-nginx-dev
     build:
       context: src/nginx
+      target: dev
     environment:
       # client_max_body_size follows the API's upload limit (read from the root .env).
       MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-104857600}
@@ -21,11 +24,8 @@ services:
         condition: service_healthy
 
   frontend:
-    # Own image name: the dev stage (Vite) must never be picked up as the prod frontend image.
-    image: convertly-frontend-dev
     build:
       context: src/frontend
-      target: dev
     develop:
       watch:
         - action: sync

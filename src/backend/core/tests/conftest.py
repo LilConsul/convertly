@@ -1,4 +1,5 @@
 import os
+from typing import override
 
 import pytest
 
@@ -18,3 +19,47 @@ def _isolate_env(tmp_path, monkeypatch):
     yield
     get_settings.cache_clear()
     requirements.clear_cache()
+
+
+@pytest.fixture
+def isolated_registry(monkeypatch):
+    """Registrations made in the test vanish afterwards; real converters stay visible."""
+    from convertly_core import registry
+
+    registry.classes()  # make sure real converters are loaded before copying
+    monkeypatch.setattr(registry, "_by_name", dict(registry._by_name))
+    monkeypatch.setattr(registry, "_by_pair", dict(registry._by_pair))
+    yield
+
+
+def _default_body(self, src, target, work_dir):
+    from convertly_core.results import ConverterOutput
+
+    out = work_dir / f"out.{target}"
+    out.write_bytes(b"data")
+    return ConverterOutput(files=[out])
+
+
+@pytest.fixture
+def make_converter():
+    """Factory for throwaway Converter subclasses (not registered)."""
+    from pydantic import create_model
+
+    from convertly_core.base import Converter
+
+    def factory(name, sources, targets, *, requires=(), body=None, fields=None):
+        run_body = body or _default_body
+
+        class Made(Converter):
+            @override
+            def _convert(self, src, target, work_dir):
+                return run_body(self, src, target, work_dir)
+
+        cls = create_model(name, __base__=Made, **(fields or {}))
+        cls.name = name
+        cls.sources = frozenset(sources)
+        cls.targets = frozenset(targets)
+        cls.requires = tuple(requires)
+        return cls
+
+    return factory

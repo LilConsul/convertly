@@ -17,5 +17,5 @@ def formats() -> None:
     pairs = registry.supported()
     if not pairs:
         typer.echo("No converters registered yet.")
-    for source, target in pairs:
-        typer.echo(f"{source} -> {target}")
+    for c in pairs:
+        typer.echo(f"{c.source} -> {c.target}")

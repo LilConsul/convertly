@@ -1,21 +1,69 @@
-from typing import TYPE_CHECKING
+import sys
 
 import pytest
 
 from convertly_core import registry
+from convertly_core.errors import UnsupportedConversion
+from convertly_core.requirements import Module
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-def test_register_and_get():
-    @registry.register("foo", "bar")
-    def foo_to_bar(src: Path, dst: Path) -> None: ...
-
-    assert registry.get("FOO", "bar") is foo_to_bar
-    assert ("foo", "bar") in registry.supported()
+pytestmark = pytest.mark.usefixtures("isolated_registry")
 
 
-def test_unknown_conversion_raises():
-    with pytest.raises(ValueError, match="No converter"):
-        registry.get("nope", "never")
+def test_register_and_find(make_converter):
+    cls = registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    assert registry.find("PNG", "jpeg") is cls
+    assert cls in registry.classes()
+
+
+def test_find_unknown():
+    with pytest.raises(UnsupportedConversion, match="No conversion from png to mp3"):
+        registry.find("png", "mp3")
+
+
+@pytest.mark.parametrize(
+    ("name", "sources", "targets"),
+    [
+        ("image", {"png"}, {"gif"}),  # duplicate name (registered below)
+        ("other", {"png"}, {"jpg"}),  # overlapping pair
+        ("alias", {"jpeg"}, {"png"}),  # non-canonical format
+    ],
+)
+def test_register_rejects(make_converter, name, sources, targets):
+    registry.register(make_converter("image", {"png"}, {"jpg"}))
+    with pytest.raises(ValueError):
+        registry.register(make_converter(name, sources, targets))
+
+
+def test_register_rejects_abstract():
+    from convertly_core.base import Converter
+
+    class Abstract(Converter):
+        name = "abs"
+        sources = frozenset({"png"})
+        targets = frozenset({"jpg"})
+
+    with pytest.raises(ValueError):
+        registry.register(Abstract)
+
+
+def test_supported_and_unavailable(make_converter):
+    registry.register(make_converter("ok", {"png"}, {"jpg"}))
+    registry.register(
+        make_converter("needy", {"png"}, {"gif"}, requires=(Module("no_such_mod_xyz", extra="x"),))
+    )
+    assert registry.Conversion("png", "jpg", "ok") in registry.supported()
+    assert all(c.converter != "needy" for c in registry.supported())
+    [u] = [u for u in registry.unavailable() if u.converter == "needy"]
+    assert u.reason == "no_such_mod_xyz not installed (install convertly-core[x])"
+
+
+def test_describe(make_converter):
+    cls = registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    assert registry.describe("dummy") == cls.model_json_schema(by_alias=False)
+    with pytest.raises(UnsupportedConversion):
+        registry.describe("nope")
+
+
+def test_loads_converters_package():
+    registry.classes()
+    assert "convertly_core.converters" in sys.modules

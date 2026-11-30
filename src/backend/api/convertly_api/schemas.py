@@ -12,6 +12,7 @@ class FormatOut(BaseModel):
 
     source: str = Field(description='Source format, e.g. "png".')
     target: str = Field(description='Target format, e.g. "jpg".')
+    converter: str = Field(description='Name of the converter that handles it, e.g. "image".')
 
 
 class LimitsOut(BaseModel):

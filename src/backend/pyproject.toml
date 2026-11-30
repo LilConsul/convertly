@@ -37,9 +37,83 @@ convertly-worker = { workspace = true }
 [tool.ruff]
 target-version = "py314"
 line-length = 100
+indent-width = 4
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+preview = true                 # allow preview behaviour of stable rules
+explicit-preview-rules = true  # but only enable preview-only rules when named explicitly
+select = [
+    "E",     # pycodestyle errors
+    "W",     # pycodestyle warnings
+    "F",     # pyflakes
+    "I",     # isort — import ordering
+    "B",     # flake8-bugbear
+    "UP",    # pyupgrade — modern syntax
+    "SIM",   # flake8-simplify
+    "RUF",   # ruff-specific rules
+    "A",     # flake8-builtins — no shadowing of builtins
+    "ANN",   # flake8-annotations — type annotations on args/returns
+    "ARG",   # flake8-unused-arguments
+    "ASYNC", # flake8-async — blocking calls inside async code
+    "BLE",   # flake8-blind-except
+    "C",     # flake8-comprehensions (C4) + mccabe complexity (C90, see max-complexity)
+    "DTZ",   # flake8-datetimez — no naive datetimes
+    "EM",    # flake8-errmsg — no string literals directly in exceptions
+    "ERA",   # eradicate — commented-out code
+    "FA",    # flake8-future-annotations
+    "FAST",  # FastAPI-specific rules
+    "FBT",   # flake8-boolean-trap
+    "FURB",  # refurb — modern idioms
+    "G",     # flake8-logging-format
+    "ICN",   # flake8-import-conventions
+    "INP",   # flake8-no-pep420 — require __init__.py in packages
+    "ISC",   # flake8-implicit-str-concat
+    "LOG",   # flake8-logging — correct stdlib logging usage
+    "N",     # pep8-naming
+    "PERF",  # perflint
+    "PIE",   # flake8-pie
+    "PL",    # Pylint rule family
+    "PT",    # flake8-pytest-style
+    "PTH",   # flake8-use-pathlib
+    "Q",     # flake8-quotes
+    "RET",   # flake8-return
+    "RSE",   # flake8-raise
+    "S",     # flake8-bandit — security checks
+    "SLF",   # flake8-self — private member access
+    "SLOT",  # flake8-slots
+    "T10",   # flake8-debugger
+    "T20",   # flake8-print
+    "TC",    # flake8-type-checking
+    "TID",   # flake8-tidy-imports — bans fragile relative imports
+    "TRY",   # tryceratops — exception handling anti-patterns
+    "YTT",   # flake8-2020 — sys.version checks
+]
+ignore = [
+    "E501",    # line length is handled by the formatter
+    "B008",    # function calls in defaults are idiomatic in FastAPI (Depends)
+    "RET504",  # intermediate assignment before return is sometimes more readable
+    "G004",    # f-strings in logging are fine; %-style is cosmetic noise
+    "ANN401",  # typing.Any is legitimate in generic/adapter code
+    "PLC0415", # function-level imports are intentional (lazy loading, circular imports)
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+    "ANN",     # annotations are noise in tests
+    "S",       # bandit: asserts (S101), hardcoded values etc. are fine in tests
+    "DTZ",     # naive datetimes are fine in fixtures
+    "PLR",     # pylint refactor rules (magic values, many args) are noise in tests
+    "SLF001",  # tests may inspect private members
+    "INP001",  # test dirs are collected via importlib mode, no __init__.py needed
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
 
 [tool.pytest.ini_options]
 testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests"]

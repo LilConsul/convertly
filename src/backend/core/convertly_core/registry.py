@@ -27,4 +27,5 @@ def get(source: str, target: str) -> Converter:
     try:
         return _converters[(source.lower(), target.lower())]
     except KeyError:
-        raise ValueError(f"No converter from {source!r} to {target!r}") from None
+        msg = f"No converter from {source!r} to {target!r}"
+        raise ValueError(msg) from None

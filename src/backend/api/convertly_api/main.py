@@ -18,4 +18,4 @@ def formats() -> list[dict[str, str]]:
 def run() -> None:
     import uvicorn
 
-    uvicorn.run("convertly_api.main:app", host="0.0.0.0", port=8000)
+    uvicorn.run("convertly_api.main:app", host="0.0.0.0", port=8000)  # noqa: S104 - must listen on all interfaces inside the container

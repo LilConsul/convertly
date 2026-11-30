@@ -223,14 +223,14 @@ name = "convertly-cli"
 version = "0.1.0"
 source = { editable = "cli" }
 dependencies = [
+    { name = "click" },
     { name = "convertly-core" },
-    { name = "typer" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "click", specifier = ">=8.5.1" },
     { name = "convertly-core", editable = "core" },
-    { name = "typer", specifier = ">=0.20" },
 ]
 
 [[package]]

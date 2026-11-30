@@ -1,7 +1,9 @@
 # convertly: common development tasks. Run `make` (or `make help`) to list the targets.
 #
-# Windows: install make with `winget install ezwinports.make`. Recipes run in Git Bash, which is
-# picked explicitly below (from PowerShell, `bash` on PATH is usually WSL, not Git Bash).
+# Windows: install make with `winget install ezwinports.make`. The recipes use no shell syntax
+# (no pipes, redirects, `cd`, `if` or `&&`): each line is a single command, and any logic is a make
+# function. So the same Makefile runs from PowerShell, cmd, Git Bash, Linux and macOS.
+# Keep it that way: `echo` text must avoid quotes, backticks, parentheses and & | < > % !.
 MAKEFLAGS += --no-print-directory
 
 BACKEND  := src/backend
@@ -11,117 +13,152 @@ UV_URL     := https://docs.astral.sh/uv/getting-started/installation/
 BUN_URL    := https://bun.sh
 DOCKER_URL := https://docs.docker.com/get-docker/
 
+# --- Finding commands on PATH without a shell -------------------------------------------------
+# Spaces in PATH entries (C:\Program Files\...) are swapped for | so make can split the list into
+# words, then escaped again for $(wildcard).
+empty :=
+space := $(empty) $(empty)
+ifeq ($(OS),Windows_NT)
+PATH_DIRS := $(subst ;, ,$(subst $(space),|,$(subst \,/,$(PATH))))
+EXE_EXTS  := .exe .cmd .bat
+else
+PATH_DIRS := $(subst :, ,$(subst $(space),|,$(PATH)))
+EXE_EXTS  := $(empty)
+endif
+
+# $(call which,<command>): non-empty if <command> is on PATH.
+which = $(strip $(foreach d,$(PATH_DIRS),$(foreach e,$(EXE_EXTS),$(wildcard $(subst |,\$(space),$(d))/$(1)$(e)))))
+
 # $(call require,<command>,<install url>): stop with a readable message if <command> is missing.
-define require
-	@command -v $(1) >/dev/null 2>&1 || { \
-		printf '\n  "%s" is not installed (or not on PATH).\n  Install it: %s\n\n' '$(1)' '$(2)' >&2; \
-		exit 1; \
-	}
+require = $(if $(call which,$(1)),,$(error "$(1)" is not installed or not on PATH. Install it: $(2)))
+
+# --- Help -------------------------------------------------------------------------------------
+# Update this list when you add or rename a target.
+define HELP_TEXT
+Usage: make <target>
+
+Setup
+  install-dev    Install all dependencies, git hooks and the commit template
+  api-types      Regenerate docs/openapi.json and the frontend API types from it
+  install-cli    Install the `convertly` CLI globally (uv tool)
+  uninstall-cli  Remove the globally installed `convertly` CLI
+
+Docker
+  up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
+  up-prod        Production stack on http://localhost/ (docker-compose.prod.yml)
+  down           Stop all services (dev or prod)
+  logs           Follow logs of all services (dev or prod)
+
+Quality
+  check          Everything CI runs: lint, typecheck, test
+  lint           Lint backend and frontend (lint-be: ruff, lint-fe: biome)
+  format         Auto-fix lint issues and format all code (format-be, format-fe)
+  typecheck      Type-check backend and frontend (typecheck-be: ty, typecheck-fe: tsc)
+  test           Run backend and frontend tests (test-be: pytest, test-fe: vitest)
+
 endef
 
 .PHONY: help
-help: ## Show this help
-	@printf 'Usage: make <target>\n\n'
-	@awk 'BEGIN {FS = ":.*## "} \
-		/^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)} \
-		/^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+help:
+	$(info $(HELP_TEXT))
+	@exit 0
 
-##@ Setup
+# --- Setup ------------------------------------------------------------------------------------
 
 .PHONY: check-uv check-bun check-docker
 check-uv:
 	$(call require,uv,$(UV_URL))
+	@exit 0
 
 check-bun:
 	$(call require,bun,$(BUN_URL))
+	@exit 0
 
 check-docker:
 	$(call require,docker,$(DOCKER_URL))
-	@docker info >/dev/null 2>&1 || { \
-		printf '\n  Docker is installed but the daemon is not running.\n  Start Docker Desktop (or the docker service) and try again.\n  Help: %s\n\n' '$(DOCKER_URL)' >&2; \
-		exit 1; \
-	}
+	$(if $(shell docker info --format {{.ServerVersion}}),,$(error Docker is installed but the daemon is not running. Start Docker Desktop or the docker service and try again. Help: $(DOCKER_URL)))
+	@exit 0
 
 .PHONY: install-dev
-install-dev: check-uv check-bun ## Install all dependencies, git hooks and the commit template
-	cd $(BACKEND) && uv sync --all-extras
-	cd $(FRONTEND) && bun install
+install-dev: check-uv check-bun
+	uv --directory $(BACKEND) sync --all-extras
+	bun install --cwd $(FRONTEND)
 	uv run --project $(BACKEND) pre-commit install
-	@if [ -f .gitmessage ]; then \
-		git config commit.template .gitmessage && echo "Commit template set to .gitmessage"; \
-	else \
-		echo "No .gitmessage yet; skipping commit template"; \
-	fi
-	@printf '\nDone. Run `make help` to see what else you can do.\n'
+	$(if $(wildcard .gitmessage),git config commit.template .gitmessage,$(info No .gitmessage yet, skipping the commit template))
+	@echo Done. Run make help to see what else you can do.
 
 .PHONY: api-types
-api-types: check-uv check-bun ## Regenerate docs/openapi.json and the frontend API types from it
-	cd $(BACKEND) && uv run python -m convertly_api.export_openapi
-	cd $(FRONTEND) && bun run api:types
+api-types: check-uv check-bun
+	uv --directory $(BACKEND) run python -m convertly_api.export_openapi
+	bun run --cwd $(FRONTEND) api:types
 
 .PHONY: install-cli
-install-cli: check-uv ## Install the `convertly` CLI globally (uv tool)
+install-cli: check-uv
 	uv tool install --force --reinstall --with-editable ./$(BACKEND)/core --editable ./$(BACKEND)/cli
-	@printf '\nInstalled. Try: convertly --help\n(If the command is not found, run `uv tool update-shell` and open a new terminal.)\n'
+	@echo Installed. Try: convertly --help
+	@echo If the command is not found, run uv tool update-shell and open a new terminal.
 
 .PHONY: uninstall-cli
-uninstall-cli: check-uv ## Remove the globally installed `convertly` CLI
+uninstall-cli: check-uv
 	uv tool uninstall convertly-cli
 
-##@ Docker
+# --- Docker -----------------------------------------------------------------------------------
 
 # Both compose files use the same project and service names, so `down` and `logs` work for either.
 .PHONY: up up-prod down logs env-file
 env-file:
-	@[ -f .env ] || { cp .env.example .env && echo "Created .env from .env.example"; }
+	$(if $(wildcard .env),,$(file >.env,$(file <.env.example))$(info Created .env from .env.example))
+	@exit 0
 
-up: check-docker env-file ## Dev stack with hot reload on http://localhost/ (docker-compose.yml)
-	@printf 'Starting the dev stack: app on http://localhost/, API on http://localhost/api/\n'
+up: check-docker env-file
+	$(info Starting the dev stack: app on http://localhost/, API on http://localhost/api/)
 	docker compose up --build --watch
 
-up-prod: check-docker env-file ## Production stack on http://localhost/ (docker-compose.prod.yml)
-	@printf 'Starting the prod stack: app on http://localhost/, API on http://localhost/api/\n'
+up-prod: check-docker env-file
+	$(info Starting the prod stack: app on http://localhost/, API on http://localhost/api/)
 	docker compose -f docker-compose.prod.yml up --build
 
-down: check-docker ## Stop all services (dev or prod)
+down: check-docker
 	docker compose down
 
-logs: check-docker ## Follow logs of all services (dev or prod)
+logs: check-docker
 	docker compose logs -f
 
-##@ Quality
+# --- Quality ----------------------------------------------------------------------------------
 
 .PHONY: lint lint-be lint-fe format format-be format-fe typecheck typecheck-be typecheck-fe test test-be test-fe check
-lint: lint-be lint-fe ## Lint backend and frontend
+lint: lint-be lint-fe
 
-lint-be: check-uv ## Lint backend (ruff)
-	cd $(BACKEND) && uv run ruff check . && uv run ruff format --check .
+lint-be: check-uv
+	uv --directory $(BACKEND) run ruff check .
+	uv --directory $(BACKEND) run ruff format --check .
 
-lint-fe: check-bun ## Lint frontend (biome)
-	cd $(FRONTEND) && bun run lint
+lint-fe: check-bun
+	bun run --cwd $(FRONTEND) lint
 
-format: format-be format-fe ## Auto-fix lint issues and format all code
+format: format-be format-fe
 
-format-be: check-uv ## Format backend (ruff)
-	cd $(BACKEND) && uv run ruff check --fix . && uv run ruff format .
+format-be: check-uv
+	uv --directory $(BACKEND) run ruff check --fix .
+	uv --directory $(BACKEND) run ruff format .
 
-format-fe: check-bun ## Format frontend (biome)
-	cd $(FRONTEND) && bun run format
+format-fe: check-bun
+	bun run --cwd $(FRONTEND) format
 
-typecheck: typecheck-be typecheck-fe ## Type-check backend (ty) and frontend (tsc)
+typecheck: typecheck-be typecheck-fe
 
-typecheck-be: check-uv ## Type-check backend (ty)
-	cd $(BACKEND) && uv run ty check
+typecheck-be: check-uv
+	uv --directory $(BACKEND) run ty check
 
-typecheck-fe: check-bun ## Type-check frontend (tsc)
-	cd $(FRONTEND) && bun run typecheck
+typecheck-fe: check-bun
+	bun run --cwd $(FRONTEND) typecheck
 
-test: test-be test-fe ## Run backend and frontend tests
+test: test-be test-fe
 
-test-be: check-uv ## Run backend tests (pytest)
-	cd $(BACKEND) && uv run pytest
+test-be: check-uv
+	uv --directory $(BACKEND) run pytest
 
-test-fe: check-bun ## Run frontend tests (vitest)
-	cd $(FRONTEND) && bun run test
+test-fe: check-bun
+	bun run --cwd $(FRONTEND) test
 
-check: lint typecheck test ## Everything CI runs: lint, typecheck, test
+check: lint typecheck test

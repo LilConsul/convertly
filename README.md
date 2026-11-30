@@ -34,7 +34,7 @@ make help           # all targets
 
 ### Windows
 
-Install make with `winget install ezwinports.make`, then open a new terminal. You also need [Git for Windows](https://git-scm.com/download/win): the recipes run in its Git Bash, which the Makefile finds by itself, so `make` works from PowerShell, cmd or Git Bash.
+Install make with `winget install ezwinports.make`, then open a new terminal. The recipes need no particular shell, so `make` works from PowerShell, cmd or Git Bash.
 
 ### Global CLI
 

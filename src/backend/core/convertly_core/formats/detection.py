@@ -3,9 +3,17 @@
 from pathlib import Path
 
 from convertly_core.errors import InvalidInput
-from convertly_core.formats.base import FORMATS
+from convertly_core.formats.base import FORMATS, TextFormat
 
 HEAD_SIZE = 4096
+
+
+def _text_format_for(path: Path) -> type[TextFormat] | None:
+    suffix = path.suffix.lower()
+    for fmt in FORMATS.values():
+        if issubclass(fmt, TextFormat) and suffix in fmt.extensions:
+            return fmt
+    return None
 
 
 def detect_format(path: Path) -> str:
@@ -30,15 +38,14 @@ def detect_format(path: Path) -> str:
         raise InvalidInput(t"{path.name} is empty")
 
     for fmt in sorted(FORMATS.values(), key=lambda f: -f.priority):  # stable: ties keep order
-        if not fmt.text and fmt.sniff(head, path):
+        if fmt.sniff(head, path):  # TextFormat.sniff is always False
             return fmt.name
 
-    suffix = path.suffix.lower()
-    fmt = next((f for f in FORMATS.values() if f.text and suffix in f.extensions), None)
-    if fmt is None:
+    text_fmt = _text_format_for(path)
+    if text_fmt is None:
         raise InvalidInput(t"Cannot tell what kind of file {path.name} is")
     try:
-        fmt.check_text(path.read_bytes().decode("utf-8"))
+        text_fmt.check_text(path.read_bytes().decode("utf-8"))
     except ValueError:  # UnicodeDecodeError and JSONDecodeError are ValueErrors too
-        raise InvalidInput(t"{path.name} is not valid {fmt.name}") from None
-    return fmt.name
+        raise InvalidInput(t"{path.name} is not valid {text_fmt.name}") from None
+    return text_fmt.name

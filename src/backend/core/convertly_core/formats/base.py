@@ -24,7 +24,6 @@ class Format:
         mime: MIME type.
         aliases: Other names users may type (``jpeg`` for ``jpg``).
         compressed: True if the data is already compressed, so zipping stores it as-is.
-        text: True for text formats, which are recognised by extension.
         magic: File prefixes that identify the format; used by the default `sniff`.
         priority: Detection order, highest first. Lower it for loose checks.
     """
@@ -34,7 +33,6 @@ class Format:
     mime: ClassVar[str] = "application/octet-stream"
     aliases: ClassVar[tuple[str, ...]] = ()
     compressed: ClassVar[bool] = True
-    text: ClassVar[bool] = False
     magic: ClassVar[tuple[bytes, ...]] = ()
     priority: ClassVar[int] = 10
 
@@ -73,7 +71,6 @@ class TextFormat(Format, abstract=True):
     """A text format: chosen by extension, then confirmed by content."""
 
     compressed = False
-    text = True
 
     @override
     @classmethod

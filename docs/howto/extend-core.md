@@ -183,6 +183,11 @@ Options are validated with `context={"source": ..., "target": ...}`. Use the `MI
 sentinel for "not given", and reject options that don't apply:
 
 ```python
+from pydantic import MISSING, ValidationInfo, field_validator
+
+from convertly_core.options import Quality
+
+    # inside the converter class:
     quality: Quality | MISSING = MISSING
     """JPEG quality (1-100). Only for jpg output."""
 
@@ -230,7 +235,7 @@ Add to `options.py` only when **two or more converters** need the same thing:
 Prefer the existing errors. Add one only for a failure the user must handle differently:
 subclass `ConvertlyError` in `errors.py` with a new stable `code`, export it from
 `__init__.py`, and add the code to `EXIT_CODES` in `cli/convertly_cli/main.py` (and to the
-API's status mapping). Never rename a code.
+API's code → HTTP status mapping, once the API has one). Never rename a code.
 
 ---
 

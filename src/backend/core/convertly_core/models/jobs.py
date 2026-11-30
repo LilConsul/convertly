@@ -82,6 +82,12 @@ def job_model() -> type[BaseModel]:
             source = detect_format(self.src)
             if source not in cls.sources or self.target not in cls.targets:
                 raise ValueError(f"{cls.name} cannot convert {source} to {self.target}")
+            # The union validated the options without knowing the target; validate them
+            # again with the same context convert() uses, so target-specific rules apply.
+            options = self.converter.model_dump(context={"reveal_secrets": True})
+            self.converter = cls.model_validate(
+                options, context={"source": source, "target": self.target}
+            )
             return self
 
     return Job

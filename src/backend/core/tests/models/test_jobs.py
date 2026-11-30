@@ -69,3 +69,26 @@ def test_module_getattr(setup):
     from convertly_core.models.jobs import Job
 
     assert Job is jobs.job_model()
+
+
+def test_job_validates_options_against_its_target(tmp_path, make_converter):
+    from pydantic import ValidationInfo, field_validator
+
+    base = make_converter("ctx", {"png"}, {"jpg", "gif"}, fields={"quality": (int | None, None)})
+
+    class Ctx(base):
+        @field_validator("quality")
+        @classmethod
+        def _jpg_only(cls, v, info: ValidationInfo):
+            if v is not None and info.context and info.context["target"] != "jpg":
+                raise ValueError("quality only applies to jpg output")
+            return v
+
+    registry.register(Ctx)
+    src = tmp_path / "in.png"
+    src.write_bytes(PNG)
+    model = jobs.job_model()
+    ok = {"src": src, "target": "jpg", "converter": {"converter": "ctx", "quality": 50}}
+    assert model.model_validate(ok).converter.quality == 50
+    with pytest.raises(ValidationError, match="only applies to jpg"):
+        model.model_validate(ok | {"target": "gif"})

@@ -1,7 +1,7 @@
 """Format base classes. Every concrete subclass registers itself on definition.
 
 Adding a format is one class: give it extensions and a MIME type, then either `magic`
-prefixes or a custom `sniff()`. Text formats subclass `TextFormat` and are recognised by
+prefixes or a custom `sniff()`. Text formats subclass `TextFormat` and are recognized by
 extension, confirmed by `check_text()`.
 """
 

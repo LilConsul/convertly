@@ -52,7 +52,8 @@
       "complexity": {
         "noForEach": "error",
         "noExcessiveCognitiveComplexity": "error",
-        "noUselessFragments": "error"
+        "noUselessFragments": "error",
+        "useLiteralKeys": "off"
       },
       "a11y": "error",
       "performance": {

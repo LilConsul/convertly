@@ -4,7 +4,7 @@
 
 Biome handles both. Config: [`biome.json`](biome.json).
 
-- `bun run lint`: check formatting, lint rules and import order (CI runs this).
+- `bun run lint`: check formatting, lint rules and import order.
 - `bun run format`: apply safe fixes and formatting.
 
 ### Formatting
@@ -36,6 +36,8 @@ All rules are errors. The base is Biome's `recommended` preset, plus these:
 | nursery     | `useExhaustiveSwitchCases`                                                                                                     | `switch` over a union must handle every member.                                              |
 | nursery     | `useTailwindSortedClasses`                                                                                                     | Canonical Tailwind class order. Its fix is marked safe, so `bun run format` sorts classes.   |
 
+`complexity/useLiteralKeys` is turned off. It conflicts with TypeScript's `noPropertyAccessFromIndexSignature` (see below), which requires `process.env['API_URL']` rather than `process.env.API_URL`.
+
 Nursery rules are opt-in one by one. They can change between Biome releases, so recheck them when upgrading `@biomejs/biome`.
 
 ### Exclusions
@@ -45,3 +47,21 @@ Nursery rules are opt-in one by one. They can change between Biome releases, so 
 - `dist/` and anything in `.gitignore`.
 
 Prefer fixing code over adding `// biome-ignore`. When an ignore really is needed, give the reason: `// biome-ignore lint/<group>/<rule>: <reason>`.
+
+## Type checking
+
+`bun run typecheck` runs `tsc -b --noEmit` over both projects: `tsconfig.app.json` for `src/` and `tsconfig.node.json` for `vite.config.ts`. It is a separate step from `bun run build`, so you can check types without bundling.
+
+Both configs use `strict` plus these:
+
+| Option                                                                                                                         | Effect                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `noUncheckedIndexedAccess`                                                                                                     | `arr[i]` and `record[key]` are typed `T \| undefined`, so check before use.                              |
+| `exactOptionalPropertyTypes`                                                                                                   | `{ a?: string }` cannot be set to `undefined` explicitly. Omit the key or type it `string \| undefined`. |
+| `noPropertyAccessFromIndexSignature`                                                                                           | Index-signature keys need bracket access (`env['X']`), so dynamic keys stand out.                        |
+| `noImplicitReturns`                                                                                                            | Every code path of a function that returns a value must return one.                                      |
+| `noImplicitOverride`                                                                                                           | Overriding class members need `override`.                                                                |
+| `noUncheckedSideEffectImports`                                                                                                 | Side-effect imports (`import './index.css'`) must resolve.                                               |
+| `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `erasableSyntaxOnly`, `forceConsistentCasingInFileNames` | Dead code, `switch` fallthrough, non-erasable TS syntax (enums, namespaces) and file-name casing.        |
+
+Do not silence errors with `as` casts, `!` or `@ts-ignore`; Biome bans `@ts-ignore` and `!` anyway. Use `@ts-expect-error` with a comment only as a last resort.

@@ -1,11 +1,35 @@
 """Content-based detection: ask every registered format, strictest first (no libmagic)."""
 
+import codecs
 from pathlib import Path
 
 from convertly_core.errors import InvalidInput
 from convertly_core.formats.base import FORMATS, TextFormat
 
 HEAD_SIZE = 4096
+
+# Byte-order marks that make a file text, checked before any binary signature. UTF-32 comes
+# first: its little-endian BOM starts with the UTF-16 one. (UTF-16's `FF FE` would
+# otherwise look like an MP3 frame sync.)
+_WIDE_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+def text_encoding(head: bytes) -> str:
+    """The encoding to decode a text file with, chosen by its byte-order mark.
+
+    Args:
+        head: The first bytes of the file.
+
+    Returns:
+        ``utf-32`` or ``utf-16`` for those BOMs, otherwise ``utf-8-sig`` (UTF-8 with an
+        optional BOM, which Notepad and Excel often write).
+    """
+    return next((enc for bom, enc in _WIDE_BOMS if head.startswith(bom)), "utf-8-sig")
 
 
 def _text_format_for(path: Path) -> type[TextFormat] | None:
@@ -37,15 +61,17 @@ def detect_format(path: Path) -> str:
     if not head:
         raise InvalidInput(t"{path.name} is empty")
 
-    for fmt in sorted(FORMATS.values(), key=lambda f: -f.priority):  # stable: ties keep order
-        if fmt.sniff(head, path):  # TextFormat.sniff is always False
-            return fmt.name
+    encoding = text_encoding(head)
+    if encoding == "utf-8-sig":  # a UTF-16/32 BOM means text: skip binary signatures
+        for fmt in sorted(FORMATS.values(), key=lambda f: -f.priority):  # stable for ties
+            if fmt.sniff(head, path):  # TextFormat.sniff is always False
+                return fmt.name
 
     text_fmt = _text_format_for(path)
     if text_fmt is None:
         raise InvalidInput(t"Cannot tell what kind of file {path.name} is")
     try:
-        text_fmt.check_text(path.read_bytes().decode("utf-8"))
+        text_fmt.check_text(path.read_bytes().decode(encoding))
     except ValueError:  # UnicodeDecodeError and JSONDecodeError are ValueErrors too
         raise InvalidInput(t"{path.name} is not valid {text_fmt.name}") from None
     return text_fmt.name

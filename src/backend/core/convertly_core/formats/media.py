@@ -7,6 +7,31 @@ from convertly_core.formats.base import Format
 
 _EBML = b"\x1a\x45\xdf\xa3"
 
+# ISO base media files (MP4, MOV, M4A, AVIF, HEIC, 3GP, ...) all start with an `ftyp` box.
+# What the file really is lives in its brands: the major brand, then compatible brands.
+_MP4_BRANDS = {b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"dash"}
+_NOT_MP4_BRANDS = {
+    # still images (AVIF, HEIF/HEIC)
+    b"avif", b"avis", b"mif1", b"msf1", b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx",
+    # audio-only and other containers
+    b"M4A ", b"M4B ", b"M4P ", b"qt  ", b"3gp4", b"3gp5", b"3gp6", b"3g2a", b"crx ",
+}  # fmt: skip
+
+
+def ftyp_brands(head: bytes) -> list[bytes]:
+    """The brands of an ISO base media file: major brand first, then compatible brands.
+
+    Args:
+        head: The first bytes of the file.
+
+    Returns:
+        The brands, or an empty list if `head` does not start with an `ftyp` box.
+    """
+    if head[4:8] != b"ftyp" or len(head) < 12:
+        return []
+    size = min(int.from_bytes(head[:4], "big"), len(head))
+    return [head[8:12]] + [head[i : i + 4] for i in range(16, size - 3, 4)]
+
 
 # --- video -------------------------------------------------------------------------------
 class Mp4(Format):
@@ -16,7 +41,10 @@ class Mp4(Format):
     @override
     @classmethod
     def sniff(cls, head: bytes, path: Path) -> bool:
-        return head[4:8] == b"ftyp"
+        brands = ftyp_brands(head)
+        if not brands or brands[0] in _NOT_MP4_BRANDS:
+            return False
+        return any(b in _MP4_BRANDS for b in brands)
 
 
 class Webm(Format):

@@ -124,3 +124,54 @@ def test_unknown_zip_rejected(tmp_path):
 def test_compressed_flags():
     assert FORMATS["png"].compressed and not FORMATS["csv"].compressed
     assert not FORMATS["wav"].compressed
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "fmt"),
+    [
+        ("bom.json", b'\xef\xbb\xbf{"a": 1}', "json"),
+        ("bom.csv", b"\xef\xbb\xbfa,b\n1,2\n", "csv"),
+        ("utf16.txt", "hello".encode("utf-16"), "txt"),
+        ("utf16be.txt", b"\xfe\xff" + "hi".encode("utf-16-be"), "txt"),
+        ("utf32.json", '{"a": 1}'.encode("utf-32"), "json"),
+    ],
+)
+def test_text_with_byte_order_marks(tmp_path, name, data, fmt):
+    p = tmp_path / name
+    p.write_bytes(data)
+    assert detect_format(p) == fmt
+
+
+def _ftyp(major: bytes, *compatible: bytes) -> bytes:
+    body = major + b"\x00\x00\x00\x00" + b"".join(compatible)
+    return (8 + len(body)).to_bytes(4, "big") + b"ftyp" + body + b"\x00" * 32
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        _ftyp(b"isom", b"isom", b"iso2", b"avc1", b"mp41"),
+        _ftyp(b"mp42", b"mp42", b"isom"),
+        _ftyp(b"XAVC", b"XAVC", b"mp42", b"iso2"),  # unknown camera brand, MP4-compatible
+    ],
+)
+def test_mp4_by_brand(tmp_path, head):
+    p = tmp_path / "v.bin"
+    p.write_bytes(head)
+    assert detect_format(p) == "mp4"
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        _ftyp(b"avif", b"avif", b"mif1", b"miaf"),
+        _ftyp(b"heic", b"mif1", b"heic"),
+        _ftyp(b"M4A ", b"M4A ", b"mp42", b"isom"),
+        _ftyp(b"qt  ", b"qt  "),
+    ],
+)
+def test_other_iso_media_is_not_mp4(tmp_path, head):
+    p = tmp_path / "x.bin"
+    p.write_bytes(head)
+    with pytest.raises(InvalidInput):  # not mp4; their own formats arrive in #24 / #34 / #33
+        detect_format(p)

@@ -103,8 +103,7 @@ ignore = [
     "G004",    # f-strings in logging are fine; %-style is cosmetic noise
     "ANN401",  # typing.Any is legitimate in generic/adapter code
     "PLC0415", # function-level imports are intentional (lazy loading, circular imports)
-    "D105",    # dunder methods need no docstring
-    "D107",    # __init__ args are documented on the class
+    "D1",      # Google-style docstrings are checked where present, not required everywhere
 ]
 
 [tool.ruff.lint.pydocstyle]

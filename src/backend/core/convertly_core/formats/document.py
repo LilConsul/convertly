@@ -8,8 +8,6 @@ from convertly_core.formats.base import Format
 
 
 class Pdf(Format):
-    """PDF document."""
-
     extensions = (".pdf",)
     mime = "application/pdf"
     magic = (b"%PDF-",)
@@ -45,8 +43,6 @@ class ZipFormat(Format, abstract=True):
 
 
 class Docx(ZipFormat):
-    """Word document (Office Open XML)."""
-
     extensions = (".docx",)
     mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -57,8 +53,6 @@ class Docx(ZipFormat):
 
 
 class Xlsx(ZipFormat):
-    """Excel workbook (Office Open XML)."""
-
     extensions = (".xlsx",)
     mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -69,8 +63,6 @@ class Xlsx(ZipFormat):
 
 
 class Odt(ZipFormat):
-    """OpenDocument text."""
-
     extensions = (".odt",)
     mime = "application/vnd.oasis.opendocument.text"
 

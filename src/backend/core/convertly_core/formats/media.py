@@ -10,8 +10,6 @@ _EBML = b"\x1a\x45\xdf\xa3"
 
 # --- video -------------------------------------------------------------------------------
 class Mp4(Format):
-    """MP4 video."""
-
     extensions = (".mp4",)
     mime = "video/mp4"
 
@@ -22,8 +20,6 @@ class Mp4(Format):
 
 
 class Webm(Format):
-    """WebM video (an EBML file whose doctype is webm)."""
-
     extensions = (".webm",)
     mime = "video/webm"
     priority = 20  # before Mkv: both are EBML, WebM declares its doctype
@@ -35,8 +31,6 @@ class Webm(Format):
 
 
 class Mkv(Format):
-    """Matroska video."""
-
     extensions = (".mkv",)
     mime = "video/x-matroska"
     magic = (_EBML,)
@@ -44,8 +38,6 @@ class Mkv(Format):
 
 # --- audio -------------------------------------------------------------------------------
 class Mp3(Format):
-    """MP3 audio."""
-
     extensions = (".mp3",)
     mime = "audio/mpeg"
     priority = 1  # the frame-sync check is loose; run it after strict signatures
@@ -59,8 +51,6 @@ class Mp3(Format):
 
 
 class Wav(Format):
-    """WAV audio (uncompressed)."""
-
     extensions = (".wav",)
     mime = "audio/wav"
     compressed = False
@@ -72,16 +62,12 @@ class Wav(Format):
 
 
 class Ogg(Format):
-    """Ogg audio."""
-
     extensions = (".ogg",)
     mime = "audio/ogg"
     magic = (b"OggS",)
 
 
 class Flac(Format):
-    """FLAC audio."""
-
     extensions = (".flac",)
     mime = "audio/flac"
     magic = (b"fLaC",)

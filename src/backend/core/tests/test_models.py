@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -7,7 +8,12 @@ from convertly_core.models import ConversionResult, ConverterOutput
 
 
 def result(**kw):
-    base = dict(output=Path("a.jpg"), source_format="png", target_format="jpg", converter="image")
+    base: dict[str, Any] = {
+        "output": Path("a.jpg"),
+        "source_format": "png",
+        "target_format": "jpg",
+        "converter": "image",
+    }
     return ConversionResult(**(base | kw))
 
 

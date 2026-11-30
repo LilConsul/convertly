@@ -5,39 +5,43 @@ run in a private work directory -> zip several outputs -> move the result into p
 No Pydantic ValidationError ever escapes; everything raised is a ConvertlyError.
 """
 
-import os
 import shutil
 import tempfile
 import zipfile
-from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import FilePath, ValidationError, validate_call
 
 from convertly_core.errors import (
-    ConversionFailed,
+    ConversionFailedError,
     ConvertlyError,
-    InputTooLarge,
-    InvalidInput,
-    InvalidOptions,
-    OutputExists,
-    UnsupportedConversion,
+    ErrorDetail,
+    InputTooLargeError,
+    InvalidInputError,
+    InvalidOptionsError,
+    OutputExistsError,
+    UnsupportedConversionError,
 )
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import registry
-from convertly_core.framework.converter import Converter
 from convertly_core.models import ConversionResult
 from convertly_core.options import FormatName
 from convertly_core.settings import get_settings
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
-def _safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
+    from convertly_core.framework.converter import Converter
+
+
+def _safe_errors(exc: ValidationError) -> list[ErrorDetail]:
     """Field locations and messages only: never the input values."""
-    return exc.errors(include_url=False, include_context=False, include_input=False)
+    return [ErrorDetail(loc=e["loc"], msg=e["msg"], type=e["type"]) for e in exc.errors()]
 
 
-def convert(
+def convert(  # noqa: PLR0913 - public API; everything after `options` is keyword-only
     src: Path | str,
     target: str,
     options: Mapping[str, Any] | None = None,
@@ -66,15 +70,15 @@ def convert(
 def _argument_error(exc: ValidationError, src: Path | str, target: str) -> ConvertlyError:
     match exc.errors()[0]["loc"][:1]:
         case ("src",):
-            return InvalidInput(f"Cannot read {src}: no such file")
+            return InvalidInputError(f"Cannot read {src}: no such file")
         case ("target",):
-            return UnsupportedConversion(f"Unknown target format {target}")
+            return UnsupportedConversionError(f"Unknown target format {target}")
         case _:
-            return InvalidOptions("Invalid arguments", errors=_safe_errors(exc))
+            return InvalidOptionsError("Invalid arguments", errors=_safe_errors(exc))
 
 
 @validate_call(validate_return=True)
-def _convert_validated(
+def _convert_validated(  # noqa: PLR0913 - mirrors convert()
     *,
     src: FilePath,
     target: FormatName,
@@ -83,10 +87,19 @@ def _convert_validated(
     overwrite: bool,
     options_are_strings: bool,
 ) -> ConversionResult:
-    source = _preflight(src)
-    cls = registry.find(source, target)
-    converter = _build(cls, options, source, target, options_are_strings)
-    return _execute(converter, src, source, target, out_dir or src.parent, overwrite)
+    request = _Request(src=src, source=_preflight(src), target=target)
+    cls = registry.find(request.source, request.target)
+    converter = _build(cls, options, request, strings=options_are_strings)
+    return _execute(converter, request, out_dir=out_dir or src.parent, overwrite=overwrite)
+
+
+@dataclass(frozen=True, slots=True)
+class _Request:
+    """A validated conversion: the input file, its detected format and the target format."""
+
+    src: Path
+    source: str
+    target: str
 
 
 def _preflight(src: Path) -> str:
@@ -94,27 +107,27 @@ def _preflight(src: Path) -> str:
         size = src.stat().st_size
         limit = get_settings().max_input_size
         if size > limit:
-            raise InputTooLarge(f"{src.name} is {size} bytes; the limit is {limit} bytes")
+            raise InputTooLargeError(f"{src.name} is {size} bytes; the limit is {limit} bytes")
         return detect_format(src)
     except OSError as exc:
-        failure = InvalidInput(f"Cannot read {src.name}: {exc.strerror or exc}")
+        failure = InvalidInputError(f"Cannot read {src.name}: {exc.strerror or exc}")
     raise failure
 
 
 def _build(
-    cls: type[Converter], options: dict[str, Any], source: str, target: str, strings: bool
+    cls: type[Converter], options: dict[str, Any], request: _Request, *, strings: bool
 ) -> Converter:
-    context = {"source": source, "target": target}
+    context = {"source": request.source, "target": request.target}
     try:
         if strings:
             return cls.model_validate_strings(options, context=context)
         return cls.model_validate(options, context=context)
     except ValidationError as exc:
-        failure = InvalidOptions(f"Invalid options for {cls.name}", errors=_safe_errors(exc))
+        failure = InvalidOptionsError(f"Invalid options for {cls.name}", errors=_safe_errors(exc))
     raise failure  # outside `except`: see convert()
 
 
-def _zip(files: list[Path], dest: Path, compress: bool) -> Path:
+def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
     method = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
     with zipfile.ZipFile(dest, "w", compression=method) as z:
         for f in files:
@@ -132,18 +145,19 @@ def _place(produced: Path, dest: Path) -> None:
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(produced, staging)
-        os.replace(staging, dest)
+        Path(staging).replace(dest)
     except OSError as exc:
         staging.unlink(missing_ok=True)
-        failure = ConversionFailed(f"Could not write {dest}: {exc.strerror or exc}")
+        failure = ConversionFailedError(f"Could not write {dest}: {exc.strerror or exc}")
     else:
         return
     raise failure
 
 
 def _execute(
-    converter: Converter, src: Path, source: str, target: str, out_dir: Path, overwrite: bool
+    converter: Converter, request: _Request, *, out_dir: Path, overwrite: bool
 ) -> ConversionResult:
+    src, target = request.src, request.target
     temp_root = get_settings().temp_dir
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
@@ -157,17 +171,17 @@ def _execute(
             members = [f.name for f in out.files]
             package = work / "_package"
             package.mkdir()
-            produced = _zip(out.files, package / dest_name, not FORMATS[target].compressed)
+            produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
         dest = out_dir / dest_name
         if dest.exists() and not overwrite:
-            raise OutputExists(f"{dest} already exists (pass overwrite to replace it)")
+            raise OutputExistsError(f"{dest} already exists (pass overwrite to replace it)")
         _place(produced, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return ConversionResult(
         output=dest,
         files=members,
-        source_format=source,
+        source_format=request.source,
         target_format=target,
         converter=converter.name,
     )

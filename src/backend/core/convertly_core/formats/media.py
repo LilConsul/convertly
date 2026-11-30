@@ -1,9 +1,15 @@
 """Video and audio formats."""
 
-from pathlib import Path
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from convertly_core.formats.base import Format
+
+_FTYP_HEADER_SIZE = 12  # box size (4) + "ftyp" (4) + major brand (4)
+_MP3_SYNC_BYTE = 0xFF  # an MPEG audio frame starts with 11 set bits: 0xFF then 0b111xxxxx
+_MP3_SYNC_MASK = 0xE0
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _EBML = b"\x1a\x45\xdf\xa3"
 
@@ -27,7 +33,7 @@ def ftyp_brands(head: bytes) -> list[bytes]:
     Returns:
         The brands, or an empty list if `head` does not start with an `ftyp` box.
     """
-    if head[4:8] != b"ftyp" or len(head) < 12:
+    if head[4:8] != b"ftyp" or len(head) < _FTYP_HEADER_SIZE:
         return []
     size = min(int.from_bytes(head[:4], "big"), len(head))
     return [head[8:12]] + [head[i : i + 4] for i in range(16, size - 3, 4)]
@@ -75,7 +81,11 @@ class Mp3(Format):
     def sniff(cls, head: bytes, path: Path) -> bool:
         if head.startswith(b"ID3"):
             return True
-        return len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0
+        return (
+            len(head) > 1
+            and head[0] == _MP3_SYNC_BYTE
+            and head[1] & _MP3_SYNC_MASK == _MP3_SYNC_MASK
+        )
 
 
 class Wav(Format):

@@ -1,3 +1,5 @@
+from typing import override
+
 from convertly_core.framework import requirements as r
 
 
@@ -18,9 +20,10 @@ def test_check_is_cached():
     calls = []
 
     class Counting(r.Requirement):
+        @override
         def missing_reason(self):
             calls.append(1)
-            return None
+            return
 
     req = Counting()
     r.check(req)

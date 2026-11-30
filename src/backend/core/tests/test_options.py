@@ -15,7 +15,9 @@ def bad(tp, value):
 
 
 def test_quality():
-    assert ok(Quality, 1) == 1 and ok(Quality, 100) == 100 and ok(Quality, "85") == 85
+    assert ok(Quality, 1) == 1
+    assert ok(Quality, 100) == 100
+    assert ok(Quality, "85") == 85
     bad(Quality, 0)
     bad(Quality, 101)
 

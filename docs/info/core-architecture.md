@@ -123,12 +123,12 @@ sequenceDiagram
     Registry-->>Engine: ImageConverter
     Engine->>Conv: validate options (context: source, target)
     Engine->>Conv: run(src, "jpg", work_dir)
-    Conv->>Conv: requirements met? → else MissingTool
+    Conv->>Conv: requirements met? → else MissingToolError
     Conv->>Conv: _convert() → ConverterOutput(files)
-    Conv->>Conv: crash → ConversionFailed · empty output → ConversionFailed
+    Conv->>Conv: crash → ConversionFailedError · empty output → ConversionFailedError
     Conv-->>Engine: files
     Engine->>Engine: one file as-is · several → zip
-    Engine->>Engine: atomic move into out_dir (OutputExists unless overwrite)
+    Engine->>Engine: atomic move into out_dir (OutputExistsError unless overwrite)
     Engine->>Engine: delete work_dir
     Engine-->>Caller: ConversionResult
 ```
@@ -138,13 +138,13 @@ Pydantic `ValidationError`s never escape, and option values are never echoed in 
 
 | Code | Error | CLI exit |
 |---|---|---|
-| `unsupported` | `UnsupportedConversion` | 2 |
-| `invalid_options` | `InvalidOptions` (carries per-field `errors`) | 2 |
-| `invalid_input` | `InvalidInput` | 3 |
-| `input_too_large` | `InputTooLarge` | 3 |
-| `output_exists` | `OutputExists` | 3 |
-| `missing_tool` | `MissingTool` | 5 |
-| `conversion_failed` | `ConversionFailed` | 6 |
+| `unsupported` | `UnsupportedConversionError` | 2 |
+| `invalid_options` | `InvalidOptionsError` (carries per-field `errors`) | 2 |
+| `invalid_input` | `InvalidInputError` | 3 |
+| `input_too_large` | `InputTooLargeError` | 3 |
+| `output_exists` | `OutputExistsError` | 3 |
+| `missing_tool` | `MissingToolError` | 5 |
+| `conversion_failed` | `ConversionFailedError` | 6 |
 
 ## Files
 

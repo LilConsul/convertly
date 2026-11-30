@@ -4,6 +4,11 @@
       "FormatOut": {
         "description": "One supported conversion.",
         "properties": {
+          "converter": {
+            "description": "Name of the converter that handles it, e.g. \"image\".",
+            "title": "Converter",
+            "type": "string"
+          },
           "source": {
             "description": "Source format, e.g. \"png\".",
             "title": "Source",
@@ -17,7 +22,8 @@
         },
         "required": [
           "source",
-          "target"
+          "target",
+          "converter"
         ],
         "title": "FormatOut",
         "type": "object"

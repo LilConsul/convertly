@@ -9,7 +9,7 @@ with ``get_settings()``.
 import functools
 import tempfile
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, override
 
 from pydantic import ByteSize, Field, field_validator
 from pydantic_settings import (
@@ -99,6 +99,7 @@ class CoreSettings(BaseSettings):
     max_image_pixels: int = 100_000_000
 
     @classmethod
+    @override
     def settings_customise_sources(
         cls,
         settings_cls: type[BaseSettings],

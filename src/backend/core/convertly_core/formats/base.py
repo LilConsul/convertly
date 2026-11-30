@@ -5,8 +5,10 @@ prefixes or a custom `sniff()`. Text formats subclass `TextFormat` and are recog
 extension, confirmed by `check_text()`.
 """
 
-from pathlib import Path
-from typing import Any, ClassVar, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 FORMATS: dict[str, type[Format]] = {}
 _lookup: dict[str, str] = {}  # name or alias -> canonical name
@@ -36,7 +38,7 @@ class Format:
     magic: ClassVar[tuple[bytes, ...]] = ()
     priority: ClassVar[int] = 10
 
-    def __init_subclass__(cls, abstract: bool = False, **kwargs: Any) -> None:
+    def __init_subclass__(cls, *, abstract: bool = False, **kwargs: Any) -> None:
         """Register the subclass unless it is abstract.
 
         Raises:
@@ -54,7 +56,7 @@ class Format:
         _lookup.update(dict.fromkeys(keys, cls.name))
 
     @classmethod
-    def sniff(cls, head: bytes, path: Path) -> bool:
+    def sniff(cls, head: bytes, path: Path) -> bool:  # noqa: ARG003 - `path` is for subclasses
         """Tell whether a file is in this format.
 
         Args:

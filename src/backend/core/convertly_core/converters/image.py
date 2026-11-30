@@ -1,16 +1,20 @@
 """Raster image conversion with Pillow (WebP output belongs to the WebP optimizer)."""
 
 import warnings
-from pathlib import Path
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from pydantic import MISSING, ValidationInfo, field_validator
 
-from convertly_core.errors import InputTooLarge, InvalidInput
+from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.framework import Converter, Module, register
 from convertly_core.models import ConverterOutput
 from convertly_core.options import Quality, Resizable
 from convertly_core.settings import get_settings
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_MAX_8BIT = 255
 
 PIL_NAMES = {"png": "PNG", "jpg": "JPEG", "gif": "GIF", "bmp": "BMP", "tiff": "TIFF"}
 _ANIMATED_TARGETS = {"gif", "tiff"}
@@ -59,9 +63,9 @@ class ImageConverter(Converter, Resizable):
                 im = Image.open(src)
                 im.load()
             except Image.DecompressionBombWarning, Image.DecompressionBombError:
-                raise InputTooLarge(f"{src.name} has too many pixels") from None
+                raise InputTooLargeError(f"{src.name} has too many pixels") from None
             except OSError, SyntaxError:
-                raise InvalidInput(f"{src.name} is not a readable image") from None
+                raise InvalidInputError(f"{src.name} is not a readable image") from None
 
         with im:
             info = dict(im.info)
@@ -139,7 +143,7 @@ def _fit_mode(frame: Any, target: str) -> Any:
 def _to_8bit(frame: Any) -> Any:
     wide = frame.convert("I") if frame.mode.startswith("I;16") else frame
     _, high = wide.getextrema()
-    scale = 1 / 256 if high > 255 else 1  # 16-bit range -> 8-bit; already-small values stay
+    scale = 1 / 256 if high > _MAX_8BIT else 1  # 16-bit range -> 8-bit; already-small values stay
     return wide.point(lambda v: v * scale).convert("L")
 
 

@@ -173,9 +173,9 @@ uv run convertly formats markdown
 
 - Return `ConverterOutput(files=[...])`. One file becomes `<stem>.<target>`; several are
   zipped into `<stem>.zip`.
-- For expected problems raise a `ConvertlyError` subclass (`InvalidInput`, `InputTooLarge`,
+- For expected problems raise a `ConvertlyError` subclass (`InvalidInputError`, `InputTooLargeError`,
   ...): it reaches the caller unchanged, with its code.
-- Anything else is wrapped in `ConversionFailed` for you.
+- Anything else is wrapped in `ConversionFailedError` for you.
 
 ### Options that depend on the target
 

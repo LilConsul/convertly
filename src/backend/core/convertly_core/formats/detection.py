@@ -1,10 +1,13 @@
 """Content-based detection: ask every registered format, strictest first (no libmagic)."""
 
 import codecs
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-from convertly_core.errors import InvalidInput
+from convertly_core.errors import InvalidInputError
 from convertly_core.formats.base import FORMATS, TextFormat
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 HEAD_SIZE = 4096
 
@@ -54,12 +57,12 @@ def detect_format(path: Path) -> str:
         The canonical format name.
 
     Raises:
-        InvalidInput: If the file is empty, unrecognized, or not valid for its text format.
+        InvalidInputError: If the file is empty, unrecognized, or not valid for its text format.
     """
     with path.open("rb") as fh:
         head = fh.read(HEAD_SIZE)
     if not head:
-        raise InvalidInput(f"{path.name} is empty")
+        raise InvalidInputError(f"{path.name} is empty")
 
     encoding = text_encoding(head)
     if encoding == "utf-8-sig":  # a UTF-16/32 BOM means text: skip binary signatures
@@ -69,9 +72,9 @@ def detect_format(path: Path) -> str:
 
     text_fmt = _text_format_for(path)
     if text_fmt is None:
-        raise InvalidInput(f"Cannot tell what kind of file {path.name} is")
+        raise InvalidInputError(f"Cannot tell what kind of file {path.name} is")
     try:
         text_fmt.check_text(path.read_bytes().decode(encoding))
     except ValueError:  # UnicodeDecodeError and JSONDecodeError are ValueErrors too
-        raise InvalidInput(f"{path.name} is not valid {text_fmt.name}") from None
+        raise InvalidInputError(f"{path.name} is not valid {text_fmt.name}") from None
     return text_fmt.name

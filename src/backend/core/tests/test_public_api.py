@@ -6,12 +6,12 @@ import convertly_core
 
 def test_exports():
     from convertly_core import (  # noqa: F401
-        ConversionFailed,
+        ConversionFailedError,
         ConversionResult,
         Converter,
         ConvertlyError,
-        InvalidOptions,
-        UnsupportedConversion,
+        InvalidOptionsError,
+        UnsupportedConversionError,
         convert,
         register,
     )

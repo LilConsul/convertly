@@ -5,14 +5,14 @@ Public API lives here. Heavy conversion libraries are only imported when a conve
 
 from convertly_core.engine import convert
 from convertly_core.errors import (
-    ConversionFailed,
+    ConversionFailedError,
     ConvertlyError,
-    InputTooLarge,
-    InvalidInput,
-    InvalidOptions,
-    MissingTool,
-    OutputExists,
-    UnsupportedConversion,
+    InputTooLargeError,
+    InvalidInputError,
+    InvalidOptionsError,
+    MissingToolError,
+    OutputExistsError,
+    UnsupportedConversionError,
 )
 from convertly_core.framework import Converter, register
 from convertly_core.models import ConversionResult, ConverterOutput
@@ -21,18 +21,18 @@ from convertly_core.options import Resizable
 __version__ = "0.1.0"
 
 __all__ = [
-    "ConversionFailed",
+    "ConversionFailedError",
     "ConversionResult",
     "Converter",
     "ConverterOutput",
     "ConvertlyError",
-    "InputTooLarge",
-    "InvalidInput",
-    "InvalidOptions",
-    "MissingTool",
-    "OutputExists",
+    "InputTooLargeError",
+    "InvalidInputError",
+    "InvalidOptionsError",
+    "MissingToolError",
+    "OutputExistsError",
     "Resizable",
-    "UnsupportedConversion",
+    "UnsupportedConversionError",
     "__version__",
     "convert",
     "register",

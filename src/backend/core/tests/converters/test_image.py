@@ -25,7 +25,9 @@ def test_webp_source(make_image):
 def test_rgba_to_jpg_flattens_on_white(make_image):
     src = make_image("in.png", mode="RGBA", color=(0, 0, 0, 0))
     with Image.open(engine.convert(src, "jpg").output) as im:
-        assert all(c > 245 for c in im.convert("RGB").getpixel((0, 0)))
+        pixel = im.convert("RGB").getpixel((0, 0))
+    assert isinstance(pixel, tuple)
+    assert all(c > 245 for c in pixel)
 
 
 MODE_SAMPLES = [
@@ -52,6 +54,7 @@ def test_16_bit_grey_keeps_its_tone(make_image):
     src = make_image("grey16.png", mode="I;16", color=20000)  # about 30% grey
     with Image.open(engine.convert(src, "jpg").output) as im:
         value = im.convert("L").getpixel((0, 0))
+    assert isinstance(value, int)
     assert 60 < value < 100
 
 
@@ -67,7 +70,7 @@ def test_quality_changes_size(make_image, tmp_path):
 
 
 def test_quality_rejected_for_png(make_image):
-    with pytest.raises(errors.InvalidOptions) as exc:
+    with pytest.raises(errors.InvalidOptionsError) as exc:
         engine.convert(make_image("in.jpg"), "png", {"quality": 50})
     assert exc.value.errors[0]["loc"] == ("quality",)
 
@@ -112,21 +115,21 @@ def test_animation(make_image, target, frames, tmp_path):
 
 def test_decompression_bomb(make_image, monkeypatch):
     monkeypatch.setenv("CONVERTLY_MAX_IMAGE_PIXELS", "10")
-    with pytest.raises(errors.InputTooLarge):
+    with pytest.raises(errors.InputTooLargeError):
         engine.convert(make_image("in.png"), "jpg")
 
 
 def test_corrupt_png(tmp_path):
     p = tmp_path / "bad.png"
     p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"garbage" * 10)
-    with pytest.raises(errors.InvalidInput):
+    with pytest.raises(errors.InvalidInputError):
         engine.convert(p, "jpg")
 
 
 def test_unavailable_without_pillow(monkeypatch):
     import convertly_core.framework.requirements as req
 
-    monkeypatch.setattr(req.importlib.util, "find_spec", lambda name, package=None: None)
+    monkeypatch.setattr(req.importlib.util, "find_spec", lambda _name, _package=None: None)
     clear_cache()
     [u] = [
         u
@@ -160,7 +163,8 @@ def test_profile_dropped_when_colour_space_changes(tmp_path):
     cmyk = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()  # stand-in
     Image.new("CMYK", (8, 8), (0, 0, 0, 128)).save(src, icc_profile=cmyk)
     with Image.open(engine.convert(src, "png").output) as im:
-        assert im.mode == "RGB" and "icc_profile" not in im.info
+        assert im.mode == "RGB"
+        assert "icc_profile" not in im.info
 
 
 def test_gif_keeps_frame_timing_and_play_once(tmp_path):
@@ -170,7 +174,7 @@ def test_gif_keeps_frame_timing_and_play_once(tmp_path):
     out = engine.convert(src, "gif", out_dir=tmp_path / "o").output
     with Image.open(out) as im:
         durations = []
-        for i in range(im.n_frames):
+        for i in range(getattr(im, "n_frames", 1)):
             im.seek(i)
             durations.append(im.info["duration"])
         assert durations == [100, 500, 200]

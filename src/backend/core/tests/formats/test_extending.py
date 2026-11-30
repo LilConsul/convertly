@@ -1,5 +1,7 @@
 """Adding a format is one class: it registers itself and detection picks it up."""
 
+from typing import override
+
 import pytest
 
 from convertly_core.formats import FORMATS, Format, TextFormat, detect_format, normalize_format
@@ -38,6 +40,7 @@ def test_custom_sniff_overrides_magic(tmp_path):
         mime = "application/x-odd"
 
         @classmethod
+        @override
         def sniff(cls, head, path):
             return head[2:5] == b"ODD"
 
@@ -52,6 +55,7 @@ def test_new_text_format_uses_extension_and_check(tmp_path):
         mime = "application/toml"
 
         @classmethod
+        @override
         def check_text(cls, text):
             import tomllib
 
@@ -62,9 +66,9 @@ def test_new_text_format_uses_extension_and_check(tmp_path):
     assert detect_format(good) == "toml"
     bad = tmp_path / "b.toml"
     bad.write_text("a = = 1\n")
-    from convertly_core.errors import InvalidInput
+    from convertly_core.errors import InvalidInputError
 
-    with pytest.raises(InvalidInput):
+    with pytest.raises(InvalidInputError):
         detect_format(bad)
 
 
@@ -95,7 +99,7 @@ def test_abstract_bases_are_not_registered():
 
 @pytest.mark.parametrize("clash", ["png", "jpeg"])
 def test_duplicate_name_or_alias_rejected(clash):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="reuses registered names"):
         type(clash.title(), (Format,), {"extensions": (".x",), "mime": "x/x", "aliases": (clash,)})
 
 

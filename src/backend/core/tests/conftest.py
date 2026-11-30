@@ -1,5 +1,5 @@
 import os
-from typing import override
+from typing import Any, override
 
 import pytest
 
@@ -29,10 +29,10 @@ def isolated_registry(monkeypatch):
     registry.classes()  # load real converters now, so _load() won't refill the empty registry
     monkeypatch.setattr(registry, "_by_name", {})
     monkeypatch.setattr(registry, "_by_pair", {})
-    yield
+    return
 
 
-def _default_body(self, src, target, work_dir):
+def _default_body(_self, _src, target, work_dir):
     from convertly_core.models import ConverterOutput
 
     out = work_dir / f"out.{target}"
@@ -48,7 +48,7 @@ def make_image(tmp_path):
     def factory(name="in.png", size=(8, 8), mode="RGB", color=(255, 0, 0), frames=1, exif=None):
         path = tmp_path / name
         im = Image.new(mode, size, color)
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if exif:
             ex = Image.Exif()
             for tag, value in exif.items():

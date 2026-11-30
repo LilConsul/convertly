@@ -2,7 +2,7 @@ import zipfile
 
 import pytest
 
-from convertly_core.errors import InvalidInput
+from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format, normalize_format
 
 
@@ -109,7 +109,7 @@ def test_detect_text(tmp_path, name, data, fmt):
 def test_detect_rejects(tmp_path, name, data):
     p = tmp_path / name
     p.write_bytes(data)
-    with pytest.raises(InvalidInput):
+    with pytest.raises(InvalidInputError):
         detect_format(p)
 
 
@@ -117,12 +117,13 @@ def test_unknown_zip_rejected(tmp_path):
     p = tmp_path / "a.zip"
     with zipfile.ZipFile(p, "w") as z:
         z.writestr("readme.txt", "x")
-    with pytest.raises(InvalidInput):
+    with pytest.raises(InvalidInputError):
         detect_format(p)
 
 
 def test_compressed_flags():
-    assert FORMATS["png"].compressed and not FORMATS["csv"].compressed
+    assert FORMATS["png"].compressed
+    assert not FORMATS["csv"].compressed
     assert not FORMATS["wav"].compressed
 
 
@@ -173,5 +174,5 @@ def test_mp4_by_brand(tmp_path, head):
 def test_other_iso_media_is_not_mp4(tmp_path, head):
     p = tmp_path / "x.bin"
     p.write_bytes(head)
-    with pytest.raises(InvalidInput):  # not mp4; their own formats arrive in #24 / #34 / #33
+    with pytest.raises(InvalidInputError):  # not mp4; their own formats arrive in #24 / #34 / #33
         detect_format(p)

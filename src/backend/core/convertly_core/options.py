@@ -28,7 +28,7 @@ def kebab(name: str) -> str:
     return name.replace("_", "-")
 
 
-def nice_title(field_name: str, info: object) -> str:
+def nice_title(field_name: str, _info: object) -> str:
     """Form label for a field: min_ssim -> "Min SSIM"."""
     return " ".join(w.upper() if w in _ACRONYMS else w.capitalize() for w in field_name.split("_"))
 

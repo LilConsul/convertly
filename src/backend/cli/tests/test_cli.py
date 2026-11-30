@@ -26,7 +26,8 @@ def test_version():
 
 def test_formats_lists_pairs():
     r = run("formats")
-    assert r.exit_code == 0 and "png -> jpg" in r.stdout
+    assert r.exit_code == 0
+    assert "png -> jpg" in r.stdout
 
 
 def test_formats_all():
@@ -35,24 +36,29 @@ def test_formats_all():
 
 def test_formats_describe():
     r = run("formats", "image")
-    assert "--quality" in r.stdout and "--strip-metadata" in r.stdout and "Remove EXIF" in r.stdout
+    assert "--quality" in r.stdout
+    assert "--strip-metadata" in r.stdout
+    assert "Remove EXIF" in r.stdout
 
 
 @pytest.mark.parametrize("opt", [["--quality", "50"], ["--quality=50"]])
 def test_convert(png, opt):
     r = run("convert", png, "--to", "jpg", *opt)
     assert r.exit_code == 0, r.stderr
-    assert (png.parent / "photo.jpg").exists() and "photo.jpg" in r.stdout
+    assert (png.parent / "photo.jpg").exists()
+    assert "photo.jpg" in r.stdout
 
 
 def test_unknown_option_named(png):
     r = run("convert", png, "--to", "jpg", "--bogus", "1")
-    assert r.exit_code == 2 and "--bogus" in r.stderr
+    assert r.exit_code == 2
+    assert "--bogus" in r.stderr
 
 
 def test_unsupported(png):
     r = run("convert", png, "--to", "mp3")
-    assert r.exit_code == 2 and r.stderr.startswith("error:")
+    assert r.exit_code == 2
+    assert r.stderr.startswith("error:")
 
 
 def test_missing_file(tmp_path):

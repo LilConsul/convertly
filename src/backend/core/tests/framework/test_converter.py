@@ -3,7 +3,7 @@ from typing import override
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.errors import ConversionFailed, InvalidInput, MissingTool
+from convertly_core.errors import ConversionFailedError, InvalidInputError, MissingToolError
 from convertly_core.framework.converter import Converter
 from convertly_core.framework.requirements import Module
 from convertly_core.models import ConverterOutput
@@ -73,7 +73,7 @@ def test_run_wraps_unexpected(tmp_path):
         def _convert(self, src, target, work_dir):
             raise RuntimeError("boom")
 
-    with pytest.raises(ConversionFailed) as exc:
+    with pytest.raises(ConversionFailedError) as exc:
         Boom().run(tmp_path / "in.png", "jpg", tmp_path)
     assert isinstance(exc.value.__cause__, RuntimeError)
 
@@ -82,15 +82,15 @@ def test_run_passes_convertly_errors(tmp_path):
     class Picky(Dummy):
         @override
         def _convert(self, src, target, work_dir):
-            raise InvalidInput("nope")
+            raise InvalidInputError("nope")
 
-    with pytest.raises(InvalidInput):
+    with pytest.raises(InvalidInputError):
         Picky().run(tmp_path / "in.png", "jpg", tmp_path)
 
 
 @pytest.mark.parametrize("payload", [b"", b"none"])
 def test_run_rejects_empty_or_missing_output(tmp_path, payload):
-    with pytest.raises(ConversionFailed):
+    with pytest.raises(ConversionFailedError):
         Dummy(payload=payload).run(tmp_path / "in.png", "jpg", tmp_path)
 
 
@@ -98,7 +98,7 @@ def test_run_checks_requirements_first(tmp_path):
     class Needy(Dummy):
         requires = (Module("no_such_mod_xyz", extra="x"),)
 
-    with pytest.raises(MissingTool, match="no_such_mod_xyz not installed"):
+    with pytest.raises(MissingToolError, match="no_such_mod_xyz not installed"):
         Needy().run(tmp_path / "in.png", "jpg", tmp_path)
     assert not (tmp_path / "o.jpg").exists()
 

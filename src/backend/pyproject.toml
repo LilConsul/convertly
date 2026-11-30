@@ -65,7 +65,6 @@ select = [
     "BLE",   # flake8-blind-except
     "C",     # flake8-comprehensions (C4) + mccabe complexity (C90, see max-complexity)
     "DTZ",   # flake8-datetimez — no naive datetimes
-    "EM",    # flake8-errmsg — no string literals directly in exceptions
     "ERA",   # eradicate — commented-out code
     "FA",    # flake8-future-annotations
     "FAST",  # FastAPI-specific rules
@@ -103,11 +102,21 @@ ignore = [
     "G004",    # f-strings in logging are fine; %-style is cosmetic noise
     "ANN401",  # typing.Any is legitimate in generic/adapter code
     "PLC0415", # function-level imports are intentional (lazy loading, circular imports)
+    "TRY003",  # messages are passed straight to the exception, e.g. raise ValueError(f"...")
     "D1",      # Google-style docstrings are checked where present, not required everywhere
 ]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic resolves field annotations at runtime, so their imports must stay outside TYPE_CHECKING.
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+    "pydantic_settings.BaseSettings",
+    "convertly_core.framework.converter.Converter",
+]
+runtime-evaluated-decorators = ["pydantic.validate_call"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

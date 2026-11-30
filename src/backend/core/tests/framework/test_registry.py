@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from convertly_core.errors import UnsupportedConversion
+from convertly_core.errors import UnsupportedConversionError
 from convertly_core.framework import registry
 from convertly_core.framework.requirements import Module
 
@@ -16,21 +16,21 @@ def test_register_and_find(make_converter):
 
 
 def test_find_unknown():
-    with pytest.raises(UnsupportedConversion, match="No conversion from png to mp3"):
+    with pytest.raises(UnsupportedConversionError, match="No conversion from png to mp3"):
         registry.find("png", "mp3")
 
 
 @pytest.mark.parametrize(
-    ("name", "sources", "targets"),
+    ("name", "sources", "targets", "error"),
     [
-        ("image", {"png"}, {"gif"}),  # duplicate name (registered below)
-        ("other", {"png"}, {"jpg"}),  # overlapping pair
-        ("alias", {"jpeg"}, {"png"}),  # non-canonical format
+        ("image", {"png"}, {"gif"}, "already registered"),  # duplicate name (registered below)
+        ("other", {"png"}, {"jpg"}, "claims pairs"),  # overlapping pair
+        ("alias", {"jpeg"}, {"png"}, "non-canonical"),  # non-canonical format
     ],
 )
-def test_register_rejects(make_converter, name, sources, targets):
+def test_register_rejects(make_converter, name, sources, targets, error):
     registry.register(make_converter("image", {"png"}, {"jpg"}))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=error):
         registry.register(make_converter(name, sources, targets))
 
 
@@ -42,7 +42,7 @@ def test_register_rejects_abstract():
         sources = frozenset({"png"})
         targets = frozenset({"jpg"})
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="is abstract"):
         registry.register(Abstract)
 
 
@@ -60,7 +60,7 @@ def test_supported_and_unavailable(make_converter):
 def test_describe(make_converter):
     cls = registry.register(make_converter("dummy", {"png"}, {"jpg"}))
     assert registry.describe("dummy") == cls.model_json_schema(by_alias=False)
-    with pytest.raises(UnsupportedConversion):
+    with pytest.raises(UnsupportedConversionError):
         registry.describe("nope")
 
 

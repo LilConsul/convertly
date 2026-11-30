@@ -1,10 +1,12 @@
 """Document formats: PDF and ZIP-based office documents."""
 
 import zipfile
-from pathlib import Path
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from convertly_core.formats.base import Format
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class Pdf(Format):

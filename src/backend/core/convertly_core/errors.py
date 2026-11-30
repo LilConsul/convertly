@@ -1,6 +1,14 @@
 """Error family. Each error has a stable `code`; the CLI and API map codes to exit/HTTP status."""
 
-from typing import Any, ClassVar
+from typing import ClassVar, TypedDict
+
+
+class ErrorDetail(TypedDict):
+    """One failed field: where it is and what is wrong. Never holds the input value."""
+
+    loc: tuple[int | str, ...]
+    msg: str
+    type: str
 
 
 class ConvertlyError(Exception):
@@ -13,13 +21,13 @@ class ConvertlyError(Exception):
     code: ClassVar[str] = "error"
 
 
-class UnsupportedConversion(ConvertlyError):
+class UnsupportedConversionError(ConvertlyError):
     """No converter handles this source/target pair, or the format is unknown."""
 
     code = "unsupported"
 
 
-class InvalidOptions(ConvertlyError):
+class InvalidOptionsError(ConvertlyError):
     """Converter options failed validation.
 
     Args:
@@ -32,36 +40,36 @@ class InvalidOptions(ConvertlyError):
 
     code = "invalid_options"
 
-    def __init__(self, message: str, errors: list[dict[str, Any]]) -> None:
+    def __init__(self, message: str, errors: list[ErrorDetail]) -> None:
         super().__init__(message)
         self.errors = errors
 
 
-class InvalidInput(ConvertlyError):
+class InvalidInputError(ConvertlyError):
     """The input file is missing, empty, unrecognised or corrupt."""
 
     code = "invalid_input"
 
 
-class InputTooLarge(ConvertlyError):
+class InputTooLargeError(ConvertlyError):
     """The input exceeds a configured limit (bytes, pixels)."""
 
     code = "input_too_large"
 
 
-class OutputExists(ConvertlyError):
+class OutputExistsError(ConvertlyError):
     """The output file exists and overwriting was not requested."""
 
     code = "output_exists"
 
 
-class MissingTool(ConvertlyError):
+class MissingToolError(ConvertlyError):
     """A Python module the converter needs is not installed."""
 
     code = "missing_tool"
 
 
-class ConversionFailed(ConvertlyError):
+class ConversionFailedError(ConvertlyError):
     """The converter crashed or produced no output."""
 
     code = "conversion_failed"

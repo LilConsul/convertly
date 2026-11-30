@@ -2,12 +2,13 @@
 
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import click
 
 from convertly_core import __version__
 from convertly_core.engine import convert as core_convert
-from convertly_core.errors import ConvertlyError, InvalidOptions
+from convertly_core.errors import ConvertlyError, InvalidOptionsError
 from convertly_core.framework import registry
 from convertly_core.options import kebab
 
@@ -44,9 +45,9 @@ def parse_extra(args: list[str]) -> dict[str, str]:
     return options
 
 
-def _fail(err: ConvertlyError) -> None:
+def _fail(err: ConvertlyError) -> NoReturn:
     click.echo(f"error: {err}", err=True)
-    if isinstance(err, InvalidOptions):
+    if isinstance(err, InvalidOptionsError):
         for e in err.errors:
             loc = kebab("-".join(str(p) for p in e["loc"]))
             click.echo(f"  --{loc}: {e['msg']}", err=True)
@@ -56,7 +57,6 @@ def _fail(err: ConvertlyError) -> None:
 @click.group(help="Convertly: a simple way of converting files.")
 def cli() -> None:
     """Convertly command group."""
-    pass
 
 
 @cli.command()
@@ -68,9 +68,9 @@ def version() -> None:
 @cli.command()
 @click.argument("name", required=False)
 @click.option("--all", "show_all", is_flag=True, help="Also list conversions missing tools.")
-def formats(name: str | None, show_all: bool) -> None:
+def formats(name: str | None, *, show_all: bool) -> None:
     """List supported conversions, or the options of converter NAME."""
-    if name:
+    if name is not None:
         try:
             schema = registry.describe(name)
         except ConvertlyError as err:
@@ -93,7 +93,7 @@ def formats(name: str | None, show_all: bool) -> None:
 @click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
 @click.pass_context
 def convert(
-    ctx: click.Context, src: Path, target: str, output_dir: Path | None, overwrite: bool
+    ctx: click.Context, *, src: Path, target: str, output_dir: Path | None, overwrite: bool
 ) -> None:
     """Convert SRC to another format. Extra --flags are converter options (see `formats NAME`)."""
     options = parse_extra(ctx.args)

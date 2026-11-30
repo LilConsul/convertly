@@ -5,15 +5,18 @@ ClassVars. Subclasses implement only `_convert`; `run` adds the shared checks ar
 """
 
 from abc import ABC, abstractmethod
-from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
-from convertly_core.errors import ConversionFailed, ConvertlyError, MissingTool
+from convertly_core.errors import ConversionFailedError, ConvertlyError, MissingToolError
 from convertly_core.framework.requirements import Requirement, check
-from convertly_core.models import ConverterOutput
 from convertly_core.options import OPTION_CONFIG
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from convertly_core.models import ConverterOutput
 
 
 class Converter(BaseModel, ABC):
@@ -64,22 +67,22 @@ class Converter(BaseModel, ABC):
             The files produced.
 
         Raises:
-            MissingTool: A requirement is missing; `_convert` is not called.
-            ConversionFailed: `_convert` crashed or produced a missing or empty file.
+            MissingToolError: A requirement is missing; `_convert` is not called.
+            ConversionFailedError: `_convert` crashed or produced a missing or empty file.
             ConvertlyError: Any error `_convert` raised on purpose, unchanged.
         """
         for req in self.requires:
             if (reason := check(req)) is not None:
-                raise MissingTool(f"{self.name}: {reason}")
+                raise MissingToolError(f"{self.name}: {reason}")
         try:
             out = self._convert(src, target, work_dir)
         except ConvertlyError:
             raise
         except Exception as exc:
-            raise ConversionFailed(f"{self.name} failed on {src.name}: {exc}") from exc
+            raise ConversionFailedError(f"{self.name} failed on {src.name}: {exc}") from exc
         for f in out.files:
             if not f.is_file() or f.stat().st_size == 0:
-                raise ConversionFailed(f"{self.name} produced no output for {src.name}")
+                raise ConversionFailedError(f"{self.name} produced no output for {src.name}")
         return out
 
     @abstractmethod
@@ -87,5 +90,5 @@ class Converter(BaseModel, ABC):
         """Convert `src` into one or more files inside `work_dir`. Implemented by subclasses.
 
         Raise a `ConvertlyError` subclass for expected problems (wrong password, bad
-        input). Anything else is wrapped in `ConversionFailed` by `run`.
+        input). Anything else is wrapped in `ConversionFailedError` by `run`.
         """

@@ -1,10 +1,11 @@
 """Registry of converter classes, keyed by name and by (source, target) format pair."""
 
+import functools
 import importlib
 import inspect
 from typing import Any, NamedTuple
 
-from convertly_core.errors import UnsupportedConversion
+from convertly_core.errors import UnsupportedConversionError
 from convertly_core.formats import FORMATS, normalize_format
 from convertly_core.framework.converter import Converter
 from convertly_core.framework.requirements import check
@@ -42,15 +43,12 @@ class Unavailable(NamedTuple):
 
 _by_name: dict[str, type[Converter]] = {}
 _by_pair: dict[tuple[str, str], type[Converter]] = {}
-_loaded = False
 
 
+@functools.cache
 def _load() -> None:
     """Import every converter module once, so callers never depend on import order."""
-    global _loaded
-    if not _loaded:
-        _loaded = True
-        importlib.import_module("convertly_core.converters")
+    importlib.import_module("convertly_core.converters")
 
 
 def register[C: type[Converter]](cls: C) -> C:
@@ -91,13 +89,13 @@ def find(source: str, target: str) -> type[Converter]:
         The converter class. It may still be unavailable; `Converter.run` checks that.
 
     Raises:
-        UnsupportedConversion: If no converter handles the pair or a format is unknown.
+        UnsupportedConversionError: If no converter handles the pair or a format is unknown.
     """
     _load()
     try:
         return _by_pair[(normalize_format(source), normalize_format(target))]
     except KeyError, ValueError:
-        raise UnsupportedConversion(f"No conversion from {source} to {target}") from None
+        raise UnsupportedConversionError(f"No conversion from {source} to {target}") from None
 
 
 def _reason(cls: type[Converter]) -> str | None:
@@ -131,5 +129,5 @@ def describe(name: str) -> dict[str, Any]:
     try:
         cls = _by_name[name]
     except KeyError:
-        raise UnsupportedConversion(f"No converter named {name}") from None
+        raise UnsupportedConversionError(f"No converter named {name}") from None
     return cls.model_json_schema(by_alias=False)

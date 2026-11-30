@@ -22,7 +22,7 @@ def src(tmp_path):
 
 
 def write(content):
-    def body(self, src, target, work_dir):
+    def body(self, _src, target, work_dir):
         out = work_dir / f"x.{target}"
         out.write_bytes(content(self) if callable(content) else content)
         return ConverterOutput(files=[out])
@@ -30,7 +30,7 @@ def write(content):
     return body
 
 
-def multi(self, src, target, work_dir):
+def multi(_self, _src, target, work_dir):
     files = []
     for i in (1, 2, 3):
         f = work_dir / f"p{i}.{target}"
@@ -39,7 +39,7 @@ def multi(self, src, target, work_dir):
     return ConverterOutput(files=files)
 
 
-def boom(self, src, target, work_dir):
+def boom(_self, _src, _target, _work_dir):
     raise RuntimeError("boom")
 
 
@@ -89,7 +89,7 @@ def test_context_passed_to_validators(src, make_converter):
 
 def test_unknown_option(src, make_converter):
     registry.register(make_converter("dummy", {"png"}, {"jpg"}))
-    with pytest.raises(errors.InvalidOptions) as exc:
+    with pytest.raises(errors.InvalidOptionsError) as exc:
         engine.convert(src, "jpg", {"bogus": 1})
     assert exc.value.errors[0]["loc"] == ("bogus",)
 
@@ -103,9 +103,10 @@ def test_invalid_options_never_leak_password(src, make_converter):
             fields={"password": (str | None, None), "quality": (Quality, 75)},
         )
     )
-    with pytest.raises(errors.InvalidOptions) as exc:
+    with pytest.raises(errors.InvalidOptionsError) as exc:
         engine.convert(src, "jpg", {"password": "hunter2", "quality": 500})
-    assert "hunter2" not in str(exc.value) and "hunter2" not in repr(exc.value.errors)
+    assert "hunter2" not in str(exc.value)
+    assert "hunter2" not in repr(exc.value.errors)
 
 
 def test_password_not_reachable_through_error_context(src, make_converter):
@@ -113,19 +114,20 @@ def test_password_not_reachable_through_error_context(src, make_converter):
         make_converter("locked", {"png"}, {"jpg"}, fields={"password": (str | None, None)})
     )
     secret = "".join(["hun", "ter", "2"])  # not a literal, so tracebacks cannot quote it
-    with pytest.raises(errors.InvalidOptions) as exc:
+    with pytest.raises(errors.InvalidOptionsError) as exc:
         engine.convert(src, "jpg", {"password": 12345678, "bogus": secret})
     err = exc.value
-    assert err.__context__ is None and err.__cause__ is None
+    assert err.__context__ is None
+    assert err.__cause__ is None
     assert secret not in "".join(traceback.format_exception(err, chain=True))
 
 
 @pytest.mark.parametrize(
     ("args", "error"),
     [
-        (("photo.png", "mp3"), errors.UnsupportedConversion),
-        (("photo.png", "xyz"), errors.UnsupportedConversion),
-        (("missing.png", "jpg"), errors.InvalidInput),
+        (("photo.png", "mp3"), errors.UnsupportedConversionError),
+        (("photo.png", "xyz"), errors.UnsupportedConversionError),
+        (("missing.png", "jpg"), errors.InvalidInputError),
     ],
 )
 def test_argument_errors(src, make_converter, args, error):
@@ -137,14 +139,14 @@ def test_argument_errors(src, make_converter, args, error):
 def test_input_too_large(src, monkeypatch, make_converter):
     monkeypatch.setenv("CONVERTLY_MAX_INPUT_SIZE", "10")
     registry.register(make_converter("dummy", {"png"}, {"jpg"}))
-    with pytest.raises(errors.InputTooLarge):
+    with pytest.raises(errors.InputTooLargeError):
         engine.convert(src, "jpg")
 
 
 def test_output_exists_and_overwrite(src, make_converter):
     registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"new")))
     (src.parent / "photo.jpg").write_bytes(b"old")
-    with pytest.raises(errors.OutputExists):
+    with pytest.raises(errors.OutputExistsError):
         engine.convert(src, "jpg")
     assert (src.parent / "photo.jpg").read_bytes() == b"old"
     assert engine.convert(src, "jpg", overwrite=True).output.read_bytes() == b"new"
@@ -152,7 +154,7 @@ def test_output_exists_and_overwrite(src, make_converter):
 
 def test_same_path_needs_overwrite(src, make_converter):
     registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
-    with pytest.raises(errors.OutputExists):
+    with pytest.raises(errors.OutputExistsError):
         engine.convert(src, "png")
     assert src.read_bytes() == PNG
     engine.convert(src, "png", overwrite=True)
@@ -162,11 +164,11 @@ def test_same_path_needs_overwrite(src, make_converter):
 def test_failed_placement_keeps_existing_file(src, make_converter, monkeypatch):
     registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
 
-    def broken_copy(*args, **kwargs):
+    def broken_copy(*_args, **_kwargs):
         raise OSError("disk full")
 
     monkeypatch.setattr(engine.shutil, "copyfile", broken_copy)
-    with pytest.raises(errors.ConversionFailed):
+    with pytest.raises(errors.ConversionFailedError):
         engine.convert(src, "png", overwrite=True)
     assert src.read_bytes() == PNG
     assert sorted(p.name for p in src.parent.iterdir()) == ["photo.png"]
@@ -187,7 +189,7 @@ def test_multiple_outputs_zipped(src, make_converter, target, compression):
 
 def test_failure_wrapped(src, make_converter):
     registry.register(make_converter("boom", {"png"}, {"jpg"}, body=boom))
-    with pytest.raises(errors.ConversionFailed):
+    with pytest.raises(errors.ConversionFailedError):
         engine.convert(src, "jpg")
 
 
@@ -196,7 +198,7 @@ def test_work_dir_removed_on_failure(src, tmp_path, monkeypatch, make_converter,
     work = tmp_path / "work"
     monkeypatch.setenv("CONVERTLY_TEMP_DIR", str(work))
     registry.register(make_converter("w", {"png"}, {"jpg"}, body=body))
-    with contextlib.suppress(errors.ConversionFailed):
+    with contextlib.suppress(errors.ConversionFailedError):
         engine.convert(src, "jpg")
     assert list(work.iterdir()) == []
 
@@ -204,11 +206,11 @@ def test_work_dir_removed_on_failure(src, tmp_path, monkeypatch, make_converter,
 def test_unreadable_input_is_a_convertly_error(src, make_converter, monkeypatch):
     registry.register(make_converter("dummy", {"png"}, {"jpg"}))
 
-    def denied(path):
+    def denied(_path):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(engine, "detect_format", denied)
-    with pytest.raises(errors.InvalidInput):
+    with pytest.raises(errors.InvalidInputError):
         engine.convert(src, "jpg")
 
 

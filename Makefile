@@ -70,16 +70,23 @@ uninstall-cli: check-uv ## Remove the globally installed `convertly` CLI
 
 ##@ Docker
 
-.PHONY: up down logs
-up: check-docker ## Build and start all services on http://localhost/ (docker compose up --build)
+# Both compose files use the same project and service names, so `down` and `logs` work for either.
+.PHONY: up up-prod down logs env-file
+env-file:
 	@[ -f .env ] || { cp .env.example .env && echo "Created .env from .env.example"; }
-	@printf 'Starting the stack: app on http://localhost/, API on http://localhost/api/\n'
-	docker compose up --build
 
-down: check-docker ## Stop all services
+up: check-docker env-file ## Dev stack with hot reload on http://localhost/ (docker-compose.yml)
+	@printf 'Starting the dev stack: app on http://localhost/, API on http://localhost/api/\n'
+	docker compose up --build --watch
+
+up-prod: check-docker env-file ## Production stack on http://localhost/ (docker-compose.prod.yml)
+	@printf 'Starting the prod stack: app on http://localhost/, API on http://localhost/api/\n'
+	docker compose -f docker-compose.prod.yml up --build
+
+down: check-docker ## Stop all services (dev or prod)
 	docker compose down
 
-logs: check-docker ## Follow logs of all services
+logs: check-docker ## Follow logs of all services (dev or prod)
 	docker compose logs -f
 
 ##@ Quality

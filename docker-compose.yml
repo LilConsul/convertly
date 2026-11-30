@@ -1,3 +1,8 @@
+# Dev stack with hot reload: `make up` (docker compose up --build --watch).
+# Compose Watch syncs source changes from the host into the containers (no bind mounts, so file
+# events work on Windows too): Vite hot-reloads the frontend, uvicorn reloads the API, the worker
+# restarts. Dependency changes rebuild the image. The production stack is docker-compose.prod.yml.
+#
 # Only `nginx` is published on the host: the app is at http://localhost/ and the API at
 # http://localhost/api/. The other services are reachable only inside the compose network.
 services:
@@ -18,11 +23,33 @@ services:
   frontend:
     build:
       context: src/frontend
+      target: dev
+    develop:
+      watch:
+        - action: sync
+          path: ./src/frontend
+          target: /app
+          ignore:
+            - node_modules/
+            - dist/
+            - coverage/
+        - action: rebuild
+          path: ./src/frontend/package.json
+        - action: rebuild
+          path: ./src/frontend/bun.lock
 
   api:
     build:
       context: src/backend
       dockerfile: api/Dockerfile
+    command:
+      - uvicorn
+      - convertly_api.main:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --reload
+      - --proxy-headers
+      - --forwarded-allow-ips=*
     env_file:
       - path: .env
     environment:
@@ -41,6 +68,18 @@ services:
       retries: 3
     depends_on:
       - redis
+    develop:
+      watch:
+        - action: sync
+          path: ./src/backend
+          target: /app
+          ignore: &backend-ignore
+            - .venv/
+            - storage/
+            - "**/__pycache__/"
+            - "**/tests/"
+        - action: rebuild
+          path: ./src/backend/uv.lock
 
   worker:
     build:
@@ -55,6 +94,14 @@ services:
       - storage:/data
     depends_on:
       - redis
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./src/backend
+          target: /app
+          ignore: *backend-ignore
+        - action: rebuild
+          path: ./src/backend/uv.lock
 
   redis:
     image: redis:8-alpine

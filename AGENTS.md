@@ -43,7 +43,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | Command            | What it does                                                    |
 | ------------------ | --------------------------------------------------------------- |
 | `make install-dev` | deps for both sides, pre-commit hooks, commit template           |
-| `make up`          | dev stack in Docker on http://localhost/ with hot reload (Compose Watch) |
+| `make up`          | dev stack in Docker on http://localhost/, started detached and recreated, then hot reload (Compose Watch) until Ctrl+C |
 | `make up-prod`     | production stack (`docker-compose.prod.yml`) on http://localhost/ |
 | `make down` / `logs` | stop / follow logs of either stack                            |
 | `make check`       | lint + typecheck + tests, both sides (run before every PR)      |

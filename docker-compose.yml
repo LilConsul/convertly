@@ -1,4 +1,4 @@
-# Dev stack with hot reload: `make up` (docker compose up --build --watch).
+# Dev stack with hot reload: `make up` (up --detach --build --force-recreate, then compose watch).
 # Compose Watch syncs source changes from the host into the containers (no bind mounts, so file
 # events work on Windows too): Vite hot-reloads the frontend, uvicorn reloads the API (API_RELOAD), the worker
 # restarts. Dependency changes rebuild the image. The production stack is docker-compose.prod.yml.

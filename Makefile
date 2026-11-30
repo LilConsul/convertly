@@ -112,7 +112,11 @@ env-file:
 
 up: check-docker env-file
 	$(info Starting the dev stack: app on http://localhost/, API on http://localhost/api/)
-	docker compose up --build --watch
+	$(info Watching for changes. Ctrl+C stops hot reload only; the stack keeps running (make logs, make down).)
+# Compose refuses --detach with --watch, so start detached first, then attach only the watcher.
+# No --wait: the placeholder worker exits right away, which --wait reports as a failure.
+	docker compose up --detach --build --force-recreate
+	docker compose watch --no-up
 
 up-prod: check-docker env-file
 	$(info Starting the prod stack: app on http://localhost/, API on http://localhost/api/)

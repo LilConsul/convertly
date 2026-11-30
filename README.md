@@ -125,7 +125,7 @@ Dependencies, the Bun cache and Docker layers are cached between runs. Actions a
 ## Docker
 
 ```sh
-make up                     # dev:  docker compose up --build --watch, app on http://localhost/
+make up                     # dev:  start detached (rebuilt, recreated), then watch for changes
 make up-prod                # prod: docker compose -f docker-compose.prod.yml up --build
 make logs                   # follow logs
 make down                   # stop
@@ -138,6 +138,6 @@ Only the `nginx` service is published, on port 80:
 - `http://localhost/` serves the frontend: proxied to the Vite dev server in the dev stack; in prod the edge nginx builds the frontend and serves the static files itself (no frontend container).
 - `http://localhost/api/` goes to the API, e.g. `http://localhost/api/health` and the docs at `http://localhost/api/docs`.
 
-In the dev stack, Compose Watch copies your edits into the containers: the page hot-reloads, the API restarts on Python changes (including `core`), and the worker restarts. Changing `uv.lock`, `package.json` or `bun.lock` rebuilds the image. There are no bind mounts, so this works on Windows too.
+`make up` starts the dev stack in the background (`up --detach --build --force-recreate`) and then runs `docker compose watch` in the terminal, which prints only sync events. Ctrl+C stops hot reload but leaves the stack running; use `make logs` for logs and `make down` to stop. While the watcher runs, Compose Watch copies your edits into the containers: the page hot-reloads, the API restarts on Python changes (including `core`), and the worker restarts. Changing `uv.lock`, `package.json` or `bun.lock` rebuilds the image. There are no bind mounts, so this works on Windows too.
 
 The API, frontend (dev), worker and Redis are reachable only inside the compose network. nginx takes its upload limit from `MAX_UPLOAD_SIZE` in `.env`, so it never rejects a file the API accepts.

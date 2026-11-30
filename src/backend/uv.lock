@@ -226,6 +226,12 @@ requires-dist = [
 name = "convertly-core"
 version = "0.1.0"
 source = { editable = "core" }
+dependencies = [
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic-settings", specifier = ">=2.7" }]
 
 [[package]]
 name = "convertly-worker"

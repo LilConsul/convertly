@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, FilePath, ValidationError, validate_call
+from pydantic import FilePath, ValidationError, validate_call
 
 from convertly_core.errors import (
     ConversionFailed,
@@ -27,6 +27,7 @@ from convertly_core.errors import (
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.converter import Converter
+from convertly_core.models.jobs import JobSpec
 from convertly_core.models.results import ConversionResult
 from convertly_core.options.types import FormatName
 from convertly_core.settings import get_settings
@@ -49,7 +50,7 @@ def convert(
     """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values."""
     try:
         return _convert_validated(
-            src=src,
+            src=Path(src),
             target=target,
             options=dict(options or {}),
             out_dir=None if out_dir is None else Path(out_dir),
@@ -63,7 +64,7 @@ def convert(
     raise failure
 
 
-def _argument_error(exc: ValidationError, src: object, target: str) -> ConvertlyError:
+def _argument_error(exc: ValidationError, src: Path | str, target: str) -> ConvertlyError:
     match exc.errors()[0]["loc"][:1]:
         case ("src",):
             return InvalidInput(t"Cannot read {src}: no such file")
@@ -89,8 +90,8 @@ def _convert_validated(
     return _execute(converter, src, source, target, out_dir or src.parent, overwrite)
 
 
-def run_job(job: BaseModel) -> ConversionResult:
-    """Run an already-validated `jobs.Job` (the worker's entry point)."""
+def run_job(job: JobSpec) -> ConversionResult:
+    """Run an already-validated `Job` (the worker's entry point)."""
     source = _preflight(job.src)
     return _execute(
         job.converter, job.src, source, job.target, job.out_dir or job.src.parent, False

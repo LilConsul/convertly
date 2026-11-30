@@ -6,7 +6,8 @@ and typed options. Secrets travel only when dumped with context={"reveal_secrets
 
 import functools
 import uuid
-from typing import Annotated, Any, Union
+from pathlib import Path
+from typing import Annotated, Any, Protocol, Union
 from uuid import UUID
 
 from pydantic import (
@@ -22,7 +23,26 @@ from pydantic import (
 
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
+from convertly_core.framework.converter import Converter
 from convertly_core.options.types import FormatName
+
+
+class JobSpec(Protocol):
+    """The typed view of a `Job` (whose class is built at runtime, see `job_model`).
+
+    Attributes:
+        id: Time-ordered job id.
+        src: Input file.
+        target: Canonical target format.
+        converter: The converter with validated options.
+        out_dir: Where to write; None means next to the input.
+    """
+
+    id: UUID
+    src: Path
+    target: str
+    converter: Converter
+    out_dir: Path | None
 
 
 def converter_tag(v: Any) -> str | None:

@@ -53,7 +53,7 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 
 ## Errors and logging
 
-- Raise specific exceptions. Build the message first (`msg = f"..."`, then `raise ValueError(msg)`); ruff `EM`/`TRY` enforce this. Chain with `from err`, or use `from None` when the cause is noise.
+- Raise specific exceptions with the message inline: `raise ValueError(f"...")`. Chain with `from err`, or use `from None` when the cause is noise.
 - `core` raises plain exceptions (`ValueError`, or custom ones subclassing a `ConvertlyError`). Mapping them to HTTP codes or CLI exit codes is the job of `api` and `cli`.
 - No blind `except Exception`, except at a process boundary (worker task loop, CLI entry point), and there you log with `logger.exception(...)`.
 - Logging: `logger = logging.getLogger(__name__)` per module. Configure logging only in entry points, from `settings.log_level`. f-strings in log calls are allowed. Never `print`, except in CLI output via `typer.echo`.
@@ -61,16 +61,18 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 ## Tests
 
 - Tests sit in each member's `tests/` folder (`core/tests/test_registry.py`), are plain functions named `test_*`, and use pytest fixtures and `parametrize`. No unittest classes.
-- They run in parallel with xdist, so every test must be independent. Use `tmp_path` for files and `monkeypatch` for env vars. The autouse fixtures in `conftest.py` reset the converter registry and the cached settings after each test.
+- They run in parallel with xdist, so every test must be independent. Use `tmp_path` for files and `monkeypatch` for env vars. The autouse fixtures in `conftest.py` reset the cached settings and the `CONVERTLY_*` environment after each test; a test that registers converters uses the `isolated_registry` fixture.
 - Build settings in tests with `Settings(_env_file=None)` so a local `.env` never leaks in.
 - API: `fastapi.testclient.TestClient(app)`. CLI: `typer.testing.CliRunner`.
 - Mark tests that need real system tools with `@pytest.mark.integration`, and slow ones with `@pytest.mark.slow`. Unknown markers fail (`--strict-markers`).
 
 ## Adding a converter
 
-1. Create `core/convertly_core/converters/<name>.py` with a function decorated by `@registry.register("src", "dst")`. Its signature is `(src: Path, dst: Path) -> None`. It writes `dst` and raises if conversion fails.
-2. Import the module in `converters/__init__.py` so it registers on import.
+Follow [`docs/howto/extend-core.md`](../../docs/howto/extend-core.md): a converter is a Pydantic `Converter` subclass in `core/convertly_core/converters/`, decorated with `@register`, whose fields are its options. In short:
+
+1. Declare `name`, `sources`, `targets` (canonical format names) and any `requires` (`Module`, `Program`), then implement `_convert(src, target, work_dir)`.
+2. Import the module in `converters/__init__.py`.
 3. Call external programs with `subprocess.run([...], check=True)`, an argument list with no shell, and a timeout. Add a Python library with `uv add --package convertly-core <lib>`.
 4. Add system packages (ffmpeg, LibreOffice, ...) to `worker/Dockerfile` only. The API image must stay slim.
-5. Test with tiny fixture files under `core/tests/data/`. Tests that run a real tool are `integration`-marked.
+5. Test with tiny generated fixture files; tests that run a real tool are `integration`-marked.
 6. Check that `convertly formats` and `GET /api/formats` list the new pair.

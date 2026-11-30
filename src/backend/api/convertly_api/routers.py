@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from convertly_api.schemas import FormatOut, HealthOut, LimitsOut
-from convertly_core import registry
+from convertly_core.framework import registry
 from convertly_core.settings import settings
 
 # Every route lives under /api, so the reverse proxy and the Vite dev proxy pass paths through
@@ -16,7 +16,10 @@ async def health() -> HealthOut:
 
 @api_router.get("/formats")
 async def formats() -> list[FormatOut]:
-    return [FormatOut(source=s, target=t) for s, t in registry.supported()]
+    return [
+        FormatOut(source=c.source, target=c.target, converter=c.converter)
+        for c in registry.supported()
+    ]
 
 
 @api_router.get("/limits")

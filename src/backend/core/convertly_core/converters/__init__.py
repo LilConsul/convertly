@@ -1,1 +1,3 @@
-"""Converter implementations. Each module registers itself with `convertly_core.registry`."""
+"""Converter implementations. Each module registers itself with `@register`."""
+
+from convertly_core.converters import image  # noqa: F401

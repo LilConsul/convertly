@@ -65,6 +65,11 @@ export interface components {
          */
         FormatOut: {
             /**
+             * Converter
+             * @description Name of the converter that handles it, e.g. "image".
+             */
+            converter: string;
+            /**
              * Source
              * @description Source format, e.g. "png".
              */

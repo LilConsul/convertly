@@ -1,0 +1,271 @@
+# How to extend the core
+
+Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
+first for how the parts fit together.
+
+**Adding a conversion never needs a change in the CLI or the API.** Formats and converters
+register themselves, the CLI turns unknown `--flags` into options, and both list
+`registry.supported()`.
+
+**Keep the core to what the CLI and API reuse.** Add a setting, option type, requirement kind
+or error only when the converter you are writing needs it, not ahead of time.
+
+All paths are relative to `src/backend/core/convertly_core/`.
+
+```mermaid
+flowchart TD
+    start(["I want to convert X → Y"]) --> q1{"Are X and Y<br/>known formats?"}
+    q1 -- no --> R1["1. Add a format"] --> q2
+    q1 -- yes --> q2{"Does a converter<br/>already do something similar?"}
+    q2 -- no --> R2["2. Add a converter"]
+    q2 -- yes --> R2b["Add X / Y to its<br/>sources / targets"]
+    R2 --> q3{"Does it need something<br/>the core doesn't have yet?"}
+    R2b --> q3
+    q3 -- "a new option type" --> R3["3. Options"]
+    q3 -- "a library or setting" --> R4["4. Requirements & settings"]
+    q3 -- "a new failure kind" --> R5["5. Errors"]
+    q3 -- no --> T(["6. Test it"])
+    R3 --> T
+    R4 --> T
+    R5 --> T
+```
+
+---
+
+## 1. Add a format
+
+A format is one class. Defining it registers it, makes its name and aliases valid
+everywhere, and adds it to detection. Put it in the module for its family:
+`formats/image.py`, `media.py`, `document.py` or `text.py`. A new family module must be
+imported in `formats/__init__.py`.
+
+**Binary format with a signature**
+
+```python
+class Avif(Format):
+    extensions = (".avif",)
+    mime = "image/avif"
+    magic = (b"...",)        # byte prefixes every file of this format starts with
+    aliases = ("avifs",)     # optional: other names users may type
+```
+
+- `name` defaults to the lowercased class name (`"avif"`).
+- Names and aliases must be unique across all formats, or the class statement raises.
+- `compressed = False` if zipping should deflate it (default: stored as-is).
+
+**Custom check.** Override `sniff(head, path)` when a prefix isn't enough. `head` is the
+first 4 KB; `path` lets you look inside containers (see `ZipFormat` in `formats/document.py`).
+Lower `priority` (default 10) for a loose check so stricter formats are tried first.
+
+```python
+class Webp(Format):
+    extensions = (".webp",)
+    mime = "image/webp"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return head.startswith(b"RIFF") and head[8:12] == b"WEBP"
+```
+
+**Text format.** Chosen by extension, confirmed by `check_text` (gets the decoded file,
+raises `ValueError` if invalid):
+
+```python
+class Toml(TextFormat):
+    extensions = (".toml",)
+    mime = "application/toml"
+
+    @override
+    @classmethod
+    def check_text(cls, text: str) -> None:
+        import tomllib
+        tomllib.loads(text)
+```
+
+**Shared base** for a family: `class ZipFormat(Format, abstract=True)` is not registered itself.
+
+---
+
+## 2. Add a converter
+
+A converter is a Pydantic model: its **fields are its options**. It declares `name`,
+`sources`, `targets` (and `requires`), and implements `_convert`. Checking requirements,
+catching crashes, rejecting empty output, temp dirs, zipping and placing the result are done
+for you.
+
+### Step 1 — write `converters/<name>.py`
+
+```python
+"""Markdown to HTML with the `markdown` library."""
+
+from pathlib import Path
+from typing import override
+
+from convertly_core.framework import Converter, Module, register
+from convertly_core.models import ConverterOutput
+
+
+@register
+class MarkdownConverter(Converter):
+    """Render Markdown as an HTML fragment."""
+
+    name = "markdown"
+    sources = frozenset({"md"})
+    targets = frozenset({"html"})
+    requires = (Module("markdown", extra="markdown", package="Markdown"),)
+
+    tables: bool = True
+    """Render GitHub-style tables."""
+
+    @override
+    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+        import markdown  # heavy imports go here, not at the top
+
+        extensions = ["tables"] if self.tables else []
+        out = work_dir / f"{src.stem}.html"
+        out.write_text(markdown.markdown(src.read_text("utf-8"), extensions=extensions), "utf-8")
+        return ConverterOutput(files=[out])
+```
+
+### Step 2 — load it
+
+Import the module in `converters/__init__.py`:
+
+```python
+from convertly_core.converters import image, markdown  # noqa: F401
+```
+
+### Step 3 — add its library as an extra
+
+In `core/pyproject.toml`, and keep `all` listing every extra:
+
+```toml
+[project.optional-dependencies]
+image = ["pillow>=13.0.0"]
+markdown = ["markdown>=3.8"]
+all = ["convertly-core[image,markdown]"]
+```
+
+Then, from `src/backend`:
+
+```powershell
+uv sync --all-extras
+```
+
+```powershell
+uv run convertly formats markdown
+```
+
+### Rules
+
+| Rule | Why |
+|---|---|
+| `name`, `sources`, `targets`, `requires` are assigned **without** a type annotation | The base declares them as `ClassVar`s; annotating would turn them into options. |
+| Formats are canonical names (`"jpg"`, not `"jpeg"`) | `register` rejects aliases and unknown names. |
+| No pair is already owned by another converter | `register` rejects overlaps, so lookup is never ambiguous. |
+| Every option has a **default** | The CLI and API must work with no options given. |
+| Every option has an **attribute docstring** | It is the help text in `convertly formats NAME` and the web form. |
+| Library imports go **inside `_convert`** | Importing the core stays fast; a missing extra disables only this converter. |
+| Write output **only into `work_dir`** | The engine moves the result into place and deletes `work_dir`. |
+
+### Returning and raising
+
+- Return `ConverterOutput(files=[...])`. One file becomes `<stem>.<target>`; several are
+  zipped into `<stem>.zip`.
+- For expected problems raise a `ConvertlyError` subclass (`InvalidInputError`, `InputTooLargeError`,
+  ...): it reaches the caller unchanged, with its code.
+- Anything else is wrapped in `ConversionFailedError` for you.
+
+### Options that depend on the target
+
+Options are validated with `context={"source": ..., "target": ...}`. Use the `MISSING`
+sentinel for "not given", and reject options that don't apply:
+
+```python
+from pydantic import MISSING, ValidationInfo, field_validator
+
+from convertly_core.options import Quality
+
+    # inside the converter class:
+    quality: Quality | MISSING = MISSING
+    """JPEG quality (1-100). Only for jpg output."""
+
+    @field_validator("quality")
+    @classmethod
+    def _quality_only_for_jpg(cls, v, info: ValidationInfo):
+        target = (info.context or {}).get("target")
+        if v is not MISSING and target is not None and target != "jpg":
+            raise ValueError("quality only applies to jpg output")
+        return v
+```
+
+---
+
+## 3. Options
+
+Most options are a plain field: `tables: bool = True`, `quality: Quality = 90`.
+Names are snake_case in Python and accepted as `--kebab-case` on the CLI and either spelling
+in JSON.
+
+Add to `options.py` only when **two or more converters** need the same thing:
+
+- **A reusable type**, e.g. `Dimensions`. It must accept both the CLI string (`"800x600"`)
+  and the typed JSON value (`[800, 600]`), and serialize back to the CLI spelling.
+- **An option group** (`OptionGroup` subclass, like `Resizable`) for a set of options that
+  converters mix in: `class ImageConverter(Converter, Resizable)`.
+
+---
+
+## 4. Requirements and settings
+
+- **Python library**: `requires = (Module("module", extra="name", package="DistName"),)` plus
+  the extra in `pyproject.toml` (see step 3 above).
+- **Anything else** (an external program, a minimum version): subclass `Requirement` in
+  `framework/requirements.py` and implement `missing_reason()`, returning `None` when
+  available or a one-line reason that says how to fix it.
+- **A setting** (a limit, a program path): add a typed field with a default to
+  `CoreSettings` in `settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
+  `convertly.toml`. Read it inside `_convert` with `get_settings()`, never at import time.
+
+---
+
+## 5. Errors
+
+Prefer the existing errors. Add one only for a failure the user must handle differently:
+subclass `ConvertlyError` in `errors.py` with a new stable `code`, export it from
+`__init__.py`, and add the code to `EXIT_CODES` in `cli/convertly_cli/main.py` (and to the
+API's code → HTTP status mapping, once the API has one). Never rename a code.
+
+---
+
+## 6. Test it
+
+From `src/backend`:
+
+```powershell
+uv run pytest
+```
+
+```powershell
+uv run ruff check . ; uv run ruff format .
+```
+
+- `core/tests/framework/test_contract.py` checks **every registered converter** automatically
+  (defaults validate, every option has a description, metadata isn't an option, no pair is
+  claimed twice).
+- Add `core/tests/converters/test_<name>.py`: convert a small sample with `engine.convert`
+  and check the output, each option, and each expected error. Skip when the library is
+  missing: `pytest.importorskip("markdown")`.
+- For a new format, add a detection test (and a near miss that must not match) to
+  `core/tests/formats/test_formats.py`.
+
+## Checklist
+
+- [ ] Formats live in their family module.
+- [ ] Converter: un-annotated `name`/`sources`/`targets`/`requires`; every option has a default and a docstring.
+- [ ] Library imported inside `_convert`; extra added to `pyproject.toml` and to `all`.
+- [ ] Converter module imported in `converters/__init__.py`.
+- [ ] `uv run convertly formats NAME` shows the options.
+- [ ] `uv run pytest` and `uv run ruff check .` pass.
+- [ ] [Core architecture](../info/core-architecture.md) updated if a module or dependency was added.

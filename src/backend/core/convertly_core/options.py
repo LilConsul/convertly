@@ -1,0 +1,84 @@
+"""Converter options: shared config, reusable validated types, and option mixins.
+
+Every type accepts both the raw CLI string and the already-typed value (API JSON).
+"""
+
+import re
+from typing import Annotated
+
+from pydantic import (
+    AfterValidator,
+    AliasGenerator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    PositiveInt,
+    WithJsonSchema,
+)
+
+from convertly_core.formats import normalize_format
+
+_ACRONYMS = {"ssim", "dpi", "fps", "crf"}
+
+
+def kebab(name: str) -> str:
+    """Field name -> CLI/alias spelling: min_ssim -> min-ssim."""
+    return name.replace("_", "-")
+
+
+def nice_title(field_name: str, _info: object) -> str:
+    """Form label for a field: min_ssim -> "Min SSIM"."""
+    return " ".join(w.upper() if w in _ACRONYMS else w.capitalize() for w in field_name.split("_"))
+
+
+OPTION_CONFIG = ConfigDict(
+    frozen=True,
+    extra="forbid",
+    validate_default=True,
+    defer_build=True,
+    use_attribute_docstrings=True,
+    alias_generator=AliasGenerator(validation_alias=kebab),
+    validate_by_name=True,
+    validate_by_alias=True,
+    field_title_generator=nice_title,
+)
+
+_DIMS_RE = re.compile(r"^\s*(-?\d+)\s*[xX]\s*(-?\d+)\s*$")
+
+
+def parse_dims(v: object) -> object:
+    """'800x600' -> (800, 600). Non-strings pass through for normal validation."""
+    if not isinstance(v, str):
+        return v
+    m = _DIMS_RE.match(v)
+    if not m:
+        raise ValueError("expected WIDTHxHEIGHT, e.g. 800x600")
+    return int(m[1]), int(m[2])
+
+
+Quality = Annotated[int, Field(ge=1, le=100)]
+
+Dimensions = Annotated[
+    tuple[PositiveInt, PositiveInt],
+    BeforeValidator(parse_dims),
+    PlainSerializer(lambda v: f"{v[0]}x{v[1]}", return_type=str),
+    WithJsonSchema({"type": "string", "pattern": r"^\d+[xX]\d+$", "examples": ["800x600"]}),
+]
+
+FormatName = Annotated[str, AfterValidator(normalize_format)]
+"""A format name or alias in any case (" JPEG "), validated to its canonical name ("jpg")."""
+
+
+class OptionGroup(BaseModel):
+    """Base for option mixins: a set of options several converters share."""
+
+    model_config = OPTION_CONFIG
+
+
+class Resizable(OptionGroup):
+    """Adds a ``resize`` option to any converter that mixes it in."""
+
+    resize: Dimensions | None = None
+    """Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales."""

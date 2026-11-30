@@ -1,0 +1,112 @@
+"""Adding a format is one class: it registers itself and detection picks it up."""
+
+from typing import override
+
+import pytest
+
+from convertly_core.formats import FORMATS, Format, TextFormat, detect_format, normalize_format
+from convertly_core.formats import base as formats_base
+
+
+@pytest.fixture(autouse=True)
+def restore_formats():
+    """Formats defined in a test are removed afterwards."""
+    saved_formats = dict(formats_base.FORMATS)
+    saved_lookup = dict(formats_base._lookup)
+    yield
+    formats_base.FORMATS.clear()
+    formats_base.FORMATS.update(saved_formats)
+    formats_base._lookup.clear()
+    formats_base._lookup.update(saved_lookup)
+
+
+def test_new_binary_format_is_registered_and_detected(tmp_path):
+    class Qoi(Format):
+        extensions = (".qoi",)
+        mime = "image/qoi"
+        aliases = ("quiteok",)
+        magic = (b"qoif",)
+
+    assert FORMATS["qoi"] is Qoi
+    assert normalize_format("QuiteOK") == "qoi"
+    p = tmp_path / "a.bin"
+    p.write_bytes(b"qoif" + b"\x00" * 16)
+    assert detect_format(p) == "qoi"
+
+
+def test_custom_sniff_overrides_magic(tmp_path):
+    class Odd(Format):
+        extensions = (".odd",)
+        mime = "application/x-odd"
+
+        @classmethod
+        @override
+        def sniff(cls, head, path):
+            return head[2:5] == b"ODD"
+
+    p = tmp_path / "a.bin"
+    p.write_bytes(b"\x00\x00ODD" + b"\x00" * 16)
+    assert detect_format(p) == "odd"
+
+
+def test_new_text_format_uses_extension_and_check(tmp_path):
+    class Toml(TextFormat):
+        extensions = (".toml",)
+        mime = "application/toml"
+
+        @classmethod
+        @override
+        def check_text(cls, text):
+            import tomllib
+
+            tomllib.loads(text)
+
+    good = tmp_path / "a.toml"
+    good.write_text("a = 1\n")
+    assert detect_format(good) == "toml"
+    bad = tmp_path / "b.toml"
+    bad.write_text("a = = 1\n")
+    from convertly_core.errors import InvalidInputError
+
+    with pytest.raises(InvalidInputError):
+        detect_format(bad)
+
+
+def test_higher_priority_checked_first(tmp_path):
+    class Loose(Format):
+        extensions = (".loose",)
+        mime = "x/loose"
+        magic = (b"AB",)
+        priority = 1
+
+    class Strict(Format):
+        extensions = (".strict",)
+        mime = "x/strict"
+        magic = (b"ABCD",)
+        priority = 50
+
+    p = tmp_path / "a.bin"
+    p.write_bytes(b"ABCD" + b"\x00" * 16)
+    assert detect_format(p) == "strict"
+
+
+def test_abstract_bases_are_not_registered():
+    class Family(Format, abstract=True):
+        mime = "x/family"
+
+    assert "family" not in FORMATS
+
+
+@pytest.mark.parametrize("clash", ["png", "jpeg"])
+def test_duplicate_name_or_alias_rejected(clash):
+    with pytest.raises(ValueError, match="reuses registered names"):
+        type(clash.title(), (Format,), {"extensions": (".x",), "mime": "x/x", "aliases": (clash,)})
+
+
+def test_builtin_formats_grouped_by_family():
+    from convertly_core.formats import document, image, media, text
+
+    assert FORMATS["png"].__module__ == image.__name__
+    assert FORMATS["pdf"].__module__ == document.__name__
+    assert FORMATS["mp3"].__module__ == media.__name__
+    assert FORMATS["json"].__module__ == text.__name__

@@ -17,6 +17,9 @@ _ANIMATED_TARGETS = {"gif", "tiff"}
 _METADATA_TARGETS = {"png", "jpg", "tiff"}
 _JPEG_MODES = {"RGB", "L", "CMYK"}
 
+# Pillow's `Image.info`: mostly string keys, but some plugins use (int, int) tuples.
+type ImageInfo = dict[str | tuple[int, int], Any]
+
 
 @register
 class ImageConverter(Converter, Resizable):
@@ -40,9 +43,8 @@ class ImageConverter(Converter, Resizable):
     @field_validator("quality")
     @classmethod
     def _quality_only_for_jpg(cls, v: Any, info: ValidationInfo) -> Any:
-        if v is MISSING or not info.context:
-            return v
-        if info.context.get("target") != "jpg":
+        target = (info.context or {}).get("target")  # no context: built directly, skip
+        if v is not MISSING and target is not None and target != "jpg":
             raise ValueError("quality only applies to jpg output")
         return v
 
@@ -87,7 +89,7 @@ class ImageConverter(Converter, Resizable):
             frame = background
         return frame
 
-    def _save_kwargs(self, target: str, info: dict[str, Any], frames: list[Any]) -> dict[str, Any]:
+    def _save_kwargs(self, target: str, info: ImageInfo, frames: list[Any]) -> dict[str, Any]:
         kwargs: dict[str, Any] = {}
         if len(frames) > 1:
             kwargs |= {"save_all": True, "append_images": frames[1:]}
@@ -106,9 +108,9 @@ class ImageConverter(Converter, Resizable):
 def _fit_mode(frame: Any, target: str) -> Any:
     """Convert `frame` to a pixel mode the target format can store, without losing tone.
 
-    TIFF stores every mode. PNG keeps 16-bit grey. Other high-depth images (16/32-bit
-    integer, float) are scaled down to 8-bit grey rather than clipped to white. CMYK
-    becomes RGB except for JPEG. BMP has no grey+alpha, so LA/PA become RGBA.
+    TIFF stores every mode. PNG keeps 16-bit gray. Other high-depth images (16/32-bit
+    integer, float) are scaled down to 8-bit gray rather than clipped to white. CMYK
+    becomes RGB except for JPEG. BMP has no gray+alpha, so LA/PA become RGBA.
     """
     mode = frame.mode
     if target == "tiff" or (target == "png" and mode.startswith("I;16")):

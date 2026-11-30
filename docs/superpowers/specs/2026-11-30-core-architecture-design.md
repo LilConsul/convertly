@@ -233,15 +233,41 @@ Callers get a warning, and it's marked deprecated in the JSON schema.
 
 ### 5.4 Formats (`formats.py`)
 
-- A catalog of `Format` entries: canonical name, aliases (`jpeg`, `tif`, `yml`), file
-  extensions and MIME type.
-- `detect_format(path) -> str` decides by **content**:
-  - Binary formats use a small hand-written magic-byte table (PNG, JPEG, GIF, BMP, TIFF,
-    WebP, PDF, ZIP-based DOCX/XLSX/ODT, MP4, MKV/WEBM, MP3, WAV, OGG, FLAC).
-  - Text formats (csv, json, md, html, txt) use the extension, confirmed by a light check:
-    valid UTF-8, plus `json.loads` for JSON.
-  - If content and extension disagree, content wins for binary formats, and `InvalidInput`
-    is raised when no format matches.
+There's no central list: **each format is a class that registers itself** when defined,
+just as converters register through `@register`. Adding a format means adding one class.
+
+```python
+class Png(Format):                       # formats/image.py
+    extensions = (".png",)
+    mime = "image/png"
+    magic = (b"\x89PNG\r\n\x1a\n",)      # simple case: declare the prefixes
+
+class Webp(Format):
+    extensions = (".webp",)
+    mime = "image/webp"
+    @classmethod
+    def sniff(cls, head, path):          # tricky case: override the check
+        return head.startswith(b"RIFF") and head[8:12] == b"WEBP"
+```
+
+- **Class attributes:**
+  - the name defaults to the lowercased class name;
+  - `aliases` (`jpeg`, `tif`, ...);
+  - `compressed`, which decides whether zipping stores or deflates;
+  - `priority`: higher priorities are checked first, and loose checks run last.
+- **Duplicates fail early:** a name or alias that's already registered raises an error when
+  the class is defined.
+- **Shared bases:** `class Family(Format, abstract=True)` is never registered. `TextFormat`
+  covers text formats. `ZipFormat` covers ZIP containers that are identified by their
+  members (DOCX, XLSX, ODT), with `priority = 1`.
+- **Grouped by family:** `formats/image.py`, `document.py`, `media.py` and `text.py`, all
+  imported by `formats/__init__`.
+- **`detect_format(path)` decides by content.** It asks every binary format to `sniff` the
+  first 4 KB, strictest first:
+  - Content wins over the extension.
+  - Text formats (csv, json, md, html, txt) are picked by extension, then confirmed: the file
+    must be valid UTF-8 and pass `check_text` (for example, `json.loads` for JSON).
+  - If nothing matches, it raises `InvalidInput`.
 - No libmagic, because it's painful on Windows.
 
 ### 5.5 Registry (`registry.py`)

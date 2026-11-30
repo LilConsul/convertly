@@ -1,6 +1,6 @@
 # Dev stack with hot reload: `make up` (docker compose up --build --watch).
 # Compose Watch syncs source changes from the host into the containers (no bind mounts, so file
-# events work on Windows too): Vite hot-reloads the frontend, uvicorn reloads the API, the worker
+# events work on Windows too): Vite hot-reloads the frontend, uvicorn reloads the API (API_RELOAD), the worker
 # restarts. Dependency changes rebuild the image. The production stack is docker-compose.prod.yml.
 #
 # Only `nginx` is published on the host: the app is at http://localhost/ and the API at
@@ -21,6 +21,8 @@ services:
         condition: service_healthy
 
   frontend:
+    # Own image name: the dev stage (Vite) must never be picked up as the prod frontend image.
+    image: convertly-frontend-dev
     build:
       context: src/frontend
       target: dev
@@ -42,14 +44,6 @@ services:
     build:
       context: src/backend
       dockerfile: api/Dockerfile
-    command:
-      - uvicorn
-      - convertly_api.main:app
-      - --host=0.0.0.0
-      - --port=8000
-      - --reload
-      - --proxy-headers
-      - --forwarded-allow-ips=*
     env_file:
       - path: .env
     environment:
@@ -58,6 +52,7 @@ services:
       # The API is not published, so only containers on the compose network (in practice nginx)
       # can reach it. Trust X-Forwarded-* from any of them.
       FORWARDED_ALLOW_IPS: "*"
+      API_RELOAD: "true"
     volumes:
       - storage:/data
     healthcheck:
@@ -73,13 +68,33 @@ services:
         - action: sync
           path: ./src/backend
           target: /app
+          # Tests, caches, coverage output and docs never affect the running services.
           ignore: &backend-ignore
             - .venv/
             - storage/
             - "**/__pycache__/"
             - "**/tests/"
-        - action: rebuild
+            - .pytest_cache/
+            - .ruff_cache/
+            - .coverage*
+            - htmlcov/
+            - "**/*.md"
+        # Dependencies and entry points live in the lockfile and the pyproject files: rebuild.
+        - &rebuild-uv-lock
+          action: rebuild
           path: ./src/backend/uv.lock
+        - &rebuild-pyproject
+          action: rebuild
+          path: ./src/backend/pyproject.toml
+        - &rebuild-pyproject-core
+          action: rebuild
+          path: ./src/backend/core/pyproject.toml
+        - &rebuild-pyproject-api
+          action: rebuild
+          path: ./src/backend/api/pyproject.toml
+        - &rebuild-pyproject-worker
+          action: rebuild
+          path: ./src/backend/worker/pyproject.toml
 
   worker:
     build:
@@ -100,8 +115,11 @@ services:
           path: ./src/backend
           target: /app
           ignore: *backend-ignore
-        - action: rebuild
-          path: ./src/backend/uv.lock
+        - *rebuild-uv-lock
+        - *rebuild-pyproject
+        - *rebuild-pyproject-core
+        - *rebuild-pyproject-api
+        - *rebuild-pyproject-worker
 
   redis:
     image: redis:8-alpine

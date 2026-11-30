@@ -31,6 +31,7 @@ def run() -> None:
         host="0.0.0.0",  # noqa: S104 - must listen on all interfaces inside the container
         port=8000,
         log_level=settings.log_level.lower(),
+        reload=settings.api_reload,
         # Behind nginx: take client IP and scheme from X-Forwarded-* sent by trusted proxies.
         proxy_headers=True,
         forwarded_allow_ips=settings.forwarded_allow_ips,

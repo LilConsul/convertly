@@ -24,3 +24,19 @@ def test_docs_live_under_api_prefix():
     assert client.get("/api/redoc").status_code == 200
     assert client.get("/api/openapi.json").json()["info"]["title"] == "Convertly API"
     assert client.get("/docs").status_code == 404
+
+
+def test_run_passes_reload_and_log_level_from_settings(monkeypatch):
+    import uvicorn
+
+    from convertly_api import main
+    from convertly_core.settings import Settings
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda *_args, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(main, "settings", Settings(api_reload=True, log_level="DEBUG"))
+
+    main.run()
+
+    assert calls[0]["reload"] is True
+    assert calls[0]["log_level"] == "debug"

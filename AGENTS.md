@@ -22,7 +22,7 @@ docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-con
 ## How it fits together
 
 ```
-browser ──► nginx ──/────► frontend (static)
+browser ──► nginx ──/────► frontend (Vite in dev, static build in prod)
                └──/api/──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
                               │                                 │
                               └────── shared storage volume ────┘
@@ -72,6 +72,6 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
-- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, both compose files and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.
+- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.
 - Gate jobs with `if:` on the `changes` outputs, never with `on.<event>.paths`: a skipped workflow leaves required checks pending.
 - Job names are the required status checks in the branch ruleset. Renaming one means updating the ruleset too.

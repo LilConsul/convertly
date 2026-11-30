@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     max_upload_size: int = Field(default=100 * 1024 * 1024, gt=0)  # bytes
     file_ttl_seconds: int = Field(default=60 * 60, gt=0)  # how long uploads/results are kept
     log_level: LogLevel = "INFO"
+    # Restart the API on code changes (the Docker dev stack turns this on). Never in production.
+    api_reload: bool = False
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost"],
     )

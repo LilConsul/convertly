@@ -1,5 +1,5 @@
 # Edge reverse proxy: the only service published on the host.
-# /      -> frontend (static build)
+# /      -> frontend (Vite dev server in docker-compose.yml, static build in prod)
 # /api/  -> api (FastAPI)
 FROM nginx:alpine
 

@@ -120,7 +120,7 @@ Dependencies, the Bun cache and Docker layers are cached between runs. Actions a
 
 ### Dependabot
 
-[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), both compose files and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles use the commit scopes (`[BE]`, `[FE]`, `[Repo]`, `[CI]`), and CI runs on them like on any other PR.
+[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), the compose files in the repo root and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles use the commit scopes (`[BE]`, `[FE]`, `[Repo]`, `[CI]`), and CI runs on them like on any other PR.
 
 ## Docker
 

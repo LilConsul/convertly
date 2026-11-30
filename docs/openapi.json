@@ -1,0 +1,126 @@
+{
+  "components": {
+    "schemas": {
+      "FormatOut": {
+        "description": "One supported conversion.",
+        "properties": {
+          "source": {
+            "description": "Source format, e.g. \"png\".",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "description": "Target format, e.g. \"jpg\".",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "FormatOut",
+        "type": "object"
+      },
+      "HealthOut": {
+        "properties": {
+          "status": {
+            "description": "\"ok\" when the API is up.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
+      "LimitsOut": {
+        "properties": {
+          "file_ttl_seconds": {
+            "description": "How long uploads and results are kept, in seconds.",
+            "title": "File Ttl Seconds",
+            "type": "integer"
+          },
+          "max_upload_size": {
+            "description": "Largest accepted upload, in bytes.",
+            "title": "Max Upload Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_upload_size",
+          "file_ttl_seconds"
+        ],
+        "title": "LimitsOut",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Convertly API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/formats": {
+      "get": {
+        "operationId": "formats_api_formats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FormatOut"
+                  },
+                  "title": "Response Formats Api Formats Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Formats"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/limits": {
+      "get": {
+        "operationId": "limits_api_limits_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Limits"
+      }
+    }
+  }
+}

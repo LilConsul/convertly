@@ -1,0 +1,168 @@
+# convertly: common development tasks. Run `make` (or `make help`) to list the targets.
+#
+# Windows: install make with `winget install ezwinports.make`. The recipes use no shell syntax
+# (no pipes, redirects, `cd`, `if` or `&&`): each line is a single command, and any logic is a make
+# function. So the same Makefile runs from PowerShell, cmd, Git Bash, Linux and macOS.
+# Keep it that way: `echo` text must avoid quotes, backticks, parentheses and & | < > % !.
+MAKEFLAGS += --no-print-directory
+
+BACKEND  := src/backend
+FRONTEND := src/frontend
+
+UV_URL     := https://docs.astral.sh/uv/getting-started/installation/
+BUN_URL    := https://bun.sh
+DOCKER_URL := https://docs.docker.com/get-docker/
+
+# --- Finding commands on PATH without a shell -------------------------------------------------
+# Spaces in PATH entries (C:\Program Files\...) are swapped for | so make can split the list into
+# words, then escaped again for $(wildcard).
+empty :=
+space := $(empty) $(empty)
+ifeq ($(OS),Windows_NT)
+PATH_DIRS := $(subst ;, ,$(subst $(space),|,$(subst \,/,$(PATH))))
+EXE_EXTS  := .exe .cmd .bat
+else
+PATH_DIRS := $(subst :, ,$(subst $(space),|,$(PATH)))
+EXE_EXTS  := $(empty)
+endif
+
+# $(call which,<command>): non-empty if <command> is on PATH.
+which = $(strip $(foreach d,$(PATH_DIRS),$(foreach e,$(EXE_EXTS),$(wildcard $(subst |,\$(space),$(d))/$(1)$(e)))))
+
+# $(call require,<command>,<install url>): stop with a readable message if <command> is missing.
+require = $(if $(call which,$(1)),,$(error "$(1)" is not installed or not on PATH. Install it: $(2)))
+
+# --- Help -------------------------------------------------------------------------------------
+# Update this list when you add or rename a target.
+define HELP_TEXT
+Usage: make <target>
+
+Setup
+  install-dev    Install all dependencies, git hooks and the commit template
+  api-types      Regenerate docs/openapi.json and the frontend API types from it
+  install-cli    Install the `convertly` CLI globally (uv tool)
+  uninstall-cli  Remove the globally installed `convertly` CLI
+
+Docker
+  up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
+  up-prod        Production stack on http://localhost/ (docker-compose.prod.yml)
+  down           Stop all services (dev or prod)
+  logs           Follow logs of all services (dev or prod)
+
+Quality
+  check          Everything CI runs: lint, typecheck, test
+  lint           Lint backend and frontend (lint-be: ruff, lint-fe: biome)
+  format         Auto-fix lint issues and format all code (format-be, format-fe)
+  typecheck      Type-check backend and frontend (typecheck-be: ty, typecheck-fe: tsc)
+  test           Run backend and frontend tests (test-be: pytest, test-fe: vitest)
+
+endef
+
+.PHONY: help
+help:
+	$(info $(HELP_TEXT))
+	@exit 0
+
+# --- Setup ------------------------------------------------------------------------------------
+
+.PHONY: check-uv check-bun check-docker
+check-uv:
+	$(call require,uv,$(UV_URL))
+	@exit 0
+
+check-bun:
+	$(call require,bun,$(BUN_URL))
+	@exit 0
+
+check-docker:
+	$(call require,docker,$(DOCKER_URL))
+	$(if $(shell docker info --format {{.ServerVersion}}),,$(error Docker is installed but the daemon is not running. Start Docker Desktop or the docker service and try again. Help: $(DOCKER_URL)))
+	@exit 0
+
+.PHONY: install-dev
+install-dev: check-uv check-bun
+	uv --directory $(BACKEND) sync --all-extras
+	bun install --cwd $(FRONTEND)
+	uv run --project $(BACKEND) pre-commit install
+	$(if $(wildcard .gitmessage),git config commit.template .gitmessage,$(info No .gitmessage yet, skipping the commit template))
+	@echo Done. Run make help to see what else you can do.
+
+.PHONY: api-types
+api-types: check-uv check-bun
+	uv --directory $(BACKEND) run python -m convertly_api.export_openapi
+	bun run --cwd $(FRONTEND) api:types
+
+.PHONY: install-cli
+install-cli: check-uv
+	uv tool install --force --reinstall --with-editable ./$(BACKEND)/core --editable ./$(BACKEND)/cli
+	@echo Installed. Try: convertly --help
+	@echo If the command is not found, run uv tool update-shell and open a new terminal.
+
+.PHONY: uninstall-cli
+uninstall-cli: check-uv
+	uv tool uninstall convertly-cli
+
+# --- Docker -----------------------------------------------------------------------------------
+
+# Both compose files use the same project and service names, so `down` and `logs` work for either.
+.PHONY: up up-prod down logs env-file
+env-file:
+	$(if $(wildcard .env),,$(file >.env,$(file <.env.example))$(info Created .env from .env.example))
+	@exit 0
+
+up: check-docker env-file
+	$(info Starting the dev stack: app on http://localhost/, API on http://localhost/api/)
+	$(info Watching for changes. Ctrl+C stops hot reload only; the stack keeps running (make logs, make down).)
+# Compose refuses --detach with --watch, so start detached first, then attach only the watcher.
+# No --wait: the placeholder worker exits right away, which --wait reports as a failure.
+	docker compose up --detach --build --force-recreate
+	docker compose watch --no-up
+
+up-prod: check-docker env-file
+	$(info Starting the prod stack: app on http://localhost/, API on http://localhost/api/)
+	docker compose -f docker-compose.prod.yml up --build
+
+down: check-docker
+	docker compose down
+
+logs: check-docker
+	docker compose logs -f
+
+# --- Quality ----------------------------------------------------------------------------------
+
+.PHONY: lint lint-be lint-fe format format-be format-fe typecheck typecheck-be typecheck-fe test test-be test-fe check
+lint: lint-be lint-fe
+
+lint-be: check-uv
+	uv --directory $(BACKEND) run ruff check .
+	uv --directory $(BACKEND) run ruff format --check .
+
+lint-fe: check-bun
+	bun run --cwd $(FRONTEND) lint
+
+format: format-be format-fe
+
+format-be: check-uv
+	uv --directory $(BACKEND) run ruff check --fix .
+	uv --directory $(BACKEND) run ruff format .
+
+format-fe: check-bun
+	bun run --cwd $(FRONTEND) format
+
+typecheck: typecheck-be typecheck-fe
+
+typecheck-be: check-uv
+	uv --directory $(BACKEND) run ty check
+
+typecheck-fe: check-bun
+	bun run --cwd $(FRONTEND) typecheck
+
+test: test-be test-fe
+
+test-be: check-uv
+	uv --directory $(BACKEND) run pytest
+
+test-fe: check-bun
+	bun run --cwd $(FRONTEND) test
+
+check: lint typecheck test

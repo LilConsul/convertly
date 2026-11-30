@@ -1,0 +1,7 @@
+# Every issue goes through a form above. GitHub Discussions are off for this repo; if we turn them
+# on, add a "Question" contact link pointing to https://github.com/LilConsul/convertly/discussions.
+blank_issues_enabled: false
+contact_links:
+  - name: Setup and usage docs
+    url: https://github.com/LilConsul/convertly#readme
+    about: How to install, run and develop convertly. Check here before opening an issue.

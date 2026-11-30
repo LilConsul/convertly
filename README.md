@@ -11,9 +11,38 @@ src/
     api/            convertly-api: FastAPI (upload, status, download) + Dockerfile
     worker/         convertly-worker: background conversions (taskiq + Redis, coming) + Dockerfile
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
-docker-compose.yml  frontend + api + worker + redis
-docs/               design notes
+  nginx/            edge nginx: /api/ -> api; / -> Vite (dev) or the static frontend build (prod)
+docker-compose.yml       dev stack: nginx + frontend + api + worker + redis, hot reload
+docker-compose.prod.yml  production stack
+docs/               openapi.json: the API schema the frontend types are generated from
+Makefile            entry point for common tasks (`make help`)
+.github/            CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 ```
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](https://bun.sh) and, to run the full stack, [Docker](https://docs.docker.com/get-docker/).
+
+```sh
+make install-dev    # backend + frontend deps, pre-commit hooks, commit template
+make up             # dev stack in Docker with hot reload: http://localhost/
+make check          # lint + typecheck + test, backend and frontend
+make help           # all targets
+```
+
+`lint`, `format`, `typecheck` and `test` each have `-be` / `-fe` variants, e.g. `make test-fe`.
+
+### Windows
+
+Install make with `winget install ezwinports.make`, then open a new terminal. The recipes need no particular shell, so `make` works from PowerShell, cmd or Git Bash.
+
+### Global CLI
+
+`make install-cli` installs `convertly` as a global command (`uv tool`), so it works outside the repo. The install is editable and points at this checkout:
+
+- Code changes are live. After `git pull`, or on another branch, `convertly` runs whatever is checked out now.
+- Rerun `make install-cli` when dependencies or the `[project.scripts]` entry points in `src/backend/{cli,core}/pyproject.toml` change. Editable installs do not pick those up.
+- Moving or deleting the clone breaks the command. `make uninstall-cli` removes it.
 
 ## Backend
 
@@ -22,7 +51,7 @@ cd src/backend
 uv sync --all-extras        # everything, for local dev
 uv sync --extra cli         # or just one target: cli | api | worker
 uv run convertly --help     # CLI
-uv run convertly-api        # API on http://localhost:8000
+uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .
 ```
@@ -37,8 +66,78 @@ bun run lint                # biome
 bun run build
 ```
 
+## API types
+
+The frontend is typed against the backend's OpenAPI schema:
+
+1. `docs/openapi.json` is exported from the FastAPI app (no server needed).
+2. `src/frontend/src/lib/api/schema.d.ts` is generated from it with `openapi-typescript`.
+3. The frontend calls the API through a typed `openapi-fetch` client, so `[FE] Type check` fails when an API change breaks it.
+
+Both files are committed. The pre-commit hooks regenerate them when the backend API changes, and the commit stops so you can stage them. To do it by hand:
+
+```sh
+make api-types
+```
+
+CI regenerates both on every PR and fails if the committed files differ.
+
+## Pre-commit hooks
+
+Hooks live in `.pre-commit-config.yaml` and run on every `git commit`. They need the backend and frontend dependencies installed (`uv sync` and `bun install` above), because they call the locked ruff, ty, Biome and tsc. `make install-dev` installs both the dependencies and the hooks.
+
+```sh
+uv run --project src/backend pre-commit install            # once per clone (done by make install-dev)
+uv run --project src/backend pre-commit run --all-files    # run every hook on demand
+```
+
+| Hook                                                     | Runs on                              |
+| -------------------------------------------------------- | ------------------------------------ |
+| `[Repo]` whitespace, end of file, LF line endings, merge markers, large files, case conflicts, YAML/TOML/JSON syntax | all files |
+| `[BE] Lint (ruff)`, `[BE] Format (ruff)`, `[BE] Type check (ty)` | `src/backend/` only           |
+| `[FE] Lint & format (biome)`, `[FE] Type check (tsc)`    | `src/frontend/` only                 |
+| `[BE] Generate OpenAPI schema`, `[FE] Generate API types` | `src/backend/{api,core}/`, the schema, the types |
+
+Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit after fixing. Review the changes, `git add` them and commit again.
+
+## Commit messages
+
+```
+feat(be): add PDF to PNG converter     ← type(scope): imperative subject, max 72 chars
+
+Explain why the change is needed.      ← optional body, wrapped at 72
+
+Refs #123                              ← optional: Refs / Closes #issue
+```
+
+Messages follow [Conventional Commits](https://www.conventionalcommits.org). Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore`, `revert`. The scope is optional: `be` backend, `fe` frontend, `shared` crosses both; leave it out for repo-wide tooling, docs and config. Mark a breaking change with `!` before the colon (`feat(be)!: ...`) or a `BREAKING CHANGE:` footer. `make install-dev` sets [`.gitmessage`](.gitmessage) as the commit template, so `git commit` opens the editor with this guidance. The format is not enforced by a hook.
+
+## CI
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks every pull request with separate checks per step: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, and `[Docker] Build <image>` for `api`, `worker`, `frontend` and `nginx`. Backend jobs run only when `src/backend/` changes and frontend jobs only when `src/frontend/` changes. Editing a workflow runs everything. A push to `master` runs only the tests. A newer push to the same PR cancels the older run.
+
+Dependencies, the Bun cache and Docker layers are cached between runs. Actions are pinned to commit SHAs.
+
+### Dependabot
+
+[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), the compose files in the repo root and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles follow Conventional Commits (`build(be): ...`, `build(fe): ...`, `build: ...`, `ci: ...`), and CI runs on them like on any other PR.
+
 ## Docker
 
 ```sh
-docker compose up --build   # app on http://localhost:8080
+make up                     # dev:  start detached (rebuilt, recreated), then watch for changes
+make up-prod                # prod: docker compose -f docker-compose.prod.yml up --build
+make logs                   # follow logs
+make down                   # stop
 ```
+
+`make up` and `make up-prod` first check that Docker is installed and the daemon is running, and create `.env` from `.env.example` if it is missing.
+
+Only the `nginx` service is published, on port 80:
+
+- `http://localhost/` serves the frontend: proxied to the Vite dev server in the dev stack; in prod the edge nginx builds the frontend and serves the static files itself (no frontend container).
+- `http://localhost/api/` goes to the API, e.g. `http://localhost/api/health` and the docs at `http://localhost/api/docs`.
+
+`make up` starts the dev stack in the background (`up --detach --build --force-recreate`) and then runs `docker compose watch` in the terminal, which prints only sync events. Ctrl+C stops hot reload but leaves the stack running; use `make logs` for logs and `make down` to stop. While the watcher runs, Compose Watch copies your edits into the containers: the page hot-reloads, the API restarts on Python changes (including `core`), and the worker restarts. Changing `uv.lock`, `package.json` or `bun.lock` rebuilds the image. There are no bind mounts, so this works on Windows too.
+
+The API, frontend (dev), worker and Redis are reachable only inside the compose network. nginx takes its upload limit from `MAX_UPLOAD_SIZE` in `.env`, so it never rejects a file the API accepts.

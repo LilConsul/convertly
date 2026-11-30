@@ -1,0 +1,8 @@
+# type(scope): imperative summary, max 72 chars, lowercase, no period
+#   types:  feat fix docs refactor perf test build ci style chore revert
+#   scopes (optional): be, fe, shared    breaking change: feat(be)!: ...
+#   e.g.  feat(be): add PDF to PNG converter
+#
+# Body (optional): why the change is needed, wrapped at 72.
+#
+# Footer (optional): Refs #123 | Closes #123 | BREAKING CHANGE: <what>

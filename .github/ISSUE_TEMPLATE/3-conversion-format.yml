@@ -1,0 +1,52 @@
+name: New conversion format
+description: Request support for converting one file format to another.
+title: "[BE] Convert <source> to <target>"
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One source → target pair per issue, please. Check `convertly formats` first to see what is already supported.
+
+  - type: input
+    id: source
+    attributes:
+      label: Source format
+      placeholder: "HEIC"
+    validations:
+      required: true
+
+  - type: input
+    id: target
+    attributes:
+      label: Target format
+      placeholder: "JPG"
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Why do you need this conversion? What do you do with the result?
+    validations:
+      required: true
+
+  - type: textarea
+    id: examples
+    attributes:
+      label: Example files
+      description: Attach or link sample files (no private data), and say what a good result looks like.
+
+  - type: input
+    id: tool
+    attributes:
+      label: Tool or library needed
+      description: What would do the conversion, if you know (e.g. ffmpeg, LibreOffice, Pillow, pandoc).
+      placeholder: "pillow-heif"
+
+  - type: textarea
+    id: options
+    attributes:
+      label: Options and edge cases
+      description: Quality, page ranges, metadata, very large files, multi-page or animated inputs, ...

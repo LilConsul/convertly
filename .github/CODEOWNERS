@@ -1,0 +1,28 @@
+# Code owners are requested for review automatically when a PR touches their paths.
+# The last matching pattern wins, so general rules come first and specific ones after.
+# Every owner needs write access to the repo, or GitHub flags the line as "unknown owner".
+#
+# Individual usernames, not teams: the repo belongs to a user account, and teams exist only in
+# organizations.
+#
+#   Backend and repo: @doting212 @LilConsul
+#   Frontend:         @valmtv @Gilgamesh15
+
+# ------------------------------------------------------------------ Repo (default for anything else)
+*                                @doting212 @LilConsul
+
+# ------------------------------------------------------------------ Backend
+/src/backend/                    @doting212 @LilConsul
+
+# ------------------------------------------------------------------ Frontend
+/src/frontend/                   @valmtv @Gilgamesh15
+
+# ------------------------------------------------------------------ Repo maintainers
+/.github/                        @doting212 @LilConsul
+/src/nginx/                      @doting212 @LilConsul
+# How the edge nginx serves the frontend (dev proxy, static build rules): both sides review.
+/src/nginx/frontend-*.conf       @doting212 @LilConsul @valmtv @Gilgamesh15
+/docker-compose.yml              @doting212 @LilConsul
+/docker-compose.prod.yml         @doting212 @LilConsul
+/Makefile                        @doting212 @LilConsul
+/.pre-commit-config.yaml         @doting212 @LilConsul

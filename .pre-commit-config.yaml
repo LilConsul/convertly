@@ -1,0 +1,104 @@
+# Git hooks, run on every commit. Setup and usage: see "Pre-commit hooks" in README.md.
+#
+# Backend and frontend hooks are `local`: they call ruff/ty through `uv run` and Biome/tsc through
+# `bun run`, so they use the exact versions pinned in uv.lock and bun.lock (the same ones CI uses).
+# Each side is scoped with `files:`, so a frontend-only commit never runs backend hooks and the
+# other way round.
+minimum_pre_commit_version: "4.5.0"
+default_stages: [pre-commit]
+
+repos:
+  # ---------------------------------------------------------------- Repo-wide
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        name: "[Repo] Trim trailing whitespace"
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+        name: "[Repo] Fix end of file"
+      - id: mixed-line-ending
+        name: "[Repo] Line endings (LF only)"
+        args: [--fix=lf]
+      - id: check-merge-conflict
+        name: "[Repo] Check merge conflict markers"
+      - id: check-added-large-files
+        name: "[Repo] Check large files"
+        args: [--maxkb=1024]
+      - id: check-case-conflict
+        name: "[Repo] Check file name case conflicts"
+      - id: check-yaml
+        name: "[Repo] Check YAML"
+      - id: check-toml
+        name: "[Repo] Check TOML"
+      - id: check-json
+        name: "[Repo] Check JSON"
+        # tsconfig files are JSONC (comments allowed); tsc validates them in the FE type check.
+        exclude: (^|/)tsconfig(\.[^/]*)?\.json$
+
+  # ---------------------------------------------------------------- Backend
+  - repo: local
+    hooks:
+      - id: be-ruff-lint
+        name: "[BE] Lint (ruff)"
+        entry: uv run --project src/backend --frozen ruff check --fix --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+        files: ^src/backend/
+        require_serial: true
+
+      - id: be-ruff-format
+        name: "[BE] Format (ruff)"
+        entry: uv run --project src/backend --frozen ruff format --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+        files: ^src/backend/
+        require_serial: true
+
+      - id: be-ty
+        name: "[BE] Type check (ty)"
+        entry: uv run --directory src/backend --frozen ty check
+        language: unsupported
+        files: ^src/backend/.*\.(py|pyi|toml)$|^src/backend/uv\.lock$
+        pass_filenames: false
+
+  # ---------------------------------------------------------------- Shared: API contract
+  # Regenerate docs/openapi.json from the FastAPI app, then the frontend types from it. Both hooks
+  # share one trigger and run in this order, so a backend change updates the schema and the types
+  # in the same commit (pre-commit only matches staged files, so a hook triggered by the freshly
+  # written schema alone would never fire). If either file changes, the hook fails: stage the
+  # regenerated files and commit again. They sit before the frontend hooks so `[FE] Type check`
+  # sees the new types.
+  - repo: local
+    hooks:
+      - id: be-openapi-schema
+        name: "[BE] Generate OpenAPI schema"
+        entry: uv run --project src/backend --frozen python -m convertly_api.export_openapi
+        language: unsupported
+        files: ^src/backend/(api|core)/|^docs/openapi\.json$|^src/frontend/src/lib/api/schema\.d\.ts$|^src/frontend/tools/api-types/
+        pass_filenames: false
+
+      - id: fe-api-types
+        name: "[FE] Generate API types"
+        entry: bun --cwd=src/frontend run api:types
+        language: unsupported
+        files: ^src/backend/(api|core)/|^docs/openapi\.json$|^src/frontend/src/lib/api/schema\.d\.ts$|^src/frontend/tools/api-types/
+        pass_filenames: false
+
+  # ---------------------------------------------------------------- Frontend
+  - repo: local
+    hooks:
+      - id: fe-biome
+        name: "[FE] Lint & format (biome)"
+        # Whole project (~0.2s): Biome must run from src/frontend to pick up its biome.json.
+        entry: bun --cwd=src/frontend run format
+        language: unsupported
+        files: ^src/frontend/
+        pass_filenames: false
+
+      - id: fe-tsc
+        name: "[FE] Type check (tsc)"
+        entry: bun --cwd=src/frontend run typecheck
+        language: unsupported
+        files: ^src/frontend/.*\.(ts|tsx|json)$|^src/frontend/bun\.lock$
+        pass_filenames: false

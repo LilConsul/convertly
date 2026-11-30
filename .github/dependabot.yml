@@ -1,0 +1,105 @@
+# Weekly dependency updates for every ecosystem in the repo.
+#
+# Minor and patch updates are grouped into one PR per entry. Majors come one PR each, since they
+# are the ones that need a look.
+#
+# Prefixes follow .gitmessage (Conventional Commits): the type, with the area as scope. Dependabot
+# adds the colon itself, so the titles come out as "build(be): bump ...".
+version: 2
+
+updates:
+  # ------------------------------------------------------------------ Backend
+  - package-ecosystem: uv
+    directory: /src/backend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(be)"
+    groups:
+      uv-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /src/backend/api
+      - /src/backend/worker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(be)"
+    groups:
+      docker-backend-minor-patch:
+        update-types: [minor, patch]
+
+  # ------------------------------------------------------------------ Frontend
+  - package-ecosystem: bun
+    directory: /src/frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(fe)"
+    groups:
+      bun-minor-patch:
+        update-types: [minor, patch]
+
+  # The API type generator has its own package: openapi-typescript needs the TypeScript 5 compiler
+  # API, which TypeScript 7 (used by the app) lacks. Keep it on TypeScript 5 until upstream
+  # supports 7 (openapi-ts/openapi-typescript#2841).
+  - package-ecosystem: bun
+    directory: /src/frontend/tools/api-types
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(fe)"
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+    groups:
+      api-types-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /src/frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(fe)"
+    groups:
+      docker-frontend-minor-patch:
+        update-types: [minor, patch]
+
+  # ------------------------------------------------------------------ Repo
+  - package-ecosystem: docker
+    directory: /src/nginx
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build"
+    groups:
+      docker-nginx-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build"
+    groups:
+      docker-compose-minor-patch:
+        update-types: [minor, patch]
+
+  # ------------------------------------------------------------------ CI
+  # Actions are pinned to commit SHAs in .github/workflows and .github/actions; Dependabot
+  # bumps the SHA and the version comment together.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    groups:
+      github-actions-minor-patch:
+        update-types: [minor, patch]

@@ -1,0 +1,77 @@
+# convertly
+
+A web app, HTTP API and CLI for converting files between formats: upload a file, pick a target format, download the result.
+
+This file covers the whole repo. Before touching code, read the side you are working on:
+
+- **Backend** (Python 3.14, uv workspace): [`src/backend/AGENTS.md`](src/backend/AGENTS.md)
+- **Frontend** (React, shadcn, Bun): [`src/frontend/AGENTS.md`](src/frontend/AGENTS.md)
+
+## Layout
+
+```
+src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
+src/frontend/   React + Vite + shadcn + Tailwind
+src/nginx/      edge reverse proxy (the only service published in Docker)
+docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
+.github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
+Makefile        entry point for setup, running and checks (`make help`)
+docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-config.yaml, .gitmessage
+```
+
+## How it fits together
+
+```
+browser ──► nginx ──/────► frontend (Vite in dev, static build in prod)
+               └──/api/──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
+                              │                                 │
+                              └────── shared storage volume ────┘
+```
+
+- **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/`). `/api/` goes to the API unchanged. `/` is the frontend: in dev it is proxied to Vite, in prod nginx builds the frontend and serves the static files itself (the Dockerfile's `dev` and `prod` stages pick `frontend-dev.conf` or `frontend-static.conf`). Its upload limit follows `MAX_UPLOAD_SIZE`.
+- **frontend**: in the dev stack (`docker-compose.yml`), the Vite dev server with HMR; in prod (`docker-compose.prod.yml`) there is no frontend container, the edge nginx serves the static build. Not published. Run outside Docker, Vite (`:5173`) proxies `/api` to the API.
+- **api** (`:8000`, not published in Docker): every route lives under `/api` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
+- **Redis**: the job queue between the API and the worker.
+- **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
+- **core**: pure conversion logic and the format registry, shared by the CLI, API and worker. The CLI converts locally without Redis.
+- Configuration comes from environment variables and the root `.env` (template: [`.env.example`](.env.example)). Uploads and results expire after `FILE_TTL_SECONDS`.
+
+## Commands
+
+Use `make` from the repo root. On Windows, install it with `winget install ezwinports.make`.
+
+| Command            | What it does                                                    |
+| ------------------ | --------------------------------------------------------------- |
+| `make install-dev` | deps for both sides, pre-commit hooks, commit template           |
+| `make up`          | dev stack in Docker on http://localhost/, started detached and recreated, then hot reload (Compose Watch) until Ctrl+C |
+| `make up-prod`     | production stack (`docker-compose.prod.yml`) on http://localhost/ |
+| `make down` / `logs` | stop / follow logs of either stack                            |
+| `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
+| `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
+| `make install-cli` | global `convertly` command (editable)                           |
+| `make api-types`   | regenerate `docs/openapi.json` and the frontend API types       |
+
+## Working rules
+
+- Keep changes on one side when possible. Anything crossing BE and FE (API shape, shared settings) is `[Shared]`.
+- The stack runs in Docker. `docker-compose.yml` is the dev stack and `docker-compose.prod.yml` the production one; a service change usually belongs in both. Compose Watch syncs source into the dev containers (no bind mounts), and lockfile changes rebuild.
+- New settings go into `convertly_core.settings` **and** `.env.example`.
+- The API contract is `docs/openapi.json` (exported from FastAPI) and `src/frontend/src/lib/api/schema.d.ts` (generated from it). Both are committed and never edited by hand. Pre-commit hooks regenerate them, `make api-types` does it by hand, and CI fails if they are stale. Dependabot does not run the hooks, so a Dependabot PR that bumps FastAPI, Pydantic or `openapi-typescript` may need `make api-types` pushed to its branch.
+- Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
+- All files use LF line endings and UTF-8. On Windows, do not let tools write CRLF.
+
+## Commits and PRs
+
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) as described in [`.gitmessage`](.gitmessage): `type(scope): imperative subject` (at most 72 chars, lowercase, no trailing period), e.g. `feat(be): add PDF to PNG converter`. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore`, `revert`. Scope is optional: `be`, `fe` or `shared` (crosses both); omit it for repo-wide changes. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Then a body explaining why, and `Refs #n` / `Closes #n`. No hook enforces the format.
+- PRs use the same title format and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md). Branch from `master`.
+- [`.github/CODEOWNERS`](.github/CODEOWNERS) requests reviewers automatically: backend and repo files go to @doting212 and @LilConsul, frontend files to @valmtv and @Gilgamesh15, and the API contract (`docs/openapi.json`, `src/frontend/src/lib/api/`) to both. A new top-level folder needs an entry there.
+- If you change a convention, update the matching `AGENTS.md` in the same PR.
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
+
+- Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
+- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Its commit prefixes are Conventional Commits types with the area as scope (`build(be)`, `ci`); Dependabot adds the `: ` itself.
+- Gate jobs with `if:` on the `changes` outputs, never with `on.<event>.paths`: a skipped workflow leaves required checks pending.
+- Job names are the required status checks in the branch ruleset. Renaming one means updating the ruleset too.

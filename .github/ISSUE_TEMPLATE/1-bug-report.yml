@@ -1,0 +1,68 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly.
+title: "[Area] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Replace `[Area]` in the title with `[BE]`, `[FE]`, `[CI]`, `[Repo]` or `[Shared]`.
+        Please don't attach files containing private data.
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open http://localhost:8080
+        2. Upload `report.docx`
+        3. Choose PDF and click Convert
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include error messages, logs (`make logs`) or screenshots.
+    validations:
+      required: true
+
+  - type: input
+    id: file
+    attributes:
+      label: File type and size
+      description: Source and target format, and the input file size, if a conversion is involved.
+      placeholder: "DOCX → PDF, 4.2 MB"
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Web app
+        - API
+        - CLI
+        - Worker
+        - Dev tooling (make, hooks, CI)
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, browser, how you run it (Docker / local), commit or branch.
+      placeholder: |
+        OS: Windows 11
+        Browser: Firefox 140
+        Run via: make up
+        Commit: 26ace0a

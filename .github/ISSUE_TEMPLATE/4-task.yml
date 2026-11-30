@@ -1,0 +1,37 @@
+name: Task / chore
+description: Planned work such as setup, refactoring, tooling or docs.
+title: "[Area] "
+body:
+  - type: markdown
+    attributes:
+      value: Replace `[Area]` in the title with `[BE]`, `[FE]`, `[CI]`, `[Repo]` or `[Shared]`.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done, and why?
+    validations:
+      required: true
+
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Tasks
+      value: |
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: |
+        - `make check` passes.
+
+  - type: input
+    id: parent
+    attributes:
+      label: Parent issue / epic
+      placeholder: "#1"

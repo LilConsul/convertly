@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import BaseModel, FilePath, ValidationError, validate_call
 
 from convertly_core.errors import (
+    ConvertlyError,
     InputTooLarge,
     InvalidInput,
     InvalidOptions,
@@ -54,13 +55,20 @@ def convert(
             options_are_strings=options_are_strings,
         )
     except ValidationError as exc:
-        match exc.errors()[0]["loc"][:1]:
-            case ("src",):
-                raise InvalidInput(t"Cannot read {src}: no such file") from None
-            case ("target",):
-                raise UnsupportedConversion(t"Unknown target format {target}") from None
-            case _:
-                raise InvalidOptions(t"Invalid arguments", errors=_safe_errors(exc)) from None
+        failure = _argument_error(exc, src, target)
+    # Raised outside `except` so the ValidationError (which holds raw input values,
+    # e.g. passwords) is not chained onto the error as __context__.
+    raise failure
+
+
+def _argument_error(exc: ValidationError, src: object, target: str) -> ConvertlyError:
+    match exc.errors()[0]["loc"][:1]:
+        case ("src",):
+            return InvalidInput(t"Cannot read {src}: no such file")
+        case ("target",):
+            return UnsupportedConversion(t"Unknown target format {target}")
+        case _:
+            return InvalidOptions(t"Invalid arguments", errors=_safe_errors(exc))
 
 
 @validate_call(validate_return=True)
@@ -104,7 +112,8 @@ def _build(
             return cls.model_validate_strings(options, context=context)
         return cls.model_validate(options, context=context)
     except ValidationError as exc:
-        raise InvalidOptions(t"Invalid options for {cls.name}", errors=_safe_errors(exc)) from None
+        failure = InvalidOptions(t"Invalid options for {cls.name}", errors=_safe_errors(exc))
+    raise failure  # outside `except`: see convert()
 
 
 def _zip(files: list[Path], dest: Path, compress: bool) -> Path:

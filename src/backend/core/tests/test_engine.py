@@ -1,4 +1,5 @@
 import contextlib
+import traceback
 import zipfile
 
 import pytest
@@ -106,6 +107,18 @@ def test_invalid_options_never_leak_password(src, make_converter):
     with pytest.raises(errors.InvalidOptions) as exc:
         engine.convert(src, "jpg", {"password": "hunter2", "quality": 500})
     assert "hunter2" not in str(exc.value) and "hunter2" not in repr(exc.value.errors)
+
+
+def test_password_not_reachable_through_error_context(src, make_converter):
+    registry.register(
+        make_converter("locked", {"png"}, {"jpg"}, fields={"password": (Password | None, None)})
+    )
+    secret = "".join(["hun", "ter", "2"])  # not a literal, so tracebacks cannot quote it
+    with pytest.raises(errors.InvalidOptions) as exc:
+        engine.convert(src, "jpg", {"password": 12345678, "bogus": secret})
+    err = exc.value
+    assert err.__context__ is None and err.__cause__ is None
+    assert secret not in "".join(traceback.format_exception(err, chain=True))
 
 
 @pytest.mark.parametrize(

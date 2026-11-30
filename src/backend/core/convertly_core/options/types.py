@@ -7,6 +7,7 @@ import re
 from typing import Annotated
 
 from pydantic import (
+    AfterValidator,
     BeforeValidator,
     Field,
     PlainSerializer,
@@ -18,6 +19,7 @@ from pydantic import (
 from pydantic.experimental.pipeline import validate_as
 
 from convertly_core.formats import normalize_format
+from convertly_core.settings import get_settings
 
 _DIMS_RE = re.compile(r"^\s*(-?\d+)\s*[xX]\s*(-?\d+)\s*$")
 
@@ -32,8 +34,18 @@ def parse_dims(v: object) -> object:
     return int(m[1]), int(m[2])
 
 
+def _page_limit(page: int) -> None:
+    limit = get_settings().max_pdf_pages
+    if page > limit:
+        raise ValueError(f"page {page} is beyond the limit of {limit} pages")
+
+
 def parse_pages(v: object) -> object:
-    """'1-3,5' -> [1, 2, 3, 5] (sorted, unique). An int becomes [int]; lists pass through."""
+    """'1-3,5' -> [1, 2, 3, 5] (sorted, unique). An int becomes [int]; lists pass through.
+
+    Page numbers above `settings.max_pdf_pages` are rejected before any range is expanded,
+    so "1-2000000000" fails at once instead of filling memory.
+    """
     if isinstance(v, int) and not isinstance(v, bool):
         return [v]
     if not isinstance(v, str):
@@ -51,8 +63,16 @@ def parse_pages(v: object) -> object:
             raise ValueError(f"not a page number: {part!r}") from None
         if end < start:
             raise ValueError(f"reversed page range: {part!r}")
+        _page_limit(end)
         pages.update(range(start, end + 1))
     return sorted(pages)
+
+
+def check_page_limit(pages: list[int]) -> list[int]:
+    """Reject typed page lists (API JSON) that go beyond `settings.max_pdf_pages`."""
+    if pages:
+        _page_limit(max(pages))
+    return pages
 
 
 def format_pages(pages: list[int]) -> str:
@@ -91,6 +111,7 @@ PageRange = Annotated[
     list[PositiveInt],
     Field(min_length=1, fail_fast=True),  # must precede the validator to bind to the list
     BeforeValidator(parse_pages),
+    AfterValidator(check_page_limit),
     PlainSerializer(format_pages, return_type=str),
     WithJsonSchema(
         {"type": "string", "pattern": r"^\d+(-\d+)?(,\d+(-\d+)?)*$", "examples": ["1-3,5"]}

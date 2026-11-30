@@ -100,3 +100,18 @@ def test_password_dump_hidden_unless_revealed():
     assert isinstance(s, SecretStr)
     assert ta.dump_python(s, mode="json") == "**********"
     assert ta.dump_python(s, mode="json", context={"reveal_secrets": True}) == "hunter2"
+
+
+def test_pages_rejects_huge_ranges_quickly(monkeypatch):
+    import time
+
+    from convertly_core.settings import get_settings
+
+    monkeypatch.setenv("CONVERTLY_MAX_PDF_PAGES", "500")
+    get_settings.cache_clear()
+    started = time.perf_counter()
+    err = bad(PageRange, "1-2000000000")
+    assert time.perf_counter() - started < 0.5
+    assert "500" in str(err)
+    assert ok(PageRange, "1-500")[-1] == 500
+    bad(PageRange, "501")

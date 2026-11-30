@@ -61,9 +61,6 @@ jobs:
               - docs/openapi.json
             docker:
               - *ci
-              - src/backend/**
-              - src/frontend/**
-              - src/nginx/**
               - docker-compose.yml
               - docker-compose.prod.yml
 

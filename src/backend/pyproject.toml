@@ -19,7 +19,7 @@ worker = ["convertly-worker"]
 all = ["convertly[cli,api,worker]"]
 
 [dependency-groups]
-dev = ["ruff>=0.14", "pytest>=8.4"]
+dev = ["ruff>=0.14", "pytest>=8.4", "pytest-xdist>=3.8", "pytest-cov>=7.0"]
 
 [tool.uv]
 package = false
@@ -109,6 +109,9 @@ max-complexity = 10
     "SLF001",  # tests may inspect private members
     "INP001",  # test dirs are collected via importlib mode, no __init__.py needed
 ]
+"conftest.py" = [
+    "SLF001",  # the isolation fixture resets the registry's private state
+]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -117,7 +120,21 @@ docstring-code-format = true
 
 [tool.pytest.ini_options]
 testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests"]
-addopts = "--import-mode=importlib"
+addopts = [
+    "--import-mode=importlib",
+    "-n=auto",          # run in parallel; use `-n 0` to run serially (e.g. for debugging)
+    "--dist=worksteal", # idle workers steal queued tests from busy ones
+    "--cov=convertly_core",
+    "--cov=convertly_cli",
+    "--cov=convertly_api",
+    "--cov=convertly_worker",
+    "--cov-report=term-missing", # report only; add --cov-fail-under once real code exists
+    "--strict-markers",
+]
+markers = [
+    "slow: slow tests (deselect with '-m \"not slow\"')",
+    "integration: tests that call external tools like ffmpeg/LibreOffice (deselect with '-m \"not integration\"')",
+]
 
 [tool.ruff.lint.isort]
 known-first-party = ["convertly_core", "convertly_cli", "convertly_api", "convertly_worker"]

@@ -79,6 +79,7 @@ class ImageConverter(Converter, Resizable):
 
         if self.resize is not None:
             frame.thumbnail(self.resize)
+        frame = _fit_mode(frame, target)
         if target == "jpg" and frame.mode not in _JPEG_MODES:
             rgba = frame.convert("RGBA")
             background = Image.new("RGB", rgba.size, (255, 255, 255))
@@ -100,3 +101,29 @@ class ImageConverter(Converter, Resizable):
                 if info.get(key):
                     kwargs[key] = info[key]
         return kwargs
+
+
+def _fit_mode(frame: Any, target: str) -> Any:
+    """Convert `frame` to a pixel mode the target format can store, without losing tone.
+
+    TIFF stores every mode. PNG keeps 16-bit grey. Other high-depth images (16/32-bit
+    integer, float) are scaled down to 8-bit grey rather than clipped to white. CMYK
+    becomes RGB except for JPEG. BMP has no grey+alpha, so LA/PA become RGBA.
+    """
+    mode = frame.mode
+    if target == "tiff" or (target == "png" and mode.startswith("I;16")):
+        return frame
+    if mode in ("I", "F") or mode.startswith("I;16"):
+        frame = _to_8bit(frame)
+    elif mode == "CMYK" and target != "jpg":
+        frame = frame.convert("RGB")
+    elif target == "bmp" and mode in ("LA", "PA"):
+        frame = frame.convert("RGBA")
+    return frame
+
+
+def _to_8bit(frame: Any) -> Any:
+    wide = frame.convert("I") if frame.mode.startswith("I;16") else frame
+    _, high = wide.getextrema()
+    scale = 1 / 256 if high > 255 else 1  # 16-bit range -> 8-bit; already-small values stay
+    return wide.point(lambda v: v * scale).convert("L")

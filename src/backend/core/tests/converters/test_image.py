@@ -28,6 +28,33 @@ def test_rgba_to_jpg_flattens_on_white(make_image):
         assert all(c > 245 for c in im.convert("RGB").getpixel((0, 0)))
 
 
+MODE_SAMPLES = [
+    # (file name, Pillow mode, fill)
+    ("grey16.png", "I;16", 20000),
+    ("grey32.tiff", "I", 20000),
+    ("float.tiff", "F", 20000.0),
+    ("print.jpg", "CMYK", (0, 0, 0, 128)),
+    ("la.png", "LA", (100, 255)),
+    ("bw.png", "1", 1),
+]
+
+
+@pytest.mark.parametrize("target", PIL_NAMES)
+@pytest.mark.parametrize(("name", "mode", "fill"), MODE_SAMPLES)
+def test_every_mode_converts_to_every_target(make_image, tmp_path, name, mode, fill, target):
+    src = make_image(name, mode=mode, color=fill)
+    out = engine.convert(src, target, out_dir=tmp_path / "out").output
+    with Image.open(out) as im:
+        assert im.size == (8, 8)
+
+
+def test_16_bit_grey_keeps_its_tone(make_image):
+    src = make_image("grey16.png", mode="I;16", color=20000)  # about 30% grey
+    with Image.open(engine.convert(src, "jpg").output) as im:
+        value = im.convert("L").getpixel((0, 0))
+    assert 60 < value < 100
+
+
 def test_palette_gif_to_jpg(make_image):
     assert engine.convert(make_image("in.gif", mode="P", color=1), "jpg").output.exists()
 

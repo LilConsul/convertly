@@ -38,7 +38,7 @@ class ImageConverter(Converter, Resizable):
     quality: Quality | MISSING = MISSING
     """JPEG quality (1-100). Only for jpg output."""
     strip_metadata: bool = True
-    """Remove EXIF and ICC metadata."""
+    """Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data."""
 
     @field_validator("quality")
     @classmethod
@@ -65,13 +65,22 @@ class ImageConverter(Converter, Resizable):
 
         with im:
             info = dict(im.info)
+            source_mode = im.mode
             keep_frames = target in _ANIMATED_TARGETS and getattr(im, "n_frames", 1) > 1
             frames = [f.copy() for f in ImageSequence.Iterator(im)] if keep_frames else [im.copy()]
+        durations = [f.info.get("duration") for f in frames]
 
         frames = [ImageOps.exif_transpose(f) for f in frames]
         # exif_transpose drops the orientation tag, so keep the EXIF of the upright image.
         info["exif"] = frames[0].info.get("exif") or info.get("exif")
         frames = [self._prepare(f, target) for f in frames]
+        # The colour profile is colour data, not metadata: keep it, unless the pixels moved
+        # to another colour space (CMYK -> RGB, colour -> gray), where it would be wrong.
+        if _colour_space(frames[0].mode) != _colour_space(source_mode):
+            info.pop("icc_profile", None)
+        for f in frames:  # we pass it explicitly; stop Pillow from re-adding it on its own
+            f.info.pop("icc_profile", None)
+        info["durations"] = durations
         out = work_dir / f"{src.stem}.{target}"
         frames[0].save(out, format=PIL_NAMES[target], **self._save_kwargs(target, info, frames))
         return ConverterOutput(files=[out])
@@ -93,15 +102,18 @@ class ImageConverter(Converter, Resizable):
         kwargs: dict[str, Any] = {}
         if len(frames) > 1:
             kwargs |= {"save_all": True, "append_images": frames[1:]}
-            if "duration" in info:
-                kwargs["duration"] = info["duration"]
-            kwargs["loop"] = info.get("loop", 0)
+            durations = info.get("durations") or []
+            if any(d is not None for d in durations):  # per frame: keep uneven timing
+                kwargs["duration"] = [d if d is not None else 100 for d in durations]
+            if "loop" in info:  # no loop extension means "play once": keep it that way
+                kwargs["loop"] = info["loop"]
         if self.quality is not MISSING:
             kwargs["quality"] = self.quality
-        if not self.strip_metadata and target in _METADATA_TARGETS:
-            for key in ("exif", "icc_profile"):
-                if info.get(key):
-                    kwargs[key] = info[key]
+        if target in _METADATA_TARGETS:
+            if info.get("icc_profile"):
+                kwargs["icc_profile"] = info["icc_profile"]
+            if not self.strip_metadata and info.get("exif"):
+                kwargs["exif"] = info["exif"]
         return kwargs
 
 
@@ -129,3 +141,11 @@ def _to_8bit(frame: Any) -> Any:
     _, high = wide.getextrema()
     scale = 1 / 256 if high > 255 else 1  # 16-bit range -> 8-bit; already-small values stay
     return wide.point(lambda v: v * scale).convert("L")
+
+
+def _colour_space(mode: str) -> str:
+    if mode in ("CMYK", "YCbCr", "LAB", "HSV"):
+        return mode
+    if mode in ("1", "L", "LA", "I", "F") or mode.startswith("I;16"):
+        return "gray"
+    return "rgb"  # RGB, RGBA, P, PA

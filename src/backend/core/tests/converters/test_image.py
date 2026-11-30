@@ -134,3 +134,44 @@ def test_unavailable_without_pillow(monkeypatch):
         if u.converter == "image" and u.source == "png" and u.target == "jpg"
     ]
     assert u.reason == "Pillow not installed (install convertly-core[image])"
+
+
+def _with_profile(path, mode="RGB"):
+    from PIL import ImageCms
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    Image.new(mode, (8, 8), (200, 30, 30)).save(path, icc_profile=profile)
+    return profile
+
+
+@pytest.mark.parametrize("target", ["png", "jpg", "tiff"])
+def test_colour_profile_kept_by_default(tmp_path, target):
+    src = tmp_path / "p3.png"
+    profile = _with_profile(src)
+    out = engine.convert(src, target, out_dir=tmp_path / "o").output
+    with Image.open(out) as im:
+        assert im.info.get("icc_profile") == profile
+
+
+def test_profile_dropped_when_colour_space_changes(tmp_path):
+    from PIL import ImageCms
+
+    src = tmp_path / "print.jpg"
+    cmyk = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()  # stand-in
+    Image.new("CMYK", (8, 8), (0, 0, 0, 128)).save(src, icc_profile=cmyk)
+    with Image.open(engine.convert(src, "png").output) as im:
+        assert im.mode == "RGB" and "icc_profile" not in im.info
+
+
+def test_gif_keeps_frame_timing_and_play_once(tmp_path):
+    src = tmp_path / "anim.gif"
+    frames = [Image.new("RGB", (8, 8), c) for c in ("red", "green", "blue")]
+    frames[0].save(src, save_all=True, append_images=frames[1:], duration=[100, 500, 200])
+    out = engine.convert(src, "gif", out_dir=tmp_path / "o").output
+    with Image.open(out) as im:
+        durations = []
+        for i in range(im.n_frames):
+            im.seek(i)
+            durations.append(im.info["duration"])
+        assert durations == [100, 500, 200]
+        assert "loop" not in im.info

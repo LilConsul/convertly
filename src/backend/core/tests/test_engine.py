@@ -1,0 +1,182 @@
+import contextlib
+import zipfile
+
+import pytest
+from pydantic import ValidationInfo, field_validator
+
+from convertly_core import engine, errors, jobs, registry
+from convertly_core.results import ConverterOutput
+from convertly_core.types import Password, Quality
+
+pytestmark = pytest.mark.usefixtures("isolated_registry")
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+@pytest.fixture
+def src(tmp_path):
+    p = tmp_path / "photo.png"
+    p.write_bytes(PNG)
+    return p
+
+
+def write(content):
+    def body(self, src, target, work_dir):
+        out = work_dir / f"x.{target}"
+        out.write_bytes(content(self) if callable(content) else content)
+        return ConverterOutput(files=[out])
+
+    return body
+
+
+def multi(self, src, target, work_dir):
+    files = []
+    for i in (1, 2, 3):
+        f = work_dir / f"p{i}.{target}"
+        f.write_bytes(b"page")
+        files.append(f)
+    return ConverterOutput(files=files)
+
+
+def boom(self, src, target, work_dir):
+    raise RuntimeError("boom")
+
+
+def test_convert_next_to_source(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"jpg")))
+    result = engine.convert(src, "JPEG")
+    assert result.output == src.parent / "photo.jpg"
+    assert result.output.read_bytes() == b"jpg"
+    assert (result.source_format, result.target_format, result.converter) == (
+        "png",
+        "jpg",
+        "dummy",
+    )
+
+
+def test_out_dir_created(src, tmp_path, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    result = engine.convert(src, "jpg", out_dir=tmp_path / "new" / "dir")
+    assert result.output == tmp_path / "new" / "dir" / "photo.jpg"
+
+
+def test_string_options(src, make_converter):
+    registry.register(
+        make_converter(
+            "q",
+            {"png"},
+            {"jpg"},
+            fields={"quality": (Quality, 75)},
+            body=write(lambda self: str(self.quality).encode()),
+        )
+    )
+    result = engine.convert(src, "jpg", {"quality": "50"}, options_are_strings=True)
+    assert result.output.read_bytes() == b"50"
+
+
+def test_context_passed_to_validators(src, make_converter):
+    class Ctx(make_converter("ctx", {"png"}, {"jpg"}, fields={"flag": (bool, False)})):
+        @field_validator("flag")
+        @classmethod
+        def _ctx(cls, v, info: ValidationInfo):
+            assert info.context == {"source": "png", "target": "jpg"}
+            return v
+
+    registry.register(Ctx)
+    engine.convert(src, "jpg", {"flag": True})
+
+
+def test_unknown_option(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    with pytest.raises(errors.InvalidOptions) as exc:
+        engine.convert(src, "jpg", {"bogus": 1})
+    assert exc.value.errors[0]["loc"] == ("bogus",)
+
+
+def test_invalid_options_never_leak_password(src, make_converter):
+    registry.register(
+        make_converter(
+            "locked",
+            {"png"},
+            {"jpg"},
+            fields={"password": (Password | None, None), "quality": (Quality, 75)},
+        )
+    )
+    with pytest.raises(errors.InvalidOptions) as exc:
+        engine.convert(src, "jpg", {"password": "hunter2", "quality": 500})
+    assert "hunter2" not in str(exc.value) and "hunter2" not in repr(exc.value.errors)
+
+
+@pytest.mark.parametrize(
+    ("args", "error"),
+    [
+        (("photo.png", "mp3"), errors.UnsupportedConversion),
+        (("photo.png", "xyz"), errors.UnsupportedConversion),
+        (("missing.png", "jpg"), errors.InvalidInput),
+    ],
+)
+def test_argument_errors(src, make_converter, args, error):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    with pytest.raises(error):
+        engine.convert(src.parent / args[0], args[1])
+
+
+def test_input_too_large(src, monkeypatch, make_converter):
+    monkeypatch.setenv("CONVERTLY_MAX_INPUT_SIZE", "10")
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    with pytest.raises(errors.InputTooLarge):
+        engine.convert(src, "jpg")
+
+
+def test_output_exists_and_overwrite(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"new")))
+    (src.parent / "photo.jpg").write_bytes(b"old")
+    with pytest.raises(errors.OutputExists):
+        engine.convert(src, "jpg")
+    assert (src.parent / "photo.jpg").read_bytes() == b"old"
+    assert engine.convert(src, "jpg", overwrite=True).output.read_bytes() == b"new"
+
+
+def test_same_path_needs_overwrite(src, make_converter):
+    registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
+    with pytest.raises(errors.OutputExists):
+        engine.convert(src, "png")
+    assert src.read_bytes() == PNG
+    engine.convert(src, "png", overwrite=True)
+    assert src.read_bytes() == PNG + b"!"
+
+
+@pytest.mark.parametrize(
+    ("target", "compression"),
+    [("gif", zipfile.ZIP_STORED), ("txt", zipfile.ZIP_DEFLATED)],
+)
+def test_multiple_outputs_zipped(src, make_converter, target, compression):
+    registry.register(make_converter("multi", {"png"}, {target}, body=multi))
+    result = engine.convert(src, target)
+    assert result.output == src.parent / "photo.zip"
+    assert result.files == [f"p1.{target}", f"p2.{target}", f"p3.{target}"]
+    with zipfile.ZipFile(result.output) as z:
+        assert {i.compress_type for i in z.infolist()} == {compression}
+
+
+def test_failure_wrapped(src, make_converter):
+    registry.register(make_converter("boom", {"png"}, {"jpg"}, body=boom))
+    with pytest.raises(errors.ConversionFailed):
+        engine.convert(src, "jpg")
+
+
+@pytest.mark.parametrize("body", [write(b"ok"), boom])
+def test_work_dir_removed_on_failure(src, tmp_path, monkeypatch, make_converter, body):
+    work = tmp_path / "work"
+    monkeypatch.setenv("CONVERTLY_TEMP_DIR", str(work))
+    registry.register(make_converter("w", {"png"}, {"jpg"}, body=body))
+    with contextlib.suppress(errors.ConversionFailed):
+        engine.convert(src, "jpg")
+    assert list(work.iterdir()) == []
+
+
+def test_run_job(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"jpg")))
+    job = jobs.job_model().model_validate(
+        {"src": src, "target": "jpg", "converter": {"converter": "dummy"}}
+    )
+    assert engine.run_job(job).output == src.parent / "photo.jpg"

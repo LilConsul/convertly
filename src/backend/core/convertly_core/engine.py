@@ -1,0 +1,150 @@
+"""The only entry points callers use: `convert()` (CLI, API) and `run_job()` (worker).
+
+Flow: preflight (size, detection) -> find converter -> validate options with context ->
+run in a private work directory -> zip several outputs -> move the result into place.
+No Pydantic ValidationError ever escapes; everything raised is a ConvertlyError.
+"""
+
+import shutil
+import tempfile
+import zipfile
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, FilePath, ValidationError, validate_call
+
+from convertly_core import registry
+from convertly_core.base import Converter
+from convertly_core.errors import (
+    InputTooLarge,
+    InvalidInput,
+    InvalidOptions,
+    OutputExists,
+    UnsupportedConversion,
+)
+from convertly_core.formats import FORMATS, detect_format
+from convertly_core.results import ConversionResult
+from convertly_core.settings import get_settings
+from convertly_core.types import FormatName
+
+
+def _safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
+    """Field locations and messages only: never the input values (passwords)."""
+    return exc.errors(include_url=False, include_context=False, include_input=False)
+
+
+def convert(
+    src: Path | str,
+    target: str,
+    options: Mapping[str, Any] | None = None,
+    *,
+    out_dir: Path | str | None = None,
+    overwrite: bool = False,
+    options_are_strings: bool = False,
+) -> ConversionResult:
+    """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values."""
+    try:
+        return _convert_validated(
+            src=src,
+            target=target,
+            options=dict(options or {}),
+            out_dir=None if out_dir is None else Path(out_dir),
+            overwrite=overwrite,
+            options_are_strings=options_are_strings,
+        )
+    except ValidationError as exc:
+        match exc.errors()[0]["loc"][:1]:
+            case ("src",):
+                raise InvalidInput(t"Cannot read {src}: no such file") from None
+            case ("target",):
+                raise UnsupportedConversion(t"Unknown target format {target}") from None
+            case _:
+                raise InvalidOptions(t"Invalid arguments", errors=_safe_errors(exc)) from None
+
+
+@validate_call(validate_return=True)
+def _convert_validated(
+    *,
+    src: FilePath,
+    target: FormatName,
+    options: dict[str, Any],
+    out_dir: Path | None,
+    overwrite: bool,
+    options_are_strings: bool,
+) -> ConversionResult:
+    source = _preflight(src)
+    cls = registry.find(source, target)
+    converter = _build(cls, options, source, target, options_are_strings)
+    return _execute(converter, src, source, target, out_dir or src.parent, overwrite)
+
+
+def run_job(job: BaseModel) -> ConversionResult:
+    """Run an already-validated `jobs.Job` (the worker's entry point)."""
+    source = _preflight(job.src)
+    return _execute(
+        job.converter, job.src, source, job.target, job.out_dir or job.src.parent, False
+    )
+
+
+def _preflight(src: Path) -> str:
+    size = src.stat().st_size
+    limit = get_settings().max_input_size
+    if size > limit:
+        raise InputTooLarge(t"{src.name} is {size} bytes; the limit is {limit} bytes")
+    return detect_format(src)
+
+
+def _build(
+    cls: type[Converter], options: dict[str, Any], source: str, target: str, strings: bool
+) -> Converter:
+    context = {"source": source, "target": target}
+    try:
+        if strings:
+            return cls.model_validate_strings(options, context=context)
+        return cls.model_validate(options, context=context)
+    except ValidationError as exc:
+        raise InvalidOptions(t"Invalid options for {cls.name}", errors=_safe_errors(exc)) from None
+
+
+def _zip(files: list[Path], dest: Path, compress: bool) -> Path:
+    method = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
+    with zipfile.ZipFile(dest, "w", compression=method) as z:
+        for f in files:
+            z.write(f, arcname=f.name)
+    return dest
+
+
+def _execute(
+    converter: Converter, src: Path, source: str, target: str, out_dir: Path, overwrite: bool
+) -> ConversionResult:
+    temp_root = get_settings().temp_dir
+    temp_root.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
+    try:
+        out = converter.run(src, target, work)
+        members: list[str] = []
+        if len(out.files) == 1:
+            produced, dest_name = out.files[0], f"{src.stem}.{target}"
+        else:
+            dest_name = f"{src.stem}.zip"
+            members = [f.name for f in out.files]
+            package = work / "_package"
+            package.mkdir()
+            produced = _zip(out.files, package / dest_name, not FORMATS[target].compressed)
+        dest = out_dir / dest_name
+        if dest.exists() and not overwrite:
+            raise OutputExists(t"{dest} already exists (pass overwrite to replace it)")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dest.unlink(missing_ok=True)
+        produced.move(dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return ConversionResult(
+        output=dest,
+        files=members,
+        source_format=source,
+        target_format=target,
+        converter=converter.name,
+        report=out.report,
+    )

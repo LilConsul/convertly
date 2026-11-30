@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from convertly_core import registry
-from convertly_core.settings import get_settings
+from convertly_core.settings import get_app_settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -23,6 +23,6 @@ def _isolated_registry() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _fresh_settings() -> Iterator[None]:
     """Drop the cached settings singleton so env changes in one test never leak into another."""
-    get_settings.cache_clear()
+    get_app_settings.cache_clear()
     yield
-    get_settings.cache_clear()
+    get_app_settings.cache_clear()

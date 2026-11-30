@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Conversion engine: converters and format registry. No web dependencies."
 requires-python = "==3.14.*"
 dependencies = [
-    "pydantic-settings>=2.7",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
 ]
 
 [build-system]

@@ -1,0 +1,58 @@
+# convertly
+
+A web app, HTTP API and CLI for converting files between formats: upload a file, pick a target format, download the result.
+
+This file covers the whole repo. Before touching code, read the side you are working on:
+
+- **Backend** (Python 3.14, uv workspace): [`src/backend/AGENTS.md`](src/backend/AGENTS.md)
+- **Frontend** (React, shadcn, Bun): [`src/frontend/AGENTS.md`](src/frontend/AGENTS.md)
+
+## Layout
+
+```
+src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
+src/frontend/   React + Vite + shadcn + Tailwind
+.github/        PR and issue templates
+Makefile        entry point for setup, running and checks (`make help`)
+docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
+```
+
+## How it fits together
+
+```
+browser ──► frontend ──/api──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
+                                    │                              │
+                                    └───── shared storage volume ──┘
+```
+
+- **frontend**: static build served by nginx in Docker (`:8080`). In dev, Vite (`:5173`) proxies `/api` to the API.
+- **api** (`:8000`): validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
+- **Redis**: the job queue between the API and the worker.
+- **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
+- **core**: pure conversion logic and the format registry, shared by the CLI, API and worker. The CLI converts locally without Redis.
+- Configuration comes from environment variables and the root `.env` (template: [`.env.example`](.env.example)). Uploads and results expire after `FILE_TTL_SECONDS`.
+
+## Commands
+
+Use `make` from the repo root. On Windows, install it with `winget install ezwinports.make`.
+
+| Command            | What it does                                                    |
+| ------------------ | --------------------------------------------------------------- |
+| `make install-dev` | deps for both sides, pre-commit hooks, commit template           |
+| `make up` / `down` / `logs` | full stack in Docker on http://localhost:8080          |
+| `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
+| `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
+| `make install-cli` | global `convertly` command (editable)                           |
+
+## Working rules
+
+- Keep changes on one side when possible. Anything crossing BE and FE (API shape, shared settings) is `[Shared]`.
+- New settings go into `convertly_core.settings` **and** `.env.example`.
+- Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
+- All files use LF line endings and UTF-8. On Windows, do not let tools write CRLF.
+
+## Commits and PRs
+
+- Commit messages follow [`.gitmessage`](.gitmessage): `[Scope] Imperative subject` (at most 72 chars), with scope `BE`, `FE`, `CI`, `Repo` or `Shared`, then a body explaining why, and `Refs #n` / `Closes #n`. A `commit-msg` hook enforces the subject line.
+- PRs use the same title format and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md). Branch from `master`.
+- If you change a convention, update the matching `AGENTS.md` in the same PR.

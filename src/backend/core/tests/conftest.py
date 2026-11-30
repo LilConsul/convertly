@@ -25,18 +25,15 @@ def _isolate_env(tmp_path, monkeypatch):
 def isolated_registry(monkeypatch):
     """An empty registry for the test; the real one is restored afterwards."""
     from convertly_core.framework import registry
-    from convertly_core.models import jobs
 
     registry.classes()  # load real converters now, so _load() won't refill the empty registry
     monkeypatch.setattr(registry, "_by_name", {})
     monkeypatch.setattr(registry, "_by_pair", {})
-    jobs.clear_cache()
     yield
-    jobs.clear_cache()
 
 
 def _default_body(self, src, target, work_dir):
-    from convertly_core.models.results import ConverterOutput
+    from convertly_core.models import ConverterOutput
 
     out = work_dir / f"out.{target}"
     out.write_bytes(b"data")

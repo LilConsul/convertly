@@ -7,9 +7,8 @@ from pydantic import ValidationInfo, field_validator
 
 from convertly_core import engine, errors
 from convertly_core.framework import registry
-from convertly_core.models import jobs
-from convertly_core.models.results import ConverterOutput
-from convertly_core.options.types import Password, Quality
+from convertly_core.models import ConverterOutput
+from convertly_core.options import Quality
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -101,7 +100,7 @@ def test_invalid_options_never_leak_password(src, make_converter):
             "locked",
             {"png"},
             {"jpg"},
-            fields={"password": (Password | None, None), "quality": (Quality, 75)},
+            fields={"password": (str | None, None), "quality": (Quality, 75)},
         )
     )
     with pytest.raises(errors.InvalidOptions) as exc:
@@ -111,7 +110,7 @@ def test_invalid_options_never_leak_password(src, make_converter):
 
 def test_password_not_reachable_through_error_context(src, make_converter):
     registry.register(
-        make_converter("locked", {"png"}, {"jpg"}, fields={"password": (Password | None, None)})
+        make_converter("locked", {"png"}, {"jpg"}, fields={"password": (str | None, None)})
     )
     secret = "".join(["hun", "ter", "2"])  # not a literal, so tracebacks cannot quote it
     with pytest.raises(errors.InvalidOptions) as exc:
@@ -200,14 +199,6 @@ def test_work_dir_removed_on_failure(src, tmp_path, monkeypatch, make_converter,
     with contextlib.suppress(errors.ConversionFailed):
         engine.convert(src, "jpg")
     assert list(work.iterdir()) == []
-
-
-def test_run_job(src, make_converter):
-    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"jpg")))
-    job = jobs.job_model().model_validate(
-        {"src": src, "target": "jpg", "converter": {"converter": "dummy"}}
-    )
-    assert engine.run_job(job).output == src.parent / "photo.jpg"
 
 
 def test_unreadable_input_is_a_convertly_error(src, make_converter, monkeypatch):

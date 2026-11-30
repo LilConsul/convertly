@@ -6,14 +6,14 @@ ClassVars. Subclasses implement only `_convert`; `run` adds the shared checks ar
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict
 
 from convertly_core.errors import ConversionFailed, ConvertlyError, MissingTool
 from convertly_core.framework.requirements import Requirement, check
-from convertly_core.models.results import ConverterOutput
-from convertly_core.options.config import OPTION_CONFIG
+from convertly_core.models import ConverterOutput
+from convertly_core.options import OPTION_CONFIG
 
 
 class Converter(BaseModel, ABC):
@@ -26,20 +26,21 @@ class Converter(BaseModel, ABC):
     Example:
         ```python
         @register
-        class AudioConverter(MediaConverter):
-            name = "audio"
-            sources = targets = frozenset({"mp3", "wav"})
-            bitrate: Bitrate = "192k"  # + an attribute docstring describing it
+        class ImageConverter(Converter, Resizable):
+            name = "image"
+            sources = frozenset({"png", "jpg"})
+            targets = frozenset({"png", "jpg"})
+            quality: Quality = 90  # + an attribute docstring describing it
 
             @override
             def _convert(self, src, target, work_dir): ...
         ```
 
     Attributes:
-        name: Unique converter name; also the tag in serialized jobs.
+        name: Unique converter name.
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
-        requires: Programs and modules it needs; missing ones make it unavailable.
+        requires: What it needs (Python modules); missing ones make it unavailable.
     """
 
     model_config = OPTION_CONFIG | ConfigDict(
@@ -51,20 +52,6 @@ class Converter(BaseModel, ABC):
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()
 
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_converter_key(cls, data: Any) -> Any:
-        """Accept the {"converter": "<name>"} tag that dumps carry, so round trips work."""
-        if isinstance(data, dict) and data.get("converter") == getattr(cls, "name", None):
-            return {k: v for k, v in data.items() if k != "converter"}
-        return data
-
-    @computed_field
-    @property
-    def converter(self) -> str:
-        """The converter name, included in dumps so a job can be validated back."""
-        return self.name
-
     def run(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
         """Run the conversion with the shared checks around `_convert`. Not overridden.
 
@@ -74,7 +61,7 @@ class Converter(BaseModel, ABC):
             work_dir: Private directory to write outputs into.
 
         Returns:
-            The files produced and an optional report.
+            The files produced.
 
         Raises:
             MissingTool: A requirement is missing; `_convert` is not called.
@@ -83,16 +70,16 @@ class Converter(BaseModel, ABC):
         """
         for req in self.requires:
             if (reason := check(req)) is not None:
-                raise MissingTool(t"{self.name}: {reason}")
+                raise MissingTool(f"{self.name}: {reason}")
         try:
             out = self._convert(src, target, work_dir)
         except ConvertlyError:
             raise
         except Exception as exc:
-            raise ConversionFailed(t"{self.name} failed on {src.name}: {exc}") from exc
+            raise ConversionFailed(f"{self.name} failed on {src.name}: {exc}") from exc
         for f in out.files:
             if not f.is_file() or f.stat().st_size == 0:
-                raise ConversionFailed(t"{self.name} produced no output for {src.name}")
+                raise ConversionFailed(f"{self.name} produced no output for {src.name}")
         return out
 
     @abstractmethod

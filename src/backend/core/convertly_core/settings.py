@@ -88,12 +88,6 @@ class CoreSettings(BaseSettings):
         temp_dir: Where per-conversion work directories are created.
         max_input_size: Largest accepted input file (accepts "200MB").
         max_image_pixels: Pillow decompression-bomb guard.
-        max_pdf_pages: Largest accepted PDF, in pages.
-        tool_timeout_seconds: Timeout for every external program call.
-        default_min_ssim: Default WebP similarity threshold.
-        ffmpeg_path: ffmpeg executable name or path.
-        pandoc_path: pandoc executable name or path.
-        soffice_path: LibreOffice executable name or path.
     """
 
     model_config = SettingsConfigDict(
@@ -103,12 +97,6 @@ class CoreSettings(BaseSettings):
     temp_dir: Path = Field(default_factory=lambda: Path(tempfile.gettempdir()))
     max_input_size: ByteSize = ByteSize(200_000_000)
     max_image_pixels: int = 100_000_000
-    max_pdf_pages: int = 500
-    tool_timeout_seconds: int = 300
-    default_min_ssim: float = 0.97
-    ffmpeg_path: str = "ffmpeg"
-    pandoc_path: str = "pandoc"
-    soffice_path: str = "soffice"
 
     @classmethod
     def settings_customise_sources(

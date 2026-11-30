@@ -18,8 +18,6 @@ EXIT_CODES: dict[str, int] = {
     "invalid_input": 3,
     "input_too_large": 3,
     "output_exists": 3,
-    "password_required": 4,
-    "wrong_password": 4,
     "missing_tool": 5,
     "conversion_failed": 6,
 }

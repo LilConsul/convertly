@@ -59,7 +59,7 @@ def detect_format(path: Path) -> str:
     with path.open("rb") as fh:
         head = fh.read(HEAD_SIZE)
     if not head:
-        raise InvalidInput(t"{path.name} is empty")
+        raise InvalidInput(f"{path.name} is empty")
 
     encoding = text_encoding(head)
     if encoding == "utf-8-sig":  # a UTF-16/32 BOM means text: skip binary signatures
@@ -69,9 +69,9 @@ def detect_format(path: Path) -> str:
 
     text_fmt = _text_format_for(path)
     if text_fmt is None:
-        raise InvalidInput(t"Cannot tell what kind of file {path.name} is")
+        raise InvalidInput(f"Cannot tell what kind of file {path.name} is")
     try:
         text_fmt.check_text(path.read_bytes().decode(encoding))
     except ValueError:  # UnicodeDecodeError and JSONDecodeError are ValueErrors too
-        raise InvalidInput(t"{path.name} is not valid {text_fmt.name}") from None
+        raise InvalidInput(f"{path.name} is not valid {text_fmt.name}") from None
     return text_fmt.name

@@ -1,16 +1,13 @@
-"""What a converter needs to run: external programs and Python modules.
+"""What a converter needs to run (Python modules from `convertly-core` extras).
 
 Each requirement checks itself and explains a failure in a way the user can act on.
 """
 
 import functools
 import importlib.util
-import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import override
-
-from convertly_core.settings import get_settings
 
 
 class Requirement(ABC):
@@ -23,27 +20,6 @@ class Requirement(ABC):
         Returns:
             None when available, otherwise a one-line reason that says how to fix it.
         """
-
-
-@dataclass(frozen=True)
-class Program(Requirement):
-    """An external program, located through a `CoreSettings` field.
-
-    Example:
-        ``Program("ffmpeg_path")`` -> "ffmpeg not found (set CONVERTLY_FFMPEG_PATH)".
-
-    Attributes:
-        setting: Name of the `CoreSettings` field that holds the program's path or name.
-    """
-
-    setting: str
-
-    @override
-    def missing_reason(self) -> str | None:
-        value = getattr(get_settings(), self.setting)
-        if shutil.which(value):
-            return None
-        return f"{value} not found (set CONVERTLY_{self.setting.upper()})"
 
 
 @dataclass(frozen=True)

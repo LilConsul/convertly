@@ -97,7 +97,7 @@ def find(source: str, target: str) -> type[Converter]:
     try:
         return _by_pair[(normalize_format(source), normalize_format(target))]
     except KeyError, ValueError:
-        raise UnsupportedConversion(t"No conversion from {source} to {target}") from None
+        raise UnsupportedConversion(f"No conversion from {source} to {target}") from None
 
 
 def _reason(cls: type[Converter]) -> str | None:
@@ -131,5 +131,5 @@ def describe(name: str) -> dict[str, Any]:
     try:
         cls = _by_name[name]
     except KeyError:
-        raise UnsupportedConversion(t"No converter named {name}") from None
+        raise UnsupportedConversion(f"No converter named {name}") from None
     return cls.model_json_schema(by_alias=False)

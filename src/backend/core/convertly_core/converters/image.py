@@ -59,9 +59,9 @@ class ImageConverter(Converter, Resizable):
                 im = Image.open(src)
                 im.load()
             except Image.DecompressionBombWarning, Image.DecompressionBombError:
-                raise InputTooLarge(t"{src.name} has too many pixels") from None
+                raise InputTooLarge(f"{src.name} has too many pixels") from None
             except OSError, SyntaxError:
-                raise InvalidInput(t"{src.name} is not a readable image") from None
+                raise InvalidInput(f"{src.name} is not a readable image") from None
 
         with im:
             info = dict(im.info)

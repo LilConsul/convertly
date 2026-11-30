@@ -3,19 +3,18 @@ from typing import override
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.errors import ConversionFailed, MissingTool, WrongPassword
+from convertly_core.errors import ConversionFailed, InvalidInput, MissingTool
 from convertly_core.framework.converter import Converter
 from convertly_core.framework.requirements import Module
-from convertly_core.models.results import ConverterOutput
+from convertly_core.models import ConverterOutput
 from convertly_core.options import Resizable, nice_title
-from convertly_core.options.types import Ssim
 
 
 class Dummy(Converter):
     name = "dummy"
     sources = frozenset({"png"})
     targets = frozenset({"jpg"})
-    min_ssim: Ssim = 0.9
+    min_ssim: float = 0.9
     """How close."""
     payload: bytes = b"x"
     """Bytes written."""
@@ -42,13 +41,6 @@ def test_unknown_option_rejected():
 def test_frozen():
     with pytest.raises(ValidationError):
         Dummy().min_ssim = 0.95
-
-
-def test_converter_key_round_trip():
-    assert Dummy.model_validate({"converter": "dummy"}) == Dummy()
-    assert Dummy().model_dump() == {"min_ssim": 0.9, "payload": b"x", "converter": "dummy"}
-    with pytest.raises(ValidationError):
-        Dummy.model_validate({"converter": "other"})
 
 
 def test_schema_titles_and_descriptions():
@@ -87,13 +79,13 @@ def test_run_wraps_unexpected(tmp_path):
 
 
 def test_run_passes_convertly_errors(tmp_path):
-    class Locked(Dummy):
+    class Picky(Dummy):
         @override
         def _convert(self, src, target, work_dir):
-            raise WrongPassword("nope")
+            raise InvalidInput("nope")
 
-    with pytest.raises(WrongPassword):
-        Locked().run(tmp_path / "in.png", "jpg", tmp_path)
+    with pytest.raises(InvalidInput):
+        Picky().run(tmp_path / "in.png", "jpg", tmp_path)
 
 
 @pytest.mark.parametrize("payload", [b"", b"none"])

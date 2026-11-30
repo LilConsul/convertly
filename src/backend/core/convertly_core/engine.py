@@ -1,4 +1,4 @@
-"""The only entry points callers use: `convert()` (CLI, API) and `run_job()` (worker).
+"""The only entry point callers use: `convert()` (CLI, API).
 
 Flow: preflight (size, detection) -> find converter -> validate options with context ->
 run in a private work directory -> zip several outputs -> move the result into place.
@@ -27,14 +27,13 @@ from convertly_core.errors import (
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.converter import Converter
-from convertly_core.models.jobs import JobSpec
-from convertly_core.models.results import ConversionResult
-from convertly_core.options.types import FormatName
+from convertly_core.models import ConversionResult
+from convertly_core.options import FormatName
 from convertly_core.settings import get_settings
 
 
 def _safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
-    """Field locations and messages only: never the input values (passwords)."""
+    """Field locations and messages only: never the input values."""
     return exc.errors(include_url=False, include_context=False, include_input=False)
 
 
@@ -67,11 +66,11 @@ def convert(
 def _argument_error(exc: ValidationError, src: Path | str, target: str) -> ConvertlyError:
     match exc.errors()[0]["loc"][:1]:
         case ("src",):
-            return InvalidInput(t"Cannot read {src}: no such file")
+            return InvalidInput(f"Cannot read {src}: no such file")
         case ("target",):
-            return UnsupportedConversion(t"Unknown target format {target}")
+            return UnsupportedConversion(f"Unknown target format {target}")
         case _:
-            return InvalidOptions(t"Invalid arguments", errors=_safe_errors(exc))
+            return InvalidOptions("Invalid arguments", errors=_safe_errors(exc))
 
 
 @validate_call(validate_return=True)
@@ -90,23 +89,15 @@ def _convert_validated(
     return _execute(converter, src, source, target, out_dir or src.parent, overwrite)
 
 
-def run_job(job: JobSpec) -> ConversionResult:
-    """Run an already-validated `Job` (the worker's entry point)."""
-    source = _preflight(job.src)
-    return _execute(
-        job.converter, job.src, source, job.target, job.out_dir or job.src.parent, False
-    )
-
-
 def _preflight(src: Path) -> str:
     try:
         size = src.stat().st_size
         limit = get_settings().max_input_size
         if size > limit:
-            raise InputTooLarge(t"{src.name} is {size} bytes; the limit is {limit} bytes")
+            raise InputTooLarge(f"{src.name} is {size} bytes; the limit is {limit} bytes")
         return detect_format(src)
     except OSError as exc:
-        failure = InvalidInput(t"Cannot read {src.name}: {exc.strerror or exc}")
+        failure = InvalidInput(f"Cannot read {src.name}: {exc.strerror or exc}")
     raise failure
 
 
@@ -119,7 +110,7 @@ def _build(
             return cls.model_validate_strings(options, context=context)
         return cls.model_validate(options, context=context)
     except ValidationError as exc:
-        failure = InvalidOptions(t"Invalid options for {cls.name}", errors=_safe_errors(exc))
+        failure = InvalidOptions(f"Invalid options for {cls.name}", errors=_safe_errors(exc))
     raise failure  # outside `except`: see convert()
 
 
@@ -144,7 +135,7 @@ def _place(produced: Path, dest: Path) -> None:
         os.replace(staging, dest)
     except OSError as exc:
         staging.unlink(missing_ok=True)
-        failure = ConversionFailed(t"Could not write {dest}: {exc.strerror or exc}")
+        failure = ConversionFailed(f"Could not write {dest}: {exc.strerror or exc}")
     else:
         return
     raise failure
@@ -169,7 +160,7 @@ def _execute(
             produced = _zip(out.files, package / dest_name, not FORMATS[target].compressed)
         dest = out_dir / dest_name
         if dest.exists() and not overwrite:
-            raise OutputExists(t"{dest} already exists (pass overwrite to replace it)")
+            raise OutputExists(f"{dest} already exists (pass overwrite to replace it)")
         _place(produced, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -179,5 +170,4 @@ def _execute(
         source_format=source,
         target_format=target,
         converter=converter.name,
-        report=out.report,
     )

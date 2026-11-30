@@ -11,11 +11,9 @@ def test_exports():
         Converter,
         ConvertlyError,
         InvalidOptions,
-        Job,
         UnsupportedConversion,
         convert,
         register,
-        run_job,
     )
 
     assert convertly_core.__version__ == "0.1.0"

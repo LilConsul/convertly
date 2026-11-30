@@ -209,7 +209,7 @@ def test_unreadable_input_is_a_convertly_error(src, make_converter, monkeypatch)
     def denied(_path):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(engine, "detect_format", denied)
+    monkeypatch.setattr("convertly_core.engine.detect_format", denied)
     with pytest.raises(errors.InvalidInputError):
         engine.convert(src, "jpg")
 

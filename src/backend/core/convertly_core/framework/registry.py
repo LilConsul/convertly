@@ -68,7 +68,8 @@ def register[C: type[Converter]](cls: C) -> C:
     if taken:
         raise ValueError(f"{cls.name!r} claims pairs already registered: {taken}")
     _by_name[cls.name] = cls
-    _by_pair.update(dict.fromkeys(pairs, cls))
+    for pair in pairs:
+        _by_pair[pair] = cls
     return cls
 
 

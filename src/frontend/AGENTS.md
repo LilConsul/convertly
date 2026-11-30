@@ -65,3 +65,21 @@ Both configs use `strict` plus these:
 | `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `erasableSyntaxOnly`, `forceConsistentCasingInFileNames` | Dead code, `switch` fallthrough, non-erasable TS syntax (enums, namespaces) and file-name casing.        |
 
 Do not silence errors with `as` casts, `!` or `@ts-ignore`; Biome bans `@ts-ignore` and `!` anyway. Use `@ts-expect-error` with a comment only as a last resort.
+
+## Testing
+
+Vitest with Testing Library, running in `jsdom`. Config: the `test` block in [`vite.config.ts`](vite.config.ts), so tests share the app's plugins and the `@/` alias.
+
+- `bun run test`: run all tests once.
+- `bun run test:watch`: rerun tests as files change.
+- `bun run test:coverage`: run with v8 coverage. The report is written to `coverage/`, which is gitignored.
+
+### Conventions
+
+- Tests sit next to the code they test, as `*.test.ts` / `*.test.tsx`. For example, `src/App.tsx` is tested by `src/App.test.tsx`.
+- Shared setup lives in [`src/test/setup.ts`](src/test/setup.ts). It registers the jest-dom matchers (`toBeInTheDocument`, …) and unmounts components after each test.
+- Vitest globals are off. Import `describe`, `it`, `expect` and `vi` from `vitest`.
+- Query the way a user would: `getByRole` or `getByText` before `getByTestId`. Use `findBy…` for anything that appears after an async update.
+- Drive interactions with `userEvent.setup()`, not `fireEvent`.
+- Never call the real network. Stub `fetch` with `vi.stubGlobal('fetch', vi.fn<typeof fetch>())`. Mocks and stubbed globals are restored after each test (`restoreMocks`, `unstubGlobals`).
+- Coverage skips `src/main.tsx`, the test files and `src/components/ui/` (shadcn-generated code).

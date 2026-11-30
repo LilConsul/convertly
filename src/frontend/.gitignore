@@ -8,3 +8,6 @@ dist/
 # Vite / tooling caches
 .vite/
 *.local
+
+# Test coverage reports
+coverage/

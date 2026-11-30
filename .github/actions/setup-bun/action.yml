@@ -1,0 +1,18 @@
+# Shared by the frontend jobs in ci.yml: install Bun, restore its package cache, install deps.
+name: Set up Bun
+description: Install Bun and the frontend dependencies (src/frontend), with the Bun cache restored.
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: "1" # latest 1.x, same major as the frontend Dockerfile (oven/bun:1)
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('src/frontend/bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-
+    - name: bun install
+      shell: bash
+      working-directory: src/frontend
+      run: bun install --frozen-lockfile

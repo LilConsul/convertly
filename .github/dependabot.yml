@@ -1,0 +1,89 @@
+# Weekly dependency updates for every ecosystem in the repo.
+#
+# Minor and patch updates are grouped into one PR per entry. Majors come one PR each, since they
+# are the ones that need a look.
+#
+# Prefixes follow .gitmessage ("[Scope] Subject"). They end with a space on purpose: without it
+# Dependabot adds a colon after the closing bracket ("[BE]: Bump ..."), which breaks the format.
+version: 2
+
+updates:
+  # ------------------------------------------------------------------ Backend
+  - package-ecosystem: uv
+    directory: /src/backend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[BE] "
+    groups:
+      uv-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /src/backend/api
+      - /src/backend/worker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[BE] "
+    groups:
+      docker-backend-minor-patch:
+        update-types: [minor, patch]
+
+  # ------------------------------------------------------------------ Frontend
+  - package-ecosystem: bun
+    directory: /src/frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[FE] "
+    groups:
+      bun-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /src/frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[FE] "
+    groups:
+      docker-frontend-minor-patch:
+        update-types: [minor, patch]
+
+  # ------------------------------------------------------------------ Repo
+  - package-ecosystem: docker
+    directory: /src/nginx
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[Repo] "
+    groups:
+      docker-nginx-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[Repo] "
+    groups:
+      docker-compose-minor-patch:
+        update-types: [minor, patch]
+
+  # ------------------------------------------------------------------ CI
+  # Actions are pinned to commit SHAs in .github/workflows and .github/actions; Dependabot
+  # bumps the SHA and the version comment together.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[CI] "
+    groups:
+      github-actions-minor-patch:
+        update-types: [minor, patch]

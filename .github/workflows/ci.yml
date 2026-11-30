@@ -1,0 +1,211 @@
+# Checks for every change.
+#   Pull requests: lint, type check, tests and builds for the side that changed.
+#   Push to master: tests only (everything else already ran on the PR).
+#
+# Path filtering happens in the `changes` job, not with `on.<event>.paths`: a job skipped by
+# `if:` reports as "skipped", which satisfies a required status check, while a workflow skipped
+# by `paths` leaves the check pending forever and blocks the merge.
+#
+# Actions are pinned to commit SHAs (tag in the trailing comment); Dependabot updates both.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a PR makes the previous run obsolete. Runs on master all finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists PR files through the API
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      docker: ${{ steps.filter.outputs.docker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          # Workflow changes run everything, so a CI edit is tested by the PR that makes it.
+          filters: |
+            ci: &ci
+              - .github/workflows/**
+              - .github/actions/**
+            backend:
+              - *ci
+              - src/backend/**
+              - .env.example
+            frontend:
+              - *ci
+              - src/frontend/**
+            docker:
+              - *ci
+              - src/backend/**
+              - src/frontend/**
+              - src/nginx/**
+              - docker-compose.yml
+
+  # ------------------------------------------------------------------------------ Backend
+
+  be-lint:
+    name: "[BE] Lint"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/backend/uv.lock
+      - run: uv sync --locked --all-extras
+      - name: ruff check
+        run: uv run ruff check --output-format=github .
+      - name: ruff format --check
+        run: uv run ruff format --check .
+
+  be-typecheck:
+    name: "[BE] Type check"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/backend/uv.lock
+      - run: uv sync --locked --all-extras
+      - name: ty check
+        run: uv run ty check --output-format=github
+
+  be-test:
+    name: "[BE] Tests"
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/backend/uv.lock
+      - run: uv sync --locked --all-extras
+      # pytest runs in parallel (xdist, see pyproject.toml). The coverage table goes to the
+      # run's summary page.
+      - name: pytest
+        run: uv run pytest --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------------------ Frontend
+
+  fe-lint:
+    name: "[FE] Lint"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-bun
+      - name: biome
+        run: bun run biome ci .
+
+  fe-typecheck:
+    name: "[FE] Type check"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-bun
+      - run: bun run typecheck
+
+  fe-test:
+    name: "[FE] Tests"
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-bun
+      - run: bun run test
+
+  fe-build:
+    name: "[FE] Build"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-bun
+      - run: bun run build
+
+  # ------------------------------------------------------------------------------ Docker
+
+  docker:
+    name: "[Docker] Build ${{ matrix.image }}"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            context: src/backend
+            file: src/backend/api/Dockerfile
+          - image: worker
+            context: src/backend
+            file: src/backend/worker/Dockerfile
+          - image: frontend
+            context: src/frontend
+            file: src/frontend/Dockerfile
+          - image: nginx
+            context: src/nginx
+            file: src/nginx/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Build only: catches broken Dockerfiles without pushing anything.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max

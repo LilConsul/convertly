@@ -15,6 +15,7 @@ src/
 docker-compose.yml  nginx + frontend + api + worker + redis
 docs/               design notes
 Makefile            entry point for common tasks (`make help`)
+.github/            CI workflow, Dependabot, PR and issue templates
 ```
 
 ## Quick start
@@ -92,6 +93,16 @@ Refs #123                              ← optional: Refs / Closes #issue
 ```
 
 Scopes: `[BE]` backend, `[FE]` frontend, `[CI]` workflows, `[Repo]` tooling/docs/config, `[Shared]` crosses BE and FE. `make install-dev` sets [`.gitmessage`](.gitmessage) as the commit template, so `git commit` opens the editor with this guidance. It also installs a `commit-msg` hook that rejects subjects that don't match. Merge, revert and `fixup!`/`squash!` commits are let through.
+
+## CI
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks every pull request with separate checks per step: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, and `[Docker] Build <image>` for `api`, `worker`, `frontend` and `nginx`. Backend jobs run only when `src/backend/` changes and frontend jobs only when `src/frontend/` changes. Editing a workflow runs everything. A push to `master` runs only the tests. A newer push to the same PR cancels the older run.
+
+Dependencies, the Bun cache and Docker layers are cached between runs. Actions are pinned to commit SHAs.
+
+### Dependabot
+
+[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), `docker-compose.yml` and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles use the commit scopes (`[BE]`, `[FE]`, `[Repo]`, `[CI]`), and CI runs on them like on any other PR.
 
 ## Docker
 

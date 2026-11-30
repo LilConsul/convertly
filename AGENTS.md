@@ -13,7 +13,7 @@ This file covers the whole repo. Before touching code, read the side you are wor
 src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
 src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
-.github/        PR and issue templates
+.github/        CI workflow, Dependabot, PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
 ```
@@ -59,3 +59,12 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 - Commit messages follow [`.gitmessage`](.gitmessage): `[Scope] Imperative subject` (at most 72 chars), with scope `BE`, `FE`, `CI`, `Repo` or `Shared`, then a body explaining why, and `Refs #n` / `Closes #n`. A `commit-msg` hook enforces the subject line.
 - PRs use the same title format and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md). Branch from `master`.
 - If you change a convention, update the matching `AGENTS.md` in the same PR.
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
+
+- Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
+- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, `docker-compose.yml` and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.
+- Gate jobs with `if:` on the `changes` outputs, never with `on.<event>.paths`: a skipped workflow leaves required checks pending.
+- Job names are the required status checks in the branch ruleset. Renaming one means updating the ruleset too.

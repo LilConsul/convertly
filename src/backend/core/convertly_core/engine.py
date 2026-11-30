@@ -5,6 +5,7 @@ run in a private work directory -> zip several outputs -> move the result into p
 No Pydantic ValidationError ever escapes; everything raised is a ConvertlyError.
 """
 
+import os
 import shutil
 import tempfile
 import zipfile
@@ -15,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, FilePath, ValidationError, validate_call
 
 from convertly_core.errors import (
+    ConversionFailed,
     ConvertlyError,
     InputTooLarge,
     InvalidInput,
@@ -124,6 +126,25 @@ def _zip(files: list[Path], dest: Path, compress: bool) -> Path:
     return dest
 
 
+def _place(produced: Path, dest: Path) -> None:
+    """Put `produced` at `dest` without ever leaving `dest` missing or half-written.
+
+    The file is first copied next to `dest` (same folder, so the same drive), then swapped
+    in with an atomic `os.replace`. An existing `dest` stays intact until that last step.
+    """
+    staging = dest.with_name(f".{dest.name}.convertly-tmp")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(produced, staging)
+        os.replace(staging, dest)
+    except OSError as exc:
+        staging.unlink(missing_ok=True)
+        failure = ConversionFailed(t"Could not write {dest}: {exc.strerror or exc}")
+    else:
+        return
+    raise failure
+
+
 def _execute(
     converter: Converter, src: Path, source: str, target: str, out_dir: Path, overwrite: bool
 ) -> ConversionResult:
@@ -144,9 +165,7 @@ def _execute(
         dest = out_dir / dest_name
         if dest.exists() and not overwrite:
             raise OutputExists(t"{dest} already exists (pass overwrite to replace it)")
-        out_dir.mkdir(parents=True, exist_ok=True)
-        dest.unlink(missing_ok=True)
-        produced.move(dest)
+        _place(produced, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return ConversionResult(

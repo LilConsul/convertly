@@ -160,6 +160,19 @@ def test_same_path_needs_overwrite(src, make_converter):
     assert src.read_bytes() == PNG + b"!"
 
 
+def test_failed_placement_keeps_existing_file(src, make_converter, monkeypatch):
+    registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
+
+    def broken_copy(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(engine.shutil, "copyfile", broken_copy)
+    with pytest.raises(errors.ConversionFailed):
+        engine.convert(src, "png", overwrite=True)
+    assert src.read_bytes() == PNG
+    assert sorted(p.name for p in src.parent.iterdir()) == ["photo.png"]
+
+
 @pytest.mark.parametrize(
     ("target", "compression"),
     [("gif", zipfile.ZIP_STORED), ("txt", zipfile.ZIP_DEFLATED)],

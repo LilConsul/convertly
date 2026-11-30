@@ -40,3 +40,8 @@ def test_run_passes_reload_and_log_level_from_settings(monkeypatch):
 
     assert calls[0]["reload"] is True
     assert calls[0]["log_level"] == "debug"
+
+
+def test_formats_include_image():
+    rows = TestClient(app).get("/api/formats").json()
+    assert {"source": "png", "target": "jpg", "converter": "image"} in rows

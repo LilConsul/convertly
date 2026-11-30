@@ -6,8 +6,8 @@ A simple way of converting files.
 ```
 src/
   backend/          uv workspace (Python 3.14, ruff)
-    core/           convertly-core: conversion engine + format registry
-    cli/            convertly-cli: `convertly` command
+    core/           convertly-core: conversion engine (formats, options, framework, models, converters)
+    cli/            convertly-cli: `convertly` command (Click)
     api/            convertly-api: FastAPI (upload, status, download) + Dockerfile
     worker/         convertly-worker: background conversions (taskiq + Redis, coming) + Dockerfile
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
@@ -51,6 +51,8 @@ cd src/backend
 uv sync --all-extras        # everything, for local dev
 uv sync --extra cli         # or just one target: cli | api | worker
 uv run convertly --help     # CLI
+uv run convertly formats     # list conversions (`formats image` shows its options)
+uv run convertly convert photo.png --to jpg --quality 80
 uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .

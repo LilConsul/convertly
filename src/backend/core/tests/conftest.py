@@ -24,12 +24,14 @@ def _isolate_env(tmp_path, monkeypatch):
 @pytest.fixture
 def isolated_registry(monkeypatch):
     """Registrations made in the test vanish afterwards; real converters stay visible."""
-    from convertly_core import registry
+    from convertly_core import jobs, registry
 
     registry.classes()  # make sure real converters are loaded before copying
     monkeypatch.setattr(registry, "_by_name", dict(registry._by_name))
     monkeypatch.setattr(registry, "_by_pair", dict(registry._by_pair))
+    jobs.clear_cache()
     yield
+    jobs.clear_cache()
 
 
 def _default_body(self, src, target, work_dir):

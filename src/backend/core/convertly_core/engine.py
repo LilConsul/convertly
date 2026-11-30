@@ -5,6 +5,7 @@ run in a private work directory -> zip several outputs -> move the result into p
 No Pydantic ValidationError ever escapes; everything raised is a ConvertlyError.
 """
 
+import contextlib
 import shutil
 import tempfile
 import zipfile
@@ -25,15 +26,13 @@ from convertly_core.errors import (
     UnsupportedConversionError,
 )
 from convertly_core.formats import FORMATS, detect_format
-from convertly_core.framework import registry
+from convertly_core.framework import Converter, registry
 from convertly_core.models import ConversionResult
 from convertly_core.options import FormatName
 from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    from convertly_core.framework.converter import Converter
 
 
 def _safe_errors(exc: ValidationError) -> list[ErrorDetail]:
@@ -147,7 +146,9 @@ def _place(produced: Path, dest: Path) -> None:
         shutil.copyfile(produced, staging)
         Path(staging).replace(dest)
     except OSError as exc:
-        staging.unlink(missing_ok=True)
+        # Best effort: if dest.parent is not a directory, unlinking fails too (on POSIX).
+        with contextlib.suppress(OSError):
+            staging.unlink(missing_ok=True)
         failure = ConversionFailedError(f"Could not write {dest}: {exc.strerror or exc}")
     else:
         return

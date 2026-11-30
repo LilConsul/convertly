@@ -3,7 +3,7 @@ name = "convertly-api"
 version = "0.1.0"
 description = "HTTP API for convertly: upload, job status, download."
 requires-python = "==3.14.*"
-dependencies = ["convertly-core", "fastapi[standard]>=0.120"]
+dependencies = ["convertly-core", "fastapi[standard]>=0.165.0"]
 
 [project.scripts]
 convertly-api = "convertly_api.main:run"

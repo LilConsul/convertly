@@ -4,7 +4,9 @@ import './index.css'
 import App from './App.tsx'
 
 const root = document.getElementById('root')
-if (!root) throw new Error('Missing #root element')
+if (!root) {
+  throw new Error('Missing #root element')
+}
 
 createRoot(root).render(
   <StrictMode>

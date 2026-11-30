@@ -10,6 +10,6 @@ export default defineConfig({
   },
   server: {
     // Forward API calls to the backend during local development.
-    proxy: { '/api': process.env.API_URL ?? 'http://localhost:8000' },
+    proxy: { '/api': process.env['API_URL'] ?? 'http://localhost:8000' },
   },
 })

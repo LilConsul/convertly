@@ -49,6 +49,14 @@ class ConvertlyError(Exception):
         self.template = message
         super().__init__(str(self))
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle as the redacted message, so secrets never cross a process boundary.
+
+        Extra attributes (e.g. `InvalidOptions.errors`) travel too; `fields` is empty after.
+        """
+        extra = {k: v for k, v in self.__dict__.items() if k != "template"}
+        return _restore, (type(self), str(self), extra)
+
     def __str__(self) -> str:
         if isinstance(self.template, str):
             return self.template
@@ -60,6 +68,13 @@ class ConvertlyError(Exception):
         if isinstance(self.template, str):
             return {}
         return {i.expression: _safe(i.value) for i in self.template.interpolations}
+
+
+def _restore(cls: type[ConvertlyError], message: str, extra: dict[str, Any]) -> ConvertlyError:
+    err = cls.__new__(cls)
+    ConvertlyError.__init__(err, message)
+    err.__dict__.update(extra)
+    return err
 
 
 class UnsupportedConversion(ConvertlyError):

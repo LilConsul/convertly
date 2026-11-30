@@ -54,3 +54,20 @@ def test_plain_string():
 def test_invalid_options_carries_errors():
     err = e.InvalidOptions("bad", errors=[{"loc": ("quality",), "msg": "x", "type": "t"}])
     assert err.errors[0]["loc"] == ("quality",)
+
+
+@pytest.mark.parametrize("cls", ALL)
+def test_errors_survive_pickling(cls):
+    import pickle
+
+    pw, name = SecretStr("hunter2"), "a.pdf"
+    if cls is e.InvalidOptions:
+        err = cls(t"bad {name} {pw}", errors=[{"loc": ("quality",), "msg": "too big"}])
+    else:
+        err = cls(t"cannot open {name} with {pw}")
+    again = pickle.loads(pickle.dumps(err))
+    assert type(again) is cls and again.code == cls.code
+    assert str(again) == str(err)
+    assert "hunter2" not in repr(pickle.dumps(err))
+    if cls is e.InvalidOptions:
+        assert again.errors == err.errors

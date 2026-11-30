@@ -54,6 +54,11 @@ install-dev: check-uv check-bun ## Install all dependencies, git hooks and the c
 	fi
 	@printf '\nDone. Run `make help` to see what else you can do.\n'
 
+.PHONY: api-types
+api-types: check-uv check-bun ## Regenerate docs/openapi.json and the frontend API types from it
+	cd $(BACKEND) && uv run python -m convertly_api.export_openapi
+	cd $(FRONTEND) && bun run api:types
+
 .PHONY: install-cli
 install-cli: check-uv ## Install the `convertly` CLI globally (uv tool)
 	uv tool install --force --reinstall --with-editable ./$(BACKEND)/core --editable ./$(BACKEND)/cli

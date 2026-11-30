@@ -13,6 +13,7 @@ This file covers the whole repo. Before touching code, read the side you are wor
 src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
 src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
+docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
 .github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
@@ -46,11 +47,13 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |
+| `make api-types`   | regenerate `docs/openapi.json` and the frontend API types       |
 
 ## Working rules
 
 - Keep changes on one side when possible. Anything crossing BE and FE (API shape, shared settings) is `[Shared]`.
 - New settings go into `convertly_core.settings` **and** `.env.example`.
+- The API contract is `docs/openapi.json` (exported from FastAPI) and `src/frontend/src/lib/api/schema.d.ts` (generated from it). Both are committed and never edited by hand. Pre-commit hooks regenerate them, `make api-types` does it by hand, and CI fails if they are stale. Dependabot does not run the hooks, so a Dependabot PR that bumps FastAPI, Pydantic or `openapi-typescript` may need `make api-types` pushed to its branch.
 - Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
 - All files use LF line endings and UTF-8. On Windows, do not let tools write CRLF.
 
@@ -63,7 +66,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 
 ## CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
 - [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, `docker-compose.yml` and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.

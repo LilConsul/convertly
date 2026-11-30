@@ -1,11 +1,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from convertly_core import __version__, registry
+from convertly_api.routers import api_router
+from convertly_core import __version__
 from convertly_core.settings import settings
 
-# Every route lives under /api, so the reverse proxy and the Vite dev proxy pass paths through
-# unchanged. The docs follow, at /api/docs.
+# Routes get their /api prefix from api_router. The docs URLs belong to the app, not a router,
+# so they spell the prefix out.
 app = FastAPI(
     title="Convertly API",
     version=__version__,
@@ -19,24 +20,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.get("/api/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.get("/api/formats")
-def formats() -> list[dict[str, str]]:
-    return [{"source": s, "target": t} for s, t in registry.supported()]
-
-
-@app.get("/api/limits")
-def limits() -> dict[str, int]:
-    return {
-        "max_upload_size": settings.max_upload_size,
-        "file_ttl_seconds": settings.file_ttl_seconds,
-    }
+app.include_router(api_router)
 
 
 def run() -> None:

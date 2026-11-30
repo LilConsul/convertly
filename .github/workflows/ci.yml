@@ -36,6 +36,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       docker: ${{ steps.filter.outputs.docker }}
+      openapi: ${{ steps.filter.outputs.openapi }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -53,6 +54,11 @@ jobs:
             frontend:
               - *ci
               - src/frontend/**
+            openapi:
+              - *ci
+              - src/backend/**
+              - src/frontend/**
+              - docs/openapi.json
             docker:
               - *ci
               - src/backend/**
@@ -174,6 +180,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-bun
       - run: bun run build
+
+  # ------------------------------------------------------------------------------ Shared
+
+  # Safety net for the pre-commit hooks: regenerate the schema and the frontend types and fail if
+  # the committed files differ.
+  openapi:
+    name: "[Shared] OpenAPI schema up to date"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.openapi == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/backend/uv.lock
+      - run: uv sync --locked --all-extras
+        working-directory: src/backend
+      - uses: ./.github/actions/setup-bun
+      - name: Regenerate schema and types
+        run: |
+          (cd src/backend && uv run python -m convertly_api.export_openapi)
+          (cd src/frontend && bun run api:types)
+      - name: Compare with the committed files
+        run: |
+          if ! git diff --exit-code -- docs/openapi.json src/frontend/src/lib/api/schema.d.ts; then
+            echo "::error::docs/openapi.json or src/frontend/src/lib/api/schema.d.ts is out of date. Run \`make api-types\` and commit the result."
+            exit 1
+          fi
 
   # ------------------------------------------------------------------------------ Docker
 

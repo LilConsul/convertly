@@ -13,7 +13,7 @@ src/
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
   nginx/            edge reverse proxy: / -> frontend, /api/ -> api
 docker-compose.yml  nginx + frontend + api + worker + redis
-docs/               design notes
+docs/               openapi.json: the API schema the frontend types are generated from
 Makefile            entry point for common tasks (`make help`)
 .github/            CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 ```
@@ -65,6 +65,22 @@ bun run lint                # biome
 bun run build
 ```
 
+## API types
+
+The frontend is typed against the backend's OpenAPI schema:
+
+1. `docs/openapi.json` is exported from the FastAPI app (no server needed).
+2. `src/frontend/src/lib/api/schema.d.ts` is generated from it with `openapi-typescript`.
+3. The frontend calls the API through a typed `openapi-fetch` client, so `[FE] Type check` fails when an API change breaks it.
+
+Both files are committed. The pre-commit hooks regenerate them when the backend API changes, and the commit stops so you can stage them. To do it by hand:
+
+```sh
+make api-types
+```
+
+CI regenerates both on every PR and fails if the committed files differ.
+
 ## Pre-commit hooks
 
 Hooks live in `.pre-commit-config.yaml` and run on every `git commit`. They need the backend and frontend dependencies installed (`uv sync` and `bun install` above), because they call the locked ruff, ty, Biome and tsc. `make install-dev` installs both the dependencies and the hooks.
@@ -79,6 +95,7 @@ uv run --project src/backend pre-commit run --all-files    # run every hook on d
 | `[Repo]` whitespace, end of file, LF line endings, merge markers, large files, case conflicts, YAML/TOML/JSON syntax | all files |
 | `[BE] Lint (ruff)`, `[BE] Format (ruff)`, `[BE] Type check (ty)` | `src/backend/` only           |
 | `[FE] Lint & format (biome)`, `[FE] Type check (tsc)`    | `src/frontend/` only                 |
+| `[BE] Generate OpenAPI schema`, `[FE] Generate API types` | `src/backend/{api,core}/`, the schema, the types |
 
 Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit after fixing. Review the changes, `git add` them and commit again.
 
@@ -96,7 +113,7 @@ Scopes: `[BE]` backend, `[FE]` frontend, `[CI]` workflows, `[Repo]` tooling/docs
 
 ## CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks every pull request with separate checks per step: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, and `[Docker] Build <image>` for `api`, `worker`, `frontend` and `nginx`. Backend jobs run only when `src/backend/` changes and frontend jobs only when `src/frontend/` changes. Editing a workflow runs everything. A push to `master` runs only the tests. A newer push to the same PR cancels the older run.
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks every pull request with separate checks per step: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, and `[Docker] Build <image>` for `api`, `worker`, `frontend` and `nginx`. Backend jobs run only when `src/backend/` changes and frontend jobs only when `src/frontend/` changes. Editing a workflow runs everything. A push to `master` runs only the tests. A newer push to the same PR cancels the older run.
 
 Dependencies, the Bun cache and Docker layers are cached between runs. Actions are pinned to commit SHAs.
 

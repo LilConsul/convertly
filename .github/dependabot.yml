@@ -42,6 +42,22 @@ updates:
       bun-minor-patch:
         update-types: [minor, patch]
 
+  # The API type generator has its own package: openapi-typescript needs the TypeScript 5 compiler
+  # API, which TypeScript 7 (used by the app) lacks. Keep it on TypeScript 5 until upstream
+  # supports 7 (openapi-ts/openapi-typescript#2841).
+  - package-ecosystem: bun
+    directory: /src/frontend/tools/api-types
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "[FE] "
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+    groups:
+      api-types-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: docker
     directory: /src/frontend
     schedule:

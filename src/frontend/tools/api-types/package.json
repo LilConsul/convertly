@@ -1,0 +1,13 @@
+{
+  "name": "convertly-api-types",
+  "private": true,
+  "description": "Generates src/lib/api/schema.d.ts from docs/openapi.json. A separate package because openapi-typescript needs the TypeScript 5 compiler API, which TypeScript 7 (used by the app) does not have. Run it through `bun run api:types` in src/frontend.",
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-typescript ../../../../docs/openapi.json --output ../../src/lib/api/schema.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

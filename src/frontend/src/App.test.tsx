@@ -16,6 +16,12 @@ function mockFetch(...responses: Array<Response | Error>) {
   return fetchMock
 }
 
+/** Path of the n-th request; openapi-fetch calls `fetch` with a `Request`, not a URL string. */
+function requestedPath(fetchMock: ReturnType<typeof mockFetch>, call = 0) {
+  const input = fetchMock.mock.calls[call]?.[0]
+  return input instanceof Request ? new URL(input.url).pathname : undefined
+}
+
 describe('App', () => {
   it('renders the heading and the API status from /api/health', async () => {
     const fetchMock = mockFetch(Response.json({ status: 'ok' }))
@@ -24,7 +30,7 @@ describe('App', () => {
 
     expect(screen.getByRole('heading', { name: 'convertly' })).toBeInTheDocument()
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith('/api/health')
+    expect(requestedPath(fetchMock)).toBe('/api/health')
   })
 
   it('shows "unreachable" when the API returns an error status', async () => {
@@ -54,5 +60,6 @@ describe('App', () => {
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestedPath(fetchMock, 1)).toBe('/api/health')
   })
 })

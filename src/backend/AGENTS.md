@@ -44,9 +44,10 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 
 ## FastAPI (`api`)
 
-- One `APIRouter` per area (`routers/jobs.py`, `routers/formats.py`, ...), included in `main.py`. All routes live under `/api` (nginx and the Vite dev proxy pass the prefix through unchanged); the docs are at `/api/docs`.
+- Routes go on `api_router` in `routers.py`, which carries the `/api` prefix and is the only router `main.py` includes. All routes live under `/api` (nginx and the Vite dev proxy pass the prefix through unchanged); the docs are at `/api/docs`.
 - Endpoints are `async def`, typed with a response model (`-> JobOut` or `response_model=`), and never return raw dicts in new code.
 - Dependencies use `Annotated`: `type SettingsDep = Annotated[Settings, Depends(get_settings)]`, then `def f(settings: SettingsDep)`. Reuse these aliases rather than repeating `Depends(...)`.
+- The OpenAPI schema is part of the contract with the frontend. It is exported to `docs/openapi.json` (`python -m convertly_api.export_openapi`), and the frontend types are generated from it. The pre-commit hooks regenerate both when `api/` or `core/` changes; stage the regenerated files with your change. `make api-types` does it by hand.
 - Request and response schemas are Pydantic models named `...In` / `...Out`. Validate size and type limits from `settings` before accepting an upload.
 - Raise `HTTPException` (or a registered domain exception handler) with a clear `detail`. Never leak a stack trace or file-system paths to the client.
 

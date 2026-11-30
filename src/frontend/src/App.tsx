@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { api } from '@/lib/api/client'
 
 export default function App() {
   const [status, setStatus] = useState<string>('checking…')
 
   const checkApi = () => {
-    fetch('/api/health')
-      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
-      .then((data: { status: string }) => setStatus(data.status))
+    api
+      .GET('/api/health')
+      .then(({ data }) => setStatus(data?.status ?? 'unreachable'))
       .catch(() => setStatus('unreachable'))
   }
 

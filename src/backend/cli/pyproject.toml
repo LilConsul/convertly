@@ -9,7 +9,7 @@ dependencies = ["convertly-core", "typer>=0.20"]
 convertly = "convertly_cli.main:app"
 
 [build-system]
-requires = ["uv_build>=0.13,<0.14"]
+requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]

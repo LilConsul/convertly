@@ -1,0 +1,109 @@
+import pytest
+
+PIL = pytest.importorskip("PIL")
+from PIL import Image  # noqa: E402
+
+from convertly_core import engine, errors  # noqa: E402
+from convertly_core.framework import registry  # noqa: E402
+from convertly_core.framework.requirements import clear_cache  # noqa: E402
+
+PIL_NAMES = {"png": "PNG", "jpg": "JPEG", "gif": "GIF", "bmp": "BMP", "tiff": "TIFF"}
+
+
+@pytest.mark.parametrize("target", PIL_NAMES)
+def test_png_to_each_target(make_image, target, tmp_path):
+    src = make_image("in.png")
+    out = engine.convert(src, target, out_dir=tmp_path / "out").output
+    with Image.open(out) as im:
+        assert (im.format, im.size) == (PIL_NAMES[target], (8, 8))
+
+
+def test_webp_source(make_image):
+    assert engine.convert(make_image("in.webp"), "png").output.suffix == ".png"
+
+
+def test_rgba_to_jpg_flattens_on_white(make_image):
+    src = make_image("in.png", mode="RGBA", color=(0, 0, 0, 0))
+    with Image.open(engine.convert(src, "jpg").output) as im:
+        assert all(c > 245 for c in im.convert("RGB").getpixel((0, 0)))
+
+
+def test_palette_gif_to_jpg(make_image):
+    assert engine.convert(make_image("in.gif", mode="P", color=1), "jpg").output.exists()
+
+
+def test_quality_changes_size(make_image, tmp_path):
+    src = make_image("in.png", size=(64, 64))
+    low = engine.convert(src, "jpg", {"quality": 10}, out_dir=tmp_path / "a").output
+    high = engine.convert(src, "jpg", {"quality": 95}, out_dir=tmp_path / "b").output
+    assert low.stat().st_size < high.stat().st_size
+
+
+def test_quality_rejected_for_png(make_image):
+    with pytest.raises(errors.InvalidOptions) as exc:
+        engine.convert(make_image("in.jpg"), "png", {"quality": 50})
+    assert exc.value.errors[0]["loc"] == ("quality",)
+
+
+@pytest.mark.parametrize(("box", "size"), [("4x4", (2, 4)), ("100x100", (8, 16))])
+def test_resize_fits_never_upscales(make_image, box, size):
+    src = make_image("in.png", size=(8, 16))
+    with Image.open(engine.convert(src, "bmp", {"resize": box}).output) as im:
+        assert im.size == size
+
+
+def test_strip_metadata_default_and_keep(make_image, tmp_path):
+    src = make_image("in.jpg", exif={0x010E: "hi"})
+    stripped = engine.convert(src, "jpg", out_dir=tmp_path / "a").output
+    kept = engine.convert(src, "jpg", {"strip-metadata": False}, out_dir=tmp_path / "b").output
+    with Image.open(stripped) as a, Image.open(kept) as b:
+        assert 0x010E not in a.getexif()
+        assert b.getexif()[0x010E] == "hi"
+
+
+def test_exif_orientation_applied(make_image):
+    src = make_image("in.jpg", size=(4, 2), exif={0x0112: 6})
+    with Image.open(engine.convert(src, "png").output) as im:
+        assert im.size == (2, 4)
+
+
+def test_kept_exif_does_not_rotate_twice(make_image):
+    src = make_image("in.jpg", size=(4, 2), exif={0x0112: 6, 0x010E: "hi"})
+    out = engine.convert(src, "jpg", {"strip_metadata": False}, out_dir=src.parent / "o").output
+    with Image.open(out) as im:
+        assert im.size == (2, 4)
+        assert im.getexif().get(0x0112, 1) == 1
+        assert im.getexif()[0x010E] == "hi"
+
+
+@pytest.mark.parametrize(("target", "frames"), [("gif", 3), ("png", 1)])
+def test_animation(make_image, target, frames, tmp_path):
+    src = make_image("anim.gif", frames=3)
+    with Image.open(engine.convert(src, target, out_dir=tmp_path / "o").output) as im:
+        assert getattr(im, "n_frames", 1) == frames
+
+
+def test_decompression_bomb(make_image, monkeypatch):
+    monkeypatch.setenv("CONVERTLY_MAX_IMAGE_PIXELS", "10")
+    with pytest.raises(errors.InputTooLarge):
+        engine.convert(make_image("in.png"), "jpg")
+
+
+def test_corrupt_png(tmp_path):
+    p = tmp_path / "bad.png"
+    p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"garbage" * 10)
+    with pytest.raises(errors.InvalidInput):
+        engine.convert(p, "jpg")
+
+
+def test_unavailable_without_pillow(monkeypatch):
+    import convertly_core.framework.requirements as req
+
+    monkeypatch.setattr(req.importlib.util, "find_spec", lambda name, package=None: None)
+    clear_cache()
+    [u] = [
+        u
+        for u in registry.unavailable()
+        if u.converter == "image" and u.source == "png" and u.target == "jpg"
+    ]
+    assert u.reason == "Pillow not installed (install convertly-core[image])"

@@ -44,6 +44,29 @@ def _default_body(self, src, target, work_dir):
 
 
 @pytest.fixture
+def make_image(tmp_path):
+    """Write a small image with Pillow; the format comes from the file extension."""
+    from PIL import Image
+
+    def factory(name="in.png", size=(8, 8), mode="RGB", color=(255, 0, 0), frames=1, exif=None):
+        path = tmp_path / name
+        im = Image.new(mode, size, color)
+        kwargs = {}
+        if exif:
+            ex = Image.Exif()
+            for tag, value in exif.items():
+                ex[tag] = value
+            kwargs["exif"] = ex
+        if frames > 1:
+            extra = [Image.new(mode, size, (0, 0, 255 * i // frames)) for i in range(1, frames)]
+            kwargs |= {"save_all": True, "append_images": extra}
+        im.save(path, **kwargs)
+        return path
+
+    return factory
+
+
+@pytest.fixture
 def make_converter():
     """Factory for throwaway Converter subclasses (not registered)."""
     from pydantic import create_model

@@ -98,11 +98,15 @@ def run_job(job: BaseModel) -> ConversionResult:
 
 
 def _preflight(src: Path) -> str:
-    size = src.stat().st_size
-    limit = get_settings().max_input_size
-    if size > limit:
-        raise InputTooLarge(t"{src.name} is {size} bytes; the limit is {limit} bytes")
-    return detect_format(src)
+    try:
+        size = src.stat().st_size
+        limit = get_settings().max_input_size
+        if size > limit:
+            raise InputTooLarge(t"{src.name} is {size} bytes; the limit is {limit} bytes")
+        return detect_format(src)
+    except OSError as exc:
+        failure = InvalidInput(t"Cannot read {src.name}: {exc.strerror or exc}")
+    raise failure
 
 
 def _build(

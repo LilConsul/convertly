@@ -208,3 +208,22 @@ def test_run_job(src, make_converter):
         {"src": src, "target": "jpg", "converter": {"converter": "dummy"}}
     )
     assert engine.run_job(job).output == src.parent / "photo.jpg"
+
+
+def test_unreadable_input_is_a_convertly_error(src, make_converter, monkeypatch):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+
+    def denied(path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(engine, "detect_format", denied)
+    with pytest.raises(errors.InvalidInput):
+        engine.convert(src, "jpg")
+
+
+def test_out_dir_that_is_a_file_is_a_convertly_error(src, tmp_path, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x")
+    with pytest.raises(errors.ConvertlyError):
+        engine.convert(src, "jpg", out_dir=blocker)

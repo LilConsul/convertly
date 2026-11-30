@@ -15,7 +15,7 @@ src/
 docker-compose.yml  nginx + frontend + api + worker + redis
 docs/               design notes
 Makefile            entry point for common tasks (`make help`)
-.github/            CI workflow, Dependabot, PR and issue templates
+.github/            CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 ```
 
 ## Quick start

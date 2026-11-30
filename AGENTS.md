@@ -13,7 +13,7 @@ This file covers the whole repo. Before touching code, read the side you are wor
 src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
 src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
-.github/        CI workflow, Dependabot, PR and issue templates
+.github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
 ```
@@ -58,6 +58,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 
 - Commit messages follow [`.gitmessage`](.gitmessage): `[Scope] Imperative subject` (at most 72 chars), with scope `BE`, `FE`, `CI`, `Repo` or `Shared`, then a body explaining why, and `Refs #n` / `Closes #n`. A `commit-msg` hook enforces the subject line.
 - PRs use the same title format and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md). Branch from `master`.
+- [`.github/CODEOWNERS`](.github/CODEOWNERS) requests reviewers automatically: backend and repo files go to @doting212 and @LilConsul, frontend files to @valmtv and @Gilgamesh15, and the API contract (`docs/openapi.json`, `src/frontend/src/lib/api/`) to both. A new top-level folder needs an entry there.
 - If you change a convention, update the matching `AGENTS.md` in the same PR.
 
 ## CI

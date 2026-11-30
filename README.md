@@ -12,7 +12,8 @@ src/
     worker/         convertly-worker: background conversions (taskiq + Redis, coming) + Dockerfile
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
   nginx/            edge reverse proxy: / -> frontend, /api/ -> api
-docker-compose.yml  nginx + frontend + api + worker + redis
+docker-compose.yml       dev stack: nginx + frontend + api + worker + redis, hot reload
+docker-compose.prod.yml  production stack
 docs/               openapi.json: the API schema the frontend types are generated from
 Makefile            entry point for common tasks (`make help`)
 .github/            CI workflow, Dependabot, CODEOWNERS, PR and issue templates
@@ -24,7 +25,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](ht
 
 ```sh
 make install-dev    # backend + frontend deps, pre-commit hooks, commit template
-make up             # build and start everything with Docker: http://localhost/
+make up             # dev stack in Docker with hot reload: http://localhost/
 make check          # lint + typecheck + test, backend and frontend
 make help           # all targets
 ```
@@ -119,21 +120,24 @@ Dependencies, the Bun cache and Docker layers are cached between runs. Actions a
 
 ### Dependabot
 
-[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), `docker-compose.yml` and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles use the commit scopes (`[BE]`, `[FE]`, `[Repo]`, `[CI]`), and CI runs on them like on any other PR.
+[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), both compose files and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles use the commit scopes (`[BE]`, `[FE]`, `[Repo]`, `[CI]`), and CI runs on them like on any other PR.
 
 ## Docker
 
 ```sh
-make up                     # = docker compose up --build, app on http://localhost/
+make up                     # dev:  docker compose up --build --watch, app on http://localhost/
+make up-prod                # prod: docker compose -f docker-compose.prod.yml up --build
 make logs                   # follow logs
 make down                   # stop
 ```
 
-`make up` first checks that Docker is installed and the daemon is running, and creates `.env` from `.env.example` if it is missing.
+`make up` and `make up-prod` first check that Docker is installed and the daemon is running, and create `.env` from `.env.example` if it is missing.
 
 Only the `nginx` service is published, on port 80:
 
-- `http://localhost/` serves the frontend (a static build behind its own nginx).
+- `http://localhost/` serves the frontend: the Vite dev server in the dev stack, a static build behind its own nginx in prod.
 - `http://localhost/api/` goes to the API, e.g. `http://localhost/api/health` and the docs at `http://localhost/api/docs`.
+
+In the dev stack, Compose Watch copies your edits into the containers: the page hot-reloads, the API restarts on Python changes (including `core`), and the worker restarts. Changing `uv.lock`, `package.json` or `bun.lock` rebuilds the image. There are no bind mounts, so this works on Windows too.
 
 The API, frontend, worker and Redis are reachable only inside the compose network. nginx takes its upload limit from `MAX_UPLOAD_SIZE` in `.env`, so it never rejects a file the API accepts.

@@ -65,6 +65,7 @@ jobs:
               - src/frontend/**
               - src/nginx/**
               - docker-compose.yml
+              - docker-compose.prod.yml
 
   # ------------------------------------------------------------------------------ Backend
 

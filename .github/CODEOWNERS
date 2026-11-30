@@ -26,5 +26,6 @@
 /.github/                        @doting212 @LilConsul
 /src/nginx/                      @doting212 @LilConsul
 /docker-compose.yml              @doting212 @LilConsul
+/docker-compose.prod.yml         @doting212 @LilConsul
 /Makefile                        @doting212 @LilConsul
 /.pre-commit-config.yaml         @doting212 @LilConsul

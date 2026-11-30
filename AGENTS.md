@@ -16,7 +16,7 @@ src/nginx/      edge reverse proxy (the only service published in Docker)
 docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
 .github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
-docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
+docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-config.yaml, .gitmessage
 ```
 
 ## How it fits together
@@ -29,7 +29,7 @@ browser ──► nginx ──/────► frontend (static)
 ```
 
 - **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/`). `/` goes to the frontend, `/api/` to the API unchanged. Its upload limit follows `MAX_UPLOAD_SIZE`.
-- **frontend**: static build served by its own nginx in Docker (not published). In dev, Vite (`:5173`) proxies `/api` to the API.
+- **frontend**: in the dev stack (`docker-compose.yml`), the Vite dev server with HMR; in prod (`docker-compose.prod.yml`), a static build served by its own nginx. Not published in either. Run outside Docker, Vite (`:5173`) proxies `/api` to the API.
 - **api** (`:8000`, not published in Docker): every route lives under `/api` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
 - **Redis**: the job queue between the API and the worker.
 - **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
@@ -43,7 +43,9 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | Command            | What it does                                                    |
 | ------------------ | --------------------------------------------------------------- |
 | `make install-dev` | deps for both sides, pre-commit hooks, commit template           |
-| `make up` / `down` / `logs` | full stack in Docker on http://localhost/              |
+| `make up`          | dev stack in Docker on http://localhost/ with hot reload (Compose Watch) |
+| `make up-prod`     | production stack (`docker-compose.prod.yml`) on http://localhost/ |
+| `make down` / `logs` | stop / follow logs of either stack                            |
 | `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |
@@ -52,6 +54,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 ## Working rules
 
 - Keep changes on one side when possible. Anything crossing BE and FE (API shape, shared settings) is `[Shared]`.
+- The stack runs in Docker. `docker-compose.yml` is the dev stack and `docker-compose.prod.yml` the production one; a service change usually belongs in both. Compose Watch syncs source into the dev containers (no bind mounts), and lockfile changes rebuild.
 - New settings go into `convertly_core.settings` **and** `.env.example`.
 - The API contract is `docs/openapi.json` (exported from FastAPI) and `src/frontend/src/lib/api/schema.d.ts` (generated from it). Both are committed and never edited by hand. Pre-commit hooks regenerate them, `make api-types` does it by hand, and CI fails if they are stale. Dependabot does not run the hooks, so a Dependabot PR that bumps FastAPI, Pydantic or `openapi-typescript` may need `make api-types` pushed to its branch.
 - Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
@@ -69,6 +72,6 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
-- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, `docker-compose.yml` and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.
+- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, both compose files and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.
 - Gate jobs with `if:` on the `changes` outputs, never with `on.<event>.paths`: a skipped workflow leaves required checks pending.
 - Job names are the required status checks in the branch ruleset. Renaming one means updating the ruleset too.

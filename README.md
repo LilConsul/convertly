@@ -13,7 +13,33 @@ src/
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
 docker-compose.yml  frontend + api + worker + redis
 docs/               design notes
+Makefile            entry point for common tasks (`make help`)
 ```
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](https://bun.sh) and, to run the full stack, [Docker](https://docs.docker.com/get-docker/).
+
+```sh
+make install-dev    # backend + frontend deps, pre-commit hooks, commit template
+make up             # build and start everything with Docker: http://localhost:8080
+make check          # lint + typecheck + test, backend and frontend
+make help           # all targets
+```
+
+`lint`, `format`, `typecheck` and `test` each have `-be` / `-fe` variants, e.g. `make test-fe`.
+
+### Windows
+
+Install make with `winget install ezwinports.make`, then open a new terminal. You also need [Git for Windows](https://git-scm.com/download/win): the recipes run in its Git Bash, which the Makefile finds by itself, so `make` works from PowerShell, cmd or Git Bash.
+
+### Global CLI
+
+`make install-cli` installs `convertly` as a global command (`uv tool`), so it works outside the repo. The install is editable and points at this checkout:
+
+- Code changes are live. After `git pull`, or on another branch, `convertly` runs whatever is checked out now.
+- Rerun `make install-cli` when dependencies or the `[project.scripts]` entry points in `src/backend/{cli,core}/pyproject.toml` change. Editable installs do not pick those up.
+- Moving or deleting the clone breaks the command. `make uninstall-cli` removes it.
 
 ## Backend
 
@@ -39,10 +65,10 @@ bun run build
 
 ## Pre-commit hooks
 
-Hooks live in `.pre-commit-config.yaml` and run on every `git commit`. They need the backend and frontend dependencies installed (`uv sync` and `bun install` above), because they call the locked ruff, ty, Biome and tsc.
+Hooks live in `.pre-commit-config.yaml` and run on every `git commit`. They need the backend and frontend dependencies installed (`uv sync` and `bun install` above), because they call the locked ruff, ty, Biome and tsc. `make install-dev` installs both the dependencies and the hooks.
 
 ```sh
-uv run --project src/backend pre-commit install            # once per clone
+uv run --project src/backend pre-commit install            # once per clone (done by make install-dev)
 uv run --project src/backend pre-commit run --all-files    # run every hook on demand
 ```
 
@@ -57,5 +83,9 @@ Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit afte
 ## Docker
 
 ```sh
-docker compose up --build   # app on http://localhost:8080
+make up                     # = docker compose up --build, app on http://localhost:8080
+make logs                   # follow logs
+make down                   # stop
 ```
+
+`make up` first checks that Docker is installed and the daemon is running, and creates `.env` from `.env.example` if it is missing.

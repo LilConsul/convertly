@@ -1,0 +1,16 @@
+
+# ── Subject: [Scope] Imperative summary, 72 characters max ────────────────
+#    Scopes: [BE] backend  [FE] frontend  [CI] workflows
+#            [Repo] tooling, docs, config  [Shared] crosses BE and FE
+#    e.g.  [BE] Add PDF to PNG converter
+#          [FE] Show upload progress bar
+#
+# ── Body (optional, leave one blank line after the subject) ───────────────
+#    Explain WHY the change is needed, not what the diff already shows.
+#    Wrap lines at 72 characters.
+#
+# ── Footer (optional) ─────────────────────────────────────────────────────
+#    Refs #123     link an issue
+#    Closes #123   close it when this lands on master
+#
+# Lines starting with # are removed. An empty message aborts the commit.

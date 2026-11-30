@@ -80,6 +80,18 @@ uv run --project src/backend pre-commit run --all-files    # run every hook on d
 
 Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit after fixing. Review the changes, `git add` them and commit again.
 
+## Commit messages
+
+```
+[BE] Add PDF to PNG converter          ← [Scope] Imperative subject, max 72 chars
+
+Explain why the change is needed.      ← optional body, wrapped at 72
+
+Refs #123                              ← optional: Refs / Closes #issue
+```
+
+Scopes: `[BE]` backend, `[FE]` frontend, `[CI]` workflows, `[Repo]` tooling/docs/config, `[Shared]` crosses BE and FE. `make install-dev` sets [`.gitmessage`](.gitmessage) as the commit template, so `git commit` opens the editor with this guidance. It also installs a `commit-msg` hook that rejects subjects that don't match. Merge, revert and `fixup!`/`squash!` commits are let through.
+
 ## Docker
 
 ```sh

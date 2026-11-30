@@ -5,7 +5,7 @@
 # Each side is scoped with `files:`, so a frontend-only commit never runs backend hooks and the
 # other way round.
 minimum_pre_commit_version: "4.5.0"
-default_install_hook_types: [pre-commit]
+default_install_hook_types: [pre-commit, commit-msg]
 default_stages: [pre-commit]
 
 repos:
@@ -36,6 +36,18 @@ repos:
         name: "[Repo] Check JSON"
         # tsconfig files are JSONC (comments allowed); tsc validates them in the FE type check.
         exclude: (^|/)tsconfig(\.[^/]*)?\.json$
+
+  - repo: local
+    hooks:
+      # Format from .gitmessage: "[Scope] Subject", 72 chars max on the first line.
+      # Merge, revert and fixup/squash/amend commits are let through as git writes them.
+      - id: commit-msg-format
+        name: "[Repo] Commit message: '[BE|FE|CI|Repo|Shared] Subject', max 72 chars"
+        language: pygrep
+        # Leading blank and comment lines are skipped, as git strips them from the message.
+        entry: '\A(?:[ \t]*\n|#[^\n]*\n)*(?:(?=[^\n]{1,72}(?:\n|\Z))\[(?:BE|FE|CI|Repo|Shared)\] \S|Merge |Revert "|(?:fixup|squash|amend)! )'
+        args: [--negate, --multiline]
+        stages: [commit-msg]
 
   # ---------------------------------------------------------------- Backend
   - repo: local

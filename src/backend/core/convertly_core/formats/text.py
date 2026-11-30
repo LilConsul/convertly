@@ -1,4 +1,4 @@
-"""Plain-text formats, recognised by extension and confirmed by content."""
+"""Plain-text formats, recognized by extension and confirmed by content."""
 
 import json
 from typing import override

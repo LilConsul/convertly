@@ -30,7 +30,7 @@ def detect_format(path: Path) -> str:
         The canonical format name.
 
     Raises:
-        InvalidInput: If the file is empty, unrecognised, or not valid for its text format.
+        InvalidInput: If the file is empty, unrecognized, or not valid for its text format.
     """
     with path.open("rb") as fh:
         head = fh.read(HEAD_SIZE)

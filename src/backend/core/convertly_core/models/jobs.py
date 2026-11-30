@@ -26,6 +26,7 @@ from convertly_core.options.types import FormatName
 
 
 def converter_tag(v: Any) -> str | None:
+    """Discriminator: the converter name of raw data (``{"converter": ...}``) or an instance."""
     if isinstance(v, dict):
         return v.get("converter")
     return getattr(v, "name", None)
@@ -42,14 +43,33 @@ def _union() -> Any:
 
 @functools.cache
 def converter_adapter() -> TypeAdapter:
+    """Validator/serializer for "any registered converter", picked by its name tag."""
     return TypeAdapter(_union())
 
 
 @functools.cache
 def job_model() -> type[BaseModel]:
+    """Build (once) the `Job` model over every registered converter.
+
+    Returns:
+        The `Job` class. Also importable as ``convertly_core.Job``.
+    """
     any_converter = _union()
 
     class Job(BaseModel):
+        """A queued conversion that survives a JSON round trip (API -> queue -> worker).
+
+        Dump with ``context={"reveal_secrets": True}`` only when handing the job to the
+        queue; otherwise passwords are masked.
+
+        Attributes:
+            id: Time-ordered UUIDv7.
+            src: Input file; must exist.
+            target: Canonical target format.
+            converter: The converter instance with validated options.
+            out_dir: Where to write; defaults to the input's folder.
+        """
+
         id: UUID = Field(default_factory=uuid.uuid7)
         src: FilePath
         target: FormatName
@@ -68,6 +88,7 @@ def job_model() -> type[BaseModel]:
 
 
 def clear_cache() -> None:
+    """Rebuild the union and `Job` on next use (after registering converters, in tests)."""
     _union.cache_clear()
     converter_adapter.cache_clear()
     job_model.cache_clear()

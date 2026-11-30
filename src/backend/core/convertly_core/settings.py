@@ -78,6 +78,24 @@ settings = get_app_settings()
 
 
 class CoreSettings(BaseSettings):
+    """Core configuration.
+
+    Sources, highest priority first: init arguments, ``CONVERTLY_*`` environment
+    variables, a ``.env`` file, a ``convertly.toml`` file in the working directory, then
+    the defaults below.
+
+    Attributes:
+        temp_dir: Where per-conversion work directories are created.
+        max_input_size: Largest accepted input file (accepts "200MB").
+        max_image_pixels: Pillow decompression-bomb guard.
+        max_pdf_pages: Largest accepted PDF, in pages.
+        tool_timeout_seconds: Timeout for every external program call.
+        default_min_ssim: Default WebP similarity threshold.
+        ffmpeg_path: ffmpeg executable name or path.
+        pandoc_path: pandoc executable name or path.
+        soffice_path: LibreOffice executable name or path.
+    """
+
     model_config = SettingsConfigDict(
         env_prefix="CONVERTLY_", env_file=".env", toml_file="convertly.toml", extra="ignore"
     )
@@ -101,9 +119,11 @@ class CoreSettings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Add ``convertly.toml`` as the lowest-priority source (file secrets unused)."""
         return init_settings, env_settings, dotenv_settings, TomlConfigSettingsSource(settings_cls)
 
 
 @functools.cache
 def get_settings() -> CoreSettings:
+    """The settings, read once per process. Call ``get_settings.cache_clear()`` to reload."""
     return CoreSettings()

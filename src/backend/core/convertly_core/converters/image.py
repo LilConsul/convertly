@@ -20,6 +20,13 @@ _JPEG_MODES = {"RGB", "L", "CMYK"}
 
 @register
 class ImageConverter(Converter, Resizable):
+    """Convert between raster formats with Pillow.
+
+    Applies EXIF orientation, keeps animation for gif/tiff output (other targets get the
+    first frame), flattens transparency onto white for JPEG, and strips metadata unless
+    asked not to. WebP output belongs to the WebP optimizer, not here.
+    """
+
     name = "image"
     sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
     targets = frozenset({"png", "jpg", "gif", "bmp", "tiff"})

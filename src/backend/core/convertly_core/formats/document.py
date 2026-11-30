@@ -2,11 +2,14 @@
 
 import zipfile
 from pathlib import Path
+from typing import override
 
 from convertly_core.formats.base import Format
 
 
 class Pdf(Format):
+    """PDF document."""
+
     extensions = (".pdf",)
     mime = "application/pdf"
     magic = (b"%PDF-",)
@@ -17,6 +20,7 @@ class ZipFormat(Format, abstract=True):
 
     priority = 1
 
+    @override
     @classmethod
     def sniff(cls, head: bytes, path: Path) -> bool:
         if not head.startswith(b"PK\x03\x04"):
@@ -29,32 +33,48 @@ class ZipFormat(Format, abstract=True):
 
     @classmethod
     def contains(cls, z: zipfile.ZipFile) -> bool:
-        """True if the archive's members mark it as this format."""
+        """Tell whether the archive's members mark it as this format.
+
+        Args:
+            z: The open archive.
+
+        Returns:
+            True if the archive is in this format.
+        """
         raise NotImplementedError
 
 
 class Docx(ZipFormat):
+    """Word document (Office Open XML)."""
+
     extensions = (".docx",)
     mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
+    @override
     @classmethod
     def contains(cls, z: zipfile.ZipFile) -> bool:
         return "word/document.xml" in z.namelist()
 
 
 class Xlsx(ZipFormat):
+    """Excel workbook (Office Open XML)."""
+
     extensions = (".xlsx",)
     mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
+    @override
     @classmethod
     def contains(cls, z: zipfile.ZipFile) -> bool:
         return "xl/workbook.xml" in z.namelist()
 
 
 class Odt(ZipFormat):
+    """OpenDocument text."""
+
     extensions = (".odt",)
     mime = "application/vnd.oasis.opendocument.text"
 
+    @override
     @classmethod
     def contains(cls, z: zipfile.ZipFile) -> bool:
         if "mimetype" not in z.namelist():

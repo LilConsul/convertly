@@ -13,5 +13,7 @@ class OptionGroup(BaseModel):
 
 
 class Resizable(OptionGroup):
+    """Adds a ``resize`` option to any converter that mixes it in."""
+
     resize: Dimensions | None = None
     """Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales."""

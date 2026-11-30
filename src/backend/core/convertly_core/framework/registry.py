@@ -11,12 +11,29 @@ from convertly_core.framework.requirements import check
 
 
 class Conversion(NamedTuple):
+    """A conversion that works on this machine.
+
+    Attributes:
+        source: Canonical source format.
+        target: Canonical target format.
+        converter: Name of the converter that does it.
+    """
+
     source: str
     target: str
     converter: str
 
 
 class Unavailable(NamedTuple):
+    """A registered conversion whose requirements are missing.
+
+    Attributes:
+        source: Canonical source format.
+        target: Canonical target format.
+        converter: Name of the converter.
+        reason: What is missing and how to fix it.
+    """
+
     source: str
     target: str
     converter: str
@@ -58,11 +75,24 @@ def register[C: type[Converter]](cls: C) -> C:
 
 
 def classes() -> list[type[Converter]]:
+    """All registered converter classes, available or not, in registration order."""
     _load()
     return list(_by_name.values())
 
 
 def find(source: str, target: str) -> type[Converter]:
+    """Find the converter for a format pair.
+
+    Args:
+        source: Source format name or alias.
+        target: Target format name or alias.
+
+    Returns:
+        The converter class. It may still be unavailable; `Converter.run` checks that.
+
+    Raises:
+        UnsupportedConversion: If no converter handles the pair or a format is unknown.
+    """
     _load()
     try:
         return _by_pair[(normalize_format(source), normalize_format(target))]

@@ -30,6 +30,19 @@ def _render(part: Interpolation) -> str:
 
 
 class ConvertlyError(Exception):
+    """Base of every error the core raises.
+
+    Example:
+        ``raise WrongPassword(t"Cannot open {src.name}")``
+
+    Args:
+        message: A template string (preferred) or a plain string.
+
+    Attributes:
+        code: Stable machine-readable code; the CLI and API map it to an exit/HTTP status.
+        template: The message as given.
+    """
+
     code: ClassVar[str] = "error"
 
     def __init__(self, message: Template | str) -> None:
@@ -43,16 +56,29 @@ class ConvertlyError(Exception):
 
     @property
     def fields(self) -> dict[str, object]:
+        """Interpolated values by expression, for structured logs. Secrets are redacted."""
         if isinstance(self.template, str):
             return {}
         return {i.expression: _safe(i.value) for i in self.template.interpolations}
 
 
 class UnsupportedConversion(ConvertlyError):
+    """No converter handles this source/target pair, or the format is unknown."""
+
     code = "unsupported"
 
 
 class InvalidOptions(ConvertlyError):
+    """Converter options failed validation.
+
+    Args:
+        message: The error message.
+        errors: Field locations and messages. Never contains the input values.
+
+    Attributes:
+        errors: Field locations and messages, as given.
+    """
+
     code = "invalid_options"
 
     def __init__(self, message: Template | str, errors: list[dict[str, Any]]) -> None:
@@ -61,28 +87,42 @@ class InvalidOptions(ConvertlyError):
 
 
 class InvalidInput(ConvertlyError):
+    """The input file is missing, empty, unrecognised or corrupt."""
+
     code = "invalid_input"
 
 
 class InputTooLarge(ConvertlyError):
+    """The input exceeds a configured limit (bytes, pixels, pages)."""
+
     code = "input_too_large"
 
 
 class OutputExists(ConvertlyError):
+    """The output file exists and overwriting was not requested."""
+
     code = "output_exists"
 
 
 class PasswordRequired(ConvertlyError):
+    """The input is encrypted and no password was given."""
+
     code = "password_required"
 
 
 class WrongPassword(ConvertlyError):
+    """The given password does not open the input."""
+
     code = "wrong_password"
 
 
 class MissingTool(ConvertlyError):
+    """A program or Python module the converter needs is not installed."""
+
     code = "missing_tool"
 
 
 class ConversionFailed(ConvertlyError):
+    """The converter crashed or produced no output."""
+
     code = "conversion_failed"

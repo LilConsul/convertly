@@ -1,3 +1,5 @@
+"""HTTP API for convertly."""
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -24,6 +26,7 @@ app.include_router(api_router)
 
 
 def run() -> None:
+    """Serve the API with uvicorn on port 8000."""
     import uvicorn
 
     uvicorn.run(

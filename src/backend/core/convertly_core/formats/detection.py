@@ -9,7 +9,21 @@ HEAD_SIZE = 4096
 
 
 def detect_format(path: Path) -> str:
-    """Canonical format of `path`: binary formats by content, text formats by extension."""
+    """Detect the format of a file.
+
+    Binary formats are detected by content (every registered format's `sniff`, highest
+    priority first), so a wrong or uppercase extension does not matter. Text formats are
+    chosen by extension and confirmed with `check_text`.
+
+    Args:
+        path: The file to inspect.
+
+    Returns:
+        The canonical format name.
+
+    Raises:
+        InvalidInput: If the file is empty, unrecognised, or not valid for its text format.
+    """
     with path.open("rb") as fh:
         head = fh.read(HEAD_SIZE)
     if not head:

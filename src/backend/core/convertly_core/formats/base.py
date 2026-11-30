@@ -6,29 +6,44 @@ extension, confirmed by `check_text()`.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 
 FORMATS: dict[str, type[Format]] = {}
-"""Canonical name -> format class, in registration order."""
-_lookup: dict[str, str] = {}
-"""Name or alias -> canonical name."""
+_lookup: dict[str, str] = {}  # name or alias -> canonical name
 
 
 class Format:
+    """A file format. Concrete subclasses register themselves in `FORMATS`.
+
+    Pass ``abstract=True`` in the class statement for a shared base that should not be
+    registered, e.g. ``class ZipFormat(Format, abstract=True)``.
+
+    Attributes:
+        name: Canonical name. Defaults to the lowercased class name.
+        extensions: File extensions, with the leading dot.
+        mime: MIME type.
+        aliases: Other names users may type (``jpeg`` for ``jpg``).
+        compressed: True if the data is already compressed, so zipping stores it as-is.
+        text: True for text formats, which are recognised by extension.
+        magic: File prefixes that identify the format; used by the default `sniff`.
+        priority: Detection order, highest first. Lower it for loose checks.
+    """
+
     name: ClassVar[str]
-    """Canonical name. Defaults to the lowercased class name."""
     extensions: ClassVar[tuple[str, ...]] = ()
     mime: ClassVar[str] = "application/octet-stream"
     aliases: ClassVar[tuple[str, ...]] = ()
     compressed: ClassVar[bool] = True
-    """Already compressed (stored as-is when zipped)."""
     text: ClassVar[bool] = False
     magic: ClassVar[tuple[bytes, ...]] = ()
-    """File prefixes that identify the format."""
     priority: ClassVar[int] = 10
-    """Detection order, highest first. Lower it for loose checks (ZIP containers, MP3 sync)."""
 
     def __init_subclass__(cls, abstract: bool = False, **kwargs: Any) -> None:
+        """Register the subclass unless it is abstract.
+
+        Raises:
+            ValueError: If the name or an alias is already registered.
+        """
         super().__init_subclass__(**kwargs)
         if abstract:
             return
@@ -42,27 +57,53 @@ class Format:
 
     @classmethod
     def sniff(cls, head: bytes, path: Path) -> bool:
-        """True if the first bytes of `path` (`head`) are this format."""
+        """Tell whether a file is in this format.
+
+        Args:
+            head: The first bytes of the file (up to 4 KB).
+            path: The file itself, for formats that must look further (ZIP containers).
+
+        Returns:
+            True if the file is in this format. The default checks `magic` prefixes.
+        """
         return any(head.startswith(m) for m in cls.magic)
 
 
 class TextFormat(Format, abstract=True):
-    """Recognised by extension; content must be UTF-8 and pass `check_text`."""
+    """A text format: chosen by extension, then confirmed by content."""
 
     compressed = False
     text = True
 
+    @override
     @classmethod
     def sniff(cls, head: bytes, path: Path) -> bool:
         return False
 
     @classmethod
     def check_text(cls, text: str) -> None:
-        """Raise ValueError if `text` is not valid for this format."""
+        """Validate decoded file content. The default accepts any UTF-8 text.
+
+        Args:
+            text: The whole file, decoded as UTF-8.
+
+        Raises:
+            ValueError: If `text` is not valid for this format.
+        """
 
 
 def normalize_format(value: str) -> str:
-    """Canonical format name for `value` (case, whitespace and aliases ignored)."""
+    """Resolve a user-typed format name.
+
+    Args:
+        value: A name or alias, in any case and with surrounding spaces (``" JPEG "``).
+
+    Returns:
+        The canonical name (``"jpg"``).
+
+    Raises:
+        ValueError: If no registered format has that name or alias.
+    """
     try:
         return _lookup[value.strip().lower()]
     except KeyError:

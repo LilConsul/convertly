@@ -94,6 +94,7 @@ select = [
     "TID",   # flake8-tidy-imports — bans fragile relative imports
     "TRY",   # tryceratops — exception handling anti-patterns
     "YTT",   # flake8-2020 — sys.version checks
+    "D",     # pydocstyle — Google-style docstrings
 ]
 ignore = [
     "E501",    # line length is handled by the formatter
@@ -102,7 +103,12 @@ ignore = [
     "G004",    # f-strings in logging are fine; %-style is cosmetic noise
     "ANN401",  # typing.Any is legitimate in generic/adapter code
     "PLC0415", # function-level imports are intentional (lazy loading, circular imports)
+    "D105",    # dunder methods need no docstring
+    "D107",    # __init__ args are documented on the class
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -115,6 +121,7 @@ max-complexity = 10
     "PLR",     # pylint refactor rules (magic values, many args) are noise in tests
     "SLF001",  # tests may inspect private members
     "INP001",  # test dirs are collected via importlib mode, no __init__.py needed
+    "D",       # docstrings are optional in tests
 ]
 "conftest.py" = [
     "SLF001",  # the isolation fixture resets the registry's private state

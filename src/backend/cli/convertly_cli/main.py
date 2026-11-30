@@ -57,6 +57,7 @@ def _fail(err: ConvertlyError) -> None:
 
 @click.group(help="Convertly: a simple way of converting files.")
 def cli() -> None:
+    """Convertly command group."""
     pass
 
 

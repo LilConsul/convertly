@@ -30,12 +30,14 @@ def test_env_overrides(monkeypatch, tmp_path):
     monkeypatch.setenv("MAX_UPLOAD_SIZE", "42")
     monkeypatch.setenv("FILE_TTL_SECONDS", "7")
     monkeypatch.setenv("CORS_ORIGINS", "http://a, http://b,")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "172.30.0.0/24, 10.0.0.1")
     s = Settings(_env_file=None)
     assert s.redis_url == "redis://example:6379/1"
     assert s.storage_dir == tmp_path
     assert s.max_upload_size == 42
     assert s.file_ttl_seconds == 7
     assert s.cors_origins == ["http://a", "http://b"]
+    assert s.forwarded_allow_ips == ["172.30.0.0/24", "10.0.0.1"]
 
 
 def test_reads_env_file(tmp_path):

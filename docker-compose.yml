@@ -1,11 +1,23 @@
+# Only `nginx` is published on the host: the app is at http://localhost/ and the API at
+# http://localhost/api/. The other services are reachable only inside the compose network.
 services:
+  nginx:
+    build:
+      context: src/nginx
+    environment:
+      # client_max_body_size follows the API's upload limit (read from the root .env).
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-104857600}
+    ports:
+      - "80:80"
+    depends_on:
+      frontend:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
   frontend:
     build:
       context: src/frontend
-    ports:
-      - "8080:80"
-    depends_on:
-      - api
 
   api:
     build:
@@ -16,10 +28,17 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
+      # The API is not published, so only containers on the compose network (in practice nginx)
+      # can reach it. Trust X-Forwarded-* from any of them.
+      FORWARDED_ALLOW_IPS: "*"
     volumes:
       - storage:/data
-    ports:
-      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
     depends_on:
       - redis
 
@@ -42,3 +61,6 @@ services:
 
 volumes:
   storage:
+
+networks:
+  default:

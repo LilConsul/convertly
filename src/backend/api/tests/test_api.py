@@ -16,3 +16,11 @@ def test_limits_reports_settings():
         "max_upload_size": settings.max_upload_size,
         "file_ttl_seconds": settings.file_ttl_seconds,
     }
+
+
+def test_docs_live_under_api_prefix():
+    client = TestClient(app)
+    assert client.get("/api/docs").status_code == 200
+    assert client.get("/api/redoc").status_code == 200
+    assert client.get("/api/openapi.json").json()["info"]["title"] == "Convertly API"
+    assert client.get("/docs").status_code == 404

@@ -66,8 +66,9 @@ uninstall-cli: check-uv ## Remove the globally installed `convertly` CLI
 ##@ Docker
 
 .PHONY: up down logs
-up: check-docker ## Build and start all services (docker compose up --build)
+up: check-docker ## Build and start all services on http://localhost/ (docker compose up --build)
 	@[ -f .env ] || { cp .env.example .env && echo "Created .env from .env.example"; }
+	@printf 'Starting the stack: app on http://localhost/, API on http://localhost/api/\n'
 	docker compose up --build
 
 down: check-docker ## Stop all services

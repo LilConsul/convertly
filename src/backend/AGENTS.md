@@ -44,7 +44,7 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 
 ## FastAPI (`api`)
 
-- One `APIRouter` per area (`routers/jobs.py`, `routers/formats.py`, ...), included in `main.py`. All routes live under `/api`.
+- One `APIRouter` per area (`routers/jobs.py`, `routers/formats.py`, ...), included in `main.py`. All routes live under `/api` (nginx and the Vite dev proxy pass the prefix through unchanged); the docs are at `/api/docs`.
 - Endpoints are `async def`, typed with a response model (`-> JobOut` or `response_model=`), and never return raw dicts in new code.
 - Dependencies use `Annotated`: `type SettingsDep = Annotated[Settings, Depends(get_settings)]`, then `def f(settings: SettingsDep)`. Reuse these aliases rather than repeating `Depends(...)`.
 - Request and response schemas are Pydantic models named `...In` / `...Out`. Validate size and type limits from `settings` before accepting an upload.

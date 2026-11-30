@@ -35,7 +35,11 @@ class Settings(BaseSettings):
     file_ttl_seconds: int = Field(default=60 * 60, gt=0)  # how long uploads/results are kept
     log_level: LogLevel = "INFO"
     cors_origins: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"],
+        default_factory=lambda: ["http://localhost:5173", "http://localhost"],
+    )
+    # Proxies (IPs or CIDR ranges) whose X-Forwarded-* headers uvicorn trusts.
+    forwarded_allow_ips: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["127.0.0.1"],
     )
 
     @field_validator("log_level", mode="before")
@@ -43,12 +47,12 @@ class Settings(BaseSettings):
     def _upper_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "forwarded_allow_ips", mode="before")
     @classmethod
-    def _split_cors_origins(cls, value: object) -> object:
+    def _split_comma_list(cls, value: object) -> object:
         """Accept a comma-separated string, e.g. ``CORS_ORIGINS=http://a,http://b``."""
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
+            return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
 

@@ -12,6 +12,7 @@ This file covers the whole repo. Before touching code, read the side you are wor
 ```
 src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
 src/frontend/   React + Vite + shadcn + Tailwind
+src/nginx/      edge reverse proxy (the only service published in Docker)
 .github/        PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
@@ -20,13 +21,15 @@ docker-compose.yml, .env.example, .pre-commit-config.yaml, .gitmessage
 ## How it fits together
 
 ```
-browser ──► frontend ──/api──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
-                                    │                              │
-                                    └───── shared storage volume ──┘
+browser ──► nginx ──/────► frontend (static)
+               └──/api/──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
+                              │                                 │
+                              └────── shared storage volume ────┘
 ```
 
-- **frontend**: static build served by nginx in Docker (`:8080`). In dev, Vite (`:5173`) proxies `/api` to the API.
-- **api** (`:8000`): validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
+- **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/`). `/` goes to the frontend, `/api/` to the API unchanged. Its upload limit follows `MAX_UPLOAD_SIZE`.
+- **frontend**: static build served by its own nginx in Docker (not published). In dev, Vite (`:5173`) proxies `/api` to the API.
+- **api** (`:8000`, not published in Docker): every route lives under `/api` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
 - **Redis**: the job queue between the API and the worker.
 - **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
 - **core**: pure conversion logic and the format registry, shared by the CLI, API and worker. The CLI converts locally without Redis.
@@ -39,7 +42,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | Command            | What it does                                                    |
 | ------------------ | --------------------------------------------------------------- |
 | `make install-dev` | deps for both sides, pre-commit hooks, commit template           |
-| `make up` / `down` / `logs` | full stack in Docker on http://localhost:8080          |
+| `make up` / `down` / `logs` | full stack in Docker on http://localhost/              |
 | `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |

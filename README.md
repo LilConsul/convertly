@@ -11,7 +11,8 @@ src/
     api/            convertly-api: FastAPI (upload, status, download) + Dockerfile
     worker/         convertly-worker: background conversions (taskiq + Redis, coming) + Dockerfile
   frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
-docker-compose.yml  frontend + api + worker + redis
+  nginx/            edge reverse proxy: / -> frontend, /api/ -> api
+docker-compose.yml  nginx + frontend + api + worker + redis
 docs/               design notes
 Makefile            entry point for common tasks (`make help`)
 ```
@@ -22,7 +23,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](ht
 
 ```sh
 make install-dev    # backend + frontend deps, pre-commit hooks, commit template
-make up             # build and start everything with Docker: http://localhost:8080
+make up             # build and start everything with Docker: http://localhost/
 make check          # lint + typecheck + test, backend and frontend
 make help           # all targets
 ```
@@ -48,7 +49,7 @@ cd src/backend
 uv sync --all-extras        # everything, for local dev
 uv sync --extra cli         # or just one target: cli | api | worker
 uv run convertly --help     # CLI
-uv run convertly-api        # API on http://localhost:8000
+uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .
 ```
@@ -95,9 +96,16 @@ Scopes: `[BE]` backend, `[FE]` frontend, `[CI]` workflows, `[Repo]` tooling/docs
 ## Docker
 
 ```sh
-make up                     # = docker compose up --build, app on http://localhost:8080
+make up                     # = docker compose up --build, app on http://localhost/
 make logs                   # follow logs
 make down                   # stop
 ```
 
 `make up` first checks that Docker is installed and the daemon is running, and creates `.env` from `.env.example` if it is missing.
+
+Only the `nginx` service is published, on port 80:
+
+- `http://localhost/` serves the frontend (a static build behind its own nginx).
+- `http://localhost/api/` goes to the API, e.g. `http://localhost/api/health` and the docs at `http://localhost/api/docs`.
+
+The API, frontend, worker and Redis are reachable only inside the compose network. nginx takes its upload limit from `MAX_UPLOAD_SIZE` in `.env`, so it never rejects a file the API accepts.

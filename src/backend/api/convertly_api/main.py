@@ -4,7 +4,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from convertly_core import __version__, registry
 from convertly_core.settings import settings
 
-app = FastAPI(title="Convertly API", version=__version__)
+# Every route lives under /api, so the reverse proxy and the Vite dev proxy pass paths through
+# unchanged. The docs follow, at /api/docs.
+app = FastAPI(
+    title="Convertly API",
+    version=__version__,
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -39,4 +47,7 @@ def run() -> None:
         host="0.0.0.0",  # noqa: S104 - must listen on all interfaces inside the container
         port=8000,
         log_level=settings.log_level.lower(),
+        # Behind nginx: take client IP and scheme from X-Forwarded-* sent by trusted proxies.
+        proxy_headers=True,
+        forwarded_allow_ips=settings.forwarded_allow_ips,
     )

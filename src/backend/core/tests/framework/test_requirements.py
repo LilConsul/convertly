@@ -1,6 +1,6 @@
 import sys
 
-from convertly_core import requirements as r
+from convertly_core.framework import requirements as r
 
 
 def test_program_found(monkeypatch):

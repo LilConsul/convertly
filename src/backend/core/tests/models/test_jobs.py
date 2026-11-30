@@ -1,8 +1,9 @@
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from convertly_core import jobs, registry
-from convertly_core.types import Password
+from convertly_core.framework import registry
+from convertly_core.models import jobs
+from convertly_core.options.types import Password
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -65,6 +66,6 @@ def test_rejects(setup, override):
 
 
 def test_module_getattr(setup):
-    from convertly_core.jobs import Job
+    from convertly_core.models.jobs import Job
 
     assert Job is jobs.job_model()

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from convertly_core.results import (
+from convertly_core.models.results import (
     ConversionResult,
     ConverterOutput,
     FidelityReport,

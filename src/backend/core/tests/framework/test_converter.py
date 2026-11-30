@@ -3,11 +3,12 @@ from typing import override
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.base import Converter, Resizable, nice_title
 from convertly_core.errors import ConversionFailed, MissingTool, WrongPassword
-from convertly_core.requirements import Module
-from convertly_core.results import ConverterOutput
-from convertly_core.types import Ssim
+from convertly_core.framework.converter import Converter
+from convertly_core.framework.requirements import Module
+from convertly_core.models.results import ConverterOutput
+from convertly_core.options import Resizable, nice_title
+from convertly_core.options.types import Ssim
 
 
 class Dummy(Converter):

@@ -7,7 +7,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def _isolate_env(tmp_path, monkeypatch):
     """Run every core test in an empty cwd, with no CONVERTLY_* env and fresh caches."""
-    from convertly_core import requirements
+    from convertly_core.framework import requirements
     from convertly_core.settings import get_settings
 
     monkeypatch.chdir(tmp_path)
@@ -24,7 +24,8 @@ def _isolate_env(tmp_path, monkeypatch):
 @pytest.fixture
 def isolated_registry(monkeypatch):
     """Registrations made in the test vanish afterwards; real converters stay visible."""
-    from convertly_core import jobs, registry
+    from convertly_core.framework import registry
+    from convertly_core.models import jobs
 
     registry.classes()  # make sure real converters are loaded before copying
     monkeypatch.setattr(registry, "_by_name", dict(registry._by_name))
@@ -35,7 +36,7 @@ def isolated_registry(monkeypatch):
 
 
 def _default_body(self, src, target, work_dir):
-    from convertly_core.results import ConverterOutput
+    from convertly_core.models.results import ConverterOutput
 
     out = work_dir / f"out.{target}"
     out.write_bytes(b"data")
@@ -47,7 +48,7 @@ def make_converter():
     """Factory for throwaway Converter subclasses (not registered)."""
     from pydantic import create_model
 
-    from convertly_core.base import Converter
+    from convertly_core.framework.converter import Converter
 
     def factory(name, sources, targets, *, requires=(), body=None, fields=None):
         run_body = body or _default_body

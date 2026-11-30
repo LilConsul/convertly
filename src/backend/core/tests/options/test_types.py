@@ -1,7 +1,7 @@
 import pytest
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
-from convertly_core.types import (
+from convertly_core.options.types import (
     Bitrate,
     Dimensions,
     FormatName,

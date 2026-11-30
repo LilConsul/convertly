@@ -14,8 +14,6 @@ from typing import Any
 
 from pydantic import BaseModel, FilePath, ValidationError, validate_call
 
-from convertly_core import registry
-from convertly_core.base import Converter
 from convertly_core.errors import (
     InputTooLarge,
     InvalidInput,
@@ -24,9 +22,11 @@ from convertly_core.errors import (
     UnsupportedConversion,
 )
 from convertly_core.formats import FORMATS, detect_format
-from convertly_core.results import ConversionResult
+from convertly_core.framework import registry
+from convertly_core.framework.converter import Converter
+from convertly_core.models.results import ConversionResult
+from convertly_core.options.types import FormatName
 from convertly_core.settings import get_settings
-from convertly_core.types import FormatName
 
 
 def _safe_errors(exc: ValidationError) -> list[dict[str, Any]]:

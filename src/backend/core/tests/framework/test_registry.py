@@ -2,9 +2,9 @@ import sys
 
 import pytest
 
-from convertly_core import registry
 from convertly_core.errors import UnsupportedConversion
-from convertly_core.requirements import Module
+from convertly_core.framework import registry
+from convertly_core.framework.requirements import Module
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 
@@ -35,7 +35,7 @@ def test_register_rejects(make_converter, name, sources, targets):
 
 
 def test_register_rejects_abstract():
-    from convertly_core.base import Converter
+    from convertly_core.framework.converter import Converter
 
     class Abstract(Converter):
         name = "abs"

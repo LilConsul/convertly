@@ -2,7 +2,8 @@
 
 import pytest
 
-from convertly_core import jobs, registry
+from convertly_core.framework import registry
+from convertly_core.models import jobs
 
 CLASSES = registry.classes()
 ids = [c.name for c in CLASSES]

@@ -8,48 +8,12 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pydantic import AliasGenerator, BaseModel, ConfigDict, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, computed_field, model_validator
 
 from convertly_core.errors import ConversionFailed, ConvertlyError, MissingTool
-from convertly_core.requirements import Requirement, check
-from convertly_core.results import ConverterOutput
-from convertly_core.types import Dimensions
-
-_ACRONYMS = {"ssim", "dpi", "fps", "crf"}
-
-
-def kebab(name: str) -> str:
-    """Field name -> CLI/alias spelling: min_ssim -> min-ssim."""
-    return name.replace("_", "-")
-
-
-def nice_title(field_name: str, info: object) -> str:
-    """Form label for a field: min_ssim -> "Min SSIM"."""
-    return " ".join(w.upper() if w in _ACRONYMS else w.capitalize() for w in field_name.split("_"))
-
-
-OPTION_CONFIG = ConfigDict(
-    frozen=True,
-    extra="forbid",
-    validate_default=True,
-    defer_build=True,
-    use_attribute_docstrings=True,
-    alias_generator=AliasGenerator(validation_alias=kebab),
-    validate_by_name=True,
-    validate_by_alias=True,
-    field_title_generator=nice_title,
-)
-
-
-class OptionGroup(BaseModel):
-    """Base for option mixins shared across converter branches."""
-
-    model_config = OPTION_CONFIG
-
-
-class Resizable(OptionGroup):
-    resize: Dimensions | None = None
-    """Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales."""
+from convertly_core.framework.requirements import Requirement, check
+from convertly_core.models.results import ConverterOutput
+from convertly_core.options.config import OPTION_CONFIG
 
 
 class Converter(BaseModel, ABC):

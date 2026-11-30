@@ -77,23 +77,39 @@ as it can be.
 
 ### 5.1 Package layout
 
+Grouped by responsibility. Each package's `__init__` re-exports its public names, and the
+tests in `core/tests/` mirror the same folders.
+
 ```
 convertly_core/
-  __init__.py          public API: convert, run_job, Job, registry, errors, results
+  __init__.py          public API: convert, run_job, Job, Converter, register, errors, results
   engine.py            convert(), run_job(): the only entry points callers use
-  base.py              Converter base class, option mixins (Resizable, ...)
-  registry.py          @register, find(), supported(), unavailable(), classes(), adapter
-  jobs.py              Job model, AnyConverter discriminated union
-  types.py             reusable annotated types (Quality, Ssim, Dimensions, PageRange, ...)
-  formats.py           Format catalog, aliases, detect_format()
-  results.py           ConversionResult, report models
   errors.py            ConvertlyError hierarchy
   settings.py          CoreSettings (pydantic-settings)
-  requirements.py      checks for external programs and Python modules
-  converters/          one module per family: image.py, webp.py, data.py, pdf.py,
-                       document.py, media.py; __init__ imports them all
-  optimize/            WebP quality search (used by webp.py and pdf.py)
-  fidelity/            PDF to Markdown fidelity checks
+
+  formats/             what a file is
+    catalog.py         Format catalog, aliases, normalize_format()
+    detection.py       detect_format() by magic bytes
+
+  options/             how converter options are declared and validated
+    config.py          OPTION_CONFIG shared by every options model, kebab(), nice_title()
+    types.py           reusable annotated types (Quality, Ssim, Dimensions, PageRange, Password, ...)
+    mixins.py          option groups shared across branches (OptionGroup, Resizable)
+
+  framework/           the plumbing for writing converters
+    converter.py       Converter base class (run() template method)
+    requirements.py    Program / Module requirements
+    registry.py        @register, find(), supported(), unavailable(), describe()
+
+  models/              data handed around
+    results.py         ConverterOutput, ConversionResult, report models
+    jobs.py            Job model, discriminated union over all converters
+
+  converters/          implementations only, one module (or subpackage) per family:
+                       image.py, webp.py, data.py, pdf/, document.py, media/;
+                       __init__ imports them all
+  optimize/            WebP quality search (used by webp.py and pdf/), added later
+  fidelity/            PDF to Markdown fidelity checks, added later
 ```
 
 ### 5.2 Converter base class

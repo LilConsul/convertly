@@ -1,1 +1,1 @@
-"""Converter implementations. Each module registers itself with `convertly_core.registry`."""
+"""Converter implementations. Each module registers itself with `@register`."""

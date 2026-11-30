@@ -4,9 +4,11 @@ import zipfile
 import pytest
 from pydantic import ValidationInfo, field_validator
 
-from convertly_core import engine, errors, jobs, registry
-from convertly_core.results import ConverterOutput
-from convertly_core.types import Password, Quality
+from convertly_core import engine, errors
+from convertly_core.framework import registry
+from convertly_core.models import jobs
+from convertly_core.models.results import ConverterOutput
+from convertly_core.options.types import Password, Quality
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64

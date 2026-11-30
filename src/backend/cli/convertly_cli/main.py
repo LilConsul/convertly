@@ -1,6 +1,7 @@
 import typer
 
-from convertly_core import __version__, registry
+from convertly_core import __version__
+from convertly_core.framework import registry
 
 app = typer.Typer(help="Convertly: a simple way of converting files.", no_args_is_help=True)
 

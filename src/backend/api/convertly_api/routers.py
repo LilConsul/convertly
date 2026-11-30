@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from convertly_api.schemas import FormatOut, HealthOut, LimitsOut
-from convertly_core import registry
+from convertly_core.framework import registry
 from convertly_core.settings import settings
 
 # Every route lives under /api, so the reverse proxy and the Vite dev proxy pass paths through

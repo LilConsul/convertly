@@ -20,9 +20,9 @@ from pydantic import (
     model_validator,
 )
 
-from convertly_core import registry
 from convertly_core.formats import detect_format
-from convertly_core.types import FormatName
+from convertly_core.framework import registry
+from convertly_core.options.types import FormatName
 
 
 def converter_tag(v: Any) -> str | None:

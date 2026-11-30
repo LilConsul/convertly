@@ -4,10 +4,10 @@ import importlib
 import inspect
 from typing import Any, NamedTuple
 
-from convertly_core.base import Converter
 from convertly_core.errors import UnsupportedConversion
 from convertly_core.formats import FORMATS, normalize_format
-from convertly_core.requirements import check
+from convertly_core.framework.converter import Converter
+from convertly_core.framework.requirements import check
 
 
 class Conversion(NamedTuple):

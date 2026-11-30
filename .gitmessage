@@ -1,16 +1,8 @@
-
-# ── Subject: [Scope] Imperative summary, 72 characters max ────────────────
-#    Scopes: [BE] backend  [FE] frontend  [CI] workflows
-#            [Repo] tooling, docs, config  [Shared] crosses BE and FE
-#    e.g.  [BE] Add PDF to PNG converter
-#          [FE] Show upload progress bar
+# type(scope): imperative summary, max 72 chars, lowercase, no period
+#   types:  feat fix docs refactor perf test build ci style chore revert
+#   scopes (optional): be, fe, shared    breaking change: feat(be)!: ...
+#   e.g.  feat(be): add PDF to PNG converter
 #
-# ── Body (optional, leave one blank line after the subject) ───────────────
-#    Explain WHY the change is needed, not what the diff already shows.
-#    Wrap lines at 72 characters.
+# Body (optional): why the change is needed, wrapped at 72.
 #
-# ── Footer (optional) ─────────────────────────────────────────────────────
-#    Refs #123     link an issue
-#    Closes #123   close it when this lands on master
-#
-# Lines starting with # are removed. An empty message aborts the commit.
+# Footer (optional): Refs #123 | Closes #123 | BREAKING CHANGE: <what>

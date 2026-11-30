@@ -62,7 +62,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 
 ## Commits and PRs
 
-- Commit messages follow [`.gitmessage`](.gitmessage): `[Scope] Imperative subject` (at most 72 chars), with scope `BE`, `FE`, `CI`, `Repo` or `Shared`, then a body explaining why, and `Refs #n` / `Closes #n`. A `commit-msg` hook enforces the subject line.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) as described in [`.gitmessage`](.gitmessage): `type(scope): imperative subject` (at most 72 chars, lowercase, no trailing period), e.g. `feat(be): add PDF to PNG converter`. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore`, `revert`. Scope is optional: `be`, `fe` or `shared` (crosses both); omit it for repo-wide changes. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Then a body explaining why, and `Refs #n` / `Closes #n`. No hook enforces the format.
 - PRs use the same title format and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md). Branch from `master`.
 - [`.github/CODEOWNERS`](.github/CODEOWNERS) requests reviewers automatically: backend and repo files go to @doting212 and @LilConsul, frontend files to @valmtv and @Gilgamesh15, and the API contract (`docs/openapi.json`, `src/frontend/src/lib/api/`) to both. A new top-level folder needs an entry there.
 - If you change a convention, update the matching `AGENTS.md` in the same PR.
@@ -72,6 +72,6 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
-- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Prefixes end with a space (`"[BE] "`), or Dependabot adds a colon.
+- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Its commit prefixes are Conventional Commits types with the area as scope (`build(be)`, `ci`); Dependabot adds the `: ` itself.
 - Gate jobs with `if:` on the `changes` outputs, never with `on.<event>.paths`: a skipped workflow leaves required checks pending.
 - Job names are the required status checks in the branch ruleset. Renaming one means updating the ruleset too.

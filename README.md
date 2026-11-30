@@ -103,14 +103,14 @@ Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit afte
 ## Commit messages
 
 ```
-[BE] Add PDF to PNG converter          ← [Scope] Imperative subject, max 72 chars
+feat(be): add PDF to PNG converter     ← type(scope): imperative subject, max 72 chars
 
 Explain why the change is needed.      ← optional body, wrapped at 72
 
 Refs #123                              ← optional: Refs / Closes #issue
 ```
 
-Scopes: `[BE]` backend, `[FE]` frontend, `[CI]` workflows, `[Repo]` tooling/docs/config, `[Shared]` crosses BE and FE. `make install-dev` sets [`.gitmessage`](.gitmessage) as the commit template, so `git commit` opens the editor with this guidance. It also installs a `commit-msg` hook that rejects subjects that don't match. Merge, revert and `fixup!`/`squash!` commits are let through.
+Messages follow [Conventional Commits](https://www.conventionalcommits.org). Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore`, `revert`. The scope is optional: `be` backend, `fe` frontend, `shared` crosses both; leave it out for repo-wide tooling, docs and config. Mark a breaking change with `!` before the colon (`feat(be)!: ...`) or a `BREAKING CHANGE:` footer. `make install-dev` sets [`.gitmessage`](.gitmessage) as the commit template, so `git commit` opens the editor with this guidance. The format is not enforced by a hook.
 
 ## CI
 
@@ -120,7 +120,7 @@ Dependencies, the Bun cache and Docker layers are cached between runs. Actions a
 
 ### Dependabot
 
-[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), the compose files in the repo root and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles use the commit scopes (`[BE]`, `[FE]`, `[Repo]`, `[CI]`), and CI runs on them like on any other PR.
+[`.github/dependabot.yml`](.github/dependabot.yml) checks every ecosystem weekly: uv (`src/backend`), Bun (`src/frontend`), the Dockerfiles (`api`, `worker`, `frontend`, `nginx`), the compose files in the repo root and the GitHub Actions. Minor and patch updates come as one grouped PR per entry; each major update gets its own PR. PR titles follow Conventional Commits (`build(be): ...`, `build(fe): ...`, `build: ...`, `ci: ...`), and CI runs on them like on any other PR.
 
 ## Docker
 

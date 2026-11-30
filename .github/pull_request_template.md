@@ -1,5 +1,6 @@
 <!--
-PR title: same format as commits, e.g. "[BE] Add PDF to PNG converter" (scopes: BE, FE, CI, Repo, Shared).
+PR title: Conventional Commits, same as commits, e.g. "feat(be): add PDF to PNG converter"
+(types: feat, fix, docs, refactor, perf, test, build, ci, style, chore, revert; scopes: be, fe, shared).
 Delete any section that does not apply.
 -->
 

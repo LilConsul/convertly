@@ -3,8 +3,8 @@
 # Minor and patch updates are grouped into one PR per entry. Majors come one PR each, since they
 # are the ones that need a look.
 #
-# Prefixes follow .gitmessage ("[Scope] Subject"). They end with a space on purpose: without it
-# Dependabot adds a colon after the closing bracket ("[BE]: Bump ..."), which breaks the format.
+# Prefixes follow .gitmessage (Conventional Commits): the type, with the area as scope. Dependabot
+# adds the colon itself, so the titles come out as "build(be): bump ...".
 version: 2
 
 updates:
@@ -14,7 +14,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[BE] "
+      prefix: "build(be)"
     groups:
       uv-minor-patch:
         update-types: [minor, patch]
@@ -26,7 +26,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[BE] "
+      prefix: "build(be)"
     groups:
       docker-backend-minor-patch:
         update-types: [minor, patch]
@@ -37,7 +37,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[FE] "
+      prefix: "build(fe)"
     groups:
       bun-minor-patch:
         update-types: [minor, patch]
@@ -50,7 +50,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[FE] "
+      prefix: "build(fe)"
     ignore:
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
@@ -63,7 +63,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[FE] "
+      prefix: "build(fe)"
     groups:
       docker-frontend-minor-patch:
         update-types: [minor, patch]
@@ -74,7 +74,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[Repo] "
+      prefix: "build"
     groups:
       docker-nginx-minor-patch:
         update-types: [minor, patch]
@@ -84,7 +84,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[Repo] "
+      prefix: "build"
     groups:
       docker-compose-minor-patch:
         update-types: [minor, patch]
@@ -99,7 +99,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "[CI] "
+      prefix: "ci"
     groups:
       github-actions-minor-patch:
         update-types: [minor, patch]

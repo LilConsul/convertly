@@ -1,0 +1,20 @@
+[project]
+name = "convertly-api"
+version = "0.1.0"
+description = "HTTP API for convertly: upload, job status, download."
+requires-python = "==3.14.*"
+dependencies = ["convertly-core", "fastapi[standard]>=0.120"]
+
+[project.scripts]
+convertly-api = "convertly_api.main:run"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "convertly_api"
+module-root = ""
+
+[tool.uv.sources]
+convertly-core = { workspace = true }

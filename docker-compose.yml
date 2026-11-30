@@ -1,0 +1,40 @@
+services:
+  frontend:
+    build:
+      context: src/frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+  api:
+    build:
+      context: src/backend
+      dockerfile: api/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+    volumes:
+      - storage:/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+
+  worker:
+    build:
+      context: src/backend
+      dockerfile: worker/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+    volumes:
+      - storage:/data
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:8-alpine
+
+volumes:
+  storage:

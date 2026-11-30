@@ -1,0 +1,20 @@
+# Repo-wide only. Backend and frontend have their own .gitignore.
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors / IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log

@@ -8,10 +8,9 @@ src/
   backend/          uv workspace (Python 3.14, ruff)
     core/           convertly-core: conversion engine + format registry
     cli/            convertly-cli: `convertly` command
-    api/            convertly-api: FastAPI (upload, status, download)
-    worker/         convertly-worker: background conversions (taskiq + Redis, coming)
-  frontend/         Bun + Vite + React + shadcn + Biome
-docker/             Dockerfiles for api, worker, frontend
+    api/            convertly-api: FastAPI (upload, status, download) + Dockerfile
+    worker/         convertly-worker: background conversions (taskiq + Redis, coming) + Dockerfile
+  frontend/         Bun + Vite + React + shadcn + Biome, Dockerfile
 docker-compose.yml  frontend + api + worker + redis
 docs/               design notes
 ```

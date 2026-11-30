@@ -1,0 +1,20 @@
+[project]
+name = "convertly-worker"
+version = "0.1.0"
+description = "Background worker that runs slow conversions from the queue."
+requires-python = "==3.14.*"
+dependencies = ["convertly-core"]
+
+[project.scripts]
+convertly-worker = "convertly_worker.main:run"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "convertly_worker"
+module-root = ""
+
+[tool.uv.sources]
+convertly-core = { workspace = true }

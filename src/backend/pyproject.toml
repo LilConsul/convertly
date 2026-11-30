@@ -1,0 +1,49 @@
+# Workspace root + "convertly" meta-package.
+# Pick what to install with extras:
+#   uv sync --extra cli        # command-line tool only
+#   uv sync --extra api        # HTTP API
+#   uv sync --extra worker     # conversion worker
+#   uv sync --all-extras       # everything (local dev)
+[project]
+name = "convertly"
+version = "0.1.0"
+description = "A simple way of converting files."
+readme = "../../README.md"
+requires-python = "==3.14.*"
+dependencies = ["convertly-core"]
+
+[project.optional-dependencies]
+cli = ["convertly-cli"]
+api = ["convertly-api"]
+worker = ["convertly-worker"]
+all = ["convertly[cli,api,worker]"]
+
+[dependency-groups]
+dev = ["ruff>=0.14", "pytest>=8.4"]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.uv.workspace]
+members = ["core", "cli", "api", "worker"]
+
+[tool.uv.sources]
+convertly-core = { workspace = true }
+convertly-cli = { workspace = true }
+convertly-api = { workspace = true }
+convertly-worker = { workspace = true }
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests"]
+addopts = "--import-mode=importlib"
+
+[tool.ruff.lint.isort]
+known-first-party = ["convertly_core", "convertly_cli", "convertly_api", "convertly_worker"]

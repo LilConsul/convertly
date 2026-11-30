@@ -1,0 +1,20 @@
+[project]
+name = "convertly-cli"
+version = "0.1.0"
+description = "Command-line interface for convertly."
+requires-python = "==3.14.*"
+dependencies = ["convertly-core", "typer>=0.20"]
+
+[project.scripts]
+convertly = "convertly_cli.main:app"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "convertly_cli"
+module-root = ""
+
+[tool.uv.sources]
+convertly-core = { workspace = true }

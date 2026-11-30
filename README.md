@@ -37,6 +37,23 @@ bun run lint                # biome
 bun run build
 ```
 
+## Pre-commit hooks
+
+Hooks live in `.pre-commit-config.yaml` and run on every `git commit`. They need the backend and frontend dependencies installed (`uv sync` and `bun install` above), because they call the locked ruff, ty, Biome and tsc.
+
+```sh
+uv run --project src/backend pre-commit install            # once per clone
+uv run --project src/backend pre-commit run --all-files    # run every hook on demand
+```
+
+| Hook                                                     | Runs on                              |
+| -------------------------------------------------------- | ------------------------------------ |
+| `[Repo]` whitespace, end of file, LF line endings, merge markers, large files, case conflicts, YAML/TOML/JSON syntax | all files |
+| `[BE] Lint (ruff)`, `[BE] Format (ruff)`, `[BE] Type check (ty)` | `src/backend/` only           |
+| `[FE] Lint & format (biome)`, `[FE] Type check (tsc)`    | `src/frontend/` only                 |
+
+Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit after fixing. Review the changes, `git add` them and commit again.
+
 ## Docker
 
 ```sh

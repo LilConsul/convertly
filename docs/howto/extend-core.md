@@ -1,5 +1,7 @@
 # How to extend the core
 
+> **Design by:** [Denys Shevchenko](https://github.com/LilConsul)
+
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
 

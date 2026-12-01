@@ -1,5 +1,7 @@
 # Core architecture: `convertly_core`
 
+> **Design by:** [Denys Shevchenko](https://github.com/LilConsul)
+
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
 

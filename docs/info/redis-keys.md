@@ -1,6 +1,6 @@
 # Convertly: Redis keys
 
-> **Status:** planned, not implemented yet · **Source:** the API and worker epic (#44) and its sub-issues #45–#53
+> **Status:** planned, not implemented yet · **Source:** the API and worker epic (#44) and its sub-issues #45–#53 · **Design by:** [Denys Shevchenko](https://github.com/LilConsul)
 
 What the API, the worker and the scheduler keep in Redis, and why. Read this before implementing any of the API issues, so every piece uses the same keys.
 For the overall design, see [Project design](project-design.md).

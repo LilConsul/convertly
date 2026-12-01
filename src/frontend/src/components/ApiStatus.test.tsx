@@ -1,0 +1,53 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { requestedPaths, stubApi } from '@/test/stubApi'
+import { ApiStatus } from './ApiStatus'
+
+describe('ApiStatus', () => {
+  it('shows the status from /api/health', async () => {
+    const fetchMock = stubApi({ '/api/health': () => Response.json({ status: 'ok' }) })
+
+    render(<ApiStatus />)
+
+    expect(await screen.findByText('ok')).toBeInTheDocument()
+    expect(requestedPaths(fetchMock)).toEqual(['/api/health'])
+  })
+
+  it('shows "unreachable" when the API returns an error status', async () => {
+    stubApi({ '/api/health': () => new Response(null, { status: 503 }) })
+
+    render(<ApiStatus />)
+
+    expect(await screen.findByText('unreachable')).toBeInTheDocument()
+  })
+
+  it('shows "unreachable" when the request fails', async () => {
+    stubApi({ '/api/health': () => Promise.reject(new TypeError('Failed to fetch')) })
+
+    render(<ApiStatus />)
+
+    expect(await screen.findByText('unreachable')).toBeInTheDocument()
+  })
+
+  it('checks the API again when the button is clicked', async () => {
+    const user = userEvent.setup()
+    let calls = 0
+    const fetchMock = stubApi({
+      '/api/health': () => {
+        calls += 1
+        return calls === 1
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Response.json({ status: 'ok' })
+      },
+    })
+
+    render(<ApiStatus />)
+    expect(await screen.findByText('unreachable')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Check again' }))
+
+    expect(await screen.findByText('ok')).toBeInTheDocument()
+    expect(requestedPaths(fetchMock)).toEqual(['/api/health', '/api/health'])
+  })
+})

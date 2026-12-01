@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -3.5 134 85" width="134" height="85">
+  <title>convertly</title>
+  <!--
+    convertly mark. D: height 78, bars 17 thick, 45deg chevron; circle r 42.5 centred on the D's
+    centre line; one 4.5 gap everywhere. Gaps are real cut-outs (transparent), so it sits on any
+    background.
+  -->
+  <defs>
+    <path id="d" d="M0 0H65.27A47 47 0 0 0 49.97 17H17V61H59.96L79.71 41.25H103.75L67 78H0Z"/>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="-10" y="-15" width="160" height="110">
+      <rect x="-10" y="-15" width="160" height="110" fill="#fff"/>
+      <use href="#d" fill="#000" stroke="#000" stroke-width="9" stroke-linejoin="round"/>
+      <path d="M17 39H81.96L59.96 61H17Z" fill="#000"/>
+      <path d="M44.5 39H109.18M95.75 25.57 109.18 39 95.75 52.43" fill="none" stroke="#000"
+            stroke-width="4.5" stroke-linecap="round" stroke-miterlimit="10"/>
+    </mask>
+  </defs>
+  <circle cx="91.5" cy="39" r="42.5" fill="#D46444" mask="url(#cut)"/>
+  <use href="#d" fill="#373737"/>
+</svg>

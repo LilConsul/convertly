@@ -13,6 +13,8 @@ uv workspace, Python 3.14 only (`requires-python = "==3.14.*"`). Read this befor
 
 Dependencies point **one way**: `cli`, `api` and `worker` depend on `core`; `core` imports none of them, and they never import each other. Settings live in `convertly_core.settings` (`from convertly_core.settings import settings`). Add new ones there and to the root `.env.example`.
 
+Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Use those keys, and update that file in the same PR when you add or change one.
+
 ## Commands
 
 Run from `src/backend` (or use `make <target>-be` from the repo root):

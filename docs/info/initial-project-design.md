@@ -1,8 +1,10 @@
 # Convertly: Design
 
-> **Date:** 2026-11-30 · **Context:** Python in the Enterprise course project
+| Status | Updated | Design by |
+|:--|:--|:--|
+| Current | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-What Convertly is, what it will and will not do, and how we plan to build it.
+What Convertly is, what it will and will not do, and how we plan to build it. Written for the Python in the Enterprise course project.
 For how the conversion engine looks in code today, see [Core architecture](core-architecture.md).
 
 ## Contents

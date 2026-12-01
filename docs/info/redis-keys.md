@@ -16,13 +16,14 @@ For the overall design, see [Project design](project-design.md).
 
 1. [Data types](#1-data-types)
 2. [One file's path through the keys](#2-one-files-path-through-the-keys)
-3. [Sessions and limits](#3-sessions-and-limits)
-4. [Files and storage](#4-files-and-storage)
-5. [Conversions and batches](#5-conversions-and-batches)
-6. [Queue](#6-queue)
-7. [Progress (SSE)](#7-progress-sse)
-8. [Housekeeping](#8-housekeeping)
-9. [Redis configuration](#9-redis-configuration)
+3. [How the keys point to each other](#3-how-the-keys-point-to-each-other)
+4. [Sessions and limits](#4-sessions-and-limits)
+5. [Files and storage](#5-files-and-storage)
+6. [Conversions and batches](#6-conversions-and-batches)
+7. [Queue](#7-queue)
+8. [Progress (SSE)](#8-progress-sse)
+9. [Housekeeping](#9-housekeeping)
+10. [Redis configuration](#10-redis-configuration)
 
 ---
 
@@ -56,7 +57,81 @@ flowchart LR
 4. **Worker:** takes the job from the stream, writes progress to `conv:{id}:events`, and at the end sets the status and removes the pin in one Lua script.
 5. **Cleanup:** the scheduler finds expired files in `files:expiry` and deletes the unpinned ones; blobs nobody uses wait 5 minutes in `blobs:orphan` before they are deleted from disk.
 
-## 3. Sessions and limits
+## 3. How the keys point to each other
+
+```mermaid
+flowchart LR
+    subgraph sessions["Sessions"]
+        session["session:{owner}"]
+    end
+
+    subgraph files["Files and storage"]
+        filesOwner["files:owner:{owner}"]
+        filesHash["files:hash:{owner}:{sha256}"]
+        filesExpiry["files:expiry"]
+        file["file:{id}"]
+        pins["file:{id}:pins"]
+        blob["blob:{sha256}"]
+        orphan["blobs:orphan"]
+    end
+
+    subgraph convs["Conversions and batches"]
+        convsOwner["convs:owner:{owner}"]
+        idem["idem:{owner}:{key}"]
+        reuse["reuse:{owner}:{hash}"]
+        conv["conv:{id}"]
+        secret["secret:{conv_id}"]
+        batch["batch:{id}"]
+        items["batch:{id}:items"]
+    end
+
+    subgraph queue["Queue"]
+        sessionsList["pending:{queue}:sessions"]
+        pending["pending:{queue}:{owner}"]
+        broker["queue:fast / queue:slow"]
+    end
+
+    subgraph progress["Progress (SSE)"]
+        convEvents["conv:{id}:events"]
+        sessionEvents["session:{owner}:events"]
+        batchEvents["batch:{id}:events"]
+    end
+
+    worker["worker:{id}"]
+
+    %% dotted: the key's name carries the other key's id, so it belongs to it
+    session -.-> filesOwner & filesHash & convsOwner & idem & reuse & pending & sessionEvents
+    file -.-> pins
+    conv -.-> secret & convEvents
+    batch -.-> items & batchEvents
+
+    %% solid: the key's value holds the id of the other key
+    filesOwner --> file
+    filesHash --> file
+    filesExpiry --> file
+    file -- sha256 --> blob
+    orphan --> blob
+    pins --> conv
+    conv -- "source_file, result_file" --> file
+    convsOwner --> conv
+    idem --> conv
+    reuse --> conv
+    items --> conv
+    sessionsList --> pending
+    pending --> conv
+    broker --> conv
+    worker -- current_jobs --> conv
+```
+
+- **Dotted arrow:** the key's name carries the other key's id, so it belongs to it. Everything with `{owner}` in its name belongs to one session; `file:{id}:pins` belongs to one file.
+- **Solid arrow:** the key's value holds the id of the other key. `file:{id}` stores the `sha256` of its blob; `pending:{queue}:{owner}` stores conversion ids.
+- `conv:{id}` is the hub: the queue, the pins, the indexes, batches and workers all point to it, and it points back to its source and result files.
+- Not drawn, because nothing points to them: `ratelimit:*` (per session or IP, see section 4), `scheduler:lock` and `metrics:*`.
+
+> [!TIP]
+> Deleting goes against the arrows. A `file:{id}` can go only when its pins are empty, and a `blob:{sha256}` only when no `file:{id}` points to it any more.
+
+## 4. Sessions and limits
 
 Who the user is and how much they may do. There are no accounts, only anonymous sessions (#52).
 
@@ -65,7 +140,7 @@ Who the user is and how much they may do. There are no accounts, only anonymous 
 | `session:{owner}` | `HASH` | `created_at`, `last_seen` (for sliding expiry). The token is never stored, only its hash in the key name. | API, on the first state-changing request or `GET /v1/session` | API, on every request with a session | TTL 7 days, renewed on every request |
 | `ratelimit:{scope}:{id}:{window}` | `STRING` | Request counter (`INCR`); `scope` is `session` or `ip` | API | API (`429` when over the limit) | TTL = window length |
 
-## 4. Files and storage
+## 5. Files and storage
 
 File records are kept apart from the bytes. The bytes are on disk once per hash, under `blobs/ab/cd/<sha256>` (#46).
 
@@ -82,7 +157,7 @@ File records are kept apart from the bytes. The bytes are on disk once per hash,
 > [!TIP]
 > Redis key TTLs are not used for file expiry: Redis would drop the record but leave the bytes on disk, and expiry notifications are not guaranteed to arrive. The scheduler sweeps `files:expiry` instead.
 
-## 5. Conversions and batches
+## 6. Conversions and batches
 
 The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 
@@ -98,7 +173,7 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 
 `status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through a compare-and-set Lua script, and never moves back (#48).
 
-## 6. Queue
+## 7. Queue
 
 Two stages: a fair queue per session, then the taskiq broker that workers take jobs from (#47, #48).
 
@@ -111,7 +186,7 @@ Two stages: a fair queue per session, then the taskiq broker that workers take j
 > [!NOTE]
 > The scheduler hands the broker only as many jobs as there are free worker slots. That is what keeps one session's 500-file batch from starving everyone else.
 
-## 7. Progress (SSE)
+## 8. Progress (SSE)
 
 Event logs the API streams to the browser. A stream entry id is the SSE `id:`, so a client resumes with `Last-Event-ID` (#50).
 
@@ -124,7 +199,7 @@ Event logs the API streams to the browser. A stream entry id is the SSE `id:`, s
 > [!IMPORTANT]
 > Each API process runs **one** background reader that follows every stream its clients watch in a single `XREAD BLOCK`, and hands events out through asyncio queues. One blocking read per client would hold one Redis connection per open tab.
 
-## 8. Housekeeping
+## 9. Housekeeping
 
 Which processes are alive and which one is in charge (#48).
 
@@ -134,7 +209,7 @@ Which processes are alive and which one is in charge (#48).
 | `scheduler:lock` | `STRING` | Process id of the one running scheduler; a second copy waits | Scheduler | Scheduler | Short TTL, renewed |
 | `metrics:{name}` | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |
 
-## 9. Redis configuration
+## 10. Redis configuration
 
 Redis is the source of truth here, not a cache, so both compose files configure it as one (#48):
 

@@ -5,7 +5,7 @@
 | Planned | 2026-12-01 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. None of it is implemented yet. Read this before implementing any of those issues, so every piece uses the same keys.
-For the overall design, see [Project design](project-design.md).
+For the overall design, see [Project design](initial-project-design.md).
 
 > [!NOTE]
 > Redis has no tables. It has keys, and each key has its own data type. To make it read like tables, keys follow the pattern `entity:{id}`: everything starting with `file:` is about files, `conv:` about conversions, and so on.

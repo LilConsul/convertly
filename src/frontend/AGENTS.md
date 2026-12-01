@@ -46,7 +46,7 @@ Import across folders with the `@/` alias (`@/components/ui/button`), and use re
 ## Tailwind and styling
 
 - Style with Tailwind utility classes in `className`. No CSS modules, no inline `style` for anything a class can express, and no new global CSS beyond `src/index.css`.
-- Use the **design tokens**, never raw colours: `bg-background`, `text-foreground`, `bg-primary text-primary-foreground`, `text-muted-foreground`, `border-border`, `ring-ring`, `bg-destructive`, `rounded-lg` (all from `--radius`). Tokens are CSS variables in `src/index.css`, defined for `:root` (light) and `.dark`. A new token goes into both, plus the `@theme inline` mapping.
+- Use the **design tokens**, never raw colours: `bg-background`, `text-foreground`, `bg-primary text-primary-foreground`, `text-muted-foreground`, `border-border`, `ring-ring`, `bg-destructive`, `rounded-lg` (all from `--radius`). Before changing colours, typography or radius, read the Zen Inspired tokens in [`src/index.css`](src/index.css). Add new colour tokens to `:root`, `.dark` and the `@theme inline` mapping.
 - Combine conditional or overridable classes with `cn()` from `@/lib/utils` (clsx + tailwind-merge semantics): `className={cn('flex gap-2', isActive && 'font-semibold', className)}`. Never concatenate class strings by hand.
 - Biome sorts classes (`useTailwindSortedClasses`). Run `bun run format` instead of ordering them yourself.
 - Layout should be mobile-first: base classes for small screens, then `sm:`/`md:`/`lg:` overrides.

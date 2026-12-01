@@ -60,6 +60,10 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 - The API contract is `docs/openapi.json` (exported from FastAPI) and `src/frontend/src/lib/api/schema.d.ts` (generated from it). Both are committed and never edited by hand. Pre-commit hooks regenerate them, `make api-types` does it by hand, and CI fails if they are stale. Dependabot does not run the hooks, so a Dependabot PR that bumps FastAPI, Pydantic or `openapi-typescript` may need `make api-types` pushed to its branch.
 - Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
 - All files use LF line endings and UTF-8. On Windows, do not let tools write CRLF.
+- Every page in `docs/info/` and `docs/howto/` starts with its `#` title, then one header table:
+  `| Status | Updated | Design by |`. Status is `Draft`, `Planned` (not built yet), `Current` (matches the
+  code) or `Outdated`; Updated is the date of the last real content change (`YYYY-MM-DD`); Design by links the
+  designer's GitHub profile. Change Status and Updated in the same PR as the content.
 
 ## Commits and PRs
 

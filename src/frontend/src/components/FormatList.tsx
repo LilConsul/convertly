@@ -16,7 +16,7 @@ function groupBySource(formats: Format[]): Array<[string, string[]]> {
     groups.set(source, [...(groups.get(source) ?? []), target])
   }
   return [...groups]
-    .map(([source, targets]): [string, string[]] => [source, targets.toSorted()])
+    .map(([source, targets]): [string, string[]] => [source, targets.sort()])
     .sort(([a], [b]) => a.localeCompare(b))
 }
 

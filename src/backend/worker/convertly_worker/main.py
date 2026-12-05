@@ -1,14 +1,25 @@
-"""Placeholder worker entrypoint. The taskiq + Redis queue will be wired in here."""
+"""``convertly-worker``: run the taskiq worker on the fast queue."""
 
-import logging
+from taskiq.acks import AcknowledgeType
+from taskiq.cli.common_args import LogLevel
+from taskiq.cli.worker.args import WorkerArgs
+from taskiq.cli.worker.run import run_worker
 
+from convertly_core.infra.logs import LOG_FORMAT, install_request_id
 from convertly_core.settings import settings
 
-logger = logging.getLogger(__name__)
 
-
-def run() -> None:
-    """Worker entry point (queue not wired yet)."""
-    logging.basicConfig(level=settings.log_level)
-    logger.info("Storage directory: %s", settings.storage_dir)
-    print("convertly-worker: queue not wired up yet.")  # noqa: T201 - placeholder until real logging/queue exists
+def run() -> int | None:
+    """Start one worker process that acknowledges a job only once it has run."""
+    install_request_id()
+    return run_worker(
+        WorkerArgs(
+            broker="convertly_worker.app:broker",
+            modules=[],
+            workers=1,
+            max_async_tasks=settings.worker_concurrency,
+            ack_type=AcknowledgeType.WHEN_EXECUTED,
+            log_level=LogLevel[settings.log_level],
+            log_format=LOG_FORMAT,
+        )
+    )

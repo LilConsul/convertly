@@ -33,7 +33,7 @@ def isolated_registry(monkeypatch):
 
 
 def _default_body(_self, _src, target, work_dir):
-    from convertly_core.models import ConverterOutput
+    from convertly_core.framework.models import ConverterOutput
 
     out = work_dir / f"out.{target}"
     out.write_bytes(b"data")

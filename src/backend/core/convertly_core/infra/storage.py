@@ -1,0 +1,116 @@
+"""Where file contents live: content-addressed blobs behind a `Storage` interface.
+
+Bytes are stored once per SHA-256 under ``blobs/ab/cd/<sha256>``; the records that point to
+them (owner, name, expiry) live in Redis, not here. The API and the worker read and write
+contents only through `Storage`, so `LocalStorage` can later be swapped for S3-compatible
+storage. Pure Python: no web or queue imports.
+"""
+
+import hashlib
+import re
+import shutil
+import uuid
+from typing import IO, TYPE_CHECKING, Final, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_NAME = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+CHUNK_SIZE: Final = 1024 * 1024
+
+
+def sha256_file(path: Path) -> str:
+    """The hex SHA-256 of a file, read in chunks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(CHUNK_SIZE):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@runtime_checkable
+class Storage(Protocol):
+    """Content-addressed file storage shared by the API and the worker."""
+
+    def temp_path(self, suffix: str = "") -> Path:
+        """A new, unused path to stage a file in before `save_file`."""
+        ...
+
+    def work_dir(self, name: str) -> Path:
+        """A directory for one job's outputs, created if missing."""
+        ...
+
+    def save_file(self, staged: Path, sha256: str) -> None:
+        """Move a staged file into the blob for `sha256` (the caller computed the hash)."""
+        ...
+
+    def path(self, sha256: str) -> Path:
+        """A local path to read the blob from."""
+        ...
+
+    def open(self, sha256: str) -> IO[bytes]:
+        """Open the blob for reading."""
+        ...
+
+    def exists(self, sha256: str) -> bool:
+        """Whether the blob is stored."""
+        ...
+
+    def delete(self, sha256: str) -> None:
+        """Remove the blob; a missing blob is not an error."""
+        ...
+
+    def free_space(self) -> int:
+        """Bytes free for new blobs."""
+        ...
+
+
+class LocalStorage:
+    """`Storage` on a local directory (``STORAGE_DIR``): ``blobs/``, ``tmp/`` and ``work/``.
+
+    Staged files and work directories are on the same filesystem as the blobs, so moving
+    them into place is an atomic rename: two parallel saves of the same content end with
+    one blob and no error, and a reader never sees a half-written blob.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def temp_path(self, suffix: str = "") -> Path:
+        tmp = self.root / "tmp"
+        tmp.mkdir(parents=True, exist_ok=True)
+        return tmp / f"{uuid.uuid4().hex}{suffix}"
+
+    def work_dir(self, name: str) -> Path:
+        if not _NAME.match(name):
+            raise ValueError(f"Invalid work dir name {name!r}")
+        work = self.root / "work" / name
+        work.mkdir(parents=True, exist_ok=True)
+        return work
+
+    def save_file(self, staged: Path, sha256: str) -> None:
+        dest = self.path(sha256)
+        if dest.exists():
+            staged.unlink(missing_ok=True)
+            return
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        staged.replace(dest)
+
+    def path(self, sha256: str) -> Path:
+        if not _SHA256.match(sha256):
+            raise ValueError("Expected a lowercase hex sha256 digest")
+        return self.root / "blobs" / sha256[:2] / sha256[2:4] / sha256
+
+    def open(self, sha256: str) -> IO[bytes]:
+        return self.path(sha256).open("rb")
+
+    def exists(self, sha256: str) -> bool:
+        return self.path(sha256).is_file()
+
+    def delete(self, sha256: str) -> None:
+        self.path(sha256).unlink(missing_ok=True)
+
+    def free_space(self) -> int:
+        self.root.mkdir(parents=True, exist_ok=True)
+        return shutil.disk_usage(self.root).free

@@ -3,7 +3,8 @@ import pytest
 PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
 
-from convertly_core import engine, errors  # noqa: E402
+from convertly_core import errors  # noqa: E402
+from convertly_core.engine import conversion as engine  # noqa: E402
 from convertly_core.framework import registry  # noqa: E402
 from convertly_core.framework.requirements import clear_cache  # noqa: E402
 
@@ -179,3 +180,14 @@ def test_gif_keeps_frame_timing_and_play_once(tmp_path):
             durations.append(im.info["duration"])
         assert durations == [100, 500, 200]
         assert "loop" not in im.info
+
+
+def test_reports_decode_and_encode_progress(make_image, tmp_path):
+    seen = []
+    engine.convert(make_image("in.png"), "jpg", out_dir=tmp_path / "out", progress=seen.append)
+    assert [(p.stage, p.fraction) for p in seen] == [
+        ("start", 0.0),
+        ("decode", 0.1),
+        ("encode", 0.5),
+        ("done", 1.0),
+    ]

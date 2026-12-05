@@ -5,17 +5,17 @@ import { requestedPaths, stubApi } from '@/test/stubApi'
 import { ApiStatus } from './ApiStatus'
 
 describe('ApiStatus', () => {
-  it('shows the status from /api/health', async () => {
-    const fetchMock = stubApi({ '/api/health': () => Response.json({ status: 'ok' }) })
+  it('shows the status from /api/v1/health', async () => {
+    const fetchMock = stubApi({ '/api/v1/health': () => Response.json({ status: 'ok' }) })
 
     render(<ApiStatus />)
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(requestedPaths(fetchMock)).toEqual(['/api/health'])
+    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/health'])
   })
 
   it('shows "unreachable" when the API returns an error status', async () => {
-    stubApi({ '/api/health': () => new Response(null, { status: 503 }) })
+    stubApi({ '/api/v1/health': () => new Response(null, { status: 503 }) })
 
     render(<ApiStatus />)
 
@@ -23,7 +23,7 @@ describe('ApiStatus', () => {
   })
 
   it('shows "unreachable" when the request fails', async () => {
-    stubApi({ '/api/health': () => Promise.reject(new TypeError('Failed to fetch')) })
+    stubApi({ '/api/v1/health': () => Promise.reject(new TypeError('Failed to fetch')) })
 
     render(<ApiStatus />)
 
@@ -34,7 +34,7 @@ describe('ApiStatus', () => {
     const user = userEvent.setup()
     let calls = 0
     const fetchMock = stubApi({
-      '/api/health': () => {
+      '/api/v1/health': () => {
         calls += 1
         return calls === 1
           ? Promise.reject(new TypeError('Failed to fetch'))
@@ -48,6 +48,6 @@ describe('ApiStatus', () => {
     await user.click(screen.getByRole('button', { name: 'Check again' }))
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(requestedPaths(fetchMock)).toEqual(['/api/health', '/api/health'])
+    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/health', '/api/v1/health'])
   })
 })

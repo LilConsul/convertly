@@ -22,13 +22,16 @@ from convertly_core.errors import (
     InputTooLargeError,
     InvalidInputError,
     InvalidOptionsError,
+    MissingToolError,
     OutputExistsError,
     UnsupportedConversionError,
 )
-from convertly_core.formats import FORMATS, detect_format
+from convertly_core.formats import FORMATS, detect_format, normalize_format
 from convertly_core.framework import Converter, registry
-from convertly_core.models import ConversionResult
-from convertly_core.options import FormatName
+from convertly_core.framework.models import ConversionResult
+from convertly_core.framework.options import FormatName
+from convertly_core.framework.progress import Progress, ProgressCallback
+from convertly_core.framework.requirements import check
 from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
@@ -48,8 +51,13 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
     out_dir: Path | str | None = None,
     overwrite: bool = False,
     options_are_strings: bool = False,
+    progress: ProgressCallback | None = None,
 ) -> ConversionResult:
-    """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values."""
+    """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values.
+
+    `progress` receives `Progress(0.0, "start")` before the converter runs, whatever the
+    converter reports, and `Progress(1.0, "done")` once the output is in place.
+    """
     try:
         return _convert_validated(
             src=Path(src),
@@ -58,6 +66,7 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
             out_dir=None if out_dir is None else Path(out_dir),
             overwrite=overwrite,
             options_are_strings=options_are_strings,
+            progress=progress,
         )
     except ValidationError as exc:
         failure = _argument_error(exc, src, target)
@@ -85,11 +94,22 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
     out_dir: Path | None,
     overwrite: bool,
     options_are_strings: bool,
+    progress: ProgressCallback | None,
 ) -> ConversionResult:
     request = _Request(src=src, source=_preflight(src), target=target)
     cls = registry.find(request.source, request.target)
     converter = _build(cls, options, request, strings=options_are_strings)
-    return _execute(converter, request, out_dir=out_dir or src.parent, overwrite=overwrite)
+    return _execute(
+        converter,
+        request,
+        out_dir=out_dir or src.parent,
+        overwrite=overwrite,
+        progress=progress or _ignore_progress,
+    )
+
+
+def _ignore_progress(_progress: Progress, /) -> None:
+    """The default progress callback: drop the report."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +146,41 @@ def _build(
     raise failure  # outside `except`: see convert()
 
 
+@dataclass(frozen=True, slots=True)
+class CheckedConversion:
+    """A conversion that passed `validate_conversion`.
+
+    Attributes:
+        target: Canonical target format.
+        converter: Name of the converter that will run it.
+    """
+
+    target: str
+    converter: str
+
+
+def validate_conversion(
+    source: str, target: str, options: Mapping[str, Any] | None = None
+) -> CheckedConversion:
+    """Check a conversion before it is queued, without touching any file.
+
+    Finds the converter for `source` -> `target`, checks that it can run on this machine and
+    validates `options` against it, the same way `convert` will when the job runs.
+
+    Raises:
+        UnsupportedConversionError: No converter handles the pair, or a format is unknown.
+        MissingToolError: The converter's requirements are missing on this machine.
+        InvalidOptionsError: The options do not validate; `errors` holds the field locations.
+    """
+    cls = registry.find(source, target)
+    for req in cls.requires:
+        if (reason := check(req)) is not None:
+            raise MissingToolError(f"{cls.name}: {reason}")
+    request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
+    _build(cls, dict(options or {}), request, strings=False)
+    return CheckedConversion(target=request.target, converter=cls.name)
+
+
 def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
     method = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
     with zipfile.ZipFile(dest, "w", compression=method) as z:
@@ -156,14 +211,20 @@ def _place(produced: Path, dest: Path) -> None:
 
 
 def _execute(
-    converter: Converter, request: _Request, *, out_dir: Path, overwrite: bool
+    converter: Converter,
+    request: _Request,
+    *,
+    out_dir: Path,
+    overwrite: bool,
+    progress: ProgressCallback,
 ) -> ConversionResult:
     src, target = request.src, request.target
     temp_root = get_settings().temp_dir
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
     try:
-        out = converter.run(src, target, work)
+        progress(Progress(0.0, "start"))
+        out = converter.run(src, target, work, progress=progress)
         members: list[str] = []
         if len(out.files) == 1:
             produced, dest_name = out.files[0], f"{src.stem}.{target}"
@@ -179,6 +240,7 @@ def _execute(
         _place(produced, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    progress(Progress(1.0, "done"))
     return ConversionResult(
         output=dest,
         files=members,

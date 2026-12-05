@@ -11,6 +11,7 @@ ALL = {
     e.OutputExistsError: "output_exists",
     e.MissingToolError: "missing_tool",
     e.ConversionFailedError: "conversion_failed",
+    e.ToolTimeoutError: "timeout",
 }
 
 

@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.models import ConversionResult, ConverterOutput
+from convertly_core.framework.models import ConversionResult, ConverterOutput
 
 
 def result(**kw):

@@ -1,0 +1,118 @@
+"""The records the API and the worker keep in Redis hashes, and how they are encoded.
+
+Both services read and write the same hashes (``file:{id}``, ``conv:{id}``; see
+``docs/info/redis-keys.md``), so the field encoding lives here, next to the key names in
+`convertly_core.infra.keys`. Times are Unix epoch milliseconds (UTC). Pure data: no Redis import.
+"""
+
+import json
+import time
+from enum import StrEnum
+from typing import TYPE_CHECKING, Literal, Self, TypedDict
+
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError, field_validator
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def now_ms() -> int:
+    """The current time as Unix epoch milliseconds."""
+    return time.time_ns() // 1_000_000
+
+
+class RecordError(ValueError):
+    """A Redis hash that does not hold a valid record (missing or malformed fields)."""
+
+
+class ConversionStatus(StrEnum):
+    """Where a conversion is. Moves forward only: never back from a finished status."""
+
+    NOT_STARTED = "not_started"
+    IN_PROGRESS = "in_progress"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+    @property
+    def finished(self) -> bool:
+        """True for the final statuses."""
+        return self in {
+            ConversionStatus.SUCCEEDED,
+            ConversionStatus.FAILED,
+            ConversionStatus.CANCELLED,
+        }
+
+
+class StoredError(TypedDict):
+    """Why a conversion failed: a stable error code and a message for developers."""
+
+    code: str
+    message: str
+
+
+class _Record(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    id: str
+
+    def to_hash(self) -> dict[str, str]:
+        """The fields to ``HSET``: strings as they are, everything else as JSON; no `id`."""
+        dumped = self.model_dump(mode="json", exclude_none=True, exclude={"id"})
+        return {k: v if isinstance(v, str) else json.dumps(v) for k, v in dumped.items()}
+
+    @classmethod
+    def from_hash(cls, record_id: str, fields: Mapping[str, str]) -> Self:
+        """Decode an ``HGETALL`` result.
+
+        Raises:
+            RecordError: Fields are missing or malformed.
+        """
+        try:
+            return cls.model_validate({**fields, "id": record_id})
+        except ValidationError as exc:
+            raise RecordError(f"{cls.__name__} {record_id} is malformed") from exc
+
+
+class FileRecord(_Record):
+    """``file:{id}``: an upload or a conversion result. The bytes are the blob `sha256`."""
+
+    owner: str
+    name: str
+    size: int
+    format: str
+    sha256: str
+    created_at: int
+    expires_at: int
+    kind: Literal["upload", "result"]
+
+    def expired(self, *, now: int) -> bool:
+        """Whether the file is past its `expires_at` at `now` (epoch ms)."""
+        return now >= self.expires_at
+
+
+class ConversionRecord(_Record):
+    """``conv:{id}``: one conversion of a source file to a target format."""
+
+    owner: str
+    source_file: str
+    source_format: str
+    target: str
+    converter: str
+    options: dict[str, JsonValue] = {}
+    status: ConversionStatus
+    queue: str
+    created_at: int
+    expires_at: int
+    stage: str | None = None
+    percent: int | None = None
+    result_file: str | None = None
+    errors: list[StoredError] = []
+    request_id: str | None = None
+    started_at: int | None = None
+    finished_at: int | None = None
+
+    @field_validator("options", "errors", mode="before")
+    @classmethod
+    def _decode_json(cls, value: object) -> object:
+        return json.loads(value) if isinstance(value, str) else value

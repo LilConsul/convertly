@@ -1,6 +1,351 @@
 {
   "components": {
     "schemas": {
+      "ConversionIn": {
+        "additionalProperties": false,
+        "description": "Convert an uploaded file.",
+        "properties": {
+          "file_id": {
+            "description": "Id of a file uploaded in this session.",
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Converter options, validated before queuing.",
+            "title": "Options",
+            "type": "object"
+          },
+          "targets": {
+            "description": "Target formats, e.g. [\"webp\"]. One target for now.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file_id",
+          "targets"
+        ],
+        "title": "ConversionIn",
+        "type": "object"
+      },
+      "ConversionListOut": {
+        "properties": {
+          "items": {
+            "description": "This session's conversions, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ConversionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConversionListOut",
+        "type": "object"
+      },
+      "ConversionOut": {
+        "description": "A conversion and where it is.",
+        "properties": {
+          "converter": {
+            "title": "Converter",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Why it failed, in the standard error model.",
+            "items": {
+              "$ref": "#/components/schemas/ErrorOut"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue": {
+            "$ref": "#/components/schemas/QueueOut"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceOut"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConversionStatus"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "href",
+          "status",
+          "progress",
+          "queue",
+          "source",
+          "target",
+          "converter",
+          "options",
+          "result",
+          "errors",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "expires_at"
+        ],
+        "title": "ConversionOut",
+        "type": "object"
+      },
+      "ConversionStatus": {
+        "description": "Where a conversion is. Moves forward only: never back from a finished status.",
+        "enum": [
+          "not_started",
+          "in_progress",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "ConversionStatus",
+        "type": "string"
+      },
+      "ErrorCode": {
+        "description": "Stable machine-readable reasons. Adding one is a breaking change to the contract.",
+        "enum": [
+          "invalid_request",
+          "missing_field",
+          "invalid_field",
+          "invalid_options",
+          "unsupported",
+          "batch_not_supported",
+          "invalid_input",
+          "input_too_large",
+          "missing_tool",
+          "timeout",
+          "output_exists",
+          "conversion_failed",
+          "session_expired",
+          "not_found",
+          "method_not_allowed",
+          "file_in_use",
+          "service_unavailable",
+          "internal_error"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
+      "ErrorOut": {
+        "description": "One problem with the request.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "description": "A complete sentence for developers.",
+            "title": "Message",
+            "type": "string"
+          },
+          "more_info": {
+            "description": "Link to the documentation of `code`.",
+            "title": "More Info",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorTargetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "more_info"
+        ],
+        "title": "ErrorOut",
+        "type": "object"
+      },
+      "ErrorResponseOut": {
+        "description": "The body of every 4xx/5xx response.",
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorOut"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "trace": {
+            "description": "The request id, as in the X-Request-ID header.",
+            "title": "Trace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace",
+          "status_code",
+          "errors"
+        ],
+        "title": "ErrorResponseOut",
+        "type": "object"
+      },
+      "ErrorTargetOut": {
+        "description": "What the error is about.",
+        "properties": {
+          "name": {
+            "description": "Dotted path, e.g. \"options.quality\".",
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "field",
+              "parameter",
+              "header"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name"
+        ],
+        "title": "ErrorTargetOut",
+        "type": "object"
+      },
+      "FileOut": {
+        "description": "An uploaded file or a conversion result.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "format": {
+            "description": "Format detected from the content, e.g. \"png\".",
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Sanitised original file name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Hex SHA-256 of the content.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size in bytes.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "format",
+          "sha256",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "FileOut",
+        "type": "object"
+      },
       "FormatOut": {
         "description": "One supported conversion.",
         "properties": {
@@ -42,6 +387,7 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "JsonValue": {},
       "LimitsOut": {
         "properties": {
           "file_ttl_seconds": {
@@ -61,6 +407,173 @@
         ],
         "title": "LimitsOut",
         "type": "object"
+      },
+      "ProgressOut": {
+        "properties": {
+          "percent": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "stage": {
+            "description": "Current step, e.g. \"encode\".",
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "percent"
+        ],
+        "title": "ProgressOut",
+        "type": "object"
+      },
+      "QueueOut": {
+        "properties": {
+          "estimated_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not computed yet.",
+            "title": "Estimated Start"
+          },
+          "name": {
+            "description": "Queue the conversion runs on, e.g. \"fast\".",
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place in the queue; not computed yet.",
+            "title": "Position"
+          }
+        },
+        "required": [
+          "name",
+          "position",
+          "estimated_start"
+        ],
+        "title": "QueueOut",
+        "type": "object"
+      },
+      "ReadyOut": {
+        "properties": {
+          "redis": {
+            "description": "Redis answers.",
+            "title": "Redis",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "\"ready\" when the API can take work.",
+            "title": "Status",
+            "type": "string"
+          },
+          "storage": {
+            "description": "Storage is writable.",
+            "title": "Storage",
+            "type": "boolean"
+          },
+          "workers": {
+            "description": "Live workers in the worker registry.",
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "redis",
+          "storage",
+          "workers"
+        ],
+        "title": "ReadyOut",
+        "type": "object"
+      },
+      "ResultOut": {
+        "properties": {
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          },
+          "href": {
+            "description": "The result file; download from `{href}/content`.",
+            "title": "Href",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "href"
+        ],
+        "title": "ResultOut",
+        "type": "object"
+      },
+      "SessionOut": {
+        "properties": {
+          "expires_at": {
+            "description": "When the session expires unless used again.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at"
+        ],
+        "title": "SessionOut",
+        "type": "object"
+      },
+      "SessionTokenOut": {
+        "properties": {
+          "expires_at": {
+            "description": "When the session expires unless used again.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "token": {
+            "description": "Send as `Authorization: Bearer <token>`. Shown only once.",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at"
+        ],
+        "title": "SessionTokenOut",
+        "type": "object"
+      },
+      "SourceOut": {
+        "properties": {
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "format"
+        ],
+        "title": "SourceOut",
+        "type": "object"
       }
     }
   },
@@ -70,9 +583,532 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/formats": {
+    "/api/v1/conversions": {
       "get": {
-        "operationId": "formats_api_formats_get",
+        "description": "This session's conversions, newest first (at most 100). Empty without a session.",
+        "operationId": "list_conversions_api_v1_conversions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "List Conversions",
+        "tags": [
+          "conversions"
+        ]
+      },
+      "post": {
+        "description": "Queue a conversion of an uploaded file. Poll ``Location`` for its status.",
+        "operationId": "create_conversion_api_v1_conversions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid target or options"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such conversion in this session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Converter not available here"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Redis unavailable; see Retry-After"
+          }
+        },
+        "summary": "Create Conversion",
+        "tags": [
+          "conversions"
+        ]
+      }
+    },
+    "/api/v1/conversions/{conversion_id}": {
+      "get": {
+        "description": "A conversion's status; once it succeeded, `result` links the converted file.",
+        "operationId": "get_conversion_api_v1_conversions__conversion_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such conversion in this session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Get Conversion",
+        "tags": [
+          "conversions"
+        ]
+      }
+    },
+    "/api/v1/files": {
+      "post": {
+        "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``.",
+        "operationId": "upload_file_api_v1_files_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileOut"
+                }
+              }
+            },
+            "description": "This session already has this content"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Malformed body or no `file` part"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Larger than the upload limit"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Not a file Convertly can read"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Upload File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/{file_id}": {
+      "delete": {
+        "description": "Delete a file. A file a queued or running conversion uses cannot be deleted yet.",
+        "operationId": "delete_file_api_v1_files__file_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such file in this session"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "A conversion still uses the file"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Delete File",
+        "tags": [
+          "files"
+        ]
+      },
+      "get": {
+        "description": "A file's metadata.",
+        "operationId": "get_file_api_v1_files__file_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such file in this session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Get File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/{file_id}/content": {
+      "get": {
+        "description": "Download a file. Always an attachment, never rendered by the browser.",
+        "operationId": "download_file_api_v1_files__file_id__content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such file in this session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Download File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/formats": {
+      "get": {
+        "description": "Every conversion this server supports.",
+        "operationId": "formats_api_v1_formats_get",
         "responses": {
           "200": {
             "content": {
@@ -81,20 +1117,34 @@
                   "items": {
                     "$ref": "#/components/schemas/FormatOut"
                   },
-                  "title": "Response Formats Api Formats Get",
+                  "title": "Response Formats Api V1 Formats Get",
                   "type": "array"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
           }
         },
-        "summary": "Formats"
+        "summary": "Formats",
+        "tags": [
+          "system"
+        ]
       }
     },
-    "/api/health": {
+    "/api/v1/health": {
       "get": {
-        "operationId": "health_api_health_get",
+        "description": "Liveness only: the API process answers.",
+        "operationId": "health_api_v1_health_get",
         "responses": {
           "200": {
             "content": {
@@ -105,14 +1155,28 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
           }
         },
-        "summary": "Health"
+        "summary": "Health",
+        "tags": [
+          "system"
+        ]
       }
     },
-    "/api/limits": {
+    "/api/v1/limits": {
       "get": {
-        "operationId": "limits_api_limits_get",
+        "description": "Limits clients can check before uploading.",
+        "operationId": "limits_api_v1_limits_get",
         "responses": {
           "200": {
             "content": {
@@ -123,9 +1187,148 @@
               }
             },
             "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
           }
         },
-        "summary": "Limits"
+        "summary": "Limits",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/ready": {
+      "get": {
+        "description": "Ready to take work: Redis answers, storage is writable and a worker is live.",
+        "operationId": "ready_api_v1_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Not ready; see Retry-After"
+          }
+        },
+        "summary": "Ready",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/session": {
+      "get": {
+        "description": "The current session, renewed; creates one (and its cookie) when there is none.\n\nCall it once at start, before other requests, so parallel first requests never create\nseveral sessions.",
+        "operationId": "get_session_api_v1_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Get Session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions": {
+      "post": {
+        "description": "A new session for scripts: send the token as ``Authorization: Bearer <token>``.",
+        "operationId": "create_token_session_api_v1_sessions_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Create Token Session",
+        "tags": [
+          "sessions"
+        ]
       }
     }
   }

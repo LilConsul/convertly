@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-05 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -107,7 +107,7 @@ from pathlib import Path
 from typing import override
 
 from convertly_core.framework import Converter, Module, register
-from convertly_core.models import ConverterOutput
+from convertly_core.framework.models import ConverterOutput
 
 
 @register
@@ -189,7 +189,7 @@ sentinel for "not given", and reject options that don't apply:
 ```python
 from pydantic import MISSING, ValidationInfo, field_validator
 
-from convertly_core.options import Quality
+from convertly_core.framework.options import Quality
 
     # inside the converter class:
     quality: Quality | MISSING = MISSING
@@ -212,7 +212,7 @@ Most options are a plain field: `tables: bool = True`, `quality: Quality = 90`.
 Names are snake_case in Python and accepted as `--kebab-case` on the CLI and either spelling
 in JSON.
 
-Add to `options.py` only when **two or more converters** need the same thing:
+Add to `framework/options.py` only when **two or more converters** need the same thing:
 
 - **A reusable type**, e.g. `Dimensions`. It must accept both the CLI string (`"800x600"`)
   and the typed JSON value (`[800, 600]`), and serialize back to the CLI spelling.
@@ -231,6 +231,14 @@ Add to `options.py` only when **two or more converters** need the same thing:
 - **A setting** (a limit, a program path): add a typed field with a default to
   `CoreSettings` in `settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
   `convertly.toml`. Read it inside `_convert` with `get_settings()`, never at import time.
+- **Running a program**: call `run_tool([...])` from `convertly_core.framework`, never
+  `subprocess` directly. It takes an argument list (no shell), applies
+  `tool_timeout_seconds` (or `timeout=`), kills the whole process tree on timeout
+  (`ToolTimeoutError`, code `timeout`), and turns a missing program into `MissingToolError`
+  and a non-zero exit into `ConversionFailedError`.
+- **Progress**: call `self.report_progress(fraction, stage)` at the steps of `_convert`
+  (e.g. `0.1, "decode"`, `0.5, "encode"`). It is a no-op unless the caller asked for progress.
+  The engine already reports `start` (0.0) and `done` (1.0); do not throttle, the worker does.
 
 ---
 

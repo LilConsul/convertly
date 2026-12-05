@@ -6,14 +6,18 @@ uv workspace, Python 3.14 only (`requires-python = "==3.14.*"`). Read this befor
 
 | Member   | Package            | What belongs here                                                                     |
 | -------- | ------------------ | ------------------------------------------------------------------------------------- |
-| `core`   | `convertly_core`   | Conversion logic, the format registry, settings. Pure Python, **no web/queue deps**.  |
-| `cli`    | `convertly_cli`    | Typer app (`convertly`). Thin: parse args, call `core`, print.                        |
+| `core`   | `convertly_core`   | Conversion logic (`engine/`, `framework/`, `formats/`, `converters/`), settings, and in `infra/` what the services share: `Storage`, Redis key names (`keys`), record encoding (`records`), request-id logging. Pure Python, **no web/queue deps**. |
+| `cli`    | `convertly_cli`    | Click app (`convertly`). Thin: parse args, call `core`, print.                        |
 | `api`    | `convertly_api`    | FastAPI app: upload, job status, download. Never converts in the request.             |
-| `worker` | `convertly_worker` | Runs conversions off the queue (taskiq + Redis, coming). The only place for CPU work. |
+| `worker` | `convertly_worker` | Runs conversions off the queue (taskiq + Redis) via `run_job`. The only place for CPU work. |
 
-Dependencies point **one way**: `cli`, `api` and `worker` depend on `core`; `core` imports none of them, and they never import each other. Settings live in `convertly_core.settings` (`from convertly_core.settings import settings`). Add new ones there and to the root `.env.example`.
+Dependencies point **one way**: `cli`, `api` and `worker` depend on `core`; `core` imports none of them, and they never import each other. Settings live in `convertly_core.settings`. The API and worker use one model, `Settings` (`from convertly_core.settings import settings`), which composes the engine's `CoreSettings` (`CONVERTLY_*`, also read by the CLI) as `settings.core`. Add new ones there and to the root `.env.example`.
 
-Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Use those keys, and update that file in the same PR when you add or change one.
+Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`. Update that file in the same PR when you add or change a key.
+
+File contents go through the `Storage` protocol (`convertly_core.infra.storage`; `LocalStorage` on `STORAGE_DIR`): content-addressed blobs under `blobs/ab/cd/<sha256>`, staged in `tmp/` and moved into place with an atomic rename. Never build blob paths yourself.
+
+Tests that span members (the in-process end-to-end test) live in `src/backend/integration_tests/`. Its `conftest.py` also holds the shared fixtures (`use_settings`, the settings cache reset), which `api/tests/conftest.py` imports; there is no conftest at the backend root.
 
 ## Commands
 
@@ -46,26 +50,39 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 
 ## FastAPI (`api`)
 
-- Routes go on `api_router` in `routers.py`, which carries the `/api` prefix and is the only router `main.py` includes. All routes live under `/api` (nginx and the Vite dev proxy pass the prefix through unchanged); the docs are at `/api/docs`.
+- **Layout: one folder per domain, three layers.** `system/`, `sessions/`, `files/`, `conversions/` each hold:
+  - `router.py`: HTTP only. Parse the request, call the service, map the result to a `...Out` model, set status and headers. No Redis calls and no business rules.
+  - `service.py`: the domain logic (validation, ownership checks, what to store, what to queue). Raises `ApiError` / `not_found(...)`. Calls its own repository, or another domain's repository or service (conversions reads source files through `files.repository`).
+  - `repository.py`: Redis reads and writes only, with keys from `convertly_core.infra.keys`, records from `convertly_core.infra.records`, and Lua scripts for anything touching several keys.
+  - `schemas.py`: the domain's `...In` / `...Out` models (with `Out.of(record)` constructors) and its `href` helpers.
+  - Extra modules when a domain needs them: `sessions/dependencies.py` (`SessionDep`, `OptionalSessionDep`, the cookie), `files/uploads.py` (the streaming multipart reader).
+
+  `common/` holds what every domain uses: `errors.py` (the error model), `middleware.py` (request ids), `openapi.py`, `dependencies.py` (`RedisDep`, `StorageDep`, `BrokerDep`) and `ids.py`. `router.py` collects the domain routers into `api_router`; `main.py` is the app factory and `run`.
+- Every route lives under `/api/v1` (nginx and the Vite dev proxy pass `/api` through unchanged); the docs stay at `/api/docs`. `api_router` in `router.py` carries the `/api/v1` prefix and is the only router `main.py` includes.
+- **Errors** (`common/errors.py`): every 4xx/5xx has one body, `{trace, status_code, errors: [{code, message, more_info, target}]}`. `trace` is the request id; `code` is an `ErrorCode` (adding one is a breaking change); `target` is `{type: field|parameter|header, name: "options.quality"}`. Raise `ApiError(status, ErrorCode..., "A sentence.", target=...)` or the helpers `not_found(...)` / `unavailable(...)`; a `ConvertlyError` maps to a status through `CORE_STATUS`; validation errors are `400` (never `422`, which is also stripped from the OpenAPI schema); Redis being unreachable is `503` + `Retry-After`. Never `HTTPException` with a free-form `detail` in new code.
+- **Request ids** (`common/middleware.py`): `X-Request-ID` is taken from the client if it is 1-128 of `[A-Za-z0-9._-]`, else a new UUID4; it is echoed, put on every log line (`convertly_core.infra.logs`), used as `trace`, and carried in the `Job` to the worker's logs.
+- **Sessions** (`sessions/`, #52): anonymous, a 256-bit random token signed with `SESSION_SECRET` (HMAC-SHA256), sent as the `convertly_session` cookie (`HttpOnly; SameSite=Strict; Path=/api`, `Secure` unless `COOKIE_SECURE=false`) or as `Authorization: Bearer` (from `POST /api/v1/sessions`). Redis stores only the token's SHA-256 (the "owner") in `session:{owner}`, with a sliding TTL. `GET /api/v1/session` and state-changing POSTs use `SessionDep` (creates one); owned reads use `OptionalSessionDep` (no session: `404` or an empty list, no cookie). A forged or expired credential is `401 session_expired` and clears the cookie. Another session's resource is always `404`, never `403`.
+- Public reads (`health`, `ready`, `limits`, `formats`) never need or set a session.
 - Endpoints are `async def`, typed with a response model (`-> JobOut` or `response_model=`), and never return raw dicts in new code.
-- Dependencies use `Annotated`: `type SettingsDep = Annotated[Settings, Depends(get_settings)]`, then `def f(settings: SettingsDep)`. Reuse these aliases rather than repeating `Depends(...)`.
+- **Settings are not a dependency.** Import the cached singleton, `from convertly_core.settings import settings`, wherever a value is needed (routers, services). Never `SettingsDep` or `Depends(get_settings)`. Tests swap it with the `use_settings` fixture (`integration_tests/conftest.py`). Other dependencies use `Annotated` aliases (`RedisDep`, `SessionDep`, ...); reuse them rather than repeating `Depends(...)`.
 - The OpenAPI schema is part of the contract with the frontend. It is exported to `docs/openapi.json` (`python -m convertly_api.export_openapi`), and the frontend types are generated from it. The pre-commit hooks regenerate both when `api/` or `core/` changes; stage the regenerated files with your change. `make api-types` does it by hand.
 - Request and response schemas are Pydantic models named `...In` / `...Out`. Validate size and type limits from `settings` before accepting an upload.
-- Raise `HTTPException` (or a registered domain exception handler) with a clear `detail`. Never leak a stack trace or file-system paths to the client.
+- Never leak a stack trace or file-system paths to the client (the worker strips storage paths from conversion errors too).
+- FastAPI reads endpoint annotations at runtime, so the `Annotated` dependency aliases in `common.dependencies` and `sessions.dependencies` are exempt from ruff's `TC` rules (`exempt-modules` in `pyproject.toml`).
 
 ## Errors and logging
 
 - Raise specific exceptions with the message inline: `raise ValueError(f"...")`. Chain with `from err`, or use `from None` when the cause is noise.
 - `core` raises plain exceptions (`ValueError`, or custom ones subclassing a `ConvertlyError`). Mapping them to HTTP codes or CLI exit codes is the job of `api` and `cli`.
 - No blind `except Exception`, except at a process boundary (worker task loop, CLI entry point), and there you log with `logger.exception(...)`.
-- Logging: `logger = logging.getLogger(__name__)` per module. Configure logging only in entry points, from `settings.log_level`. f-strings in log calls are allowed. Never `print`, except in CLI output via `typer.echo`.
+- Logging: `logger = logging.getLogger(__name__)` per module. Configure logging only in entry points, from `settings.log_level`. f-strings in log calls are allowed. Never `print`, except in CLI output via `click.echo`.
 
 ## Tests
 
-- Tests sit in each member's `tests/` folder (`core/tests/test_registry.py`), are plain functions named `test_*`, and use pytest fixtures and `parametrize`. No unittest classes.
-- They run in parallel with xdist, so every test must be independent. Use `tmp_path` for files and `monkeypatch` for env vars. The autouse fixtures in `conftest.py` reset the cached settings and the `CONVERTLY_*` environment after each test; a test that registers converters uses the `isolated_registry` fixture.
+- Tests sit in each member's `tests/` folder, mirroring the package's folders (`core/tests/framework/test_registry.py`), are plain functions named `test_*`, and use pytest fixtures and `parametrize`. No unittest classes.
+- They run in parallel with xdist, so every test must be independent. Use `tmp_path` for files and `monkeypatch` for env vars. The autouse fixtures in the conftests reset the cached settings and the `CONVERTLY_*` environment after each test; a test that registers converters uses the `isolated_registry` fixture.
 - Build settings in tests with `Settings(_env_file=None)` so a local `.env` never leaks in.
-- API: `fastapi.testclient.TestClient(app)`. CLI: `typer.testing.CliRunner`.
+- API: `fastapi.testclient.TestClient(app)`; the `client` fixture in `api/tests/conftest.py` installs test settings (`use_settings`) and overrides `common.dependencies` with fake Redis (`fakeredis`, Lua included), a temporary `LocalStorage` and an `InMemoryBroker` that records queued jobs. CI has no Redis, so never need a real one. CLI: `click.testing.CliRunner`.
 - Mark tests that need real system tools with `@pytest.mark.integration`, and slow ones with `@pytest.mark.slow`. Unknown markers fail (`--strict-markers`).
 
 ## Adding a converter
@@ -74,7 +91,7 @@ Follow [`docs/howto/extend-core.md`](../../docs/howto/extend-core.md): a convert
 
 1. Declare `name`, `sources`, `targets` (canonical format names) and any `requires` (`Module`, `Program`), then implement `_convert(src, target, work_dir)`.
 2. Import the module in `converters/__init__.py`.
-3. Call external programs with `subprocess.run([...], check=True)`, an argument list with no shell, and a timeout. Add a Python library with `uv add --package convertly-core <lib>`.
+3. Call external programs with `run_tool([...])` from `convertly_core.framework` (argument list, no shell, `tool_timeout_seconds` timeout that kills the process tree), never `subprocess` directly. Report progress with `self.report_progress(fraction, stage)`. Add a Python library with `uv add --package convertly-core <lib>`.
 4. Add system packages (ffmpeg, LibreOffice, ...) to `worker/Dockerfile` only. The API image must stay slim.
 5. Test with tiny generated fixture files; tests that run a real tool are `integration`-marked.
-6. Check that `convertly formats` and `GET /api/formats` list the new pair.
+6. Check that `convertly formats` and `GET /api/v1/formats` list the new pair.

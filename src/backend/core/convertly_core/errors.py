@@ -73,3 +73,9 @@ class ConversionFailedError(ConvertlyError):
     """The converter crashed or produced no output."""
 
     code = "conversion_failed"
+
+
+class ToolTimeoutError(ConvertlyError):
+    """An external program ran longer than ``tool_timeout_seconds`` and was killed."""
+
+    code = "timeout"

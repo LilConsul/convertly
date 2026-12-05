@@ -31,7 +31,7 @@ browser ──► nginx ──/────► frontend (Vite in dev, static bui
 
 - **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/`). `/api/` goes to the API unchanged. `/` is the frontend: in dev it is proxied to Vite, in prod nginx builds the frontend and serves the static files itself (the Dockerfile's `dev` and `prod` stages pick `frontend-dev.conf` or `frontend-static.conf`). Its upload limit follows `MAX_UPLOAD_SIZE`.
 - **frontend**: in the dev stack (`docker-compose.yml`), the Vite dev server with HMR; in prod (`docker-compose.prod.yml`) there is no frontend container, the edge nginx serves the static build. Not published. Run outside Docker, Vite (`:5173`) proxies `/api` to the API.
-- **api** (`:8000`, not published in Docker): every route lives under `/api` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
+- **api** (`:8000`, not published in Docker): every route lives under `/api/v1` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
 - **Redis**: the job queue between the API and the worker.
 - **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
 - **core**: pure conversion logic and the format registry, shared by the CLI, API and worker. The CLI converts locally without Redis.

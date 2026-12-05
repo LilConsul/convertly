@@ -4,15 +4,42 @@
  */
 
 export interface paths {
-    "/api/formats": {
+    "/api/v1/conversions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Formats */
-        get: operations["formats_api_formats_get"];
+        /**
+         * List Conversions
+         * @description This session's conversions, newest first (at most 100). Empty without a session.
+         */
+        get: operations["list_conversions_api_v1_conversions_get"];
+        put?: never;
+        /**
+         * Create Conversion
+         * @description Queue a conversion of an uploaded file. Poll ``Location`` for its status.
+         */
+        post: operations["create_conversion_api_v1_conversions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversions/{conversion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Conversion
+         * @description A conversion's status; once it succeeded, `result` links the converted file.
+         */
+        get: operations["get_conversion_api_v1_conversions__conversion_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -21,15 +48,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/health": {
+    "/api/v1/files": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_api_health_get"];
+        get?: never;
+        put?: never;
+        /**
+         * Upload File
+         * @description Upload a file (``multipart/form-data``, part ``file``), streamed to storage.
+         *
+         *     The format is detected from the content. The same content uploaded again by this session
+         *     returns the existing file with ``200`` instead of ``201``.
+         */
+        post: operations["upload_file_api_v1_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get File
+         * @description A file's metadata.
+         */
+        get: operations["get_file_api_v1_files__file_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete File
+         * @description Delete a file. A file a queued or running conversion uses cannot be deleted yet.
+         */
+        delete: operations["delete_file_api_v1_files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download File
+         * @description Download a file. Always an attachment, never rendered by the browser.
+         */
+        get: operations["download_file_api_v1_files__file_id__content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38,17 +115,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/limits": {
+    "/api/v1/formats": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Limits */
-        get: operations["limits_api_limits_get"];
+        /**
+         * Formats
+         * @description Every conversion this server supports.
+         */
+        get: operations["formats_api_v1_formats_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health
+         * @description Liveness only: the API process answers.
+         */
+        get: operations["health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Limits
+         * @description Limits clients can check before uploading.
+         */
+        get: operations["limits_api_v1_limits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ready
+         * @description Ready to take work: Redis answers, storage is writable and a worker is live.
+         */
+        get: operations["ready_api_v1_ready_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session
+         * @description The current session, renewed; creates one (and its cookie) when there is none.
+         *
+         *     Call it once at start, before other requests, so parallel first requests never create
+         *     several sessions.
+         */
+        get: operations["get_session_api_v1_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Token Session
+         * @description A new session for scripts: send the token as ``Authorization: Bearer <token>``.
+         */
+        post: operations["create_token_session_api_v1_sessions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -59,6 +242,178 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ConversionIn
+         * @description Convert an uploaded file.
+         */
+        ConversionIn: {
+            /**
+             * File Id
+             * @description Id of a file uploaded in this session.
+             */
+            file_id: string;
+            /**
+             * Options
+             * @description Converter options, validated before queuing.
+             */
+            options?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Targets
+             * @description Target formats, e.g. ["webp"]. One target for now.
+             */
+            targets: string[];
+        };
+        /** ConversionListOut */
+        ConversionListOut: {
+            /**
+             * Items
+             * @description This session's conversions, newest first.
+             */
+            items: components["schemas"]["ConversionOut"][];
+        };
+        /**
+         * ConversionOut
+         * @description A conversion and where it is.
+         */
+        ConversionOut: {
+            /** Converter */
+            converter: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Errors
+             * @description Why it failed, in the standard error model.
+             */
+            errors: components["schemas"]["ErrorOut"][];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Href */
+            href: string;
+            /** Id */
+            id: string;
+            /** Options */
+            options: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            progress: components["schemas"]["ProgressOut"] | null;
+            queue: components["schemas"]["QueueOut"];
+            result: components["schemas"]["ResultOut"] | null;
+            source: components["schemas"]["SourceOut"];
+            /** Started At */
+            started_at: string | null;
+            status: components["schemas"]["ConversionStatus"];
+            /** Target */
+            target: string;
+        };
+        /**
+         * ConversionStatus
+         * @description Where a conversion is. Moves forward only: never back from a finished status.
+         * @enum {string}
+         */
+        ConversionStatus: "not_started" | "in_progress" | "succeeded" | "failed" | "cancelled";
+        /**
+         * ErrorCode
+         * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
+         * @enum {string}
+         */
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "not_found" | "method_not_allowed" | "file_in_use" | "service_unavailable" | "internal_error";
+        /**
+         * ErrorOut
+         * @description One problem with the request.
+         */
+        ErrorOut: {
+            code: components["schemas"]["ErrorCode"];
+            /**
+             * Message
+             * @description A complete sentence for developers.
+             */
+            message: string;
+            /**
+             * More Info
+             * @description Link to the documentation of `code`.
+             */
+            more_info: string;
+            target?: components["schemas"]["ErrorTargetOut"] | null;
+        };
+        /**
+         * ErrorResponseOut
+         * @description The body of every 4xx/5xx response.
+         */
+        ErrorResponseOut: {
+            /** Errors */
+            errors: components["schemas"]["ErrorOut"][];
+            /** Status Code */
+            status_code: number;
+            /**
+             * Trace
+             * @description The request id, as in the X-Request-ID header.
+             */
+            trace: string;
+        };
+        /**
+         * ErrorTargetOut
+         * @description What the error is about.
+         */
+        ErrorTargetOut: {
+            /**
+             * Name
+             * @description Dotted path, e.g. "options.quality".
+             */
+            name: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "field" | "parameter" | "header";
+        };
+        /**
+         * FileOut
+         * @description An uploaded file or a conversion result.
+         */
+        FileOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Format
+             * @description Format detected from the content, e.g. "png".
+             */
+            format: string;
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @description Sanitised original file name.
+             */
+            name: string;
+            /**
+             * Sha256
+             * @description Hex SHA-256 of the content.
+             */
+            sha256: string;
+            /**
+             * Size
+             * @description Size in bytes.
+             */
+            size: number;
+        };
         /**
          * FormatOut
          * @description One supported conversion.
@@ -88,6 +443,7 @@ export interface components {
              */
             status: string;
         };
+        JsonValue: unknown;
         /** LimitsOut */
         LimitsOut: {
             /**
@@ -101,6 +457,97 @@ export interface components {
              */
             max_upload_size: number;
         };
+        /** ProgressOut */
+        ProgressOut: {
+            /** Percent */
+            percent: number;
+            /**
+             * Stage
+             * @description Current step, e.g. "encode".
+             */
+            stage: string;
+        };
+        /** QueueOut */
+        QueueOut: {
+            /**
+             * Estimated Start
+             * @description Not computed yet.
+             */
+            estimated_start: string | null;
+            /**
+             * Name
+             * @description Queue the conversion runs on, e.g. "fast".
+             */
+            name: string;
+            /**
+             * Position
+             * @description Place in the queue; not computed yet.
+             */
+            position: number | null;
+        };
+        /** ReadyOut */
+        ReadyOut: {
+            /**
+             * Redis
+             * @description Redis answers.
+             */
+            redis: boolean;
+            /**
+             * Status
+             * @description "ready" when the API can take work.
+             */
+            status: string;
+            /**
+             * Storage
+             * @description Storage is writable.
+             */
+            storage: boolean;
+            /**
+             * Workers
+             * @description Live workers in the worker registry.
+             */
+            workers: number;
+        };
+        /** ResultOut */
+        ResultOut: {
+            /** File Id */
+            file_id: string;
+            /**
+             * Href
+             * @description The result file; download from `{href}/content`.
+             */
+            href: string;
+        };
+        /** SessionOut */
+        SessionOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the session expires unless used again.
+             */
+            expires_at: string;
+        };
+        /** SessionTokenOut */
+        SessionTokenOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the session expires unless used again.
+             */
+            expires_at: string;
+            /**
+             * Token
+             * @description Send as `Authorization: Bearer <token>`. Shown only once.
+             */
+            token: string;
+        };
+        /** SourceOut */
+        SourceOut: {
+            /** File Id */
+            file_id: string;
+            /** Format */
+            format: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -110,7 +557,443 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    formats_api_formats_get: {
+    list_conversions_api_v1_conversions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionListOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    create_conversion_api_v1_conversions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionOut"];
+                };
+            };
+            /** @description Invalid target or options */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such conversion in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Converter not available here */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Redis unavailable; see Retry-After */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_conversion_api_v1_conversions__conversion_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such conversion in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    upload_file_api_v1_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description This session already has this content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileOut"];
+                };
+            };
+            /** @description Malformed body or no `file` part */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Larger than the upload limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Not a file Convertly can read */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_file_api_v1_files__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such file in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    delete_file_api_v1_files__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such file in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description A conversion still uses the file */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    download_file_api_v1_files__file_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such file in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    formats_api_v1_formats_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -128,9 +1011,18 @@ export interface operations {
                     "application/json": components["schemas"]["FormatOut"][];
                 };
             };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
-    health_api_health_get: {
+    health_api_v1_health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -148,9 +1040,18 @@ export interface operations {
                     "application/json": components["schemas"]["HealthOut"];
                 };
             };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
-    limits_api_limits_get: {
+    limits_api_v1_limits_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -166,6 +1067,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LimitsOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    ready_api_v1_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Not ready; see Retry-After */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_session_api_v1_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    create_token_session_api_v1_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionTokenOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
         };

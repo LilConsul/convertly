@@ -6,7 +6,8 @@ import { LimitsInfo } from './LimitsInfo'
 describe('LimitsInfo', () => {
   it('shows the upload limit and retention in readable units', async () => {
     stubApi({
-      '/api/limits': () => Response.json({ max_upload_size: 52_428_800, file_ttl_seconds: 86_400 }),
+      '/api/v1/limits': () =>
+        Response.json({ max_upload_size: 52_428_800, file_ttl_seconds: 86_400 }),
     })
 
     render(<LimitsInfo />)
@@ -16,7 +17,7 @@ describe('LimitsInfo', () => {
   })
 
   it('renders nothing when the limits cannot be loaded', async () => {
-    const fetchMock = stubApi({ '/api/limits': () => new Response(null, { status: 500 }) })
+    const fetchMock = stubApi({ '/api/v1/limits': () => new Response(null, { status: 500 }) })
 
     const { container } = render(<LimitsInfo />)
 

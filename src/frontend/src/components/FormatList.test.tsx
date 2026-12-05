@@ -6,7 +6,7 @@ import { FormatList } from './FormatList'
 describe('FormatList', () => {
   it('groups targets by source format, both sorted', async () => {
     stubApi({
-      '/api/formats': () =>
+      '/api/v1/formats': () =>
         Response.json([
           { converter: 'image', source: 'png', target: 'webp' },
           { converter: 'image', source: 'jpg', target: 'png' },
@@ -21,7 +21,7 @@ describe('FormatList', () => {
   })
 
   it('says so when no conversions are available', async () => {
-    stubApi({ '/api/formats': () => Response.json([]) })
+    stubApi({ '/api/v1/formats': () => Response.json([]) })
 
     render(<FormatList />)
 
@@ -29,7 +29,7 @@ describe('FormatList', () => {
   })
 
   it('shows an error when the formats cannot be loaded', async () => {
-    stubApi({ '/api/formats': () => new Response(null, { status: 500 }) })
+    stubApi({ '/api/v1/formats': () => new Response(null, { status: 500 }) })
 
     render(<FormatList />)
 

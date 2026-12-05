@@ -1,0 +1,201 @@
+import asyncio
+import hashlib
+import uuid
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from convertly_api.main import app
+
+
+def upload(client, data, name="cat.png"):
+    return client.post("/api/v1/files", files={"file": (name, data, "application/octet-stream")})
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.fixture
+def png(make_png):
+    return make_png()
+
+
+def test_upload_creates_a_file(client, png, storage):
+    response = upload(client, png)
+
+    assert response.status_code == 201
+    body = response.json()
+    sha = hashlib.sha256(png).hexdigest()
+    assert body["name"] == "cat.png"
+    assert body["size"] == len(png)
+    assert body["format"] == "png"
+    assert body["sha256"] == sha
+    assert datetime.fromisoformat(body["expires_at"]) > datetime.fromisoformat(body["created_at"])
+    assert response.headers["location"] == f"/api/v1/files/{body['id']}"
+    assert "convertly_session" in response.headers["set-cookie"]
+    assert storage.path(sha).read_bytes() == png
+
+
+def test_upload_writes_the_redis_records(client, png, redis):
+    body = upload(client, png).json()
+    record = run(redis.hgetall(f"file:{body['id']}"))
+    owner = record["owner"]
+
+    assert record["kind"] == "upload"
+    assert run(redis.zscore(f"files:owner:{owner}", body["id"])) is not None
+    assert run(redis.get(f"files:hash:{owner}:{body['sha256']}")) == body["id"]
+    assert run(redis.hget(f"blob:{body['sha256']}", "refs")) == "1"
+    assert run(redis.zscore("files:expiry", body["id"])) == int(record["expires_at"])
+
+
+def test_same_content_in_the_same_session_returns_the_existing_file(client, png, redis):
+    first = upload(client, png)
+    second = upload(client, png, name="other-name.png")
+
+    assert second.status_code == 200
+    assert second.json()["id"] == first.json()["id"]
+    assert run(redis.hget(f"blob:{first.json()['sha256']}", "refs")) == "1"
+
+
+def test_same_content_in_two_sessions_gives_two_records_and_one_blob(client, png, storage, redis):
+    first = upload(client, png).json()
+    other = TestClient(app)
+    second = upload(other, png)
+
+    assert second.status_code == 201
+    assert second.json()["id"] != first["id"]
+    assert run(redis.hget(f"blob:{first['sha256']}", "refs")) == "2"
+    assert len(list((storage.root / "blobs").rglob("*"))) == 3  # ab/, ab/cd/, the blob
+
+
+def test_file_names_are_sanitised(client, png):
+    assert upload(client, png, name="../../x/evil.png").json()["name"] == "evil.png"
+
+
+def test_format_comes_from_content_not_the_name(client, png):
+    assert upload(client, png, name="notes.txt").json()["format"] == "png"
+
+
+def test_unreadable_content_is_415(client, redis, storage):
+    response = upload(client, b"\x00\x01\x02garbage", name="x.bin")
+
+    assert response.status_code == 415
+    assert response.json()["errors"][0]["code"] == "invalid_input"
+    assert run(redis.keys("file:*")) == []
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
+@pytest.fixture
+def tiny_limit(request, settings, use_settings):
+    request.getfixturevalue("client")  # first: it installs the default settings
+    use_settings(settings.model_copy(update={"max_upload_size": 20}))
+
+
+@pytest.mark.usefixtures("tiny_limit")
+def test_declared_size_over_the_limit_is_413_before_reading(client):
+    response = upload(client, b"x" * 200_000, name="big.txt")
+
+    assert response.status_code == 413
+    assert response.json()["errors"][0]["code"] == "input_too_large"
+
+
+@pytest.mark.usefixtures("tiny_limit")
+def test_size_is_enforced_while_streaming(client, png, redis, storage):
+    response = upload(client, png)
+
+    assert response.status_code == 413
+    assert run(redis.keys("file:*")) == []
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
+def test_missing_file_part_is_400(client):
+    response = client.post("/api/v1/files", files={"other": ("a.png", b"x")})
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["target"] == {"type": "field", "name": "file"}
+
+
+def test_non_multipart_body_is_400(client):
+    assert client.post("/api/v1/files", json={"file": "x"}).status_code == 400
+
+
+def test_get_file_metadata(client, png):
+    created = upload(client, png).json()
+
+    response = client.get(f"/api/v1/files/{created['id']}")
+
+    assert response.status_code == 200
+    assert response.json() == created
+
+
+def test_download_is_an_attachment_that_never_sniffs(client, png):
+    created = upload(client, png).json()
+
+    response = client.get(f"/api/v1/files/{created['id']}/content")
+
+    assert response.status_code == 200
+    assert response.content == png
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert 'filename="cat.png"' in response.headers["content-disposition"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-type"] == "image/png"
+
+
+@pytest.mark.parametrize("suffix", ["", "/content"])
+def test_other_sessions_get_404(client, png, suffix):
+    created = upload(client, png).json()
+
+    response = TestClient(app).get(f"/api/v1/files/{created['id']}{suffix}")
+
+    assert response.status_code == 404
+    assert "set-cookie" not in response.headers
+
+
+def test_unknown_id_is_404(client):
+    client.get("/api/v1/session")
+    assert client.get(f"/api/v1/files/{uuid.uuid4().hex}").status_code == 404
+
+
+def test_expired_file_is_404(client, png, redis):
+    created = upload(client, png).json()
+    run(redis.hset(f"file:{created['id']}", "expires_at", "1"))
+
+    assert client.get(f"/api/v1/files/{created['id']}").status_code == 404
+
+
+def test_delete_removes_the_record_and_releases_the_blob(client, png, redis):
+    created = upload(client, png).json()
+
+    response = client.delete(f"/api/v1/files/{created['id']}")
+
+    assert response.status_code == 204
+    assert client.get(f"/api/v1/files/{created['id']}").status_code == 404
+    assert run(redis.hget(f"blob:{created['sha256']}", "refs")) == "0"
+    assert run(redis.zscore("blobs:orphan", created["sha256"])) is not None
+    assert run(redis.zscore("files:expiry", created["id"])) is None
+    assert run(redis.keys("files:hash:*")) == []
+    assert upload(client, png).status_code == 201
+
+
+def test_delete_of_a_pinned_file_is_409(client, png, redis):
+    created = upload(client, png).json()
+    run(redis.sadd(f"file:{created['id']}:pins", "conv1"))
+
+    response = client.delete(f"/api/v1/files/{created['id']}")
+
+    assert response.status_code == 409
+    assert response.json()["errors"][0]["code"] == "file_in_use"
+
+
+def test_delete_by_another_session_is_404(client, png):
+    created = upload(client, png).json()
+    assert TestClient(app).delete(f"/api/v1/files/{created['id']}").status_code == 404
+
+
+@pytest.mark.usefixtures("redis_down")
+def test_upload_with_redis_down_is_503(client, png):
+    response = upload(client, png)
+    assert response.status_code == 503
+    assert "retry-after" in response.headers

@@ -1,6 +1,51 @@
-from convertly_worker.main import run
+import asyncio
+
+from taskiq.acks import AcknowledgeType
+from taskiq_redis import RedisStreamBroker
+
+from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_worker import app, heartbeat, main
 
 
-def test_run_placeholder(capsys):
-    run()
-    assert "not wired up" in capsys.readouterr().out
+def test_broker_reads_the_fast_stream_with_acks():
+    assert isinstance(app.broker, RedisStreamBroker)
+    assert app.broker.queue_name == "queue:fast"
+    assert app.broker.find_task(CONVERT_TASK) is not None
+
+
+def test_consumer_group_starts_at_the_beginning_of_the_stream():
+    # The API can queue jobs before any worker has created the group. A group created
+    # at "$" (taskiq-redis's default) would skip them forever.
+    assert app.broker.consumer_id == "0"
+
+
+def test_heartbeat_registers_the_worker_with_a_short_ttl(redis, settings):
+    asyncio.run(heartbeat.beat(redis, "w1", settings=settings, started_at=123))
+
+    fields = asyncio.run(redis.hgetall("worker:w1"))
+    assert fields == {"queues": "fast", "concurrency": "2", "started_at": "123"}
+    ttl = asyncio.run(redis.ttl("worker:w1"))
+    assert 0 < ttl <= 3 * settings.worker_heartbeat_seconds
+
+
+def test_heartbeat_loop_beats_until_cancelled(redis, settings):
+    async def scenario():
+        task = asyncio.create_task(heartbeat.run(redis, "w2", settings=settings))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return await redis.exists("worker:w2")
+
+    assert asyncio.run(scenario()) == 1
+
+
+def test_run_starts_taskiq_with_acks_after_execution(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main, "run_worker", lambda args: calls.append(args) or 0)
+
+    assert main.run() == 0
+
+    [args] = calls
+    assert args.broker == "convertly_worker.app:broker"
+    assert args.ack_type is AcknowledgeType.WHEN_EXECUTED
+    assert args.workers == 1

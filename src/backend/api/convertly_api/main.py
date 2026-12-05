@@ -1,34 +1,84 @@
 """HTTP API for convertly."""
 
+import logging
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from redis.asyncio import Redis
+from taskiq_redis import RedisStreamBroker
 
-from convertly_api.routers import api_router
+from convertly_api.common import errors, openapi
+from convertly_api.common.middleware import RequestIdMiddleware
+from convertly_api.router import api_router
 from convertly_core import __version__
-from convertly_core.settings import settings
+from convertly_core.infra import keys
+from convertly_core.infra.logs import configure_logging
+from convertly_core.settings import Settings, settings
 
-# Routes get their /api prefix from api_router. The docs URLs belong to the app, not a router,
-# so they spell the prefix out.
-app = FastAPI(
-    title="Convertly API",
-    version=__version__,
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
-)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.include_router(api_router)
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
+logger = logging.getLogger(__name__)
+
+
+def warn_about_insecure_settings(config: Settings) -> None:
+    """Log what must not reach production: the public development session secret."""
+    if config.uses_dev_session_secret:
+        logger.warning(
+            "SESSION_SECRET is not set: sessions are signed with the public development "
+            "default. Set SESSION_SECRET in production."
+        )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Create the Redis client and the queue broker; close them on shutdown."""
+    warn_about_insecure_settings(settings)
+    app.state.redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    app.state.broker = RedisStreamBroker(settings.redis_url, queue_name=keys.QUEUE_FAST)
+    try:
+        yield
+    finally:
+        await app.state.broker.shutdown()
+        await app.state.redis.aclose()
+
+
+def create_app() -> FastAPI:
+    """The API app: routes under /api/v1, docs under /api, one error body for all errors."""
+    # The docs URLs belong to the app, not a router, so they spell the prefix out.
+    application = FastAPI(
+        title="Convertly API",
+        version=__version__,
+        docs_url="/api/docs",
+        redoc_url="/api/redoc",
+        openapi_url="/api/openapi.json",
+        lifespan=lifespan,
+    )
+    errors.install(application)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-ID", "Location", "Retry-After"],
+    )
+    application.add_middleware(RequestIdMiddleware)  # added last: runs first
+    application.include_router(api_router)
+    openapi.install(application)
+    return application
+
+
+app = create_app()
 
 
 def run() -> None:
     """Serve the API with uvicorn on port 8000."""
     import uvicorn
 
+    configure_logging(settings.log_level)
     uvicorn.run(
         "convertly_api.main:app",
         host="0.0.0.0",  # noqa: S104 - must listen on all interfaces inside the container

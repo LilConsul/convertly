@@ -11,9 +11,15 @@ def test_exports():
         Converter,
         ConvertlyError,
         InvalidOptionsError,
+        Job,
+        Progress,
+        ProgressCallback,
+        ToolTimeoutError,
         UnsupportedConversionError,
         convert,
         register,
+        run_job,
+        run_tool,
     )
 
     assert convertly_core.__version__ == "0.1.0"
@@ -22,7 +28,7 @@ def test_exports():
 def test_import_is_light():
     code = (
         "import sys, convertly_core;"
-        "bad = {'PIL', 'fastapi', 'click'} & set(sys.modules);"
+        "bad = {'PIL', 'fastapi', 'click', 'taskiq', 'redis'} & set(sys.modules);"
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", code], check=True)

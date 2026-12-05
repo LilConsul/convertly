@@ -11,7 +11,7 @@ export function ApiStatus() {
   const checkApi = () => {
     setStatus('checking…')
     api
-      .GET('/api/health')
+      .GET('/api/v1/health')
       .then(({ data }) => setStatus(data?.status ?? 'unreachable'))
       .catch(() => setStatus('unreachable'))
   }

@@ -81,3 +81,16 @@ def test_parse_extra():
     assert parse_extra(["--last"]) == {"last": "true"}
     with pytest.raises(click.UsageError):
         parse_extra(["stray"])
+
+
+def test_every_core_error_code_has_an_exit_code():
+    from convertly_cli.main import EXIT_CODES
+    from convertly_core import errors
+
+    codes = {
+        cls.code
+        for cls in vars(errors).values()
+        if isinstance(cls, type) and issubclass(cls, errors.ConvertlyError)
+    }
+    assert codes <= EXIT_CODES.keys()
+    assert EXIT_CODES["timeout"] == EXIT_CODES["conversion_failed"]

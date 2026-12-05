@@ -5,10 +5,12 @@ import zipfile
 import pytest
 from pydantic import ValidationInfo, field_validator
 
-from convertly_core import engine, errors
+from convertly_core import errors
+from convertly_core.engine import conversion as engine
 from convertly_core.framework import registry
-from convertly_core.models import ConverterOutput
-from convertly_core.options import Quality
+from convertly_core.framework.models import ConverterOutput
+from convertly_core.framework.options import Quality
+from convertly_core.framework.progress import Progress
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -209,7 +211,7 @@ def test_unreadable_input_is_a_convertly_error(src, make_converter, monkeypatch)
     def denied(_path):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("convertly_core.engine.detect_format", denied)
+    monkeypatch.setattr("convertly_core.engine.conversion.detect_format", denied)
     with pytest.raises(errors.InvalidInputError):
         engine.convert(src, "jpg")
 
@@ -220,3 +222,22 @@ def test_out_dir_that_is_a_file_is_a_convertly_error(src, tmp_path, make_convert
     blocker.write_text("x")
     with pytest.raises(errors.ConvertlyError):
         engine.convert(src, "jpg", out_dir=blocker)
+
+
+def test_progress_start_converter_steps_done(src, make_converter):
+    def body(self, _src, target, work_dir):
+        self.report_progress(0.5, "work")
+        return write(b"x")(self, _src, target, work_dir)
+
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=body))
+    seen = []
+    engine.convert(src, "jpg", progress=seen.append)
+    assert seen == [Progress(0.0, "start"), Progress(0.5, "work"), Progress(1.0, "done")]
+
+
+def test_no_done_progress_on_failure(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=boom))
+    seen = []
+    with pytest.raises(errors.ConversionFailedError):
+        engine.convert(src, "jpg", progress=seen.append)
+    assert seen == [Progress(0.0, "start")]

@@ -13,7 +13,7 @@ services:
         frontend: src/frontend
     environment:
       # client_max_body_size follows the API's upload limit (read from the root .env).
-      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-104857600}
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-200000000}
     ports:
       - "80:80"
     depends_on:
@@ -32,16 +32,19 @@ services:
       # The API is not published, so only containers on the compose network (in practice nginx)
       # can reach it. Trust X-Forwarded-* from any of them.
       FORWARDED_ALLOW_IPS: "*"
+      # Signs session tokens; production refuses to start without one (see .env.example).
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env (at least 32 random characters)}
     volumes:
       - storage:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
       interval: 10s
       timeout: 3s
       start_period: 10s
       retries: 3
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   worker:
     build:
@@ -55,13 +58,35 @@ services:
     volumes:
       - storage:/data
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   redis:
     image: redis:8-alpine
+    # Redis is the source of truth for jobs and sessions, not a cache (docs/info/redis-keys.md, 10):
+    # append-only file synced every second, and writes fail (API answers 503) instead of evicting.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-256mb}
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
 
 volumes:
   storage:
+  redis-data: # Redis' own /data (append-only file); not the app storage volume
 
 networks:
   default:

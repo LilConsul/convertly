@@ -26,6 +26,7 @@ dev = [
   "pytest-cov>=7.0",
   "ty>=1.1.0",
   "pre-commit>=4.5",
+  "fakeredis[lua]>=2.41.0",
 ]
 
 [tool.uv]
@@ -117,12 +118,14 @@ runtime-evaluated-base-classes = [
     "convertly_core.framework.converter.Converter",
 ]
 runtime-evaluated-decorators = ["pydantic.validate_call"]
+# FastAPI reads endpoint annotations at runtime: the dependency aliases must stay importable.
+exempt-modules = ["typing", "convertly_api.common.dependencies", "convertly_api.sessions.dependencies"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = [
+"**/*tests/**" = [ # tests/ of each member and integration_tests/
     "ANN",     # annotations are noise in tests
     "S",       # bandit: asserts (S101), hardcoded values etc. are fine in tests
     "DTZ",     # naive datetimes are fine in fixtures
@@ -133,6 +136,7 @@ max-complexity = 10
 ]
 "conftest.py" = [
     "SLF001",  # the isolation fixture resets the registry's private state
+    "F811",    # fixtures imported from integration_tests/conftest.py are then taken as parameters
 ]
 
 [tool.ruff.format]
@@ -141,7 +145,8 @@ indent-style = "space"
 docstring-code-format = true
 
 [tool.pytest.ini_options]
-testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests"]
+testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests", "integration_tests"]  # integration_tests/: across members
+pythonpath = ["."]  # so member conftests can import shared fixtures from integration_tests
 addopts = [
     "--import-mode=importlib",
     "-n=auto",          # run in parallel; use `-n 0` to run serially (e.g. for debugging)
@@ -166,7 +171,7 @@ python-version = "3.14"
 extra-paths = ["core", "cli", "api", "worker"] # workspace packages live in these folders
 
 [tool.ty.src]
-include = ["core", "cli", "api", "worker"]
+include = ["core", "cli", "api", "worker", "integration_tests"]
 
 [tool.ty.rules]
 all = "error" # strict from the start: every rule, including warn/ignore-level ones, fails the check

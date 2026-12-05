@@ -1,0 +1,195 @@
+import asyncio
+import json
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from convertly_api.main import create_app
+from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
+
+
+def assert_error(response, status, code):
+    assert response.status_code == status
+    body = response.json()
+    assert body["status_code"] == status
+    assert body["trace"] == response.headers["x-request-id"]
+    assert [e["code"] for e in body["errors"]] == [code] * len(body["errors"])
+    assert all(e["message"] and e["more_info"] for e in body["errors"])
+    return body
+
+
+def test_health_lives_under_v1(client):
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_unversioned_paths_are_gone(client):
+    assert_error(client.get("/api/health"), 404, "not_found")
+
+
+def test_limits_report_settings(client, settings):
+    assert client.get("/api/v1/limits").json() == {
+        "max_upload_size": settings.max_upload_size,
+        "file_ttl_seconds": settings.file_ttl_seconds,
+    }
+
+
+def test_formats_include_image(client):
+    rows = client.get("/api/v1/formats").json()
+    assert {"source": "png", "target": "jpg", "converter": "image"} in rows
+
+
+def test_public_reads_never_set_a_cookie(client):
+    for path in ("/api/v1/health", "/api/v1/limits", "/api/v1/formats"):
+        assert "set-cookie" not in client.get(path).headers
+
+
+def test_docs_stay_under_api(client):
+    assert client.get("/api/docs").status_code == 200
+    assert client.get("/api/openapi.json").json()["info"]["title"] == "Convertly API"
+
+
+def test_method_not_allowed_uses_the_error_body(client):
+    assert_error(client.post("/api/v1/health"), 405, "method_not_allowed")
+
+
+def test_valid_client_request_id_is_echoed(client):
+    response = client.get("/api/v1/health", headers={"X-Request-ID": "abc-123.def_4"})
+    assert response.headers["x-request-id"] == "abc-123.def_4"
+
+
+@pytest.mark.parametrize("bad", ["has space", "x" * 129, "semi;colon", ""])
+def test_invalid_client_request_id_is_replaced_by_a_uuid4(client, bad):
+    response = client.get("/api/v1/health", headers={"X-Request-ID": bad})
+    assert uuid.UUID(response.headers["x-request-id"]).version == 4
+
+
+def test_404_trace_matches_the_request_id(client):
+    response = client.get("/api/v1/nothing", headers={"X-Request-ID": "trace-me"})
+    body = assert_error(response, 404, "not_found")
+    assert body["trace"] == "trace-me"
+
+
+class _QualityIn(BaseModel):
+    quality: int
+
+
+class _Body(BaseModel):
+    options: _QualityIn
+
+
+@pytest.fixture
+def mini():
+    """A fresh app with the API's error handling and a few routes that fail on purpose."""
+    test_app = create_app()
+
+    @test_app.post("/api/v1/echo")
+    async def echo(body: _Body) -> _Body:
+        return body
+
+    @test_app.get("/api/v1/boom")
+    async def boom() -> None:
+        raise RuntimeError("secret internals /etc/passwd")
+
+    @test_app.get("/api/v1/invalid-options")
+    async def invalid_options() -> None:
+        raise InvalidOptionsError(
+            "bad", errors=[{"loc": ("quality",), "msg": "too big", "type": "less_than_equal"}]
+        )
+
+    @test_app.get("/api/v1/unsupported")
+    async def unsupported() -> None:
+        raise UnsupportedConversionError("No conversion from png to mp3")
+
+    @test_app.get("/api/v1/missing-tool")
+    async def missing_tool() -> None:
+        raise MissingToolError("ffmpeg not installed")
+
+    @test_app.get("/api/v1/redis-down")
+    async def redis_down() -> None:
+        raise RedisConnectionError("Connection refused")
+
+    return TestClient(test_app)
+
+
+def test_validation_errors_are_400_with_one_error_per_field(mini):
+    response = mini.post("/api/v1/echo", json={"options": {"quality": "high"}})
+    body = assert_error(response, 400, "invalid_field")
+    assert body["errors"][0]["target"] == {"type": "field", "name": "options.quality"}
+
+
+def test_missing_fields_are_reported(mini):
+    body = assert_error(mini.post("/api/v1/echo", json={}), 400, "missing_field")
+    assert body["errors"][0]["target"] == {"type": "field", "name": "options"}
+
+
+def test_malformed_json_is_400(mini):
+    response = mini.post(
+        "/api/v1/echo", content=b"{nope", headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 400
+
+
+def test_unexpected_errors_are_500_without_internals(mini):
+    response = mini.get("/api/v1/boom")
+    assert_error(response, 500, "internal_error")
+    assert "passwd" not in response.text
+    assert "RuntimeError" not in response.text
+
+
+def test_invalid_options_point_at_the_option(mini):
+    body = assert_error(mini.get("/api/v1/invalid-options"), 400, "invalid_options")
+    assert body["errors"][0]["target"] == {"type": "field", "name": "options.quality"}
+
+
+def test_unsupported_conversion_is_400(mini):
+    assert_error(mini.get("/api/v1/unsupported"), 400, "unsupported")
+
+
+def test_missing_tool_is_501(mini):
+    assert_error(mini.get("/api/v1/missing-tool"), 501, "missing_tool")
+
+
+def test_redis_unavailable_is_503_with_retry_after(mini):
+    response = mini.get("/api/v1/redis-down")
+    assert_error(response, 503, "service_unavailable")
+    assert int(response.headers["retry-after"]) > 0
+
+
+def test_openapi_has_no_422_and_lists_error_codes(client):
+    schema = client.get("/api/openapi.json").json()
+    for path, operations in schema["paths"].items():
+        assert path.startswith("/api/v1/")
+        for operation in operations.values():
+            assert "422" not in operation["responses"]
+    assert "HTTPValidationError" not in schema["components"]["schemas"]
+    codes = schema["components"]["schemas"]["ErrorCode"]["enum"]
+    assert {"invalid_field", "not_found", "session_expired", "service_unavailable"} <= set(codes)
+    assert '"422"' not in json.dumps(schema)
+
+
+def test_ready_needs_redis_storage_and_a_worker(client, redis):
+    asyncio.run(redis.hset("worker:w1", mapping={"queues": "fast"}))
+
+    response = client.get("/api/v1/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "redis": True, "storage": True, "workers": 1}
+
+
+def test_ready_without_a_worker_is_503(client):
+    response = client.get("/api/v1/ready")
+    body = assert_error(response, 503, "service_unavailable")
+    assert "worker" in body["errors"][0]["message"]
+    assert int(response.headers["retry-after"]) > 0
+
+
+@pytest.mark.usefixtures("redis_down")
+def test_ready_with_redis_down_is_503(client):
+    response = client.get("/api/v1/ready")
+    body = assert_error(response, 503, "service_unavailable")
+    assert any("Redis" in e["message"] for e in body["errors"])

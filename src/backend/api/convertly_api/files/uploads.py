@@ -1,0 +1,209 @@
+"""Streaming multipart uploads: never held in memory, hashed and size-checked on the way in.
+
+FastAPI's ``UploadFile`` parses the whole body before the endpoint runs, so the size limit
+could only be checked afterwards. Instead the endpoint reads ``request.stream()`` itself and
+feeds it to `MultipartFileReader`, which hands back only the bytes of the ``file`` part.
+"""
+
+import hashlib
+import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import PurePath
+from typing import TYPE_CHECKING, Final
+
+from python_multipart.exceptions import MultipartParseError
+from python_multipart.multipart import MultipartParser, parse_options_header
+
+from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut
+
+if TYPE_CHECKING:
+    from hashlib import _Hash as Hash
+    from pathlib import Path
+
+    from fastapi import Request
+
+    from convertly_core.infra.storage import Storage
+
+FILE_FIELD: Final = "file"
+# Room for the multipart framing around the file when checking Content-Length up front.
+MULTIPART_OVERHEAD: Final = 64 * 1024
+MAX_NAME_LENGTH: Final = 255
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_RESERVED_CHARS = re.compile(r'[<>:"|?*]')
+_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+
+
+def sanitize_filename(raw: str) -> str:
+    """A safe display name: no directories, control or reserved characters, or device names.
+
+    The name is metadata only (shown, and used for the download's file name); files are
+    stored under their hash, never under this name.
+    """
+    name = unicodedata.normalize("NFC", raw).replace("\\", "/").rsplit("/", 1)[-1]
+    name = _CONTROL.sub("", name)
+    name = _RESERVED_CHARS.sub("_", name).strip().lstrip(".").strip()
+    if not name:
+        return "file"
+    if _WINDOWS_RESERVED.match(name):
+        name = f"_{name}"
+    if len(name) > MAX_NAME_LENGTH:
+        stem, dot, suffix = name.rpartition(".")
+        if dot and len(suffix) < 16:  # noqa: PLR2004 - keep a plausible extension
+            name = f"{stem[: MAX_NAME_LENGTH - len(suffix) - 1]}.{suffix}"
+        else:
+            name = name[:MAX_NAME_LENGTH]
+    return name
+
+
+def _invalid(message: str, field: str | None = None) -> ApiError:
+    if field is None:
+        return ApiError(400, ErrorCode.INVALID_REQUEST, message)
+    target = ErrorTargetOut(type="field", name=field)
+    code = ErrorCode.MISSING_FIELD
+    return ApiError(400, code, message, target=target)
+
+
+class MultipartFileReader:
+    """Push parser for a ``multipart/form-data`` body that keeps only the ``file`` part.
+
+    Feed it the body chunk by chunk; each `feed` returns the file bytes found in that chunk.
+    Other fields are skipped. Only the first ``file`` part counts.
+    """
+
+    def __init__(self, content_type: str) -> None:
+        kind, params = parse_options_header(content_type)
+        boundary = params.get(b"boundary")
+        if kind != b"multipart/form-data" or boundary is None:
+            raise _invalid("The body must be `multipart/form-data` with a `file` part.")
+        self.filename: str | None = None
+        self.found = False
+        self._in_file = False
+        self._pieces: list[bytes] = []
+        self._header_field = b""
+        self._header_value = b""
+        self._headers: dict[bytes, bytes] = {}
+        self._parser = MultipartParser(
+            boundary,
+            {
+                "on_part_begin": self._part_begin,
+                "on_part_data": self._part_data,
+                "on_part_end": self._part_end,
+                "on_header_field": self._on_header_field,
+                "on_header_value": self._on_header_value,
+                "on_header_end": self._header_end,
+                "on_headers_finished": self._headers_finished,
+            },
+        )
+
+    def _part_begin(self) -> None:
+        self._headers = {}
+
+    def _on_header_field(self, data: bytes, start: int, end: int) -> None:
+        self._header_field += data[start:end]
+
+    def _on_header_value(self, data: bytes, start: int, end: int) -> None:
+        self._header_value += data[start:end]
+
+    def _header_end(self) -> None:
+        self._headers[self._header_field.lower()] = self._header_value
+        self._header_field = self._header_value = b""
+
+    def _headers_finished(self) -> None:
+        _, params = parse_options_header(self._headers.get(b"content-disposition", b""))
+        is_file = params.get(b"name") == FILE_FIELD.encode() and not self.found
+        self._in_file = is_file
+        if is_file:
+            self.found = True
+            self.filename = params.get(b"filename", b"").decode("utf-8", "replace")
+
+    def _part_data(self, data: bytes, start: int, end: int) -> None:
+        if self._in_file:
+            self._pieces.append(data[start:end])
+
+    def _part_end(self) -> None:
+        self._in_file = False
+
+    def feed(self, chunk: bytes) -> list[bytes]:
+        """Parse `chunk`; return the pieces of the file part it contained."""
+        try:
+            self._parser.write(chunk)
+        except MultipartParseError:
+            raise _invalid("The multipart body is malformed.") from None
+        pieces, self._pieces = self._pieces, []
+        return pieces
+
+    def finish(self) -> None:
+        """End of body: complain if there was no file part."""
+        self._parser.finalize()
+        if not self.found:
+            raise _invalid("The `file` part is missing.", FILE_FIELD)
+
+
+@dataclass(frozen=True, slots=True)
+class Upload:
+    """A received upload, staged in storage and not yet saved as a blob."""
+
+    staged: Path
+    name: str
+    size: int
+    sha256: str
+
+
+def too_large(limit: int) -> ApiError:
+    return ApiError(
+        413,
+        ErrorCode.INPUT_TOO_LARGE,
+        f"The file is larger than the upload limit of {limit} bytes.",
+    )
+
+
+def check_declared_size(request: Request, limit: int) -> None:
+    """Refuse a body whose ``Content-Length`` is already over the limit, before reading it."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit + MULTIPART_OVERHEAD:
+        raise too_large(limit)
+
+
+async def _stream_file_part(
+    request: Request, reader: MultipartFileReader, staged: Path, digest: Hash, limit: int
+) -> int:
+    """Write the file part to `staged`, updating `digest`; return its size."""
+    import anyio
+
+    size = 0
+    async with await anyio.open_file(staged, "wb") as out:
+        async for chunk in request.stream():
+            for piece in reader.feed(chunk):
+                size += len(piece)
+                if size > limit:
+                    raise too_large(limit)
+                digest.update(piece)
+                await out.write(piece)
+        reader.finish()
+    return size
+
+
+async def receive_upload(request: Request, storage: Storage, limit: int) -> Upload:
+    """Stream the ``file`` part to a staged file, hashing and counting as it goes.
+
+    Raises:
+        ApiError: ``400`` for a malformed body or no file part, ``413`` over `limit`.
+            The staged file is removed on any error.
+    """
+    import anyio
+
+    reader = MultipartFileReader(request.headers.get("content-type", ""))
+    digest = hashlib.sha256()
+    staged = storage.temp_path()
+    try:
+        size = await _stream_file_part(request, reader, staged, digest, limit)
+    except BaseException:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        raise
+    name = sanitize_filename(reader.filename or "")
+    # Text formats are confirmed by extension, so the staged file keeps the name's suffix.
+    named = staged.with_suffix(PurePath(name).suffix)
+    await anyio.Path(staged).rename(named)
+    return Upload(staged=named, name=name, size=size, sha256=digest.hexdigest())

@@ -2,9 +2,12 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Planned | 2026-12-01 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Planned | 2026-12-05 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. None of it is implemented yet. Read this before implementing any of those issues, so every piece uses the same keys.
+What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
+
+> [!NOTE]
+> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan` (written, not yet swept), `conv:{id}`, `convs:owner:{owner}`, `queue:fast` and `worker:{id}`. Everything else below is still planned. Until the scheduler exists, the API puts jobs straight into `queue:fast` (no `pending:*` lists). Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
 For the overall design, see [Project design](initial-project-design.md).
 
 > [!NOTE]
@@ -148,11 +151,11 @@ File records are kept apart from the bytes. The bytes are on disk once per hash,
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `file:{id}` | `HASH` | `owner`, `name`, `size`, `format`, `sha256` (which blob), `expires_at`, `kind` (`upload` / `result`) | API on upload; worker for results | API, worker, scheduler | Until `expires_at` and while unpinned |
+| `file:{id}` | `HASH` | `owner`, `name`, `size`, `format`, `sha256` (which blob), `created_at`, `expires_at`, `kind` (`upload` / `result`) | API on upload; worker for results | API, worker, scheduler | Until `expires_at` and while unpinned |
 | `files:expiry` | `ZSET` | member = file id, score = `expires_at`. One `ZRANGEBYSCORE` returns everything expired. | API, worker | Scheduler, every minute | Permanent; members leave with their files |
 | `file:{id}:pins` | `SET` | Conversion ids using the file. While not empty, the file is never deleted, even when expired. | API adds on `POST /v1/conversions`; worker removes when the job ends | Scheduler, before deleting | While jobs are active |
 | `files:owner:{owner}` | `ZSET` | member = file id, score = `created_at` | API | API (quota, listings) | Together with the files |
-| `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload | API: `GET /v1/files?sha256=` and the check in `POST /v1/files` | Until the file's `expires_at` |
+| `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload | API: `GET /v1/files?sha256=` and the check in `POST /v1/files` | Key expiry set to the file's `expires_at` (`PXAT`), so a hit is always an unexpired file; deleted with the file |
 | `blob:{sha256}` | `HASH` | `size`, `refs` (reference count across all sessions), `created_at` | API, worker, scheduler | Scheduler | While `refs > 0` |
 | `blobs:orphan` | `ZSET` | member = sha256, score = when `refs` reached 0 | Scheduler | Scheduler | 5-minute grace period, then deleted from disk |
 
@@ -165,7 +168,7 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `conv:{id}` | `HASH` | `owner`, `source_file`, `target`, `options`, `status`, `progress` (`stage`, `percent`), `result_file`, `errors`, `attempts`, `cancel` flag, `created_at`, `started_at`, `finished_at`, `expires_at` | API, scheduler, worker | API, worker | Until `expires_at` |
+| `conv:{id}` | `HASH` | `owner`, `source_file`, `source_format`, `target`, `converter`, `options` (JSON), `queue`, `status`, progress as `stage` and `percent`, `result_file`, `errors` (JSON list of `{code, message}`), `request_id`, `attempts`, `cancel` flag, `created_at`, `started_at`, `finished_at`, `expires_at` (`attempts` and `cancel` not used yet) | API, scheduler, worker | API, worker | Until `expires_at` |
 | `convs:owner:{owner}` | `ZSET` | member = conversion id, score = `created_at` (for paginated `GET /v1/conversions`) | API | API | Together with the conversions |
 | `idem:{owner}:{key}` | `HASH` | `body_hash` (catches the same key with a different body), `conv_id`, `state` (`processing` / `done`) | API | API | TTL 24 hours |
 | `reuse:{owner}:{hash}` | `STRING` | conversion id. Same file + target + options + converter version within a session returns the finished result at once. | Worker, after success | API on `POST /v1/conversions` | Until the result's `expires_at` |
@@ -183,7 +186,7 @@ Two stages: a fair queue per session, then the taskiq broker that workers take j
 |---|---|---|---|---|---|
 | `pending:{queue}:{owner}` | `LIST` | One session's waiting conversion ids; `queue` is `fast` or `slow` | API on `POST /v1/conversions` | Scheduler | Until handed to the broker |
 | `pending:{queue}:sessions` | `LIST` | Sessions that currently have waiting jobs; the scheduler goes round this list | API, scheduler | Scheduler | While the session has waiting jobs |
-| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`. Workers read through a consumer group and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler | Workers | Trimmed after acknowledgement |
+| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. Workers read through the consumer group `workers` and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler (for now the API writes `queue:fast` directly) | Workers | Trimmed after acknowledgement |
 
 > [!NOTE]
 > The scheduler hands the broker only as many jobs as there are free worker slots. That is what keeps one session's 500-file batch from starving everyone else.
@@ -207,7 +210,7 @@ Which processes are alive and which one is in charge (#48).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs`, `started_at` | Worker (heartbeat) | API: `/v1/ready`, `GET /v1/queue` | Short TTL, renewed by heartbeat |
+| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (not yet), `started_at` | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue` | TTL three heartbeats, renewed by each heartbeat |
 | `scheduler:lock` | `STRING` | Process id of the one running scheduler; a second copy waits | Scheduler | Scheduler | Short TTL, renewed |
 | `metrics:{name}` | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |
 

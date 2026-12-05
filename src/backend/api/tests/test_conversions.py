@@ -1,0 +1,217 @@
+import asyncio
+import uuid
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from convertly_api.main import app
+from convertly_core.engine.jobs import Job
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.fixture
+def uploaded(client, make_png):
+    return client.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
+
+
+def convert(client, file_id, targets=("jpg",), options=None, **kwargs):
+    body = {"file_id": file_id, "targets": list(targets), "options": options or {}}
+    return client.post("/api/v1/conversions", json=body, **kwargs)
+
+
+def test_create_queues_a_job_and_answers_202(client, uploaded, queued, storage):
+    response = convert(
+        client, uploaded["id"], options={"quality": 80}, headers={"X-Request-ID": "req-42"}
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert response.headers["location"] == f"/api/v1/conversions/{body['id']}"
+    assert body["href"] == response.headers["location"]
+    assert int(response.headers["retry-after"]) >= 1
+    assert body["status"] == "not_started"
+    assert body["source"] == {"file_id": uploaded["id"], "format": "png"}
+    assert body["target"] == "jpg"
+    assert body["converter"] == "image"
+    assert body["options"] == {"quality": 80}
+    assert body["queue"] == {"name": "fast", "position": None, "estimated_start": None}
+    assert body["result"] is None
+    assert body["errors"] == []
+    assert datetime.fromisoformat(body["expires_at"]) > datetime.fromisoformat(body["created_at"])
+    [payload] = queued
+    job = Job.model_validate(payload)
+    assert job.conversion_id == body["id"]
+    assert job.source == storage.path(uploaded["sha256"])
+    assert job.target == "jpg"
+    assert job.options == {"quality": 80}
+    assert job.request_id == "req-42"
+
+
+def test_create_pins_the_source_and_indexes_the_conversion(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+
+    assert run(redis.smembers(f"file:{uploaded['id']}:pins")) == {conv["id"]}
+    owner = run(redis.hget(f"file:{uploaded['id']}", "owner"))
+    assert run(redis.zscore(f"convs:owner:{owner}", conv["id"])) is not None
+    assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
+
+
+def test_target_aliases_are_canonical(client, uploaded):
+    assert convert(client, uploaded["id"], targets=["JPEG"]).json()["target"] == "jpg"
+
+
+def _nothing_created(redis, queued):
+    assert queued == []
+    assert run(redis.keys("conv:*")) == []
+
+
+def test_invalid_option_is_400_and_queues_nothing(client, uploaded, redis, queued):
+    response = convert(client, uploaded["id"], options={"quality": 500})
+
+    assert response.status_code == 400
+    error = response.json()["errors"][0]
+    assert error["code"] == "invalid_options"
+    assert error["target"] == {"type": "field", "name": "options.quality"}
+    _nothing_created(redis, queued)
+
+
+@pytest.mark.parametrize("target", ["mp3", "nope"])
+def test_unsupported_target_is_400(client, uploaded, redis, queued, target):
+    response = convert(client, uploaded["id"], targets=[target])
+
+    assert response.status_code == 400
+    error = response.json()["errors"][0]
+    assert error["code"] == "unsupported"
+    assert error["target"] == {"type": "field", "name": "targets.0"}
+    _nothing_created(redis, queued)
+
+
+def test_several_targets_are_not_supported_yet(client, uploaded, redis, queued):
+    response = convert(client, uploaded["id"], targets=["jpg", "gif"])
+
+    assert response.status_code == 400
+    error = response.json()["errors"][0]
+    assert error["code"] == "batch_not_supported"
+    assert error["target"] == {"type": "field", "name": "targets"}
+    _nothing_created(redis, queued)
+
+
+def test_no_targets_is_400(client, uploaded):
+    response = convert(client, uploaded["id"], targets=[])
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["target"]["name"] == "targets"
+
+
+def test_missing_file_id_is_400(client):
+    response = client.post("/api/v1/conversions", json={"targets": ["jpg"]})
+    assert response.status_code == 400
+    assert response.json()["errors"][0] == {
+        "code": "missing_field",
+        "message": response.json()["errors"][0]["message"],
+        "more_info": response.json()["errors"][0]["more_info"],
+        "target": {"type": "field", "name": "file_id"},
+    }
+
+
+def test_another_sessions_file_is_404(uploaded, redis, queued):
+    response = convert(TestClient(app), uploaded["id"])
+
+    assert response.status_code == 404
+    _nothing_created(redis, queued)
+
+
+def test_expired_file_is_404(client, uploaded, redis, queued):
+    run(redis.hset(f"file:{uploaded['id']}", "expires_at", "1"))
+
+    assert convert(client, uploaded["id"]).status_code == 404
+    _nothing_created(redis, queued)
+
+
+def test_get_conversion(client, uploaded):
+    created = convert(client, uploaded["id"]).json()
+
+    response = client.get(f"/api/v1/conversions/{created['id']}")
+
+    assert response.status_code == 200
+    assert response.json() == created
+
+
+def test_get_conversion_of_another_session_is_404(client, uploaded):
+    created = convert(client, uploaded["id"]).json()
+    assert TestClient(app).get(f"/api/v1/conversions/{created['id']}").status_code == 404
+
+
+def test_get_unknown_conversion_is_404(client):
+    client.get("/api/v1/session")
+    assert client.get(f"/api/v1/conversions/{uuid.uuid4().hex}").status_code == 404
+
+
+def test_succeeded_conversion_links_its_result(client, uploaded, redis):
+    created = convert(client, uploaded["id"]).json()
+    run(
+        redis.hset(
+            f"conv:{created['id']}",
+            mapping={"status": "succeeded", "result_file": "r1", "stage": "done", "percent": 100},
+        )
+    )
+
+    body = client.get(f"/api/v1/conversions/{created['id']}").json()
+
+    assert body["status"] == "succeeded"
+    assert body["result"] == {"file_id": "r1", "href": "/api/v1/files/r1"}
+    assert body["progress"] == {"stage": "done", "percent": 100}
+
+
+def test_failed_conversion_carries_errors_in_the_error_model(client, uploaded, redis):
+    created = convert(client, uploaded["id"]).json()
+    run(
+        redis.hset(
+            f"conv:{created['id']}",
+            mapping={
+                "status": "failed",
+                "errors": '[{"code": "invalid_input", "message": "Not an image."}]',
+            },
+        )
+    )
+
+    [error] = client.get(f"/api/v1/conversions/{created['id']}").json()["errors"]
+
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "Not an image."
+    assert error["more_info"]
+
+
+def test_list_conversions_newest_first(client, uploaded):
+    first = convert(client, uploaded["id"]).json()
+    second = convert(client, uploaded["id"], targets=["gif"]).json()
+
+    response = client.get("/api/v1/conversions")
+
+    assert response.status_code == 200
+    assert [c["id"] for c in response.json()["items"]] == [second["id"], first["id"]]
+
+
+def test_list_without_a_session_is_empty_and_sets_no_cookie(client):
+    response = client.get("/api/v1/conversions")
+
+    assert response.json() == {"items": []}
+    assert "set-cookie" not in response.headers
+
+
+def test_list_shows_only_this_sessions_conversions(client, uploaded):
+    convert(client, uploaded["id"])
+    other = TestClient(app)
+    other.get("/api/v1/session")
+
+    assert other.get("/api/v1/conversions").json() == {"items": []}
+
+
+@pytest.mark.usefixtures("redis_down")
+def test_create_with_redis_down_is_503(client):
+    response = convert(client, "x")
+    assert response.status_code == 503
+    assert "retry-after" in response.headers

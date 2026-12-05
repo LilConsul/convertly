@@ -2,13 +2,14 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-05 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
 
 The core holds only the logic that the **CLI and the API both reuse**: format detection, the
-converter framework, option validation, and one entry point, `convert()`. Its only hard
+converter framework, option validation, and one entry point, `convert()`, plus `run_job()`,
+which runs a queued `Job` through it for the worker. Its only hard
 dependencies are `pydantic` and `pydantic-settings`. Conversion libraries (Pillow, ...) come
 from optional extras and are imported inside `_convert`, never at import time.
 
@@ -25,15 +26,19 @@ An arrow into the "Building blocks" box means the module uses those blocks. `err
 flowchart TB
     cli["<b>convertly_cli</b><br/><small>convertly command</small>"]
     api["<b>convertly_api</b><br/><small>FastAPI</small>"]
+    worker["<b>convertly_worker</b><br/><small>taskiq</small>"]
+
+    jobs["<b>jobs</b><br/><small>Job · run_job()</small>"]
 
     engine["<b>engine</b><br/><small>convert()</small>"]
     converters["<b>converters/</b><br/><small>ImageConverter</small>"]
-    framework["<b>framework/</b><br/><small>Converter · registry · requirements</small>"]
+    framework["<b>framework/</b><br/><small>Converter · registry · requirements · run_tool</small>"]
 
     subgraph L4["Building blocks"]
-        options["<b>options</b><br/><small>Quality · Dimensions · Resizable</small>"]
-        models["<b>models</b><br/><small>ConverterOutput · ConversionResult</small>"]
+        options["<b>framework/options</b><br/><small>Quality · Dimensions · Resizable</small>"]
+        models["<b>framework/models</b><br/><small>ConverterOutput · ConversionResult</small>"]
         formats["<b>formats/</b><br/><small>Format · detect_format()</small>"]
+        progress["<b>progress</b><br/><small>Progress · ProgressCallback</small>"]
     end
 
     subgraph L5["Foundation · used by nearly every module"]
@@ -42,6 +47,9 @@ flowchart TB
     end
 
     cli --> engine
+    worker --> jobs
+    api --> jobs
+    jobs --> engine
     cli --> framework
     api --> framework
     engine --> framework
@@ -64,11 +72,11 @@ flowchart TB
     classDef block fill:#f4f4f5,stroke:#71717a,stroke-width:1.5px,color:#18181b
     classDef base fill:#fafafa,stroke:#a1a1aa,stroke-width:1px,stroke-dasharray:4 3,color:#3f3f46
 
-    class cli,api consumer
-    class engine entry
+    class cli,api,worker consumer
+    class engine,jobs entry
     class converters plugin
     class framework core
-    class options,formats,models block
+    class options,formats,models,progress block
     class errors,settings base
 
     style L4 fill:transparent,stroke:#a1a1aa
@@ -76,15 +84,18 @@ flowchart TB
 ```
 
 `errors`, `settings` and `models` import nothing from the core; `formats` only imports
-`errors`. The public API (`convertly_core/__init__`) re-exports `convert`, the errors,
-`Converter`, `register`, the two result models and `Resizable`.
+`errors`. The public API (`convertly_core/__init__`) re-exports `convert`, `Job`,
+`run_job`, `JOB_SCHEMA_VERSION`, `Progress`, `ProgressCallback`, the errors, `Converter`,
+`register`, `run_tool`, the two result models and `Resizable`. `jobs` sits on top of `engine`
+(it only imports `convert`); `progress` imports nothing from the core.
 
 What the consumers use:
 
 | Consumer | Uses |
 |---|---|
 | CLI | `engine.convert` (with `options_are_strings=True`), `registry.supported/unavailable/describe`, `errors` (exit codes), `options.kebab` |
-| API | `registry.supported` (more to come: `convert`, `describe`, error codes → HTTP status) |
+| API | `registry.supported`, `Job` (built and queued; more to come: `describe`, error codes → HTTP status) |
+| Worker | `run_job` (with `secrets=` and `progress=`), `Progress` |
 
 ## The two registries
 
@@ -149,21 +160,87 @@ Pydantic `ValidationError`s never escape, and option values are never echoed in 
 | `output_exists` | `OutputExistsError` | 3 |
 | `missing_tool` | `MissingToolError` | 5 |
 | `conversion_failed` | `ConversionFailedError` | 6 |
+| `timeout` | `ToolTimeoutError` (an external program ran past `tool_timeout_seconds`) | 6 |
+
+## Jobs, progress and external programs
+
+**`Job`** (`engine/jobs.py`) is a conversion as a queue message: a frozen Pydantic model with
+`schema_version` (`Literal[1]`, `JOB_SCHEMA_VERSION`; other versions fail validation),
+`conversion_id`, `source` (path in shared storage), `target`, `options` (JSON values,
+validated by the converter only when the job runs), `out_dir` and an optional `request_id`
+for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
+`Job` (it is stored in the queue stream); the worker reads them separately
+(`secret:{conv_id}`, see [redis-keys.md](redis-keys.md)) and passes them in.
+
+```python
+def run_job(
+    job: Job,
+    *,
+    secrets: Mapping[str, str] | None = None,
+    progress: ProgressCallback | None = None,
+) -> ConversionResult
+```
+
+`run_job` calls `convert()` with `options | secrets` (secrets win), `out_dir=job.out_dir`
+and `overwrite=True`, since the output directory belongs to the job and a retried job must
+be able to replace a half-finished earlier attempt.
+
+**Progress** (`framework/progress.py`): `Progress(fraction, stage)` is a frozen dataclass
+(`fraction` must be within 0..1) and `ProgressCallback = Callable[[Progress], None]`.
+`convert(..., progress=)` and `run_job(..., progress=)` take one. The engine reports
+`Progress(0.0, "start")` just before the converter runs and `Progress(1.0, "done")` once the
+output is in place (not on failure). In between, converters call
+`self.report_progress(fraction, stage)`, a no-op unless a callback is installed for the
+current `run()`; `ImageConverter` reports `decode` (0.1) and `encode` (0.5). The callback is
+called synchronously and every time: throttling is the worker's job, not the core's.
+
+**External programs** (`framework/process.py`): converters call
+`run_tool(args, *, timeout=None, cwd=None) -> CompletedProcess[bytes]` instead of
+`subprocess`. It runs an argument list (never a shell) with no stdin and captured output, in a
+new process group. After `timeout` (default `tool_timeout_seconds`) it kills the whole
+process tree (`killpg` on POSIX, `taskkill /T` on Windows) and raises `ToolTimeoutError`. A
+program that is not installed raises `MissingToolError`; a non-zero exit raises
+`ConversionFailedError` with the end of its stderr.
+
+## What the services share
+
+The API and the worker never import each other, so what both must agree on lives in core, as
+plain Python with no Redis, web or queue import. Most of it is in `infra/`:
+
+- **`validate_conversion(source, target, options) -> CheckedConversion`** (`engine/conversion.py`): the
+  checks `convert()` makes before it touches a file (find the converter, its requirements,
+  the options with the target as context). The API calls it before queuing a job, so a bad
+  target or option is a `400` instead of a failed conversion. Raises
+  `UnsupportedConversionError`, `MissingToolError` or `InvalidOptionsError`.
+- **`Storage`** (`infra/storage.py`): the protocol for file contents, and `LocalStorage` on
+  `STORAGE_DIR`. Blobs are content-addressed (`blobs/ab/cd/<sha256>`), staged under `tmp/`
+  and moved into place with an atomic rename; `work/<conversion id>/` holds a job's output.
+- **`infra.keys`** and **`infra.records`**: Redis key names and the `FileRecord` / `ConversionRecord`
+  hash encodings (times in epoch milliseconds), see [redis-keys.md](redis-keys.md).
+- **`infra.logs`**: the `request_id` context variable and the log format that prints it, so one
+  request id shows up in API and worker log lines. `engine.jobs.CONVERT_TASK` is the queue task name.
 
 ## Files
 
 | Path (under `src/backend/core/convertly_core/`) | Responsibility |
 |---|---|
 | `__init__.py` | Public API |
-| `engine.py` | `convert()`: preflight → find → validate → run → zip → place |
+| `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API |
+| `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
+| `infra/storage.py` | `Storage` protocol, `LocalStorage`, `sha256_file` |
+| `infra/keys.py` | Redis key names |
+| `infra/records.py` | `FileRecord`, `ConversionRecord`, `ConversionStatus`: Redis hash encoding |
+| `infra/logs.py` | `request_id` context variable, `configure_logging` |
+| `framework/progress.py` | `Progress`, `ProgressCallback` |
 | `errors.py` | Error family with stable codes |
-| `settings.py` | `temp_dir`, `max_input_size`, `max_image_pixels`; read from `CONVERTLY_*` env, `.env`, `convertly.toml` |
-| `models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
-| `options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
+| `settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and the service `Settings`, which composes it as `settings.core` |
+| `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
+| `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
 | `formats/image.py`, `media.py`, `document.py`, `text.py` | Built-in formats by family |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
 | `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra) |
+| `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

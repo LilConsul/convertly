@@ -138,7 +138,7 @@ make down                   # stop
 Only the `nginx` service is published, on port 80:
 
 - `http://localhost/` serves the frontend: proxied to the Vite dev server in the dev stack; in prod the edge nginx builds the frontend and serves the static files itself (no frontend container).
-- `http://localhost/api/` goes to the API, e.g. `http://localhost/api/health` and the docs at `http://localhost/api/docs`.
+- `http://localhost/api/` goes to the API, e.g. `http://localhost/api/v1/health` and the docs at `http://localhost/api/docs`.
 
 `make up` starts the dev stack in the background (`up --detach --build --force-recreate`) and then runs `docker compose watch` in the terminal, which prints only sync events. Ctrl+C stops hot reload but leaves the stack running; use `make logs` for logs and `make down` to stop. While the watcher runs, Compose Watch copies your edits into the containers: the page hot-reloads, the API restarts on Python changes (including `core`), and the worker restarts. Changing `uv.lock`, `package.json` or `bun.lock` rebuilds the image. There are no bind mounts, so this works on Windows too.
 

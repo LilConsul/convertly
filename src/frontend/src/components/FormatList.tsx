@@ -20,13 +20,13 @@ function groupBySource(formats: Format[]): Array<[string, string[]]> {
     .sort(([a], [b]) => a.localeCompare(b))
 }
 
-/** Every conversion the API supports, from `/api/formats`. */
+/** Every conversion the API supports, from `/api/v1/formats`. */
 export function FormatList() {
   const [state, setState] = useState<State>({ kind: 'loading' })
 
   useEffect(() => {
     api
-      .GET('/api/formats')
+      .GET('/api/v1/formats')
       .then(({ data }) => setState(data ? { kind: 'ready', formats: data } : { kind: 'error' }))
       .catch(() => setState({ kind: 'error' }))
   }, [])

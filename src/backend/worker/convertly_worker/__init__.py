@@ -1,1 +1,1 @@
-"""Convertly background worker (queue wiring comes later)."""
+"""Convertly worker: runs queued conversions (taskiq on Redis streams) with the core."""

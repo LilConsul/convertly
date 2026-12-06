@@ -17,4 +17,5 @@ CMD ["convertly-worker"]
 # The slow queue's image: the fast one plus the heavy system tools of long-running converters.
 FROM fast AS slow
 # No slow converter exists yet. Add its tools here, e.g.:
-# RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libreoffice #     && rm -rf /var/lib/apt/lists/*
+# RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libreoffice \
+#     && rm -rf /var/lib/apt/lists/*

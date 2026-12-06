@@ -24,6 +24,7 @@ services:
     build:
       context: src/backend
       dockerfile: api/Dockerfile
+    restart: unless-stopped
     env_file:
       - path: .env
     environment:
@@ -51,6 +52,7 @@ services:
       context: src/backend
       dockerfile: worker/Dockerfile
       target: fast
+    restart: unless-stopped
     stop_grace_period: 330s  # WORKER_SHUTDOWN_SECONDS (300) + 30: SIGTERM lets running jobs finish
     env_file:
       - path: .env
@@ -69,6 +71,7 @@ services:
       context: src/backend
       dockerfile: worker/Dockerfile
       target: slow
+    restart: unless-stopped
     stop_grace_period: 330s  # WORKER_SHUTDOWN_SECONDS (300) + 30: SIGTERM lets running jobs finish
     env_file:
       - path: .env
@@ -87,6 +90,7 @@ services:
     build:
       context: src/backend
       dockerfile: scheduler/Dockerfile
+    restart: unless-stopped
     env_file:
       - path: .env
     environment:

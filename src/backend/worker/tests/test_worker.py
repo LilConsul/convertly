@@ -5,6 +5,7 @@ from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.infra.records import now_ms
 from convertly_core.settings import Settings
 from convertly_worker import app, heartbeat, main
 
@@ -22,15 +23,18 @@ def test_consumer_group_starts_at_the_beginning_of_the_stream():
 
 
 def test_heartbeat_registers_the_worker_with_a_short_ttl(redis, settings):
+    before = now_ms()
     asyncio.run(heartbeat.beat(redis, "w1", settings=settings, started_at=123))
 
     fields = asyncio.run(redis.hgetall("worker:w1"))
+    beat_at = int(fields.pop("beat_at"))
     assert fields == {
         "queues": "fast",
         "concurrency": "2",
         "current_jobs": "[]",
         "started_at": "123",
     }
+    assert before <= beat_at <= now_ms()
     ttl = asyncio.run(redis.ttl("worker:w1"))
     assert 0 < ttl <= 3 * settings.worker_heartbeat_seconds
 

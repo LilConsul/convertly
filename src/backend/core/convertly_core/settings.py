@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     )
 
     redis_url: str = "redis://localhost:6379/0"
+    # Socket and connect timeout of every Redis call, so a dead Redis is a 503, not a hang.
+    redis_timeout_seconds: float = Field(default=5, gt=0)
+    # Approximate length queue:fast is trimmed to on every enqueue. Keep it far above any real
+    # backlog: trimming also drops entries no worker has acknowledged yet.
+    queue_maxlen: int = Field(default=10_000, gt=0)
     storage_dir: Path = BACKEND_ROOT / "storage"
     # bytes; at most core.max_input_size, or the worker would reject accepted uploads
     max_upload_size: int = Field(default=DEFAULT_MAX_INPUT_SIZE, gt=0)

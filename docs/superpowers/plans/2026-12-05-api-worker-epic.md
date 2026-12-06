@@ -123,10 +123,16 @@ Tasks:
   - *status transitions* of `conv:{id}` (start, succeed, fail, and later cancel and requeue),
     with the pin removal. Today in `worker/tasks.py`; cancel (API) and stale-pin cleanup
     (scheduler) need the same compare-and-set.
-- [ ] Fixes from the Phase 1 review:
-  - the worker's start, success and failure Redis calls are outside the error handling: a
-    Redis error leaves the conversion `in_progress` and pinned, and the message is acked;
-  - set `maxlen` on `queue:fast` (it is never trimmed);
+- [x] Fixes from the Phase 1 review (done):
+  - a disk or Redis error while storing the result marks the conversion `failed` and unpins
+    it (a Redis that is down for the failure write too still leaves it `in_progress`: the
+    scheduler's stale-pin cleanup below has to cover that);
+  - `queue:fast` is trimmed to `QUEUE_MAXLEN`;
+  - Redis calls time out after `REDIS_TIMEOUT_SECONDS` (API and worker);
+  - a progress callback that raises is logged and never fails a conversion;
+  - the session cookie is sent again on every use, so its `Max-Age` slides;
+  - a non-ASCII credential is `401`, not `500`.
+- [ ] Still open from the Phase 1 review:
   - give `conv:{id}` and `convs:owner:{owner}` a lifetime: the expiry sweep deletes them with
     their files;
   - the conversion left `not_started` when queuing fails (see Known gaps): mark it `failed`

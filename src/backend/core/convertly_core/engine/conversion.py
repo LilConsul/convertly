@@ -30,7 +30,7 @@ from convertly_core.formats import FORMATS, detect_format, normalize_format
 from convertly_core.framework import Converter, registry
 from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
-from convertly_core.framework.progress import Progress, ProgressCallback
+from convertly_core.framework.progress import Progress, ProgressCallback, guarded
 from convertly_core.framework.requirements import check
 from convertly_core.settings import get_settings
 
@@ -56,7 +56,8 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
     """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values.
 
     `progress` receives `Progress(0.0, "start")` before the converter runs, whatever the
-    converter reports, and `Progress(1.0, "done")` once the output is in place.
+    converter reports, and `Progress(1.0, "done")` once the output is in place. An error
+    raised by `progress` is logged and never fails the conversion.
     """
     try:
         return _convert_validated(
@@ -104,7 +105,7 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
         request,
         out_dir=out_dir or src.parent,
         overwrite=overwrite,
-        progress=progress or _ignore_progress,
+        progress=guarded(progress) if progress else _ignore_progress,
     )
 
 

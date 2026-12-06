@@ -41,7 +41,8 @@ def verify(value: str, secret: str) -> str | None:
     token, dot, signature = value.partition(".")
     if not dot or not token or not signature or "." in signature:
         return None
-    if not hmac.compare_digest(signature, _signature(token, secret)):
+    # Bytes: compare_digest raises TypeError on non-ASCII str, which a forged cookie can hold.
+    if not hmac.compare_digest(signature.encode(), _signature(token, secret).encode()):
         return None
     return token
 

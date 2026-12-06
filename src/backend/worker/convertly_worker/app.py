@@ -20,7 +20,7 @@ from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.storage import LocalStorage
-from convertly_core.settings import settings
+from convertly_core.settings import Settings, settings
 from convertly_worker import heartbeat, tasks
 
 logger = logging.getLogger(__name__)
@@ -34,13 +34,24 @@ broker = RedisStreamBroker(
     # Read from the start of the stream when the group is first created, so jobs the API
     # queued before any worker started are not skipped ("$", the default, would skip them).
     consumer_id="0",
+    maxlen=settings.queue_maxlen,  # results are acked, never deleted: keep the stream bounded
 )
+
+
+def redis_client(config: Settings) -> Redis:
+    """A Redis client whose calls give up after `redis_timeout_seconds`."""
+    return Redis.from_url(
+        config.redis_url,
+        decode_responses=True,
+        socket_timeout=config.redis_timeout_seconds,
+        socket_connect_timeout=config.redis_timeout_seconds,
+    )
 
 
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def _startup(state: TaskiqState) -> None:
     worker_id = uuid.uuid4().hex
-    state.redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    state.redis = redis_client(settings)
     state.storage = LocalStorage(settings.storage_dir)
     state.heartbeat = asyncio.create_task(heartbeat.run(state.redis, worker_id, settings=settings))
     logger.info(f"Worker {worker_id} started on {keys.QUEUE_FAST}")

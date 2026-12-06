@@ -119,3 +119,37 @@ def test_session_with_redis_down_is_503(client):
     response = client.get("/api/v1/session")
     assert response.status_code == 503
     assert "retry-after" in response.headers
+
+
+@pytest.mark.parametrize("path", ["/api/v1/session", "/api/v1/conversions"])
+def test_using_the_cookie_renews_it(client, path):
+    client.get("/api/v1/session")
+
+    response = client.get(path)
+
+    assert response.status_code == 200
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{COOKIE_NAME}=")
+    assert f"Max-Age={WEEK}" in cookie
+
+
+def test_a_bearer_token_gets_no_cookie(client):
+    token = client.post("/api/v1/sessions").json()["token"]
+
+    response = client.get("/api/v1/conversions", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers
+
+
+def test_non_ascii_cookie_is_401(client):
+    response = client.get(
+        "/api/v1/session", headers={"Cookie": f"{COOKIE_NAME}=x.é".encode("latin-1")}
+    )
+
+    assert response.status_code == 401
+    assert response.json()["errors"][0]["code"] == "session_expired"
+
+
+def test_verify_rejects_a_non_ascii_signature():
+    assert verify("token.é", DEV_SESSION_SECRET) is None

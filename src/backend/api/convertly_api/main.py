@@ -32,12 +32,29 @@ def warn_about_insecure_settings(config: Settings) -> None:
         )
 
 
+def redis_client(config: Settings) -> Redis:
+    """A Redis client whose calls give up after `redis_timeout_seconds`."""
+    return Redis.from_url(
+        config.redis_url,
+        decode_responses=True,
+        socket_timeout=config.redis_timeout_seconds,
+        socket_connect_timeout=config.redis_timeout_seconds,
+    )
+
+
+def queue_broker(config: Settings) -> RedisStreamBroker:
+    """The broker the API queues jobs on; trims the stream like the worker's."""
+    return RedisStreamBroker(
+        config.redis_url, queue_name=keys.QUEUE_FAST, maxlen=config.queue_maxlen
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Create the Redis client and the queue broker; close them on shutdown."""
     warn_about_insecure_settings(settings)
-    app.state.redis = Redis.from_url(settings.redis_url, decode_responses=True)
-    app.state.broker = RedisStreamBroker(settings.redis_url, queue_name=keys.QUEUE_FAST)
+    app.state.redis = redis_client(settings)
+    app.state.broker = queue_broker(settings)
     try:
         yield
     finally:

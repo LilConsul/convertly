@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_core.infra import keys
 from convertly_core.infra.logs import install_request_id
@@ -140,3 +141,36 @@ def test_logs_carry_the_request_id(seed, redis, storage, caplog):
         if r.name.startswith("convertly_worker")
     }
     assert ids == {"req-7"}
+
+
+def test_storage_error_after_converting_fails_and_unpins(seed, redis, storage, monkeypatch):
+    job = seed()
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(storage, "save_file", disk_full)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.FAILED
+    assert conv.errors[0]["code"] == "conversion_failed"
+    assert run(redis.smembers(keys.file_pins("src1"))) == set()
+
+
+def test_redis_error_storing_the_result_fails_and_unpins(seed, redis, storage, monkeypatch):
+    job = seed()
+    real_eval = redis.eval
+
+    async def flaky_eval(script, *args):
+        if script == tasks._SUCCEED:
+            raise RedisConnectionError("connection reset")
+        return await real_eval(script, *args)
+
+    monkeypatch.setattr(redis, "eval", flaky_eval)
+
+    process(job, redis, storage)
+
+    assert conversion(redis).status is ConversionStatus.FAILED
+    assert run(redis.smembers(keys.file_pins("src1"))) == set()

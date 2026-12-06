@@ -112,6 +112,26 @@ Session → upload → conversion queued → worker converts → status polled �
 ## Phase 2: reliability
 
 Tasks:
+- [ ] **Shared Lua scripts in `convertly_core.infra`** (plain strings, no Redis import), so the
+  API, worker and scheduler cannot drift apart. Do this first; the scheduler tasks below use it.
+  - *take a file reference*: create `file:{id}` + `files:owner` + `files:expiry`, `refs + 1`,
+    remove the blob from `blobs:orphan`. Today it is copied in `files/repository.py`
+    (`_CREATE_UPLOAD`) and `worker/tasks.py` (`_SUCCEED`).
+  - *release a file reference*: refuse while pinned, delete `file:{id}` and its index entries
+    (`files:owner`, `files:expiry`, `files:hash`), `refs - 1`, at 0 add to `blobs:orphan`.
+    Today only in `files/repository.py` (`_DELETE_FILE`); the expiry sweep reuses it.
+  - *status transitions* of `conv:{id}` (start, succeed, fail, and later cancel and requeue),
+    with the pin removal. Today in `worker/tasks.py`; cancel (API) and stale-pin cleanup
+    (scheduler) need the same compare-and-set.
+- [ ] Fixes from the Phase 1 review:
+  - the worker's start, success and failure Redis calls are outside the error handling: a
+    Redis error leaves the conversion `in_progress` and pinned, and the message is acked;
+  - set `maxlen` on `queue:fast` (it is never trimmed);
+  - give `conv:{id}` and `convs:owner:{owner}` a lifetime: the expiry sweep deletes them with
+    their files;
+  - the conversion left `not_started` when queuing fails (see Known gaps): mark it `failed`
+    and unpin in the same request, or let the scheduler requeue it;
+  - secrets: `secret:{conv_id}` (`GETDEL`), never stored in `options` or returned.
 - [ ] #48 worker:
   - leases and heartbeats;
   - limited retries for crashes (never for a `ConvertlyError`);
@@ -134,7 +154,8 @@ Tasks:
 - [ ] #47 the slow queue (`queue:slow`), chosen by converter and input size; separate fast
   and slow worker images.
 - [ ] #46 cleanup jobs in the scheduler:
-  - sweep `files:expiry`, deleting only unpinned files;
+  - sweep `files:expiry` every minute, deleting only unpinned files through the shared
+    *release a file reference* script;
   - clear stale pins;
   - `blobs:orphan` with a 5-minute grace period;
   - hourly reconciliation of `blobs/` against Redis;

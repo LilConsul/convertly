@@ -155,3 +155,15 @@ def test_field_error_without_location_is_the_bare_message(capsys):
     err = capsys.readouterr().err
     assert "sizes must be ordered" in err
     assert "--:" not in err
+
+
+def test_quiet_mode_still_reports_errors_on_stderr(png):  # spec 5.6: quiet silences results only
+    r = run(png, "-t", "mp3", "-q")
+    assert r.exit_code == 2
+    assert "Error:" in r.stderr
+
+
+def test_unknown_option_after_a_missing_file_reports_the_file(png):
+    r = run(png.with_name("missing.png"), "-t", "jpg", "--bogus", "1")
+    assert r.exit_code == 3
+    assert "missing.png not found" in r.stderr

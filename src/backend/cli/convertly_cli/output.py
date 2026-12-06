@@ -332,7 +332,7 @@ class Printer:
             case Mode.PLAIN:
                 self._plain_failure(f)
             case Mode.QUIET:
-                pass
+                self._plain_failure(f)  # quiet silences results, never errors (spec 5.6)
         sys.exit(exit_status(f.code))
 
     def note(self, text: str) -> None:

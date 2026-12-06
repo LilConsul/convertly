@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
-UNKNOWN_KEY = "convertly.unknown"  # first option-like argument no converter takes, if any
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
 _OWN_VALUE_OPTIONS = frozenset({"-o", "--output-dir", "--log-file"}) | _TARGET_OPTIONS
@@ -104,17 +103,14 @@ def prescan(args: Sequence[str]) -> Scan:
     return Scan(file=file, target=target, target_given=target_given)
 
 
-def _first_unknown(args: Sequence[str], own: frozenset[str]) -> str | None:
-    """The first option-like argument that neither `convert` (`own`) nor any converter takes."""
-    for arg in args:
-        if arg == "--":
-            return None
-        if not _is_option_like(arg):
-            continue
-        name = arg.partition("=")[0] if arg.startswith("--") else arg[:2]
-        if name not in own and takes_value(name) is None:
-            return name
-    return None
+def _flag_of(arg: str) -> str:
+    """The flag an option-like argument names: `--qualty=80` -> `--qualty`, `-vtjpg` -> `-v`."""
+    return arg.partition("=")[0] if arg.startswith("--") else arg[:2]
+
+
+def _flag_names(params: Sequence[click.Parameter]) -> frozenset[str]:
+    """Every flag the given parameters define, secondary `--no-x` names included."""
+    return frozenset(name for p in params for name in (*p.opts, *p.secondary_opts))
 
 
 def _detect_source(file: str | None) -> str | None:
@@ -144,17 +140,11 @@ class ConvertCommand(rich_click.RichCommand):
         cls = _converter_class(_detect_source(scan.file), scan.target)
         ctx.meta[FILE_KEY] = scan.file
         ctx.meta[CONVERTER_KEY] = cls
-        ctx.meta[UNKNOWN_KEY] = _first_unknown(args, self._own_names())
         if cls is None:
             # Parse leniently: the core reports the unsupported pair, which comes first.
             ctx.ignore_unknown_options = True
             ctx.allow_extra_args = True
         return super().parse_args(ctx, args)
-
-    def _own_names(self) -> frozenset[str]:
-        """Every flag `convert` defines itself, help included."""
-        names = {name for p in self.params for name in (*p.opts, *p.secondary_opts)}
-        return frozenset(names | {"-h", "--help"})
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -179,11 +169,24 @@ def _input(ctx: click.Context, bound: Path, printer: Printer) -> Path:
         printer.fail(Failure("invalid_input", f"{shown} is a folder, not a file", [], [], None))
     if path.is_file():
         return path
-    # Lenient parsing binds an unknown option to FILE, so the file is missing for that reason.
-    unknown = ctx.meta.get(UNKNOWN_KEY)
-    if unknown is not None:
-        printer.fail(suggest.unknown_option(None, unknown))
+    typo = _typo_before_file(ctx, str(bound), shown)
+    if typo is not None:
+        printer.fail(suggest.unknown_option(None, typo))
     return printer.fail(suggest.missing_file(shown))
+
+
+def _typo_before_file(ctx: click.Context, bound: str, scanned: str) -> str | None:
+    """An unknown option typed before FILE, when lenient parsing bound it to FILE.
+
+    Click binds FILE to the first positional token, so an unknown option before the real file
+    shows up as the bound FILE, and the real file is the scanned one. An unknown option after
+    the file leaves the bound FILE equal to the scanned one, and is not reported here.
+    """
+    if bound == scanned or not _is_option_like(bound):
+        return None
+    flag = _flag_of(bound)
+    own = _flag_names(ctx.command.params) | {"-h", "--help"}
+    return flag if flag not in own and takes_value(flag) is None else None
 
 
 def _source(path: Path, printer: Printer) -> str:

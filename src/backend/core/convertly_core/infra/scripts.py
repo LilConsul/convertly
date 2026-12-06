@@ -6,7 +6,8 @@ need more (the API's upload dedupe, the worker's result) embed `TAKE_FILE_FN` in
 so Redis still applies each as one atomic ``EVAL``. Every key a script touches is passed in ``KEYS``.
 
 The scheduler hands queued conversions to the broker round-robin across sessions
-(`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH` and `REQUEUE`. A worker
+(`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH`, `CANCEL`
+and `REQUEUE`. A worker
 holds the lease on a conversion while its status is ``in_progress`` and ``worker`` names it, so
 a worker whose job was taken away (requeued, cancelled) can no longer finish it.
 
@@ -87,12 +88,14 @@ end
 """
 
 # Start the next attempt: 1 started, 0 not this attempt's turn (already ran, a later one is
-# due, or finished), -1 cancel requested (nothing changes; the caller cancels it).
+# due, or finished), -1 a queued conversion with a cancel request (nothing changes; the caller
+# cancels it). A running one with a cancel request is stopped by its own worker, so a copy of
+# its attempt is skipped like any other duplicate.
 # KEYS: conv:{id}, convs:running   ARGV: conv id, attempt, worker, now
 START: Final = """
 local status = redis.call('HGET', KEYS[1], 'status')
 if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
-if redis.call('HGET', KEYS[1], 'cancel') == '1' then return -1 end
+if status == 'not_started' and redis.call('HGET', KEYS[1], 'cancel') == '1' then return -1 end
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or '0')
 if attempts ~= tonumber(ARGV[2]) - 1 then return 0 end
 redis.call('HSET', KEYS[1], 'status', 'in_progress', 'attempts', ARGV[2], 'worker', ARGV[3],
@@ -148,6 +151,29 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[6])
 return 1
 """
 )
+
+# Cancel a conversion for its owner. Queued (`not_started`): cancelled at once, its source
+# unpinned and it taken off its pending list, as `FINISH` does; returns 'cancelled'. Running:
+# `cancel` is set for its worker to stop it; returns 'requested'. Finished: nothing changes;
+# returns its status ('' when the conversion is gone).
+# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner}
+# ARGV: conv id, now, expires_at
+CANCEL: Final = """
+local status = redis.call('HGET', KEYS[1], 'status')
+if not status then return '' end
+if status == 'in_progress' then
+  redis.call('HSET', KEYS[1], 'cancel', 1)
+  return 'requested'
+end
+if status ~= 'not_started' then return status end
+redis.call('HSET', KEYS[1], 'status', 'cancelled', 'errors', '[]', 'finished_at', ARGV[2])
+redis.call('HDEL', KEYS[1], 'queue_position')
+redis.call('SREM', KEYS[2], ARGV[1])
+redis.call('ZREM', KEYS[3], ARGV[1])
+redis.call('LREM', KEYS[4], 0, ARGV[1])
+redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+return 'cancelled'
+"""
 
 # Put a running conversion back at the front of its session's pending list, `attempts` kept
 # and its progress cleared (`worker`, `stage`, `percent`, `started_at`), and
@@ -299,6 +325,17 @@ def finish_args(
     ]
     argv = [conv.id, status, worker or "", json.dumps(errors), str(now), str(conv.expires_at)]
     return script_keys, argv
+
+
+def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `CANCEL`: cancel `conv` at `now` (epoch ms)."""
+    script_keys = [
+        keys.conv(conv.id),
+        keys.file_pins(conv.source_file),
+        keys.CONVS_RUNNING,
+        keys.pending(conv.queue, conv.owner),
+    ]
+    return script_keys, [conv.id, str(now), str(conv.expires_at)]
 
 
 def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[str], list[str]]:

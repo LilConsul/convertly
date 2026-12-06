@@ -6,6 +6,7 @@ Public API lives here. Heavy conversion libraries are only imported when a conve
 from convertly_core.engine.conversion import CheckedConversion, convert, validate_conversion
 from convertly_core.engine.jobs import JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.errors import (
+    ConversionCancelledError,
     ConversionFailedError,
     ConvertlyError,
     InputTooLargeError,
@@ -26,6 +27,7 @@ __version__ = "0.1.0"
 __all__ = [
     "JOB_SCHEMA_VERSION",
     "CheckedConversion",
+    "ConversionCancelledError",
     "ConversionFailedError",
     "ConversionResult",
     "Converter",

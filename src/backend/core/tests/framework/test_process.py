@@ -4,7 +4,13 @@ import time
 
 import pytest
 
-from convertly_core.errors import ConversionFailedError, MissingToolError, ToolTimeoutError
+from convertly_core.errors import (
+    ConversionCancelledError,
+    ConversionFailedError,
+    MissingToolError,
+    ToolTimeoutError,
+)
+from convertly_core.framework.cancel import cancel_scope
 from convertly_core.framework.process import run_tool
 
 PY = sys.executable
@@ -73,3 +79,19 @@ def test_timeout_kills_the_whole_process_tree(tmp_path):
         run_tool([PY, "-c", parent], timeout=1)
     time.sleep(3)
     assert not marker.exists()
+
+
+def test_run_tool_kills_the_tree_when_cancelled():
+    start = time.monotonic()
+
+    def cancelled():
+        return time.monotonic() - start > 0.2
+
+    with cancel_scope(cancelled), pytest.raises(ConversionCancelledError):
+        run_tool([PY, "-c", "import time; time.sleep(30)"])
+    assert time.monotonic() - start < 2
+
+
+def test_run_tool_without_a_cancel_still_finishes():
+    with cancel_scope(lambda: False):
+        assert run_tool([PY, "-c", "print('hi')"]).stdout.strip() == b"hi"

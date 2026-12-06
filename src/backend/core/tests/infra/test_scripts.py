@@ -10,6 +10,7 @@ from convertly_core.infra.records import (
 )
 from convertly_core.infra.scripts import (
     ADVANCE,
+    CANCEL,
     FINISH,
     RELEASE_FILE,
     REQUEUE,
@@ -17,6 +18,7 @@ from convertly_core.infra.scripts import (
     SUCCEED,
     TAKE_FILE,
     advance_args,
+    cancel_args,
     finish_args,
     flatten,
     release_file_args,
@@ -217,6 +219,15 @@ def test_start_refuses_a_cancelled_conversion(redis: fakeredis.FakeRedis) -> Non
     assert conv.status is ConversionStatus.NOT_STARTED
     assert conv.attempts == 0
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+
+
+def test_start_leaves_a_running_cancel_to_its_worker(redis: fakeredis.FakeRedis) -> None:
+    running(redis, cancel=True)
+
+    assert start(redis, attempt=1, worker="w2") == 0  # a duplicate, not a cancel
+
+    conv = load(redis)
+    assert (conv.status, conv.worker, conv.cancel) == (ConversionStatus.IN_PROGRESS, "w1", True)
 
 
 def running(redis: fakeredis.FakeRedis, **changes: object) -> ConversionRecord:
@@ -420,3 +431,52 @@ def test_advance_drops_a_session_with_nothing_left(redis: fakeredis.FakeRedis) -
 
     advance(redis, "b", None)  # b's list was already empty
     assert not redis.exists(keys.pending_sessions("fast"))
+
+
+def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> str:
+    script_keys, argv = cancel_args(conv, now=4_000)
+    return str(redis.eval(CANCEL, len(script_keys), *script_keys, *argv))
+
+
+def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(queue_position=2)
+    store(redis, conv)
+    redis.rpush(keys.pending("fast", "o"), "c0", "c1")
+
+    assert cancel(redis, conv) == "cancelled"
+
+    done = load(redis)
+    assert done.status is ConversionStatus.CANCELLED
+    assert (done.errors, done.finished_at, done.queue_position) == ([], 4_000, None)
+    assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c0"]
+    assert redis.smembers(keys.file_pins("src")) == set()
+    assert redis.pexpiretime(keys.conv("c1")) == conv.expires_at
+
+
+def test_cancel_asks_a_running_conversion_to_stop(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert cancel(redis, conv) == "requested"
+
+    still = load(redis)
+    assert (still.status, still.cancel) == (ConversionStatus.IN_PROGRESS, True)
+    assert redis.smembers(keys.file_pins("src")) == {"c1"}
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
+
+
+@pytest.mark.parametrize(
+    "status", [ConversionStatus.SUCCEEDED, ConversionStatus.FAILED, ConversionStatus.CANCELLED]
+)
+def test_cancel_leaves_a_finished_conversion(
+    redis: fakeredis.FakeRedis, status: ConversionStatus
+) -> None:
+    conv = make_conv(status=status)
+    store(redis, conv)
+
+    assert cancel(redis, conv) == status
+
+    assert load(redis) == conv
+
+
+def test_cancel_of_a_missing_conversion_is_empty(redis: fakeredis.FakeRedis) -> None:
+    assert cancel(redis, make_conv()) == ""

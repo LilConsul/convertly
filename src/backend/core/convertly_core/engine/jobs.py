@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from convertly_core.engine.conversion import convert
+from convertly_core.framework.cancel import cancel_scope
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from convertly_core.framework.cancel import CancelCheck
     from convertly_core.framework.models import ConversionResult
     from convertly_core.framework.progress import ProgressCallback
 
@@ -57,6 +59,7 @@ def run_job(
     *,
     secrets: Mapping[str, str] | None = None,
     progress: ProgressCallback | None = None,
+    cancelled: CancelCheck | None = None,
 ) -> ConversionResult:
     """Run `job` with the engine.
 
@@ -65,19 +68,23 @@ def run_job(
         secrets: Secret options (e.g. ``{"password": ...}``), merged over `job.options` for
             this run only; they are never stored on the job.
         progress: Receives progress reports; see `convert`.
+        cancelled: Says whether the conversion was cancelled; polled while it runs (see
+            `cancel_scope`). None never cancels.
 
     Returns:
         The result; its output lies in `job.out_dir`. An output left by an earlier attempt
         of the same job is replaced.
 
     Raises:
+        ConversionCancelledError: `cancelled` returned True; nothing was placed in `out_dir`.
         ConvertlyError: Any conversion failure, as `convert` raises it.
     """
-    return convert(
-        job.source,
-        job.target,
-        {**job.options, **(secrets or {})},
-        out_dir=job.out_dir,
-        overwrite=True,
-        progress=progress,
-    )
+    with cancel_scope(cancelled):
+        return convert(
+            job.source,
+            job.target,
+            {**job.options, **(secrets or {})},
+            out_dir=job.out_dir,
+            overwrite=True,
+            progress=progress,
+        )

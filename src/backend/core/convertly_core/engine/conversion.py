@@ -28,6 +28,7 @@ from convertly_core.errors import (
 )
 from convertly_core.formats import FORMATS, detect_format, normalize_format
 from convertly_core.framework import Converter, registry
+from convertly_core.framework.cancel import raise_if_cancelled
 from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
 from convertly_core.framework.progress import Progress, ProgressCallback, guarded
@@ -225,6 +226,7 @@ def _execute(
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
     try:
         progress(Progress(0.0, "start"))
+        raise_if_cancelled()
         out = converter.run(src, target, work, progress=progress)
         members: list[str] = []
         if len(out.files) == 1:
@@ -238,6 +240,7 @@ def _execute(
         dest = out_dir / dest_name
         if dest.exists() and not overwrite:
             raise OutputExistsError(f"{dest} already exists (pass overwrite to replace it)")
+        raise_if_cancelled()
         _place(produced, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)

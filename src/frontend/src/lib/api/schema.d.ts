@@ -42,7 +42,15 @@ export interface paths {
         get: operations["get_conversion_api_v1_conversions__conversion_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Cancel Conversion
+         * @description Cancel a conversion.
+         *
+         *     ``200`` with the conversion when it is cancelled now (it was queued) or had already
+         *     finished (left unchanged, its result kept). ``202`` when it is running: the cancel is
+         *     requested (`cancel_requested`), and polling shows it ``cancelled`` once its worker stops.
+         */
+        delete: operations["cancel_conversion_api_v1_conversions__conversion_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -283,6 +291,11 @@ export interface components {
              * @description How often the conversion has started; above 1 after a retry.
              */
             attempts: number;
+            /**
+             * Cancel Requested
+             * @description A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.
+             */
+            cancel_requested: boolean;
             /** Converter */
             converter: string;
             /**
@@ -686,6 +699,73 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such conversion in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    cancel_conversion_api_v1_conversions__conversion_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionOut"];
+                };
+            };
+            /** @description Cancel requested; the worker stops it soon */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

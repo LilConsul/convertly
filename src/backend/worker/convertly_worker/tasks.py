@@ -7,18 +7,24 @@ skipped. While it runs, this worker holds the lease (``status = in_progress``, `
 worker), and only the lease holder can store a result or finish the conversion. A crash is
 retried (the conversion goes back to the front of its session's pending list) until
 `JOB_MAX_ATTEMPTS` starts; a `ConvertlyError` fails it at once.
+
+A cancel request (``cancel = 1``, set by the API on a running conversion) is polled every
+`CANCEL_POLL_SECONDS` while the job runs; the core stops the conversion (killing any program it
+runs) and the job ends ``cancelled``.
 """
 
 import asyncio
 import logging
 import shutil
+import threading
 import uuid
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, ValidationError
+from redis.exceptions import RedisError
 
-from convertly_core import ConvertlyError
+from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import Job, run_job
 from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
@@ -127,8 +133,11 @@ async def _convert(
     # Storing the result is inside the try too: a disk or Redis error there must not leave the
     # conversion in progress with its source pinned.
     try:
-        result = await asyncio.to_thread(run_job, job)
+        result = await _run_cancellable(job, redis)
         await _succeed(redis, storage, conv, result, worker_id)
+    except ConversionCancelledError:
+        logger.info(f"Conversion {conv.id} was cancelled while it ran")
+        await _finish(redis, conv, ConversionStatus.CANCELLED, worker=worker_id, errors=[])
     except ConvertlyError as exc:
         logger.info(f"Conversion {conv.id} failed: {exc.code}")
         error = StoredError(code=exc.code, message=_public_message(exc, job))
@@ -136,6 +145,29 @@ async def _convert(
     except Exception:
         logger.exception(f"Conversion {conv.id} crashed on attempt {conv.attempts}")
         await _crashed(redis, conv, worker_id)
+
+
+async def _run_cancellable(job: Job, redis: Redis) -> ConversionResult:
+    """Run `job` in a thread while a poller watches its cancel flag; the core polls the event."""
+    cancelled = threading.Event()
+    poller = asyncio.create_task(_watch_cancel(redis, job.conversion_id, cancelled))
+    try:
+        return await asyncio.to_thread(run_job, job, cancelled=cancelled.is_set)
+    finally:
+        poller.cancel()
+        # Waits for the poller to end without swallowing a cancellation of this task.
+        await asyncio.wait([poller])
+
+
+async def _watch_cancel(redis: Redis, conv_id: str, cancelled: threading.Event) -> None:
+    """Set `cancelled` once ``conv:{id}.cancel`` is 1; checks every `CANCEL_POLL_SECONDS`."""
+    while not cancelled.is_set():
+        await asyncio.sleep(settings.cancel_poll_seconds)
+        try:
+            if await redis.hget(keys.conv(conv_id), "cancel") == "1":
+                cancelled.set()
+        except RedisError, OSError:
+            logger.warning(f"Could not check conversion {conv_id} for a cancel; retrying")
 
 
 async def _crashed(redis: Redis, conv: ConversionRecord, worker_id: str) -> None:

@@ -261,3 +261,70 @@ def test_redis_failure_on_submit_leaves_nothing_pinned(client, uploaded, redis, 
     assert run(redis.smembers(f"file:{uploaded['id']}:pins")) == set()
     assert run(redis.keys("conv:*")) == []
     assert run(redis.keys("pending:*")) == []
+
+
+def test_delete_cancels_a_queued_conversion(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+
+    response = client.delete(f"/api/v1/conversions/{conv['id']}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == conv["id"]
+    assert body["status"] == "cancelled"
+    assert body["cancel_requested"] is False
+    assert body["finished_at"] is not None
+    owner = _owner(redis, uploaded["id"])
+    assert run(redis.lrange(f"pending:fast:{owner}", 0, -1)) == []
+    assert run(redis.smembers(f"file:{uploaded['id']}:pins")) == set()
+
+
+def test_delete_asks_a_running_conversion_to_stop(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+    run(redis.hset(f"conv:{conv['id']}", mapping={"status": "in_progress", "worker": "w1"}))
+
+    response = client.delete(f"/api/v1/conversions/{conv['id']}")
+
+    assert response.status_code == 202
+    body = response.json()
+    assert (body["status"], body["cancel_requested"]) == ("in_progress", True)
+    assert run(redis.hget(f"conv:{conv['id']}", "cancel")) == "1"
+    assert run(redis.smembers(f"file:{uploaded['id']}:pins")) == {conv["id"]}
+
+
+def test_a_new_conversion_has_no_cancel_request(client, uploaded):
+    assert convert(client, uploaded["id"]).json()["cancel_requested"] is False
+
+
+def test_delete_is_idempotent(client, uploaded):
+    conv = convert(client, uploaded["id"]).json()
+    first = client.delete(f"/api/v1/conversions/{conv['id']}")
+
+    second = client.delete(f"/api/v1/conversions/{conv['id']}")
+
+    assert second.status_code == 200
+    assert second.json() == first.json()
+
+
+def test_delete_leaves_a_finished_conversion_and_its_result(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+    run(redis.hset(f"conv:{conv['id']}", mapping={"status": "succeeded", "result_file": "r1"}))
+
+    response = client.delete(f"/api/v1/conversions/{conv['id']}")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["file_id"] == "r1"
+    assert run(redis.hget(f"conv:{conv['id']}", "cancel")) == "0"
+
+
+def test_delete_of_another_session_is_404(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+
+    assert TestClient(app).delete(f"/api/v1/conversions/{conv['id']}").status_code == 404
+    assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
+
+
+def test_delete_of_an_unknown_conversion_is_404(client):
+    client.get("/api/v1/session")
+    assert client.delete(f"/api/v1/conversions/{uuid.uuid4().hex}").status_code == 404

@@ -38,6 +38,9 @@ def make_broker(config: Settings) -> RedisStreamBroker:
         # queued before any worker started are not skipped ("$", the default, would skip them).
         consumer_id="0",
         maxlen=config.queue_maxlen,  # results are acked, never deleted: keep the stream bounded
+        # One message per read: a batch (taskiq-redis reads 100) would hold jobs this worker
+        # cannot start yet while idle workers wait, and count them as in flight meanwhile.
+        xread_count=1,
     )
 
 

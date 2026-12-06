@@ -100,3 +100,8 @@ def test_worker_waits_for_running_tasks_on_shutdown(monkeypatch):
 
     [args] = calls
     assert args.wait_tasks_timeout == 300
+
+
+def test_broker_reads_one_message_at_a_time():
+    # A batch would hold jobs a busy worker cannot start yet while idle workers wait.
+    assert app.make_broker(Settings(_env_file=None)).count == 1

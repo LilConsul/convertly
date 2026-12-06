@@ -2,11 +2,25 @@ import fakeredis
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import FileRecord
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    FileRecord,
+    StoredError,
+)
 from convertly_core.infra.scripts import (
+    FINISH,
     RELEASE_FILE,
+    REQUEUE,
+    START,
+    SUCCEED,
     TAKE_FILE,
+    finish_args,
+    flatten,
     release_file_args,
+    requeue_args,
+    start_args,
+    succeed_args,
     take_file_args,
 )
 
@@ -129,3 +143,214 @@ def test_release_file_checks_the_owner(redis: fakeredis.FakeRedis) -> None:
 def test_release_file_of_a_missing_file_does_nothing(redis: fakeredis.FakeRedis) -> None:
     assert release(redis, make_file(), owner=None) == 0
     assert not redis.exists(keys.blob(SHA))
+
+
+def make_conv(**changes: object) -> ConversionRecord:
+    fields: dict[str, object] = {
+        "id": "c1",
+        "owner": "o",
+        "source_file": "src",
+        "source_format": "png",
+        "target": "jpg",
+        "converter": "image",
+        "status": ConversionStatus.NOT_STARTED,
+        "queue": "fast",
+        "created_at": 1_000,
+        "expires_at": 99_999_999_999_999,
+    }
+    return ConversionRecord.model_validate(fields | changes)
+
+
+def store(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> None:
+    redis.hset(keys.conv(conv.id), items=flatten(conv.to_hash()))
+    redis.sadd(keys.file_pins(conv.source_file), conv.id)
+
+
+def load(redis: fakeredis.FakeRedis, conv_id: str = "c1") -> ConversionRecord:
+    fields = redis.hgetall(keys.conv(conv_id))
+    return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
+
+
+def start(redis: fakeredis.FakeRedis, *, attempt: int, worker: str = "w1", now: int = 2_000) -> int:
+    script_keys, argv = start_args("c1", attempt=attempt, worker=worker, now=now)
+    return int(redis.eval(START, len(script_keys), *script_keys, *argv))
+
+
+def test_start_takes_the_next_attempt_only(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv())
+
+    assert start(redis, attempt=1) == 1
+    conv = load(redis)
+    assert conv.status is ConversionStatus.IN_PROGRESS
+    assert (conv.attempts, conv.worker, conv.started_at) == (1, "w1", 2_000)
+    assert (conv.stage, conv.percent) == ("start", 0)
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
+
+    assert start(redis, attempt=1, worker="w2") == 0
+    assert start(redis, attempt=3, worker="w2") == 0
+    assert load(redis).worker == "w1"
+
+
+def test_start_never_reopens_a_finished_conversion(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv(status=ConversionStatus.SUCCEEDED, attempts=1))
+
+    assert start(redis, attempt=2) == 0
+    assert load(redis).status is ConversionStatus.SUCCEEDED
+
+
+def test_start_refuses_a_cancelled_conversion(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv(cancel=True))
+
+    assert start(redis, attempt=1) == -1
+
+    conv = load(redis)
+    assert conv.status is ConversionStatus.NOT_STARTED
+    assert conv.attempts == 0
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+
+
+def running(redis: fakeredis.FakeRedis, **changes: object) -> ConversionRecord:
+    conv = make_conv(
+        status=ConversionStatus.IN_PROGRESS, attempts=1, worker="w1", started_at=2_000, **changes
+    )
+    store(redis, conv)
+    redis.zadd(keys.CONVS_RUNNING, {conv.id: 2_000})
+    return conv
+
+
+def succeed(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str = "w1") -> int:
+    result = make_file("r1").model_copy(update={"kind": "result", "created_at": 3_000})
+    script_keys, argv = succeed_args(conv, result, worker=worker, now=3_000)
+    return int(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv))
+
+
+def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, reuse_key="k1")
+
+    assert succeed(redis, conv) == 1
+
+    done = load(redis)
+    assert done.status is ConversionStatus.SUCCEEDED
+    assert (done.result_file, done.finished_at, done.stage, done.percent) == (
+        "r1",
+        3_000,
+        "done",
+        100,
+    )
+    assert redis.hget(keys.file("r1"), "kind") == "result"
+    assert redis.smembers(keys.file_pins("src")) == set()
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+    assert redis.pttl(keys.conv("c1")) > 0
+    assert redis.get(keys.reuse("o", "k1")) == "c1"
+    assert redis.pttl(keys.reuse("o", "k1")) > 0
+
+
+def test_succeed_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert succeed(redis, conv, worker="w2") == 0
+
+    assert redis.keys("file:*") == [keys.file_pins("src")]
+    assert load(redis).status is ConversionStatus.IN_PROGRESS
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
+
+
+def finish(
+    redis: fakeredis.FakeRedis,
+    conv: ConversionRecord,
+    status: ConversionStatus,
+    *,
+    worker: str | None = "w1",
+) -> int:
+    error = StoredError(code="conversion_failed", message="Boom.")
+    script_keys, argv = finish_args(conv, status, worker=worker, errors=[error], now=4_000)
+    return int(redis.eval(FINISH, len(script_keys), *script_keys, *argv))
+
+
+def test_finish_sets_a_ttl_and_unpins(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    done = load(redis)
+    assert done.status is ConversionStatus.FAILED
+    assert done.errors == [{"code": "conversion_failed", "message": "Boom."}]
+    assert done.finished_at == 4_000
+    assert redis.pttl(keys.conv("c1")) > 0
+    assert redis.smembers(keys.file_pins("src")) == set()
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+
+
+def test_finish_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert finish(redis, conv, ConversionStatus.FAILED, worker="w2") == 0
+
+    assert load(redis).status is ConversionStatus.IN_PROGRESS
+    assert redis.pttl(keys.conv("c1")) == -1
+
+
+def test_finish_without_a_worker_cancels_a_queued_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv()
+    store(redis, conv)
+    redis.rpush(keys.pending("fast", "o"), "c0", "c1")
+
+    assert finish(redis, conv, ConversionStatus.CANCELLED, worker=None) == 1
+
+    assert load(redis).status is ConversionStatus.CANCELLED
+    assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c0"]
+    assert redis.smembers(keys.file_pins("src")) == set()
+
+
+def test_finish_never_moves_a_finished_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(status=ConversionStatus.SUCCEEDED)
+    store(redis, conv)
+
+    assert finish(redis, conv, ConversionStatus.FAILED, worker=None) == 0
+    assert load(redis).status is ConversionStatus.SUCCEEDED
+
+
+def requeue(
+    redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str | None = "w1"
+) -> int:
+    script_keys, argv = requeue_args(conv, worker=worker)
+    return int(redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
+
+
+def test_requeue_puts_the_job_first_in_its_session(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+    redis.rpush(keys.pending("fast", "o"), "c2")
+    redis.rpush(keys.pending_sessions("fast"), "other", "o")
+
+    assert requeue(redis, conv) == 1
+
+    assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c1", "c2"]
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["other", "o"]
+    back = load(redis)
+    assert back.status is ConversionStatus.NOT_STARTED
+    assert back.attempts == 1
+    assert back.worker is None
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+    assert redis.smembers(keys.file_pins("src")) == {"c1"}
+
+
+def test_requeue_adds_the_session_once(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert requeue(redis, conv, worker=None) == 1
+
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["o"]
+
+
+def test_requeue_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert requeue(redis, conv, worker="w2") == 0
+
+    assert load(redis).status is ConversionStatus.IN_PROGRESS
+    assert not redis.exists(keys.pending("fast", "o"))
+
+
+def test_finish_sets_only_failed_or_cancelled() -> None:
+    with pytest.raises(ValueError, match="failed or cancelled"):
+        finish_args(make_conv(), ConversionStatus.SUCCEEDED, worker=None, errors=[], now=1)

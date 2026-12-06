@@ -38,9 +38,21 @@ def png_bytes() -> bytes:
 
 @pytest.fixture
 def seed(redis, storage):
-    """Store a source file and a queued conversion of it, as the API would; return the job."""
+    """Store a source file and a queued conversion of it, as the API would; return the job.
 
-    def factory(content=None, target="jpg", options=None, status=ConversionStatus.NOT_STARTED):
+    The job is the conversion's next attempt unless `attempt` says otherwise.
+    """
+
+    def factory(
+        content=None,
+        *,
+        target="jpg",
+        options=None,
+        status=ConversionStatus.NOT_STARTED,
+        attempts=0,
+        attempt=None,
+        cancel=False,
+    ):
         data = png_bytes() if content is None else content
         sha = hashlib.sha256(data).hexdigest()
         staged = storage.temp_path()
@@ -71,6 +83,8 @@ def seed(redis, storage):
             created_at=now,
             expires_at=now + 120_000,
             request_id="req-7",
+            attempts=attempts,
+            cancel=cancel,
         )
 
         async def write():
@@ -87,6 +101,7 @@ def seed(redis, storage):
             options=options or {},
             out_dir=storage.work_dir("conv1"),
             request_id="req-7",
+            attempt=attempts + 1 if attempt is None else attempt,
         )
 
     return factory

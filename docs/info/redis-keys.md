@@ -7,7 +7,7 @@
 What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
 
 > [!NOTE]
-> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan` (written, not yet swept), `conv:{id}`, `convs:owner:{owner}`, `queue:fast` and `worker:{id}`. Everything else below is still planned. Until the scheduler exists, the API puts jobs straight into `queue:fast` (no `pending:*` lists). Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
+> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan` (written, not yet swept), `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `queue:fast` and `worker:{id}`. Everything else below is still planned. Until the scheduler exists, the API puts jobs straight into `queue:fast`; only a worker retrying a crashed job writes `pending:{queue}:{owner}` and `pending:{queue}:sessions`, which nothing reads yet. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
 For the overall design, see [Project design](initial-project-design.md).
 
 > [!NOTE]
@@ -82,6 +82,7 @@ flowchart LR
 
     subgraph convs["Conversions and batches"]
         convsOwner["convs:owner:{owner}"]
+        convsRunning["convs:running"]
         idem["idem:{owner}:{key}"]
         reuse["reuse:{owner}:{hash}"]
         conv["conv:{id}"]
@@ -119,6 +120,7 @@ flowchart LR
     pins --> conv
     conv -- "source_file, result_file" --> file
     convsOwner --> conv
+    convsRunning --> conv
     idem --> conv
     reuse --> conv
     items --> conv
@@ -171,7 +173,8 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `conv:{id}` | `HASH` | `owner`, `source_file`, `source_format`, `target`, `converter`, `options` (JSON), `queue`, `status`, progress as `stage` and `percent`, `result_file`, `errors` (JSON list of `{code, message}`), `request_id`, `attempts`, `cancel` flag, `created_at`, `started_at`, `finished_at`, `expires_at` (`attempts` and `cancel` not used yet) | API, scheduler, worker | API, worker | Until `expires_at` |
+| `conv:{id}` | `HASH` | `owner`, `source_file`, `source_format`, `target`, `converter`, `options` (JSON), `queue`, `status`, progress as `stage` and `percent`, `result_file`, `errors` (JSON list of `{code, message}`), `request_id`, `attempts` (starts so far; a job runs only as attempt `attempts + 1`), `worker` (the worker running the current attempt; it holds the lease while `worker:{id}` lives), `cancel` (`1` once a cancel is requested, else `0`), `reuse_key` (names `reuse:{owner}:{hash}`), `queue_position`, `created_at`, `started_at`, `finished_at`, `expires_at` (`cancel`, `reuse_key` and `queue_position` are not set by anyone yet) | API, scheduler, worker | API, worker | `PEXPIREAT expires_at` once finished; until then no TTL |
+| `convs:running` | `ZSET` | member = conversion id, score = `started_at` of its current attempt. The scheduler finds conversions whose worker is gone here. | Worker adds on start; removed when the conversion succeeds, fails, is cancelled or is requeued | Scheduler | Permanent; members leave when their attempt ends |
 | `convs:owner:{owner}` | `ZSET` | member = conversion id, score = `created_at` (for paginated `GET /v1/conversions`) | API | API | Together with the conversions |
 | `idem:{owner}:{key}` | `HASH` | `body_hash` (catches the same key with a different body), `conv_id`, `state` (`processing` / `done`) | API | API | TTL 24 hours |
 | `reuse:{owner}:{hash}` | `STRING` | conversion id. Same file + target + options + converter version within a session returns the finished result at once. | Worker, after success | API on `POST /v1/conversions` | Until the result's `expires_at` |
@@ -179,7 +182,7 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 | `batch:{id}` | `HASH` | `owner`, `status`, counts (done / failed / total), `created_at`, `expires_at` | API, worker | API | Until `expires_at` |
 | `batch:{id}:items` | `LIST` | Conversion ids of the batch, in order | API | API, scheduler | Together with the batch |
 
-`status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through a compare-and-set Lua script, and never moves back (#48).
+`status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through the compare-and-set Lua scripts in `convertly_core.infra.scripts` (`START`, `SUCCEED`, `FINISH`, `REQUEUE`), and never leaves a finished status. The one move back is a retry: `REQUEUE` moves `in_progress` → `not_started` (keeping `attempts`) after a crash or a lost worker, until `JOB_MAX_ATTEMPTS` starts; then the conversion fails (#48).
 
 ## 7. Queue
 
@@ -187,8 +190,8 @@ Two stages: a fair queue per session, then the taskiq broker that workers take j
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `pending:{queue}:{owner}` | `LIST` | One session's waiting conversion ids; `queue` is `fast` or `slow` | API on `POST /v1/conversions` | Scheduler | Until handed to the broker |
-| `pending:{queue}:sessions` | `LIST` | Sessions that currently have waiting jobs; the scheduler goes round this list | API, scheduler | Scheduler | While the session has waiting jobs |
+| `pending:{queue}:{owner}` | `LIST` | One session's waiting conversion ids; `queue` is `fast` or `slow`. A retried conversion goes to the front. | API on `POST /v1/conversions`; worker and scheduler on a retry (`LPUSH`); removed when a queued conversion is cancelled | Scheduler | Until handed to the broker |
+| `pending:{queue}:sessions` | `LIST` | Sessions that currently have waiting jobs, each once; the scheduler goes round this list | API, scheduler, worker (on a retry) | Scheduler | While the session has waiting jobs |
 | `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. Workers read through the consumer group `workers` and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler (for now the API writes `queue:fast` directly) | Workers | Trimmed to about `QUEUE_MAXLEN` entries on every enqueue (acknowledged entries are never deleted, so this bounds the stream) |
 
 > [!NOTE]

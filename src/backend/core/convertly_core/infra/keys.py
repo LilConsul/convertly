@@ -11,6 +11,8 @@ FILES_EXPIRY: Final = "files:expiry"
 BLOBS_ORPHAN: Final = "blobs:orphan"
 WORKER_PATTERN: Final = "worker:*"
 QUEUE_FAST: Final = "queue:fast"
+# Conversions in progress: member conv id, score started_at. The scheduler finds lost jobs here.
+CONVS_RUNNING: Final = "convs:running"
 
 
 def session(owner: str) -> str:
@@ -43,6 +45,18 @@ def conv(conv_id: str) -> str:
 
 def convs_owner(owner: str) -> str:
     return f"convs:owner:{owner}"
+
+
+def reuse(owner: str, reuse_key: str) -> str:
+    return f"reuse:{owner}:{reuse_key}"
+
+
+def pending(queue: str, owner: str) -> str:
+    return f"pending:{queue}:{owner}"
+
+
+def pending_sessions(queue: str) -> str:
+    return f"pending:{queue}:sessions"
 
 
 def worker(worker_id: str) -> str:

@@ -10,7 +10,14 @@ import time
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, Self, TypedDict
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    JsonValue,
+    ValidationError,
+    field_serializer,
+    field_validator,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -111,6 +118,19 @@ class ConversionRecord(_Record):
     request_id: str | None = None
     started_at: int | None = None
     finished_at: int | None = None
+    # Starts so far; a job runs only as attempt `attempts + 1`.
+    attempts: int = 0
+    # The worker running the current attempt; it holds the lease while worker:{id} lives.
+    worker: str | None = None
+    # Set by a cancel request; stored as 1 / 0 so Lua checks `cancel == '1'`.
+    cancel: bool = False
+    # Names reuse:{owner}:{reuse_key}, written on success.
+    reuse_key: str | None = None
+    queue_position: int | None = None
+
+    @field_serializer("cancel")
+    def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
+        return int(value)
 
     @field_validator("options", "errors", mode="before")
     @classmethod

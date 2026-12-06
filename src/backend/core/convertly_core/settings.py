@@ -125,6 +125,8 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
     worker_concurrency: int = Field(default=2, gt=0)  # conversions one worker runs at once
     worker_heartbeat_seconds: int = Field(default=10, gt=0)  # worker:{id} lives 3x this long
+    # Starts per conversion before a crash or a lost worker fails it.
+    job_max_attempts: int = Field(default=3, gt=0)
     core: CoreSettings = Field(default_factory=get_settings)
 
     @property

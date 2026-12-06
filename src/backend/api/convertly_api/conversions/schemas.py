@@ -60,6 +60,9 @@ class ConversionOut(BaseModel):
     id: str
     href: str
     status: ConversionStatus
+    attempts: int = Field(
+        description="How often the conversion has started; above 1 after a retry.", ge=0
+    )
     progress: ProgressOut | None
     queue: QueueOut
     source: SourceOut
@@ -89,6 +92,7 @@ class ConversionOut(BaseModel):
             id=record.id,
             href=conversion_href(record.id),
             status=record.status,
+            attempts=record.attempts,
             progress=progress,
             queue=QueueOut(name=record.queue, position=None, estimated_start=None),
             source=SourceOut(file_id=record.source_file, format=record.source_format),

@@ -278,6 +278,11 @@ export interface components {
          * @description A conversion and where it is.
          */
         ConversionOut: {
+            /**
+             * Attempts
+             * @description How often the conversion has started; above 1 after a retry.
+             */
+            attempts: number;
             /** Converter */
             converter: string;
             /**

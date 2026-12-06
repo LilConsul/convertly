@@ -11,6 +11,10 @@ retried (the conversion goes back to the front of its session's pending list) un
 A cancel request (``cancel = 1``, set by the API on a running conversion) is polled every
 `CANCEL_POLL_SECONDS` while the job runs; the core stops the conversion (killing any program it
 runs) and the job ends ``cancelled``.
+
+A message with a `schema_version` newer than this worker knows is not failed: after a short pause
+it goes back on the same queue unchanged, so a worker that knows it can take it (mixed versions
+during a deploy lose nothing).
 """
 
 import asyncio
@@ -23,9 +27,10 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, ValidationError
 from redis.exceptions import RedisError
+from taskiq.kicker import AsyncKicker
 
 from convertly_core import ConversionCancelledError, ConvertlyError
-from convertly_core.engine.jobs import Job, run_job
+from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
@@ -52,11 +57,14 @@ from convertly_worker import heartbeat
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
+    from taskiq import AsyncBroker
 
     from convertly_core.framework.models import ConversionResult
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
+
+REQUEUE_DELAY_SECONDS: Final = 5  # pause before an unknown-version message goes back on the queue
 
 UNEXPECTED: Final = StoredError(
     code="conversion_failed", message="The conversion failed unexpectedly."
@@ -64,13 +72,21 @@ UNEXPECTED: Final = StoredError(
 
 
 async def process(
-    payload: dict[str, JsonValue], *, redis: Redis, storage: Storage, worker_id: str
+    payload: dict[str, JsonValue],
+    *,
+    redis: Redis,
+    storage: Storage,
+    worker_id: str,
+    broker: AsyncBroker,
 ) -> None:
-    """Run the conversion `payload` describes (a `Job` as JSON) as worker `worker_id`."""
+    """Run the conversion `payload` describes (a `Job` as JSON) as worker `worker_id`.
+
+    A message of a newer schema version is put back on `broker`'s queue instead.
+    """
     try:
         job = Job.model_validate(payload)
     except ValidationError:
-        logger.error("Dropping a malformed job message")  # noqa: TRY400 - no traceback needed
+        await _reject(payload, broker)
         return
     token = request_id.set(job.request_id)
     try:
@@ -78,6 +94,28 @@ async def process(
     finally:
         await asyncio.to_thread(shutil.rmtree, job.out_dir, ignore_errors=True)
         request_id.reset(token)
+
+
+def _newer_version(payload: dict[str, JsonValue]) -> int | None:
+    """The `schema_version` of `payload` when it is an int newer than this worker knows."""
+    version = payload.get("schema_version")
+    if isinstance(version, int) and not isinstance(version, bool) and version > JOB_SCHEMA_VERSION:
+        return version
+    return None
+
+
+async def _reject(payload: dict[str, JsonValue], broker: AsyncBroker) -> None:
+    """Re-kick a message of an unknown newer version; drop any other invalid one."""
+    version = _newer_version(payload)
+    if version is None:
+        logger.error("Dropping a malformed job message")
+        return
+    logger.warning(
+        f"Job message has schema version {version}, newer than {JOB_SCHEMA_VERSION}; "
+        "putting it back on the queue for another worker"
+    )
+    await asyncio.sleep(REQUEUE_DELAY_SECONDS)  # do not spin on a queue only old workers read
+    await AsyncKicker(task_name=CONVERT_TASK, broker=broker, labels={}).kiq(payload)
 
 
 async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:

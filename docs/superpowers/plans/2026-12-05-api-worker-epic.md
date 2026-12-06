@@ -103,10 +103,6 @@ Session → upload → conversion queued → worker converts → status polled �
   then, with curl, get a session, upload a PNG, convert it to **jpg**, poll the status and
   download the result; then `docker compose down`. png→webp is not registered until #23.
 
-**Known gaps of the slice:**
-- A deleted file's blob stays on disk and is only listed in `blobs:orphan`, until the
-  cleanup job exists.
-
 ## Phase 2: reliability
 
 Detailed plan: [`2026-12-06-phase-2-reliability.md`](2026-12-06-phase-2-reliability.md). Local

@@ -3,7 +3,8 @@
 A file reference is taken and released in one place each (`TAKE_FILE`, `RELEASE_FILE`), so every
 service keeps ``file:{id}``, its index entries and ``blob:{sha256}.refs`` consistent. Scripts that
 need more (the API's upload dedupe, the worker's result) embed `TAKE_FILE_FN` in their own script,
-so Redis still applies each as one atomic ``EVAL``. Every key a script touches is passed in ``KEYS``.
+so Redis still applies each as one atomic ``EVAL``. The scheduler deletes a blob from disk only
+after `CLAIM_ORPHAN` claimed it. Every key a script touches is passed in ``KEYS``.
 
 The scheduler hands queued conversions to the broker round-robin across sessions
 (`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH`, `CANCEL`
@@ -67,6 +68,31 @@ if redis.call('GET', KEYS[5]) == ARGV[1] then redis.call('DEL', KEYS[5]) end
 if redis.call('HINCRBY', KEYS[6], 'refs', -1) <= 0 then
   redis.call('ZADD', KEYS[7], ARGV[3], ARGV[4])
 end
+return 1
+"""
+
+# Claim a blob for deletion from disk: 1 claimed (its blob:{sha} and orphan entry are gone, the
+# caller deletes the bytes next), 0 still in use or not due. With a cutoff (the orphan sweep) the
+# blob must have refs <= 0 and have been orphaned at or before the cutoff; a blob back in use is
+# taken off blobs:orphan. Without one ('', reconciliation of a file Redis does not know) it is
+# claimed only while no blob:{sha} exists. An upload of the same content (TAKE_FILE) in between
+# raises refs and removes the orphan entry, so it rescues the blob.
+# KEYS: blob:{sha}, blobs:orphan   ARGV: sha256, cutoff (epoch ms) or ''
+CLAIM_ORPHAN: Final = """
+if ARGV[2] == '' then
+  if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+  redis.call('ZREM', KEYS[2], ARGV[1])
+  return 1
+end
+local refs = tonumber(redis.call('HGET', KEYS[1], 'refs') or '0')
+if refs > 0 then
+  redis.call('ZREM', KEYS[2], ARGV[1])
+  return 0
+end
+local score = redis.call('ZSCORE', KEYS[2], ARGV[1])
+if not score or tonumber(score) > tonumber(ARGV[2]) then return 0 end
+redis.call('DEL', KEYS[1])
+redis.call('ZREM', KEYS[2], ARGV[1])
 return 1
 """
 
@@ -272,6 +298,18 @@ def release_file_args(
         keys.BLOBS_ORPHAN,
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
+
+
+def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `CLAIM_ORPHAN`.
+
+    Args:
+        sha256: The blob to claim.
+        older_than: Claim it only if orphaned at or before this epoch ms; None claims it only
+            when Redis has no ``blob:{sha256}`` at all (reconciliation).
+    """
+    cutoff = "" if older_than is None else str(older_than)
+    return [keys.blob(sha256), keys.BLOBS_ORPHAN], [sha256, cutoff]
 
 
 def start_args(conv_id: str, *, attempt: int, worker: str, now: int) -> tuple[list[str], list[str]]:

@@ -14,9 +14,10 @@ from taskiq_redis import RedisStreamBroker
 
 from convertly_core.infra import keys
 from convertly_core.infra.logs import configure_logging
+from convertly_core.infra.records import now_ms
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_scheduler import dispatcher, loop, recovery
+from convertly_scheduler import cleanup, dispatcher, loop, recovery
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -75,6 +76,29 @@ def recover_job(redis: Redis) -> loop.Periodic:
     return loop.Periodic("recover", settings.cleanup_interval_seconds, run)
 
 
+def cleanup_job(redis: Redis, storage: Storage) -> loop.Periodic:
+    """Every cleanup interval: release expired files, delete orphan blobs, drop dead work dirs.
+
+    In this order, so a blob whose grace has passed goes in the same run as its last file.
+    """
+
+    async def run() -> None:
+        await cleanup.sweep_expired_files(redis, now=now_ms())
+        await cleanup.delete_orphan_blobs(redis, storage, now=now_ms())
+        await cleanup.remove_dead_work_dirs(redis, storage, now=now_ms())
+
+    return loop.Periodic("cleanup", settings.cleanup_interval_seconds, run)
+
+
+def reconcile_job(redis: Redis, storage: Storage) -> loop.Periodic:
+    """Every reconcile interval: check the disk against Redis."""
+
+    async def run() -> None:
+        await cleanup.reconcile(redis, storage, now=now_ms())
+
+    return loop.Periodic("reconcile", settings.reconcile_interval_seconds, run)
+
+
 async def _main() -> None:
     stop = asyncio.Event()
     _stop_on_signals(stop)
@@ -89,7 +113,12 @@ async def _main() -> None:
     for broker in brokers.values():
         await broker.startup()
     storage = LocalStorage(settings.storage_dir)
-    jobs = [dispatch_job(redis, storage, brokers), recover_job(redis)]
+    jobs = [
+        dispatch_job(redis, storage, brokers),
+        recover_job(redis),
+        cleanup_job(redis, storage),
+        reconcile_job(redis, storage),
+    ]
     holder = holder_id()
     logger.info(f"Scheduler {holder} started")
     try:

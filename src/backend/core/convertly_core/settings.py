@@ -135,6 +135,11 @@ class Settings(BaseSettings):
     idempotency_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)
     # How often the scheduler sweeps: lost jobs, expiry, stale pins, orphan blobs.
     cleanup_interval_seconds: float = Field(default=60, gt=0)
+    # How often the scheduler checks the disk against Redis (unknown blobs, leaked orphans, tmp/).
+    reconcile_interval_seconds: float = Field(default=3600, gt=0)
+    # How long an orphan blob (refs 0), an unknown file in blobs/ or a stale tmp/ file waits
+    # before it is deleted; an upload of the same content in between rescues an orphan.
+    blob_grace_seconds: float = Field(default=300, gt=0)
     scheduler_tick_seconds: float = Field(default=1, gt=0)  # dispatch interval; renews the lock
     # TTL of scheduler:lock: at least 1 ms (a valid PX) and 3 ticks (checked below).
     scheduler_lock_seconds: float = Field(default=15, ge=0.001)

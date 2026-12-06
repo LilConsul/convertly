@@ -7,7 +7,7 @@
 What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
 
 > [!NOTE]
-> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan` (written, not yet swept), `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `idem:{owner}:{key}`, `pending:{queue}:{owner}`, `pending:{queue}:sessions`, `queue:fast`, `worker:{id}` and `scheduler:lock`. Everything else below is still planned. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler's dispatcher moves jobs from there into `queue:fast` round-robin across sessions, as many as the workers have free slots, and writes each waiting conversion's `queue_position`. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
+> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan`, `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `idem:{owner}:{key}`, `pending:{queue}:{owner}`, `pending:{queue}:sessions`, `queue:fast`, `worker:{id}` and `scheduler:lock`. Everything else below is still planned. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler's dispatcher moves jobs from there into `queue:fast` round-robin across sessions, as many as the workers have free slots, and writes each waiting conversion's `queue_position`. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
 For the overall design, see [Project design](initial-project-design.md).
 
 > [!NOTE]
@@ -60,7 +60,7 @@ flowchart LR
 2. **Conversion:** `conv:{id}` is created, the source file gets a pin in `file:{id}:pins`, the job goes into `pending:{queue}:{owner}`.
 3. **Queue:** the scheduler moves jobs round-robin into `queue:fast` / `queue:slow` and writes queue positions to the event streams.
 4. **Worker:** takes the job from the stream, writes progress to `conv:{id}:events`, and at the end sets the status and removes the pin in one Lua script.
-5. **Cleanup:** the scheduler finds expired files in `files:expiry` and deletes the unpinned ones; blobs nobody uses wait 5 minutes in `blobs:orphan` before they are deleted from disk.
+5. **Cleanup:** every `CLEANUP_INTERVAL_SECONDS` the scheduler finds expired files in `files:expiry`, drops their stale pins and deletes the unpinned ones; blobs nobody uses wait `BLOB_GRACE_SECONDS` (5 minutes) in `blobs:orphan` before they are deleted from disk.
 
 ## 3. How the keys point to each other
 
@@ -158,11 +158,19 @@ File records are kept apart from the bytes. The bytes are on disk once per hash,
 | `file:{id}:pins` | `SET` | Conversion ids using the file. While not empty, the file is never deleted, even when expired. | API adds on `POST /v1/conversions`; worker removes when the job ends; scheduler clears stale pins | Scheduler, before deleting | While jobs are active |
 | `files:owner:{owner}` | `ZSET` | member = file id, score = `created_at` | API on upload, worker for results; API (`DELETE`) and scheduler remove | API (quota, listings) | Together with the files |
 | `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload; API (`DELETE`) and scheduler delete it with the file | API: `GET /v1/files?sha256=` and the check in `POST /v1/files` | Key expiry set to the file's `expires_at` (`PXAT`), so a hit is always an unexpired file; deleted with the file |
-| `blob:{sha256}` | `HASH` | `size`, `refs` (reference count across all sessions), `created_at` | API and worker (`refs + 1`); API (`DELETE`) and scheduler (expiry sweep) (`refs - 1`) | Scheduler | Until the scheduler deletes the blob from disk |
-| `blobs:orphan` | `ZSET` | member = sha256, score = when `refs` reached 0 | Whoever takes `refs` to 0 adds it: API (`DELETE`), scheduler (expiry sweep). An upload or result with the same content removes it (API, worker). | Scheduler | 5-minute grace period, then deleted from disk if `refs` is still 0 |
+| `blob:{sha256}` | `HASH` | `size`, `refs` (reference count across all sessions), `created_at` | API and worker (`refs + 1`); API (`DELETE`) and scheduler (expiry sweep) (`refs - 1`); deleted by the scheduler together with the blob on disk | Scheduler | Until the scheduler deletes the blob from disk |
+| `blobs:orphan` | `ZSET` | member = sha256, score = when `refs` reached 0 | Whoever takes `refs` to 0 adds it: API (`DELETE`), scheduler (expiry sweep, and reconciliation for a leaked `blob:` hash at 0). An upload or result with the same content removes it (API, worker); the scheduler removes it when it deletes the blob. | Scheduler | `BLOB_GRACE_SECONDS` (5 minutes), then deleted from disk if `refs` is still 0 |
 
 > [!IMPORTANT]
 > A file reference is taken and released in one place each, shared by every service. Taking one (an upload, a result) creates `file:{id}` and its index entries, does `refs + 1` and removes the blob from `blobs:orphan`. Releasing one (`DELETE` in the API, the expiry sweep in the scheduler) deletes `file:{id}` and its index entries, does `refs - 1` and, at 0, adds the blob to `blobs:orphan`, all in the same Lua script. Only the scheduler deletes blobs from disk.
+
+> [!NOTE]
+> **Who deletes what.** The scheduler cleans up every `CLEANUP_INTERVAL_SECONDS` (`convertly_scheduler.cleanup`):
+> 1. **Expired files.** For each member of `files:expiry` with a score up to now, it first drops the stale pins of `file:{id}:pins` (a conversion that finished or whose `conv:{id}` is gone; a queued or running one keeps its pin), then runs `RELEASE_FILE` without an owner check. A file still pinned stays and is released on the first run after its conversion ends.
+> 2. **Orphan blobs.** For each member of `blobs:orphan` older than `BLOB_GRACE_SECONDS`, the `CLAIM_ORPHAN` script deletes `blob:{sha256}` and the orphan entry only if `refs` is still 0 (an upload of the same content in between took it off the list, so it is kept); only then is the file deleted from disk. It logs the bytes freed.
+> 3. **Work dirs** (`work/<conv id>`) older than the grace whose conversion is not `in_progress` with a live `worker:{id}` (the worker removes its own when a job ends; this catches those of dead workers).
+>
+> Every `RECONCILE_INTERVAL_SECONDS` (an hour) it also checks the disk against Redis: files in `blobs/` older than the grace without a `blob:{sha256}` hash are deleted (claimed with `CLAIM_ORPHAN` first, so a concurrent upload keeps its blob), `blob:` hashes with `refs <= 0` missing from `blobs:orphan` are added to it, and staged files in `tmp/` older than the grace are deleted.
 
 > [!TIP]
 > Redis key TTLs are not used for file expiry: Redis would drop the record but leave the bytes on disk, and expiry notifications are not guaranteed to arrive. The scheduler sweeps `files:expiry` instead.

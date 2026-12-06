@@ -13,6 +13,7 @@ import uuid
 from typing import IO, TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -27,6 +28,14 @@ def sha256_file(path: Path) -> str:
         while chunk := fh.read(CHUNK_SIZE):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _mtime(path: Path) -> float | None:
+    """`path`'s mtime in epoch seconds, or None when it vanished meanwhile (a rename, a delete)."""
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError:
+        return None
 
 
 @runtime_checkable
@@ -65,6 +74,22 @@ class Storage(Protocol):
         """Bytes free for new blobs."""
         ...
 
+    def blob_paths(self) -> Iterator[tuple[str, float]]:
+        """Every stored blob as ``(sha256, mtime)``, mtime in epoch seconds."""
+        ...
+
+    def work_dirs(self) -> Iterator[tuple[str, float]]:
+        """Every work directory as ``(name, mtime)``, mtime in epoch seconds."""
+        ...
+
+    def remove_work_dir(self, name: str) -> None:
+        """Remove a work directory and its contents; a missing one is not an error."""
+        ...
+
+    def stale_temp_files(self, older_than: float) -> Iterator[Path]:
+        """Staged files last modified before `older_than` (epoch seconds)."""
+        ...
+
 
 class LocalStorage:
     """`Storage` on a local directory (``STORAGE_DIR``): ``blobs/``, ``tmp/`` and ``work/``.
@@ -83,11 +108,14 @@ class LocalStorage:
         return tmp / f"{uuid.uuid4().hex}{suffix}"
 
     def work_dir(self, name: str) -> Path:
-        if not _NAME.match(name):
-            raise ValueError(f"Invalid work dir name {name!r}")
-        work = self.root / "work" / name
+        work = self._work_path(name)
         work.mkdir(parents=True, exist_ok=True)
         return work
+
+    def _work_path(self, name: str) -> Path:
+        if not _NAME.match(name):
+            raise ValueError(f"Invalid work dir name {name!r}")
+        return self.root / "work" / name
 
     def save_file(self, staged: Path, sha256: str) -> None:
         dest = self.path(sha256)
@@ -114,3 +142,33 @@ class LocalStorage:
     def free_space(self) -> int:
         self.root.mkdir(parents=True, exist_ok=True)
         return shutil.disk_usage(self.root).free
+
+    def blob_paths(self) -> Iterator[tuple[str, float]]:
+        for blob in (self.root / "blobs").glob("*/*/*"):
+            sha = blob.name
+            if _SHA256.match(sha) and blob == self.path(sha) and blob.is_file():
+                mtime = _mtime(blob)
+                if mtime is not None:
+                    yield sha, mtime
+
+    def work_dirs(self) -> Iterator[tuple[str, float]]:
+        work = self.root / "work"
+        if not work.is_dir():
+            return
+        for entry in work.iterdir():
+            if _NAME.match(entry.name) and entry.is_dir():
+                mtime = _mtime(entry)
+                if mtime is not None:
+                    yield entry.name, mtime
+
+    def remove_work_dir(self, name: str) -> None:
+        shutil.rmtree(self._work_path(name), ignore_errors=True)
+
+    def stale_temp_files(self, older_than: float) -> Iterator[Path]:
+        tmp = self.root / "tmp"
+        if not tmp.is_dir():
+            return
+        for entry in tmp.iterdir():
+            mtime = _mtime(entry) if entry.is_file() else None
+            if mtime is not None and mtime < older_than:
+                yield entry

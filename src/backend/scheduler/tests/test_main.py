@@ -7,7 +7,7 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
-from convertly_scheduler.main import dispatch_job, recover_job
+from convertly_scheduler.main import cleanup_job, dispatch_job, reconcile_job, recover_job
 
 
 def test_dispatch_job_kicks_then_places_the_rest(redis, tmp_path):
@@ -50,4 +50,20 @@ def test_recover_job_runs_every_cleanup_interval(redis):
 
     assert job.name == "recover"
     assert job.every_seconds == settings.cleanup_interval_seconds
+    assert asyncio.run(job.run()) is None
+
+
+def test_cleanup_job_runs_every_cleanup_interval(redis, tmp_path):
+    job = cleanup_job(redis, LocalStorage(tmp_path))
+
+    assert job.name == "cleanup"
+    assert job.every_seconds == settings.cleanup_interval_seconds
+    assert asyncio.run(job.run()) is None
+
+
+def test_reconcile_job_runs_every_reconcile_interval(redis, tmp_path):
+    job = reconcile_job(redis, LocalStorage(tmp_path))
+
+    assert job.name == "reconcile"
+    assert job.every_seconds == settings.reconcile_interval_seconds
     assert asyncio.run(job.run()) is None

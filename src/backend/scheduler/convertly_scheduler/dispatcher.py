@@ -18,8 +18,14 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, RecordError
-from convertly_core.infra.scripts import ADVANCE, advance_args
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    RecordError,
+    StoredError,
+    now_ms,
+)
+from convertly_core.infra.scripts import ADVANCE, FINISH, advance_args, finish_args
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -36,6 +42,9 @@ WORKERS_GROUP: Final = "workers"
 # Conversions skipped (gone, cancelled) in one dispatch beyond the free slots, so a long run of
 # dead entries is worked off over a few ticks instead of holding one tick forever.
 MAX_SKIPS: Final = 100
+SOURCE_GONE: Final = StoredError(
+    code="conversion_failed", message="The source file of this conversion is gone."
+)
 
 # Set the queue position of a conversion that is still waiting; never create a key.
 # KEYS: conv:{id}   ARGV: position
@@ -109,6 +118,14 @@ async def _kick(broker: AsyncBroker, job: Job) -> None:
     )
 
 
+async def _fail(redis: Redis, conv: ConversionRecord) -> None:
+    """Fail a queued conversion that cannot run: unpin, take it off its list, let it expire."""
+    script_keys, argv = finish_args(
+        conv, ConversionStatus.FAILED, worker=None, errors=[SOURCE_GONE], now=now_ms()
+    )
+    await redis.eval(FINISH, len(script_keys), *script_keys, *argv)
+
+
 async def _advance(redis: Redis, queue: str, owner: str, conv_id: str | None) -> None:
     script_keys, argv = advance_args(queue, owner, conv_id)
     await redis.eval(ADVANCE, len(script_keys), *script_keys, *argv)
@@ -127,7 +144,8 @@ async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str)
     if conv is not None and conv.status is ConversionStatus.NOT_STARTED:
         job = await _job(redis, storage, conv)
         if job is None:
-            logger.error(f"Conversion {conv.id} lost its source file; not dispatched")
+            logger.error(f"Conversion {conv.id} lost its source file; failing it")
+            await _fail(redis, conv)
         else:
             await _kick(broker, job)
             kicked = True
@@ -142,12 +160,13 @@ async def dispatch(
     """Kick up to `free_slots` waiting jobs of `queue`, one per session in turn.
 
     A conversion that is gone or no longer ``not_started`` is passed over without a kick and
-    without using up a slot. Returns the number of jobs kicked.
+    without using up a slot; one whose source file is gone is failed. At most `MAX_SKIPS`
+    are passed over per call. Returns the number of jobs kicked.
     """
     slots = await free_slots(redis, queue)
     broker = brokers[queue]
     kicked = skipped = 0
-    while kicked < slots and skipped <= MAX_SKIPS:
+    while kicked < slots and skipped < MAX_SKIPS:
         match await _step(redis, storage, broker, queue):
             case None:
                 break

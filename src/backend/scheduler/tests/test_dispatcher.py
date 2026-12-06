@@ -7,6 +7,7 @@ from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
 from convertly_core.infra.storage import LocalStorage
+from convertly_scheduler import dispatcher
 from convertly_scheduler.dispatcher import dispatch, free_slots, write_positions
 
 SHA = "b" * 64
@@ -233,13 +234,45 @@ def test_free_slots_counts_the_whole_stream_when_the_lag_is_unknown(redis):
     assert asyncio.run(scenario()) == 2
 
 
-def test_a_job_whose_source_is_gone_is_passed_over(redis, storage, recorder):
+def test_a_job_whose_source_is_gone_fails(redis, storage, recorder):
     async def scenario():
         await add_worker(redis, "w1")
-        await queue_conv(redis, "a1", "a")
+        await queue_conv(redis, "a1", "a", queue_position=1)
+        await queue_conv(redis, "a2", "a")
+        await redis.sadd(keys.file_pins("src"), "a1", "a2")
         await redis.delete(keys.file("src"))
         kicked = await run_dispatch(redis, storage, recorder)
-        return kicked, await redis.exists(keys.pending_sessions("fast"))
+        fields = await redis.hgetall(keys.conv("a1"))
+        conv = ConversionRecord.from_hash("a1", fields)
+        return (
+            kicked,
+            conv,
+            await redis.pttl(keys.conv("a1")),
+            await redis.smembers(keys.file_pins("src")),
+            await redis.lrange(keys.pending("fast", "a"), 0, -1),
+        )
 
-    assert asyncio.run(scenario()) == (0, 0)
+    kicked, conv, ttl, pins, pending = asyncio.run(scenario())
+    assert kicked == 0  # a2 has no source either
     assert recorder.payloads == []
+    assert conv.status is ConversionStatus.FAILED
+    assert conv.errors == [
+        {"code": "conversion_failed", "message": "The source file of this conversion is gone."}
+    ]
+    assert conv.queue_position is None
+    assert ttl > 0
+    assert pins == set()
+    assert pending == []
+
+
+def test_dispatch_skips_at_most_max_skips_per_call(redis, storage, recorder, monkeypatch):
+    monkeypatch.setattr(dispatcher, "MAX_SKIPS", 2)
+
+    async def scenario():
+        await add_worker(redis, "w1")
+        await redis.rpush(keys.pending("fast", "a"), "gone1", "gone2", "gone3")
+        await redis.rpush(keys.pending_sessions("fast"), "a")
+        await run_dispatch(redis, storage, recorder)
+        return await redis.lrange(keys.pending("fast", "a"), 0, -1)
+
+    assert asyncio.run(scenario()) == ["gone3"]

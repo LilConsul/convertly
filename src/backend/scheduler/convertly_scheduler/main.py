@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from taskiq.exceptions import SendTaskError
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.infra import keys
@@ -68,7 +69,7 @@ def dispatch_job(
             try:
                 await dispatcher.dispatch(redis, storage, brokers, queue=queue)
                 await dispatcher.write_positions(redis, queue=queue)
-            except RedisError, OSError:
+            except RedisError, OSError, SendTaskError:
                 logger.exception(f"Dispatching the {queue} queue failed")
 
     return loop.Periodic("dispatch", settings.scheduler_tick_seconds, run)

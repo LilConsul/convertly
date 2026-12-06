@@ -15,6 +15,7 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from redis.exceptions import RedisError
+from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
@@ -157,8 +158,9 @@ async def _dispatch_one(
     """Kick `conv`'s next attempt: True kicked, False failed instead.
 
     A conversion whose job cannot be built or sent (a malformed record, a bad blob name) is
-    failed, so one bad head never stops its queue. Redis and disk errors are not its fault:
-    they propagate and the next tick tries again.
+    failed, so one bad head never stops its queue. Redis and disk errors are not its fault, nor
+    is a failed send (taskiq wraps any error from the broker in `SendTaskError`): they
+    propagate, the head stays in place and the next tick tries again.
     """
     try:
         job = await _job(redis, storage, conv)
@@ -167,7 +169,7 @@ async def _dispatch_one(
             await _fail(redis, conv, SOURCE_GONE)
             return False
         await _kick(broker, job)
-    except RedisError, OSError:
+    except RedisError, OSError, SendTaskError:
         raise
     except Exception:  # anything else is this conversion's own fault
         logger.exception(f"Conversion {conv.id} cannot be dispatched; failing it")

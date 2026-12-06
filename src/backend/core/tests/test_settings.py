@@ -117,3 +117,23 @@ def test_redis_timeout_must_be_positive():
 def test_queue_maxlen_must_be_positive():
     with pytest.raises(ValidationError):
         Settings(_env_file=None, queue_maxlen=0)
+
+
+def test_scheduler_defaults_keep_the_lock_alive_between_ticks():
+    s = Settings(_env_file=None)
+    assert (s.scheduler_tick_seconds, s.scheduler_lock_seconds) == (1, 15)
+
+
+@pytest.mark.parametrize(("tick", "lock"), [(1, 1), (1, 2.9), (5, 10)])
+def test_scheduler_lock_must_be_at_least_three_ticks(tick, lock):
+    with pytest.raises(ValidationError, match="scheduler_lock_seconds"):
+        Settings(_env_file=None, scheduler_tick_seconds=tick, scheduler_lock_seconds=lock)
+
+
+def test_scheduler_lock_of_exactly_three_ticks_is_valid():
+    Settings(_env_file=None, scheduler_tick_seconds=1, scheduler_lock_seconds=3)
+
+
+def test_scheduler_lock_must_be_at_least_a_millisecond():
+    with pytest.raises(ValidationError, match="scheduler_lock_seconds"):
+        Settings(_env_file=None, scheduler_tick_seconds=0.0001, scheduler_lock_seconds=0.0005)

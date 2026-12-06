@@ -8,8 +8,8 @@ from convertly_core.settings import Settings
 
 @pytest.fixture
 def settings():
-    """Tiny tick and lock so loop tests finish in well under a second."""
-    return Settings(_env_file=None, scheduler_tick_seconds=0.02, scheduler_lock_seconds=0.2)
+    """A tiny tick so loops move fast, and a lock TTL long enough to survive a loaded CI box."""
+    return Settings(_env_file=None, scheduler_tick_seconds=0.02, scheduler_lock_seconds=1)
 
 
 @pytest.fixture

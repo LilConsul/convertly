@@ -1,0 +1,352 @@
+"""Output modes: how the CLI prints a result, a plan, an error and progress.
+
+Every mode is decided once by `choose_mode`. JSON prints machine-readable objects on stdout;
+RICH uses colour and a live progress display on stderr; PLAIN is the same text without
+colour or escapes; QUIET prints nothing but still signals failure through the exit status.
+"""
+
+import json
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, NoReturn
+
+import click
+from rich.console import Console, Group, RenderableType
+from rich.live import Live
+from rich.progress_bar import ProgressBar
+from rich.spinner import Spinner
+from rich.text import Text
+
+from convertly_cli.exit_codes import exit_status
+from convertly_core.framework.options import kebab
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator, Mapping
+    from pathlib import Path
+
+    from convertly_core.engine.conversion import ConversionPlan
+    from convertly_core.errors import ErrorDetail
+    from convertly_core.framework.models import ConversionResult
+    from convertly_core.framework.progress import Progress
+
+
+class Mode(StrEnum):
+    """How output is rendered."""
+
+    RICH = "rich"
+    PLAIN = "plain"
+    JSON = "json"
+    QUIET = "quiet"
+
+
+def choose_mode(
+    *,
+    json: bool,
+    quiet: bool,
+    no_color: bool,
+    isatty: bool,
+    env: Mapping[str, str],
+) -> Mode:
+    """Pick the output mode. `json` wins over `quiet`; colour needs a TTY that allows it."""
+    if json:
+        return Mode.JSON
+    if quiet:
+        return Mode.QUIET
+    if not isatty or no_color or env.get("NO_COLOR", ""):
+        return Mode.PLAIN
+    return Mode.RICH
+
+
+_DECIMAL_STEP = 1000
+_DECIMAL_UNITS = ("kB", "MB", "GB", "TB")
+_ONE_DECIMAL_BELOW = 100
+
+
+def human_size(n: int) -> str:
+    """Decimal size: `999 B`, `1.2 kB`, `340 kB`, `1.2 MB`. One decimal below 100, none above."""
+    if n < _DECIMAL_STEP:
+        return f"{n} B"
+    value = float(n)
+    unit = _DECIMAL_UNITS[0]
+    for unit in _DECIMAL_UNITS:
+        value /= _DECIMAL_STEP
+        if value < _DECIMAL_STEP or unit == _DECIMAL_UNITS[-1]:
+            break
+    text = f"{value:.1f}" if value < _ONE_DECIMAL_BELOW else f"{value:.0f}"
+    return f"{text} {unit}"
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """What a finished conversion reports back to the printer."""
+
+    result: ConversionResult
+    src: Path
+    input_size: int
+    output_size: int
+    seconds: float
+    stages: dict[str, float]
+
+
+def _change(input_size: int, output_size: int) -> str:
+    """The size change in brackets, e.g. ` (-72%)`; empty when there is no input size."""
+    if input_size == 0:
+        return ""
+    pct = round((output_size - input_size) / input_size * 100)
+    if pct == 0:
+        return " (0%)"
+    return f" ({pct:+d}%)"
+
+
+def result_line(o: Outcome, mode: Mode) -> str:
+    """One line describing a finished conversion, in RICH or PLAIN style."""
+    rich = mode is Mode.RICH
+    arrow = "→" if rich else "->"
+    prefix = "✓ " if rich else ""
+    line = (
+        f"{prefix}{o.src.name} {arrow} {o.result.output.name}  "
+        f"{human_size(o.input_size)} {arrow} {human_size(o.output_size)}"
+        f"{_change(o.input_size, o.output_size)}  {o.seconds:.1f} s"
+    )
+    if o.result.files:
+        line += f", {len(o.result.files)} files zipped"
+    return line
+
+
+@dataclass(frozen=True, slots=True)
+class Failure:
+    """A rendered-later error: its stable code, message, field errors and help."""
+
+    code: str
+    message: str
+    errors: list[ErrorDetail]
+    suggestions: list[str]
+    hint: str | None
+
+
+def _error_body(f: Failure) -> dict[str, object]:
+    errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in f.errors]
+    return {
+        "error": {
+            "code": f.code,
+            "message": f.message,
+            "errors": errors,
+            "suggestions": f.suggestions,
+        }
+    }
+
+
+def _option_label(loc: tuple[int | str, ...]) -> str:
+    return f"--{kebab('-'.join(str(p) for p in loc))}"
+
+
+def _plan_options(options: Mapping[str, object]) -> str:
+    if not options:
+        return "(none)"
+    return ", ".join(f"{k}={_option_value(v)}" for k, v in options.items())
+
+
+def _option_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+class ProgressRecorder:
+    """Callable progress sink that also keeps how many seconds each stage took."""
+
+    def __init__(
+        self,
+        display: _Display | None = None,
+        clock: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self.stages: dict[str, float] = {}
+        self._display = display
+        self._clock = clock
+        self._stage: str | None = None
+        self._since = 0.0
+
+    def __call__(self, p: Progress) -> None:
+        now = self._clock()
+        if p.stage != self._stage:
+            self._close_stage(now)
+            self._stage = p.stage
+            self._since = now
+        if self._display is not None:
+            self._display.update(p)
+
+    def finish(self) -> None:
+        """Close the running stage; call once, when the conversion is over."""
+        self._close_stage(self._clock())
+        self._stage = None
+
+    def _close_stage(self, now: float) -> None:
+        if self._stage is not None:
+            self.stages[self._stage] = self.stages.get(self._stage, 0.0) + now - self._since
+
+
+class _Display:
+    """A transient live display: a spinner, switched to a bar once a fraction is known.
+
+    It appears only after `delay` seconds, so fast conversions never flicker.
+    """
+
+    def __init__(self, console: Console, delay: float = 0.3) -> None:
+        self._console = console
+        self._lock = threading.Lock()
+        self._timer = threading.Timer(delay, self._show)
+        self._live: Live | None = None
+        self._last: Progress | None = None
+        self._closed = False
+
+    def start(self) -> None:
+        self._timer.start()
+
+    def update(self, p: Progress) -> None:
+        with self._lock:
+            self._last = p
+            if self._live is not None:
+                self._live.update(_render(p), refresh=True)
+
+    def close(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            self._closed = True
+            if self._live is not None:
+                self._live.stop()
+
+    def _show(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._live = Live(
+                _render(self._last),
+                console=self._console,
+                transient=True,
+                refresh_per_second=10,
+            )
+            self._live.start()
+
+
+def _render(p: Progress | None) -> RenderableType:
+    if p is None or not 0.0 < p.fraction < 1.0:
+        return Spinner("dots", text=p.stage if p else "working")
+    return Group(Text(p.stage), ProgressBar(total=1.0, completed=p.fraction, width=40))
+
+
+@contextmanager
+def progress(mode: Mode) -> Generator[ProgressRecorder]:
+    """Yield a progress callable for a conversion; RICH mode also shows it on stderr."""
+    if mode is not Mode.RICH:
+        recorder = ProgressRecorder()
+        try:
+            yield recorder
+        finally:
+            recorder.finish()
+        return
+    display = _Display(Console(stderr=True))
+    recorder = ProgressRecorder(display)
+    display.start()
+    try:
+        yield recorder
+    finally:
+        display.close()
+        recorder.finish()
+
+
+class Printer:
+    """Writes everything the CLI says, in one mode."""
+
+    def __init__(self, mode: Mode) -> None:
+        self.mode = mode
+
+    def success(self, o: Outcome, *, verbose: bool) -> None:
+        """Report a finished conversion on stdout (JSON object) or as one result line."""
+        match self.mode:
+            case Mode.QUIET:
+                return
+            case Mode.JSON:
+                click.echo(json.dumps(self._success_body(o)))
+            case _:
+                click.echo(result_line(o, self.mode))
+                if verbose:
+                    self._stage_lines(o.stages)
+
+    def plan(self, p: ConversionPlan) -> None:
+        """Show what a conversion would do, without doing it."""
+        match self.mode:
+            case Mode.QUIET:
+                return
+            case Mode.JSON:
+                body: dict[str, Any] = {
+                    "source_format": p.source_format,
+                    "target_format": p.target_format,
+                    "converter": p.converter,
+                    "options": p.options,
+                    "output": str(p.output),
+                }
+                click.echo(json.dumps(body))
+            case _:
+                click.echo(f"converter: {p.converter}")
+                click.echo(f"options: {_plan_options(p.options)}")
+                click.echo(f"output: {p.output}")
+
+    def fail(self, f: Failure) -> NoReturn:
+        """Render an error, then exit with the status for its code."""
+        match self.mode:
+            case Mode.JSON:
+                click.echo(json.dumps(_error_body(f)))
+            case Mode.RICH:
+                self._rich_failure(f)
+            case Mode.PLAIN:
+                self._plain_failure(f)
+            case Mode.QUIET:
+                pass
+        sys.exit(exit_status(f.code))
+
+    def note(self, text: str) -> None:
+        """A side remark on stderr; silent in JSON and QUIET modes."""
+        if self.mode in (Mode.JSON, Mode.QUIET):
+            return
+        click.echo(text, err=True)
+
+    def _success_body(self, o: Outcome) -> dict[str, object]:
+        r = o.result
+        return {
+            "output": str(r.output),
+            "files": r.files,
+            "source_format": r.source_format,
+            "target_format": r.target_format,
+            "converter": r.converter,
+            "input_size": o.input_size,
+            "output_size": o.output_size,
+            "seconds": o.seconds,
+            "stages": o.stages,
+        }
+
+    def _stage_lines(self, stages: Mapping[str, float]) -> None:
+        for stage, seconds in stages.items():
+            self.note(f"  {stage}: {seconds:.1f} s")
+
+    def _plain_failure(self, f: Failure) -> None:
+        click.echo(f"Error: {f.message}", err=True)
+        for e in f.errors:
+            click.echo(f"  {_option_label(e['loc'])}: {e['msg']}", err=True)
+        if f.suggestions:
+            click.echo(f"Try: {', '.join(f.suggestions)}", err=True)
+        if f.hint is not None:
+            click.echo(f.hint, err=True)
+
+    def _rich_failure(self, f: Failure) -> None:
+        console = Console(stderr=True)
+        console.print(Text.assemble(("Error: ", "bold red"), f.message))
+        for e in f.errors:
+            console.print(Text(f"  {_option_label(e['loc'])}: {e['msg']}", style="dim"))
+        if f.suggestions:
+            console.print(Text(f"Try: {', '.join(f.suggestions)}", style="dim"))
+        if f.hint is not None:
+            console.print(Text(f.hint, style="dim"))

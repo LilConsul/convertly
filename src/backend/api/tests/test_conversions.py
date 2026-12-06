@@ -430,3 +430,102 @@ def test_key_lives_for_the_idempotency_ttl(client, uploaded, redis):
     owner = _idem_owner(redis, uploaded)
 
     assert 0 < run(redis.pttl(f"idem:{owner}:k-1")) <= 86_400_000
+
+
+def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None):
+    """Finish a conversion the way the worker does: its START then SUCCEED scripts."""
+    from convertly_core.infra import keys
+    from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
+    from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
+
+    now = now_ms()
+    fields = run(redis.hgetall(keys.conv(conv_id)))
+    conv = ConversionRecord.from_hash(conv_id, fields)
+    script_keys, argv = start_args(conv_id, attempt=1, worker="w1", now=now)
+    run(redis.eval(START, len(script_keys), *script_keys, *argv))
+    result = FileRecord(
+        id=result_id,
+        owner=conv.owner,
+        name="cat.jpg",
+        size=3,
+        format="jpg",
+        sha256="c" * 64,
+        created_at=now,
+        expires_at=result_expires_at or conv.expires_at,
+        kind="result",
+    )
+    script_keys, argv = succeed_args(conv, result, worker="w1", now=now)
+    assert run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
+
+
+def test_repeat_request_returns_the_earlier_result(client, uploaded, redis):
+    first = convert(client, uploaded["id"], options={"quality": 80}).json()
+    _succeed(redis, first["id"])
+    owner = _idem_owner(redis, uploaded)
+    pending_before = run(redis.lrange(f"pending:fast:{owner}", 0, -1))
+
+    again = convert(client, uploaded["id"], options={"quality": 80})
+
+    assert again.status_code == 202
+    assert again.json()["id"] == first["id"]
+    assert again.json()["status"] == "succeeded"
+    assert again.headers["location"] == f"/api/v1/conversions/{first['id']}"
+    assert _conversion_count(redis) == 1
+    assert run(redis.lrange(f"pending:fast:{owner}", 0, -1)) == pending_before
+
+
+def test_other_options_are_not_reused(client, uploaded, redis):
+    first = convert(client, uploaded["id"], options={"quality": 80}).json()
+    _succeed(redis, first["id"])
+
+    other = convert(client, uploaded["id"], options={"quality": 50}).json()
+
+    assert other["id"] != first["id"]
+
+
+def test_reuse_completes_the_idempotency_key(client, uploaded, redis):
+    first = convert(client, uploaded["id"]).json()
+    _succeed(redis, first["id"])
+
+    one = convert(client, uploaded["id"], headers=_idem()).json()
+    two = convert(client, uploaded["id"], headers=_idem()).json()
+
+    assert one["id"] == two["id"] == first["id"]
+
+
+def test_no_reuse_across_sessions(client, uploaded, make_png, redis):
+    first = convert(client, uploaded["id"]).json()
+    _succeed(redis, first["id"])
+    other = TestClient(app)
+    other_file = other.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
+
+    second = convert(other, other_file["id"])
+
+    assert second.json()["id"] != first["id"]
+    assert second.json()["status"] == "not_started"
+
+
+def test_no_reuse_once_the_result_expired(client, uploaded, redis):
+    first = convert(client, uploaded["id"]).json()
+    _succeed(redis, first["id"], result_expires_at=1)
+
+    second = convert(client, uploaded["id"])
+
+    assert second.json()["id"] != first["id"]
+    assert second.json()["status"] == "not_started"
+
+
+def test_no_reuse_once_the_result_is_gone(client, uploaded, redis):
+    first = convert(client, uploaded["id"]).json()
+    _succeed(redis, first["id"])
+    run(redis.delete("file:r1"))
+
+    assert convert(client, uploaded["id"]).json()["id"] != first["id"]
+
+
+def test_no_reuse_of_a_conversion_that_is_gone(client, uploaded, redis):
+    first = convert(client, uploaded["id"]).json()
+    _succeed(redis, first["id"])
+    run(redis.delete(f"conv:{first['id']}"))
+
+    assert convert(client, uploaded["id"]).json()["id"] != first["id"]

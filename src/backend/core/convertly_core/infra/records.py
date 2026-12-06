@@ -5,6 +5,7 @@ Both services read and write the same hashes (``file:{id}``, ``conv:{id}``; see
 `convertly_core.infra.keys`. Times are Unix epoch milliseconds (UTC). Pure data: no Redis import.
 """
 
+import hashlib
 import json
 import time
 from enum import StrEnum
@@ -26,6 +27,28 @@ if TYPE_CHECKING:
 def now_ms() -> int:
     """The current time as Unix epoch milliseconds."""
     return time.time_ns() // 1_000_000
+
+
+def reuse_key(
+    *, sha256: str, target: str, options: Mapping[str, JsonValue], converter: str, version: str
+) -> str:
+    """Names the result of converting this content to `target` with these options.
+
+    The SHA-256 hex of the canonical JSON (sorted keys) of the five parts, so the same content,
+    target, options, converter and converter version always give the same key.
+    """
+    canonical = json.dumps(
+        {
+            "sha256": sha256,
+            "target": target,
+            "options": options,
+            "converter": converter,
+            "version": version,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 class RecordError(ValueError):

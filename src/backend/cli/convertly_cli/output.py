@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import click
@@ -26,7 +27,6 @@ from convertly_core.framework.options import kebab
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
-    from pathlib import Path
 
     from convertly_core.engine.conversion import ConversionPlan
     from convertly_core.errors import ErrorDetail
@@ -41,6 +41,15 @@ class Mode(StrEnum):
     PLAIN = "plain"
     JSON = "json"
     QUIET = "quiet"
+
+
+def output_options(f: Callable[..., object]) -> Callable[..., object]:
+    """The output flags every command that prints a result takes (spec 5.6)."""
+    f = click.option("--no-color", is_flag=True, help="Print without colour or escapes.")(f)
+    f = click.option("--log-file", type=click.Path(path_type=Path), help="Append a log to PATH.")(f)
+    f = click.option("--json", is_flag=True, help="Print the result as JSON on stdout.")(f)
+    f = click.option("-v", "--verbose", is_flag=True, help="Show how long each stage took.")(f)
+    return click.option("-q", "--quiet", is_flag=True, help="Print nothing on success.")(f)
 
 
 def choose_mode(

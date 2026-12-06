@@ -1,59 +1,219 @@
-"""`convertly convert`: convert one file. Unknown --flags go to the core as options."""
+"""`convertly convert`: convert one file. Converter options are generated from the converter's fields."""
 
+import os
+import sys
+import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, override
 
 import click
 import rich_click
 
 from convertly_cli.errors import fail
+from convertly_cli.options import converter_options, takes_value, user_set
+from convertly_cli.output import Outcome, Printer, choose_mode, output_options, progress
 from convertly_core.engine.conversion import convert as core_convert
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, InvalidInputError
+from convertly_core.formats import detect_format
+from convertly_core.framework import registry
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from convertly_core.framework.converter import Converter
+
+TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
+CONVERTER_KEY = "convertly.converter"
+SOURCE_KEY = "convertly.source"
+
+_TARGET_OPTIONS = frozenset({"-t", "--to"})
+_OWN_VALUE_OPTIONS = frozenset({"-o", "--output-dir", "--log-file"}) | _TARGET_OPTIONS
 
 
-def parse_extra(args: list[str]) -> dict[str, str]:
-    """['--min-ssim', '0.9', '--x=1', '--flag'] -> {'min-ssim': '0.9', 'x': '1', 'flag': 'true'}."""
-    options: dict[str, str] = {}
+@dataclass(frozen=True, slots=True)
+class Scan:
+    """What the raw arguments say before Click parses them.
+
+    `target_given` is True for a bare `-t` (no value).
+    """
+
+    file: str | None
+    target: str | None
+    target_given: bool
+
+
+def _is_option_like(arg: str) -> bool:
+    return len(arg) > 1 and arg.startswith("-")
+
+
+def _split(arg: str) -> tuple[str, str | None]:
+    """`--to=png` -> ("--to", "png"); `-tpng` -> ("-t", "png"); `-t` -> ("-t", None)."""
+    if arg.startswith("--"):
+        name, eq, value = arg.partition("=")
+        return name, value if eq else None
+    return arg[:2], arg[2:] or None
+
+
+def _takes_value(name: str) -> bool:
+    if name in _OWN_VALUE_OPTIONS:
+        return True
+    return takes_value(name) is True
+
+
+def prescan(args: Sequence[str]) -> Scan:
+    """Find FILE and the target in raw arguments, skipping every option's value."""
+    file: str | None = None
+    target: str | None = None
+    target_given = False
     i = 0
+    positional_only = False
     while i < len(args):
-        token = args[i]
-        if not token.startswith("--"):
-            raise click.UsageError(f"Unexpected argument: {token}")
-        key, eq, value = token[2:].partition("=")
-        if not eq:
-            nxt = args[i + 1] if i + 1 < len(args) else None
-            if nxt is None or nxt.startswith("--"):
-                value = "true"
-            else:
-                value = nxt
-                i += 1
-        options[key] = value
+        arg = args[i]
         i += 1
-    return options
+        if positional_only or not _is_option_like(arg):
+            file = arg if file is None else file
+            continue
+        if arg == "--":
+            positional_only = True
+            continue
+        name, attached = _split(arg)
+        if not _takes_value(name):
+            continue
+        if name not in _TARGET_OPTIONS:
+            if attached is None:
+                i += 1
+            continue
+        if attached is not None:
+            target, target_given = attached, False
+        elif i < len(args) and not _is_option_like(args[i]):
+            target, target_given = args[i], False
+            i += 1
+        else:
+            target, target_given = None, True
+    return Scan(file=file, target=target, target_given=target_given)
 
 
-@click.command(
-    cls=rich_click.RichCommand,
-    context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
-)
-@click.argument("src", type=click.Path(path_type=Path))
-@click.option("--to", "-t", "target", required=True, help="Target format, e.g. jpg.")
-@click.option("--output-dir", "-o", type=click.Path(path_type=Path), help="Where to write.")
-@click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
-@click.pass_context
-def convert(
-    ctx: click.Context, *, src: Path, target: str, output_dir: Path | None, overwrite: bool
-) -> None:
-    """Convert SRC to another format. Extra --flags are converter options (see `formats NAME`)."""
-    options = parse_extra(ctx.args)
+def _detect_source(file: str | None) -> str | None:
+    if file is None or not Path(file).is_file():
+        return None
     try:
-        result = core_convert(
-            src,
-            target,
-            options,
-            out_dir=output_dir,
-            overwrite=overwrite,
-            options_are_strings=True,
-        )
-    except ConvertlyError as err:
-        fail(err)
-    click.echo(result.summary())
+        return detect_format(Path(file))
+    except ConvertlyError, OSError:
+        return None
+
+
+def _converter_class(source: str | None, target: str | None) -> type[Converter] | None:
+    if source is None or target is None:
+        return None
+    try:
+        return registry.find(source, target)
+    except ConvertlyError:
+        return None
+
+
+class ConvertCommand(rich_click.RichCommand):
+    """Pre-scans the arguments so the converter's options are known before parsing."""
+
+    @override
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        scan = prescan(args)
+        source = _detect_source(scan.file)
+        cls = _converter_class(source, scan.target)
+        ctx.meta[SOURCE_KEY] = source
+        ctx.meta[CONVERTER_KEY] = cls
+        if cls is None:
+            # Parse leniently: the core reports the unsupported pair, which comes first.
+            ctx.ignore_unknown_options = True
+            ctx.allow_extra_args = True
+        return super().parse_args(ctx, args)
+
+    @override
+    def get_params(self, ctx: click.Context) -> list[click.Parameter]:
+        params = super().get_params(ctx)
+        cls = ctx.meta.get(CONVERTER_KEY)
+        if cls is None:
+            return params
+        return [*params, *converter_options(cls)]
+
+
+def _target_name(target: str | None) -> str:
+    if target is None or target == TARGET_MISSING:
+        raise click.UsageError("--to needs a format, e.g. --to jpg.")
+    return target
+
+
+def _check_input(file: Path) -> None:
+    if not file.is_file():
+        fail(InvalidInputError(f"{file.name} not found"))
+
+
+@click.command(cls=ConvertCommand)
+@click.argument("file", type=click.Path(path_type=Path))
+@click.option(
+    "-t",
+    "--to",
+    "target",
+    is_flag=False,
+    flag_value=TARGET_MISSING,
+    default=None,
+    help="Target format, e.g. jpg.",
+)
+@click.option("-o", "--output-dir", type=click.Path(path_type=Path), help="Where to write.")
+@click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
+@output_options
+@click.pass_context
+def convert(  # noqa: PLR0913 - one parameter per flag
+    ctx: click.Context,
+    *,
+    file: Path,
+    target: str | None,
+    output_dir: Path | None,
+    overwrite: bool,
+    quiet: bool,
+    verbose: bool,
+    json: bool,
+    log_file: Path | None,
+    no_color: bool,
+    **_converter_values: object,  # generated options; the user's ones come from `user_set`
+) -> None:
+    """Convert FILE to another format. Converter options are listed under their own heading."""
+    del log_file  # logging setup arrives with --log-file support
+    mode = choose_mode(
+        json=json,
+        quiet=quiet,
+        no_color=no_color,
+        isatty=sys.stdout.isatty(),
+        env=os.environ,
+    )
+    _check_input(file)
+    name = _target_name(target)
+    cls = ctx.meta.get(CONVERTER_KEY)
+    options = user_set(ctx, cls) if cls is not None else {}
+    input_size = file.stat().st_size
+    with progress(mode) as recorder:
+        started = time.perf_counter()
+        try:
+            result = core_convert(
+                file,
+                name,
+                options=options,
+                out_dir=output_dir,
+                overwrite=overwrite,
+                options_are_strings=False,
+                progress=recorder,
+            )
+        except ConvertlyError as err:
+            fail(err)
+        seconds = time.perf_counter() - started
+    Printer(mode).success(
+        Outcome(
+            result=result,
+            src=file,
+            input_size=input_size,
+            output_size=result.output.stat().st_size,
+            seconds=seconds,
+            stages=recorder.stages,
+        ),
+        verbose=verbose,
+    )

@@ -1,8 +1,90 @@
-import click
-import pytest
+import re
+from unittest.mock import Mock
 
+import pytest
+from PIL import Image
+
+import convertly_cli.commands.convert as convert_mod
 from cli.tests.conftest import run
-from convertly_cli.commands.convert import parse_extra
+from convertly_cli.commands.convert import Scan, prescan
+from convertly_core.framework.models import ConversionResult
+
+# The last letter of this name is Cyrillic on purpose: non-ASCII names must survive.
+UNICODE_NAME = f"my ph{chr(0xF6)}t{chr(0x43E)}"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["photo.png", "-t", "jpg", "--quality", "80"],
+        ["--quality", "80", "photo.png", "-t", "jpg"],
+        ["-tjpg", "photo.png", "--quality=80"],
+        ["--to=jpg", "--quality", "80", "photo.png"],
+    ],
+)
+def test_generated_option_anywhere(png, monkeypatch, args):
+    monkeypatch.chdir(png.parent)
+    r = run(*args)
+    assert r.exit_code == 0, r.output
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["photo.png", "-t", "png"], Scan(file="photo.png", target="png", target_given=False)),
+        (["photo.png", "-tpng"], Scan(file="photo.png", target="png", target_given=False)),
+        (["--to", "png", "photo.png"], Scan(file="photo.png", target="png", target_given=False)),
+        (["--to=png", "photo.png"], Scan(file="photo.png", target="png", target_given=False)),
+        (["photo.png", "-t"], Scan(file="photo.png", target=None, target_given=True)),
+        (
+            ["-t", "--quality", "80", "photo.png"],
+            Scan(file="photo.png", target=None, target_given=True),
+        ),
+        (["-o", "out", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
+        (["--quality", "80", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
+        (["--", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
+    ],
+)
+def test_prescan(args, expected):
+    assert prescan(args) == expected
+
+
+def test_only_user_set_options_reach_core(png, monkeypatch):
+    spy = Mock(wraps=convert_mod.core_convert)
+    monkeypatch.setattr(convert_mod, "core_convert", spy)
+    run(png, "-t", "jpg", "--no-strip-metadata")
+    assert spy.call_args.kwargs["options"] == {"strip_metadata": False}
+    assert spy.call_args.kwargs["options_are_strings"] is False
+
+
+def test_context_help_shows_converter_options(png):
+    out = run(png, "-t", "jpg", "--help").stdout
+    assert "--quality" in out
+    assert "1<=x<=100" in out.replace(" ", "")
+
+
+def test_plain_result_line_when_piped(png):
+    out = run(png, "-t", "jpg").stdout
+    assert re.match(r"photo\.png -> photo\.jpg  \S+ \S+ -> \S+ \S+ \([+-]\d+%\)  \d+\.\d s", out)
+
+
+def test_json_result_matches_conversion_result(png):
+    r = run(png, "-t", "jpg", "--json")
+    assert ConversionResult.model_validate_json(r.stdout).target_format == "jpg"
+
+
+def test_quiet_prints_nothing(png):
+    r = run(png, "-t", "jpg", "-q")
+    assert r.exit_code == 0
+    assert r.stdout == ""
+
+
+def test_spaces_and_unicode_in_name(tmp_path):  # Review Focus 3
+    src = tmp_path / f"{UNICODE_NAME}.png"
+    Image.new("RGB", (4, 4)).save(src)
+    r = run(src, "-t", "jpg")
+    assert r.exit_code == 0
+    assert f"{UNICODE_NAME}.jpg" in r.stdout
 
 
 @pytest.mark.parametrize("opt", [["--quality", "50"], ["--quality=50"]])
@@ -25,6 +107,17 @@ def test_unsupported(png):
     assert r.stderr.startswith("error:")
 
 
+def test_bare_target_is_usage_error(png):
+    r = run(png, "-t")
+    assert r.exit_code == 2
+    assert "--to" in r.stderr
+
+
+def test_missing_target_is_usage_error(png):
+    r = run(png)
+    assert r.exit_code == 2
+
+
 def test_missing_file(tmp_path):
     assert run("convert", tmp_path / "nope.png", "--to", "jpg").exit_code == 3
 
@@ -33,15 +126,3 @@ def test_output_exists_then_overwrite(png):
     run("convert", png, "--to", "jpg")
     assert run("convert", png, "--to", "jpg").exit_code == 3
     assert run("convert", png, "--to", "jpg", "--overwrite").exit_code == 0
-
-
-def test_parse_extra():
-    assert parse_extra(["--a", "1", "--b=2", "--flag", "--c", "x"]) == {
-        "a": "1",
-        "b": "2",
-        "flag": "true",
-        "c": "x",
-    }
-    assert parse_extra(["--last"]) == {"last": "true"}
-    with pytest.raises(click.UsageError):
-        parse_extra(["stray"])

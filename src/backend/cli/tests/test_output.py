@@ -201,7 +201,7 @@ def test_verbose_success_lists_stages_on_stderr(capsys, tmp_path):
     Printer(Mode.PLAIN).success(o, verbose=True)
     captured = capsys.readouterr()
     assert captured.out.startswith("photo.jpg -> photo.png")
-    assert "  encode: 0.2 s" in captured.err
+    assert "  encode 0.2 s" in captured.err
 
 
 def test_note_is_silent_in_json(capsys):

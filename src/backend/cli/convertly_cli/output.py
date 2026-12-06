@@ -5,7 +5,9 @@ RICH uses colour and a live progress display on stderr; PLAIN is the same text w
 colour or escapes; QUIET prints nothing but still signals failure through the exit status.
 """
 
+import copy
 import json
+import logging
 import sys
 import threading
 import time
@@ -13,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, override
 
 import click
 from rich.console import Console, Group, RenderableType
@@ -32,6 +34,69 @@ if TYPE_CHECKING:
     from convertly_core.errors import ErrorDetail
     from convertly_core.framework.models import ConversionResult
     from convertly_core.framework.progress import Progress
+
+
+_LOGGERS = ("convertly_cli", "convertly_core")
+_STDERR_FORMAT = "%(levelname)s %(name)s: %(message)s"
+_FILE_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+class _StderrHandler(logging.Handler):
+    """Writes each record to stderr; click.echo resolves sys.stderr at call time."""
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        click.echo(self.format(record), err=True)
+
+
+class _NoTracebackFormatter(logging.Formatter):
+    """Drops the traceback: the default terminal output stays one line per record."""
+
+    @override
+    def format(self, record: logging.LogRecord) -> str:
+        # Work on a copy: other handlers may already have cached the traceback on the record.
+        quiet = copy.copy(record)
+        quiet.exc_info = None
+        quiet.exc_text = None
+        return super().format(quiet)
+
+
+_installed: list[logging.Handler] = []
+
+
+def configure_logging(*, verbose: bool, log_file: Path | None) -> None:
+    """Route CLI and core log records to stderr and `log_file`.
+
+    With `verbose`, DEBUG goes to stderr; with `log_file`, DEBUG is appended to it as UTF-8.
+    Otherwise only WARNING goes to stderr, without tracebacks. Handlers from an earlier call are
+    removed and closed first, so repeated calls in one process do not pile up.
+    """
+    root = logging.getLogger()
+    for handler in _installed:
+        root.removeHandler(handler)
+        handler.close()
+    _installed.clear()
+
+    stderr = _StderrHandler()
+    if verbose:
+        stderr.setLevel(logging.DEBUG)
+        stderr.setFormatter(logging.Formatter(_STDERR_FORMAT))
+    else:
+        stderr.setLevel(logging.WARNING)
+        stderr.setFormatter(_NoTracebackFormatter(_STDERR_FORMAT))
+    _installed.append(stderr)
+
+    if log_file is not None:
+        file_handler = logging.FileHandler(log_file, mode="a", encoding="utf-8")
+        file_handler.setLevel(logging.DEBUG)
+        file_handler.setFormatter(logging.Formatter(_FILE_FORMAT))
+        _installed.append(file_handler)
+
+    for handler in _installed:
+        root.addHandler(handler)
+    debug = verbose or log_file is not None
+    for name in _LOGGERS:
+        logging.getLogger(name).setLevel(logging.DEBUG if debug else logging.NOTSET)
 
 
 class Mode(StrEnum):
@@ -343,7 +408,7 @@ class Printer:
 
     def _stage_lines(self, stages: Mapping[str, float]) -> None:
         for stage, seconds in stages.items():
-            self.note(f"  {stage}: {seconds:.1f} s")
+            self.note(f"  {stage} {seconds:.1f} s")
 
     def _plain_failure(self, f: Failure) -> None:
         click.echo(f"Error: {f.message}", err=True)

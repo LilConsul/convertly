@@ -1,5 +1,6 @@
 """`convertly convert`: convert one file. Converter options are generated from the converter's fields."""
 
+import logging
 import os
 import sys
 import time
@@ -12,7 +13,15 @@ import rich_click
 
 from convertly_cli import suggest
 from convertly_cli.options import converter_options, takes_value, user_set
-from convertly_cli.output import Failure, Outcome, Printer, choose_mode, output_options, progress
+from convertly_cli.output import (
+    Failure,
+    Outcome,
+    Printer,
+    choose_mode,
+    configure_logging,
+    output_options,
+    progress,
+)
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
@@ -23,6 +32,7 @@ if TYPE_CHECKING:
 
     from convertly_core.framework.converter import Converter
 
+logger = logging.getLogger(__name__)
 TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
@@ -254,7 +264,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     **_converter_values: object,  # generated options; the user's ones come from `user_set`
 ) -> None:
     """Convert FILE to another format. Converter options are listed under their own heading."""
-    del log_file  # logging setup arrives with --log-file support
+    configure_logging(verbose=verbose, log_file=log_file)
     mode = choose_mode(
         json=json,
         quiet=quiet,
@@ -266,6 +276,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     path = _input(ctx, file, printer)
     name, cls = _converter(path, target, printer)
     options = _options(ctx, cls, printer)
+    logger.debug("converting %s to %s with %s", path, name, cls.__name__)
     input_size = path.stat().st_size
     with progress(mode) as recorder:
         started = time.perf_counter()
@@ -282,6 +293,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         except ConvertlyError as err:
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=name))
         seconds = time.perf_counter() - started
+    logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
     printer.success(
         Outcome(
             result=result,

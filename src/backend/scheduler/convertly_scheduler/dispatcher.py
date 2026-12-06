@@ -14,6 +14,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Final
 
+from redis.exceptions import RedisError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
@@ -44,6 +45,9 @@ WORKERS_GROUP: Final = "workers"
 MAX_SKIPS: Final = 100
 SOURCE_GONE: Final = StoredError(
     code="conversion_failed", message="The source file of this conversion is gone."
+)
+NOT_DISPATCHED: Final = StoredError(
+    code="conversion_failed", message="This conversion could not be queued."
 )
 
 # Set the queue position of a conversion that is still waiting; never create a key.
@@ -118,10 +122,10 @@ async def _kick(broker: AsyncBroker, job: Job) -> None:
     )
 
 
-async def _fail(redis: Redis, conv: ConversionRecord) -> None:
+async def _fail(redis: Redis, conv: ConversionRecord, error: StoredError) -> None:
     """Fail a queued conversion that cannot run: unpin, take it off its list, let it expire."""
     script_keys, argv = finish_args(
-        conv, ConversionStatus.FAILED, worker=None, errors=[SOURCE_GONE], now=now_ms()
+        conv, ConversionStatus.FAILED, worker=None, errors=[error], now=now_ms()
     )
     await redis.eval(FINISH, len(script_keys), *script_keys, *argv)
 
@@ -142,16 +146,35 @@ async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str)
     conv = None if conv_id is None else await _load(redis, conv_id)
     kicked = False
     if conv is not None and conv.status is ConversionStatus.NOT_STARTED:
+        kicked = await _dispatch_one(redis, storage, broker, conv)
+    await _advance(redis, queue, owner, conv_id)
+    return kicked
+
+
+async def _dispatch_one(
+    redis: Redis, storage: Storage, broker: AsyncBroker, conv: ConversionRecord
+) -> bool:
+    """Kick `conv`'s next attempt: True kicked, False failed instead.
+
+    A conversion whose job cannot be built or sent (a malformed record, a bad blob name) is
+    failed, so one bad head never stops its queue. Redis and disk errors are not its fault:
+    they propagate and the next tick tries again.
+    """
+    try:
         job = await _job(redis, storage, conv)
         if job is None:
             logger.error(f"Conversion {conv.id} lost its source file; failing it")
-            await _fail(redis, conv)
-        else:
-            await _kick(broker, job)
-            kicked = True
-            logger.info(f"Dispatched {conv.id} attempt {job.attempt} to {queue}")
-    await _advance(redis, queue, owner, conv_id)
-    return kicked
+            await _fail(redis, conv, SOURCE_GONE)
+            return False
+        await _kick(broker, job)
+    except RedisError, OSError:
+        raise
+    except Exception:  # anything else is this conversion's own fault
+        logger.exception(f"Conversion {conv.id} cannot be dispatched; failing it")
+        await _fail(redis, conv, NOT_DISPATCHED)
+        return False
+    logger.info(f"Dispatched {conv.id} attempt {job.attempt} to {conv.queue}")
+    return True
 
 
 async def dispatch(

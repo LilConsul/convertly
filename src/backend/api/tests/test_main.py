@@ -29,10 +29,3 @@ def test_redis_client_gives_up_after_the_timeout():
     kwargs = client.connection_pool.connection_kwargs
     assert kwargs["socket_timeout"] == 2
     assert kwargs["socket_connect_timeout"] == 2
-
-
-def test_queue_broker_trims_the_stream():
-    broker = main.queue_broker(Settings(_env_file=None, queue_maxlen=50))
-
-    assert broker.queue_name == "queue:fast"
-    assert broker.maxlen == 50

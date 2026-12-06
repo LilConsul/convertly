@@ -7,13 +7,11 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
-from taskiq_redis import RedisStreamBroker
 
 from convertly_api.common import errors, openapi
 from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.router import api_router
 from convertly_core import __version__
-from convertly_core.infra import keys
 from convertly_core.infra.logs import configure_logging
 from convertly_core.settings import Settings, settings
 
@@ -42,23 +40,14 @@ def redis_client(config: Settings) -> Redis:
     )
 
 
-def queue_broker(config: Settings) -> RedisStreamBroker:
-    """The broker the API queues jobs on; trims the stream like the worker's."""
-    return RedisStreamBroker(
-        config.redis_url, queue_name=keys.QUEUE_FAST, maxlen=config.queue_maxlen
-    )
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Create the Redis client and the queue broker; close them on shutdown."""
+    """Create the Redis client; close it on shutdown."""
     warn_about_insecure_settings(settings)
     app.state.redis = redis_client(settings)
-    app.state.broker = queue_broker(settings)
     try:
         yield
     finally:
-        await app.state.broker.shutdown()
         await app.state.redis.aclose()
 
 

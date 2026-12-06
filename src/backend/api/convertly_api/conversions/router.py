@@ -1,10 +1,10 @@
-"""Conversions: validate, pin the source, queue a job, report status. Never converts here."""
+"""Conversions: validate, pin the source, queue the conversion, report status. Never converts here."""
 
 from typing import Any, Final
 
 from fastapi import APIRouter, Response
 
-from convertly_api.common.dependencies import BrokerDep, RedisDep, StorageDep
+from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import ErrorResponseOut
 from convertly_api.conversions import service
 from convertly_api.conversions.schemas import (
@@ -35,17 +35,15 @@ _ERRORS: Final[dict[int | str, dict[str, Any]]] = {
         503: {"model": ErrorResponseOut, "description": "Redis unavailable; see Retry-After"},
     },
 )
-async def create_conversion(  # noqa: PLR0913 - FastAPI dependencies
+async def create_conversion(
     *,
     body: ConversionIn,
     response: Response,
     session: SessionDep,
     redis: RedisDep,
-    storage: StorageDep,
-    broker: BrokerDep,
 ) -> ConversionOut:
     """Queue a conversion of an uploaded file. Poll ``Location`` for its status."""
-    record = await service.submit(redis, storage, broker, body, owner=session.owner)
+    record = await service.submit(redis, body, owner=session.owner)
     response.headers["Location"] = conversion_href(record.id)
     response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)

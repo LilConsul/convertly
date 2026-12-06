@@ -1,28 +1,22 @@
-"""Submitting conversions and reading them back. The API never converts: it queues a `Job`."""
+"""Submitting conversions and reading them back. The API never converts: it queues the id."""
 
-import asyncio
 from typing import TYPE_CHECKING, Final
-
-from taskiq.kicker import AsyncKicker
 
 from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut, not_found
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
 from convertly_core import UnsupportedConversionError, validate_conversion
-from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
-    from taskiq import AsyncBroker
 
     from convertly_api.conversions.schemas import ConversionIn
     from convertly_api.sessions.service import Session
     from convertly_core.engine.conversion import CheckedConversion
-    from convertly_core.infra.storage import Storage
 
 QUEUE_NAME: Final = "fast"
 LIST_LIMIT: Final = 100
@@ -48,10 +42,8 @@ def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
         ) from None
 
 
-async def submit(
-    redis: Redis, storage: Storage, broker: AsyncBroker, body: ConversionIn, *, owner: str
-) -> ConversionRecord:
-    """Validate, pin the source file, store the conversion and queue its job."""
+async def submit(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
+    """Validate, pin the source file, store the conversion and queue it for the scheduler."""
     now = now_ms()
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
@@ -73,17 +65,6 @@ async def submit(
     )
     if not await repository.create_conversion(redis, record, now=now):
         raise not_found("File")
-    job = Job(
-        conversion_id=record.id,
-        source=storage.path(source.sha256),
-        target=record.target,
-        options=record.options,
-        out_dir=await asyncio.to_thread(storage.work_dir, record.id),
-        request_id=record.request_id,
-    )
-    await AsyncKicker(task_name=CONVERT_TASK, broker=broker, labels={}).kiq(
-        job.model_dump(mode="json")
-    )
     return record
 
 

@@ -1,7 +1,10 @@
 import asyncio
+from typing import override
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from taskiq import InMemoryBroker
+from taskiq.exceptions import SendTaskError
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.infra import keys
@@ -294,3 +297,25 @@ def test_a_job_that_cannot_be_built_fails_and_the_rest_are_dispatched(redis, sto
     assert conv.status is ConversionStatus.FAILED
     assert conv.errors[0]["code"] == "conversion_failed"
     assert pending == []
+
+
+class FailingBroker(InMemoryBroker):
+    """A broker whose sends fail as when Redis drops the connection during XADD."""
+
+    @override
+    async def kick(self, message):
+        raise RedisConnectionError("connection reset")
+
+
+def test_a_failed_kick_leaves_the_conversion_waiting(redis, storage):
+    async def scenario():
+        await add_worker(redis, "w1")
+        await queue_conv(redis, "a1", "a")
+        with pytest.raises(SendTaskError):
+            await dispatch(redis, storage, {"fast": FailingBroker()}, queue="fast")
+        return (
+            await redis.hget(keys.conv("a1"), "status"),
+            await redis.lrange(keys.pending("fast", "a"), 0, -1),
+        )
+
+    assert asyncio.run(scenario()) == ("not_started", ["a1"])

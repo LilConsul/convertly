@@ -2,6 +2,7 @@ import asyncio
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from taskiq import InMemoryBroker
+from taskiq.exceptions import SendTaskError
 
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
@@ -97,5 +98,22 @@ def test_dispatch_job_runs_every_queue_when_one_fails(redis, tmp_path, monkeypat
     job = dispatch_job(redis, LocalStorage(tmp_path), brokers)
 
     asyncio.run(job.run())
+
+    assert dispatched == ["slow"]
+
+
+def test_dispatch_job_runs_every_queue_when_a_send_fails(redis, tmp_path, monkeypatch):
+    dispatched: list[str] = []
+
+    async def fake_dispatch(_redis, _storage, _brokers, *, queue):
+        if queue == "fast":
+            raise SendTaskError
+        dispatched.append(queue)
+        return 0
+
+    monkeypatch.setattr(dispatcher, "dispatch", fake_dispatch)
+    brokers = {"fast": InMemoryBroker(), "slow": InMemoryBroker()}
+
+    asyncio.run(dispatch_job(redis, LocalStorage(tmp_path), brokers).run())
 
     assert dispatched == ["slow"]

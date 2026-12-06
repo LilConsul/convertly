@@ -220,6 +220,15 @@ return 1
 """
 )
 
+# Drop a convs:running entry whose conversion is not running (finished, requeued or gone):
+# 1 dropped, 0 kept. Checked here, not by the caller, so a START in between keeps its entry.
+# KEYS: conv:{id}, convs:running   ARGV: conv id
+DROP_STALE_RUNNING: Final = """
+if redis.call('HGET', KEYS[1], 'status') == 'in_progress' then return 0 end
+redis.call('ZREM', KEYS[2], ARGV[1])
+return 1
+"""
+
 # Release a queue message a dead stream consumer held: ack it and, when its attempt never
 # started (``not_started`` with ``attempts == attempt - 1``) and the conversion is not on its
 # pending list, put it back at the front of that list (and the session in rotation), or nothing
@@ -397,6 +406,11 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[st
         keys.pending(conv.queue, conv.owner),
     ]
     return script_keys, [conv.id, str(now), str(conv.expires_at)]
+
+
+def drop_stale_running_args(conv_id: str) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `DROP_STALE_RUNNING`."""
+    return [keys.conv(conv_id), keys.CONVS_RUNNING], [conv_id]
 
 
 def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[str], list[str]]:

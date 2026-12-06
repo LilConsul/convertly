@@ -341,3 +341,22 @@ def test_a_dead_consumers_malformed_message_is_acked(redis):
 
 def test_reaping_without_streams_does_nothing(redis):
     assert asyncio.run(reap_dead_consumers(redis)) == 0
+
+
+def test_a_running_entry_started_after_the_load_is_kept(redis, monkeypatch):
+    real_load = recovery._load
+
+    async def load_then_start(client, conv_id):
+        conv = await real_load(client, conv_id)  # still not_started: a stale entry
+        await client.hset(keys.conv(conv_id), mapping={"status": "in_progress", "worker": "w"})
+        await client.hset(keys.worker("w"), mapping={"queues": "fast", "concurrency": 1})
+        return conv
+
+    async def scenario():
+        await queued_conv(redis)
+        await redis.zadd(keys.CONVS_RUNNING, {"c1": 1})
+        monkeypatch.setattr(recovery, "_load", load_then_start)
+        await recover_lost_jobs(redis)
+        return await redis.zscore(keys.CONVS_RUNNING, "c1")
+
+    assert asyncio.run(scenario()) is not None

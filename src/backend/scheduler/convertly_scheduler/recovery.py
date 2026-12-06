@@ -34,9 +34,11 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import (
+    DROP_STALE_RUNNING,
     FINISH,
     REPEND,
     REQUEUE,
+    drop_stale_running_args,
     finish_args,
     repend_args,
     requeue_args,
@@ -130,7 +132,8 @@ async def recover_lost_jobs(redis: Redis) -> int:
         conv_id = str(member)
         conv = await _load(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
-            await redis.zrem(keys.CONVS_RUNNING, conv_id)
+            script_keys, argv = drop_stale_running_args(conv_id)
+            await redis.eval(DROP_STALE_RUNNING, len(script_keys), *script_keys, *argv)
             continue
         if await _still_running(redis, conv, now=now_ms()):
             continue

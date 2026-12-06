@@ -7,9 +7,6 @@ from click.testing import CliRunner
 
 from convertly_cli.main import cli
 
-PIL = pytest.importorskip("PIL")
-from PIL import Image  # noqa: E402
-
 
 def run(*args, **kwargs):
     return CliRunner().invoke(cli, list(map(str, args)), **kwargs)
@@ -38,8 +35,9 @@ def run_main(*args):
 
 @pytest.fixture
 def png(tmp_path):
+    image = pytest.importorskip("PIL.Image")  # only tests that use this fixture need Pillow
     p = tmp_path / "photo.png"
-    Image.new("RGB", (8, 8), "red").save(p)
+    image.new("RGB", (8, 8), "red").save(p)
     return p
 
 

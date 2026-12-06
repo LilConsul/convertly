@@ -16,3 +16,11 @@ def test_formats_describe():
     assert "--quality" in r.stdout
     assert "--strip-metadata" in r.stdout
     assert "Remove EXIF" in r.stdout
+
+
+def test_formats_uses_rich_click():
+    import rich_click
+
+    from convertly_cli.commands.formats import formats
+
+    assert isinstance(formats, rich_click.RichCommand)

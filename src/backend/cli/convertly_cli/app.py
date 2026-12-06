@@ -20,10 +20,9 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
-# There is no log file yet (`--log-file` comes later): keep logged tracebacks off the terminal.
+# Records logged outside a run (before configure_logging or after close_logging) stay silent
+# instead of reaching logging's last-resort stderr handler.
 logging.getLogger("convertly_cli").addHandler(logging.NullHandler())
-
-GROUP_FLAGS = frozenset({"--help", "-h", "--version"})
 
 
 def no_arguments(ctx: click.Context) -> NoReturn:
@@ -44,11 +43,18 @@ class DefaultGroup(rich_click.RichGroup):
 
     @override
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        # Shell completion parses with resilient_parsing and must never start the wizard.
         if not args:
-            no_arguments(ctx)
-        if args[0] not in self.commands and args[0] not in GROUP_FLAGS:
+            if not ctx.resilient_parsing:
+                no_arguments(ctx)
+        elif args[0] not in self.commands and args[0] not in _group_flags(self, ctx):
             args = [self.default_command, *args]
         return super().parse_args(ctx, args)
+
+
+def _group_flags(group: click.Group, ctx: click.Context) -> frozenset[str]:
+    """Every flag the group itself defines (`--help`, `-h`, `--version`), so none is taken as FILE."""
+    return frozenset(name for p in group.get_params(ctx) for name in (*p.opts, *p.secondary_opts))
 
 
 @click.group(

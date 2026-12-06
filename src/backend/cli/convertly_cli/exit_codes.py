@@ -31,6 +31,10 @@ def exit_status(code: str) -> int:
 
 
 def epilog() -> str:
-    """The exit-code table, as the group's help epilog."""
-    rows = "\n\n".join(f"{status:>3}  {meaning}" for status, meaning in MEANINGS.items())
+    """The exit-code table, as the group's help epilog.
+
+    rich-click strips each blank-line-separated paragraph and joins its lines, so every row is a
+    paragraph of its own, and the status is left-aligned: the meanings start in the same column.
+    """
+    rows = "\n\n".join(f"{status:<3}  {meaning}" for status, meaning in MEANINGS.items())
     return f"Exit codes:\n\n{rows}"

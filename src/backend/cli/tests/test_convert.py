@@ -2,12 +2,13 @@ import re
 from unittest.mock import Mock
 
 import pytest
-from PIL import Image
 
 import convertly_cli.commands.convert as convert_mod
 from cli.tests.conftest import run
 from convertly_cli.commands.convert import Scan, prescan
 from convertly_core.framework.models import ConversionResult
+
+Image = pytest.importorskip("PIL.Image")  # the module needs Pillow; skip it when missing
 
 # The last letter of this name is Cyrillic on purpose: non-ASCII names must survive.
 UNICODE_NAME = f"my ph{chr(0xF6)}t{chr(0x43E)}"

@@ -49,3 +49,14 @@ def test_help_lists_exit_codes():
     out = run("--help").stdout
     assert "130" in out
     assert "interrupted" in out.lower()
+
+
+def test_completion_does_not_run_the_wizard(monkeypatch):
+    from convertly_cli import app
+
+    def wizard_ran(_ctx):
+        raise AssertionError("the wizard must not run during shell completion")
+
+    monkeypatch.setattr(app, "no_arguments", wizard_ran)
+    ctx = app.cli.make_context("convertly", [], resilient_parsing=True)
+    assert ctx.params == {}

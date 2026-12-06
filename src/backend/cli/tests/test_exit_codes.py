@@ -23,3 +23,14 @@ def test_unknown_code_is_one():
 
 def test_every_status_has_a_meaning():
     assert set(EXIT_CODES.values()) | {0} <= MEANINGS.keys()
+
+
+def test_exit_code_table_is_aligned():
+    import re
+
+    from cli.tests.conftest import run
+
+    row = re.compile(r"^\s*\d+\s+(?=\S)")
+    rows = [m for ln in run("--help").stdout.splitlines() if (m := row.match(ln))]
+    assert len(rows) == len(MEANINGS)
+    assert len({m.end() for m in rows}) == 1

@@ -7,6 +7,7 @@ storage. Pure Python: no web or queue imports.
 """
 
 import hashlib
+import os
 import re
 import shutil
 import uuid
@@ -85,7 +86,9 @@ class Storage(Protocol):
     def detach(self, sha256: str) -> Path | None:
         """Move the blob out to a new staged path and return it; None when it is not stored.
 
-        A blob that turns out to be needed again goes back with `save_file`.
+        The staged file counts as new (its mtime is now), so the stale temp sweep leaves it
+        alone until the grace has passed. A blob that turns out to be needed again goes back
+        with `finish_save`.
         """
         ...
 
@@ -168,6 +171,8 @@ class LocalStorage:
         source = self.path(sha256)
         detached = self.temp_path()
         try:
+            # A rename keeps the mtime: renew it first, so the staged file is never stale.
+            os.utime(source)
             source.replace(detached)
         except FileNotFoundError:
             return None

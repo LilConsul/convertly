@@ -118,15 +118,29 @@ async def sweep_expired_files(redis: Redis, *, now: int, batch: int = 500) -> in
 async def _claim_and_delete(
     redis: Redis, storage: Storage, sha256: str, *, older_than: int | None
 ) -> bool:
-    """Delete a blob from disk once `CLAIM_ORPHAN` claimed it; False when it was not claimed."""
+    """Delete a blob from disk once `CLAIM_ORPHAN` claimed it; False when it was not claimed.
+
+    An upload or a result of the same content may take the blob between the claim and the
+    delete. Its own re-check (`Storage.finish_save`, after its script) only helps if it runs
+    after the bytes are gone, so the blob is first moved aside, then ``blob:{sha256}`` is
+    checked: if it exists again, the bytes go back. Whichever side runs last finds the blob
+    missing and restores it, so a taken blob is never left deleted.
+    """
     script_keys, argv = claim_orphan_args(sha256, older_than=older_than)
     if not int(await redis.eval(CLAIM_ORPHAN, len(script_keys), *script_keys, *argv)):
         return False
     try:
-        await asyncio.to_thread(storage.delete, sha256)
+        detached = await asyncio.to_thread(storage.detach, sha256)
     except ValueError:
         logger.warning(f"Dropped an orphan entry that is not a sha256: {sha256!r}")
         return False
+    if detached is None:
+        return True
+    if await redis.exists(keys.blob(sha256)):
+        logger.warning(f"Blob {sha256} was taken again while being deleted; keeping it")
+        await asyncio.to_thread(storage.finish_save, detached, sha256)
+        return False
+    await asyncio.to_thread(detached.unlink, missing_ok=True)
     return True
 
 

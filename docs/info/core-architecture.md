@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-05 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -215,6 +215,10 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 - **`Storage`** (`infra/storage.py`): the protocol for file contents, and `LocalStorage` on
   `STORAGE_DIR`. Blobs are content-addressed (`blobs/ab/cd/<sha256>`), staged under `tmp/`
   and moved into place with an atomic rename; `work/<conversion id>/` holds a job's output.
+  `save_file` keeps the staged copy when the blob already exists, and the caller calls
+  `finish_save` once the blob's reference is taken: it puts the copy in place if the scheduler
+  deleted the blob meanwhile. The scheduler deletes a blob with `detach` (moved aside first,
+  put back if the blob was taken again).
 - **`infra.keys`** and **`infra.records`**: Redis key names and the `FileRecord` / `ConversionRecord`
   hash encodings (times in epoch milliseconds), see [redis-keys.md](redis-keys.md).
 - **`infra.logs`**: the `request_id` context variable and the log format that prints it, so one

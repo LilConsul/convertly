@@ -34,19 +34,66 @@ def test_blobs_are_content_addressed(storage, tmp_path):
 def test_save_moves_the_staged_file(storage):
     staged = _staged(storage)
 
-    storage.save_file(staged, SHA)
+    assert storage.save_file(staged, SHA) is True
 
     assert not staged.exists()
 
 
-def test_saving_existing_content_keeps_one_blob_and_drops_the_staged_file(storage):
+def test_saving_existing_content_keeps_one_blob_and_the_staged_file(storage):
     storage.save_file(_staged(storage), SHA)
     staged = _staged(storage)
 
+    assert storage.save_file(staged, SHA) is False
+
+    assert staged.read_bytes() == b"hello"
+    assert storage.path(SHA).read_bytes() == b"hello"
+
+
+def test_finish_save_drops_the_staged_copy_of_a_stored_blob(storage):
+    storage.save_file(_staged(storage), SHA)
+    staged = _staged(storage)
     storage.save_file(staged, SHA)
+
+    storage.finish_save(staged, SHA)
 
     assert not staged.exists()
     assert storage.path(SHA).read_bytes() == b"hello"
+
+
+def test_finish_save_restores_a_blob_deleted_meanwhile(storage):
+    storage.save_file(_staged(storage), SHA)
+    staged = _staged(storage)
+    storage.save_file(staged, SHA)
+    storage.delete(SHA)
+
+    storage.finish_save(staged, SHA)
+
+    assert not staged.exists()
+    assert storage.path(SHA).read_bytes() == b"hello"
+
+
+def test_finish_save_after_a_save_that_moved_the_file_does_nothing(storage):
+    staged = _staged(storage)
+    storage.save_file(staged, SHA)
+
+    storage.finish_save(staged, SHA)
+
+    assert storage.path(SHA).read_bytes() == b"hello"
+
+
+def test_detach_moves_the_blob_out_to_a_staged_path(storage):
+    storage.save_file(_staged(storage), SHA)
+
+    detached = storage.detach(SHA)
+
+    assert detached is not None
+    assert detached.read_bytes() == b"hello"
+    assert detached.parent == storage.temp_path().parent
+    assert not storage.exists(SHA)
+
+
+def test_detach_of_a_missing_blob_is_none(storage):
+    assert storage.detach(SHA) is None
 
 
 def test_open_reads_the_blob(storage):

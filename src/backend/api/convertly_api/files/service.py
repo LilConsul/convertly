@@ -35,30 +35,36 @@ async def store_upload(
 ) -> tuple[FileRecord, bool]:
     """Detect the format, keep the blob and record the file.
 
+    When the blob is already stored, the staged copy stays until the upload script has taken
+    its reference: the scheduler may delete an orphan blob up to that moment, and
+    `Storage.finish_save` then puts the copy back in place.
+
     Returns:
         The record and True, or this owner's existing file with the same content and False.
     """
     try:
         fmt = await asyncio.to_thread(detect_format, upload.staged)
+        await asyncio.to_thread(storage.save_file, upload.staged, upload.sha256)
+        now = now_ms()
+        stored = await repository.create_upload(
+            redis,
+            FileRecord(
+                id=new_id(),
+                owner=owner,
+                name=upload.name,
+                size=upload.size,
+                format=fmt,
+                sha256=upload.sha256,
+                created_at=now,
+                expires_at=now + settings.file_ttl_seconds * 1000,
+                kind="upload",
+            ),
+        )
     except BaseException:
         await asyncio.to_thread(upload.staged.unlink, missing_ok=True)
         raise
-    await asyncio.to_thread(storage.save_file, upload.staged, upload.sha256)
-    now = now_ms()
-    return await repository.create_upload(
-        redis,
-        FileRecord(
-            id=new_id(),
-            owner=owner,
-            name=upload.name,
-            size=upload.size,
-            format=fmt,
-            sha256=upload.sha256,
-            created_at=now,
-            expires_at=now + settings.file_ttl_seconds * 1000,
-            kind="upload",
-        ),
-    )
+    await asyncio.to_thread(storage.finish_save, upload.staged, upload.sha256)
+    return stored
 
 
 async def owned_file(redis: Redis, file_id: str, session: Session | None) -> FileRecord:

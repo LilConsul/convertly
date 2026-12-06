@@ -5,6 +5,7 @@ registry on its own. The API's ``/v1/ready`` counts live workers from these keys
 """
 
 import asyncio
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 QUEUES = "fast"
 
+# Ids of the conversions this process is running; `tasks.process` keeps it current and every
+# beat publishes it as ``current_jobs``.
+CURRENT_JOBS: set[str] = set()
+
 
 async def beat(redis: Redis, worker_id: str, *, settings: Settings, started_at: int) -> None:
     """Write this worker's registry entry and renew its TTL."""
@@ -32,6 +37,7 @@ async def beat(redis: Redis, worker_id: str, *, settings: Settings, started_at: 
             mapping={
                 "queues": QUEUES,
                 "concurrency": settings.worker_concurrency,
+                "current_jobs": json.dumps(sorted(CURRENT_JOBS)),
                 "started_at": started_at,
             },
         )

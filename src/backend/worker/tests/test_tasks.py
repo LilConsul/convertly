@@ -9,7 +9,7 @@ from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
 from convertly_core.infra.scripts import SUCCEED
 from convertly_core.settings import settings
-from convertly_worker import tasks
+from convertly_worker import heartbeat, tasks
 
 LAST = settings.job_max_attempts - 1  # attempts before the job's last one
 
@@ -232,3 +232,20 @@ def test_redis_error_storing_the_result_fails_and_unpins(seed, redis, storage, m
 
     assert conversion(redis).status is ConversionStatus.FAILED
     assert run(redis.smembers(keys.file_pins("src1"))) == set()
+
+
+def test_a_running_job_is_listed_as_current_until_it_ends(seed, redis, storage, monkeypatch):
+    job = seed()
+    seen = []
+
+    def spy(*_args, **_kwargs):
+        seen.append(set(heartbeat.CURRENT_JOBS))
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(tasks, "run_job", spy)
+    monkeypatch.setattr(heartbeat, "CURRENT_JOBS", set())
+
+    process(job, redis, storage)
+
+    assert seen == [{"conv1"}]
+    assert set() == heartbeat.CURRENT_JOBS

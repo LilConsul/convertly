@@ -149,8 +149,9 @@ return 1
 """
 )
 
-# Put a running conversion back at the front of its session's pending list, `attempts` kept,
-# and the session on the round-robin list if it is not there: 1, or 0 without the lease.
+# Put a running conversion back at the front of its session's pending list, `attempts` kept
+# and its progress cleared (`worker`, `stage`, `percent`, `started_at`), and
+#  the session on the round-robin list if it is not there: 1, or 0 without the lease.
 # KEYS: conv:{id}, convs:running, pending:{queue}:{owner}, pending:{queue}:sessions
 # ARGV: conv id, worker or '', owner
 REQUEUE: Final = (
@@ -159,7 +160,7 @@ REQUEUE: Final = (
     + """
 if not holds(KEYS[1], ARGV[2]) then return 0 end
 redis.call('HSET', KEYS[1], 'status', 'not_started')
-redis.call('HDEL', KEYS[1], 'worker')
+redis.call('HDEL', KEYS[1], 'worker', 'stage', 'percent', 'started_at')
 redis.call('ZREM', KEYS[2], ARGV[1])
 redis.call('LPUSH', KEYS[3], ARGV[1])
 join_rotation(KEYS[4], ARGV[3])

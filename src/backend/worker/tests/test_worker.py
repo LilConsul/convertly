@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
@@ -24,9 +25,22 @@ def test_heartbeat_registers_the_worker_with_a_short_ttl(redis, settings):
     asyncio.run(heartbeat.beat(redis, "w1", settings=settings, started_at=123))
 
     fields = asyncio.run(redis.hgetall("worker:w1"))
-    assert fields == {"queues": "fast", "concurrency": "2", "started_at": "123"}
+    assert fields == {
+        "queues": "fast",
+        "concurrency": "2",
+        "current_jobs": "[]",
+        "started_at": "123",
+    }
     ttl = asyncio.run(redis.ttl("worker:w1"))
     assert 0 < ttl <= 3 * settings.worker_heartbeat_seconds
+
+
+def test_heartbeat_lists_current_jobs(redis, settings, monkeypatch):
+    monkeypatch.setattr(heartbeat, "CURRENT_JOBS", {"c2", "c1"})
+
+    asyncio.run(heartbeat.beat(redis, "w1", settings=settings, started_at=1))
+
+    assert json.loads(asyncio.run(redis.hget("worker:w1", "current_jobs"))) == ["c1", "c2"]
 
 
 def test_heartbeat_loop_beats_until_cancelled(redis, settings):

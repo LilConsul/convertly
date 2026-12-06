@@ -358,6 +358,7 @@ def test_requeue_puts_the_job_first_in_its_session(redis: fakeredis.FakeRedis) -
     assert back.status is ConversionStatus.NOT_STARTED
     assert back.attempts == 1
     assert back.worker is None
+    assert (back.stage, back.percent, back.started_at) == (None, None, None)
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
     assert redis.smembers(keys.file_pins("src")) == {"c1"}
 

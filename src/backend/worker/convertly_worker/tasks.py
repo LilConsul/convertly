@@ -42,6 +42,7 @@ from convertly_core.infra.scripts import (
 )
 from convertly_core.infra.storage import sha256_file
 from convertly_core.settings import settings
+from convertly_worker import heartbeat
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -112,6 +113,16 @@ async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> 
         case _:
             logger.info(f"Conversion {conv.id} attempt {job.attempt} is not due; skipping")
             return
+    heartbeat.CURRENT_JOBS.add(conv.id)  # the heartbeat publishes it as current_jobs
+    try:
+        await _convert(job, conv, redis, storage, worker_id)
+    finally:
+        heartbeat.CURRENT_JOBS.discard(conv.id)
+
+
+async def _convert(
+    job: Job, conv: ConversionRecord, redis: Redis, storage: Storage, worker_id: str
+) -> None:
     logger.info(f"Converting {conv.id}: {conv.source_format} -> {conv.target}")
     # Storing the result is inside the try too: a disk or Redis error there must not leave the
     # conversion in progress with its source pinned.

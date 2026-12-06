@@ -182,7 +182,7 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 | `batch:{id}` | `HASH` | `owner`, `status`, counts (done / failed / total), `created_at`, `expires_at` | API, worker | API | Until `expires_at` |
 | `batch:{id}:items` | `LIST` | Conversion ids of the batch, in order | API | API, scheduler | Together with the batch |
 
-`status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through the compare-and-set Lua scripts in `convertly_core.infra.scripts` (`START`, `SUCCEED`, `FINISH`, `REQUEUE`), and never leaves a finished status. The one move back is a retry: `REQUEUE` moves `in_progress` → `not_started` (keeping `attempts`) after a crash or a lost worker, until `JOB_MAX_ATTEMPTS` starts; then the conversion fails (#48).
+`status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through the compare-and-set Lua scripts in `convertly_core.infra.scripts` (`START`, `SUCCEED`, `FINISH`, `REQUEUE`), and never leaves a finished status. The one move back is a retry: `REQUEUE` moves `in_progress` → `not_started` (keeping `attempts`) after a crash or a lost worker, until `JOB_MAX_ATTEMPTS` starts; then the conversion fails (#48). The scheduler's `recover_lost_jobs` (every `CLEANUP_INTERVAL_SECONDS`) does this for every `convs:running` member whose `worker:{id}` key has expired: it requeues (clearing `worker`, `stage`, `percent` and `started_at`, so no stale progress is reported), fails it with `conversion_failed` once `attempts` reached `JOB_MAX_ATTEMPTS`, or cancels it when `cancel` is set.
 
 ## 7. Queue
 
@@ -216,7 +216,7 @@ Which processes are alive and which one is in charge (#48).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (not yet), `started_at` | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue` | TTL three heartbeats, renewed by each heartbeat |
+| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (JSON list of the conversion ids this process is running, rewritten by every beat), `started_at` | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue` | TTL three heartbeats, renewed by each heartbeat |
 | `scheduler:lock` | `STRING` | Holder id of the one running scheduler, `hostname:pid:uuid`; a second copy waits | Scheduler (`SET NX PX`; renewed and released only by its holder, in Lua) | Scheduler | `SCHEDULER_LOCK_SECONDS` TTL, renewed every `SCHEDULER_TICK_SECONDS` |
 | `metrics:{name}` | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |
 

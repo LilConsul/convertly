@@ -6,7 +6,8 @@ from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
-from convertly_scheduler.main import dispatch_job
+from convertly_core.settings import settings
+from convertly_scheduler.main import dispatch_job, recover_job
 
 
 def test_dispatch_job_kicks_then_places_the_rest(redis, tmp_path):
@@ -42,3 +43,11 @@ def test_dispatch_job_kicks_then_places_the_rest(redis, tmp_path):
 
     assert asyncio.run(scenario()) == "1"
     assert kicked == ["a1"]
+
+
+def test_recover_job_runs_every_cleanup_interval(redis):
+    job = recover_job(redis)
+
+    assert job.name == "recover"
+    assert job.every_seconds == settings.cleanup_interval_seconds
+    assert asyncio.run(job.run()) is None

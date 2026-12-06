@@ -1,0 +1,119 @@
+import asyncio
+
+from convertly_core.infra import keys
+from convertly_core.infra.records import ConversionRecord, ConversionStatus
+from convertly_scheduler.recovery import recover_lost_jobs
+
+
+async def run_conv(redis, conv_id="c1", *, worker="dead", attempts=1, cancel=False, live=False):
+    """Store a running conversion pinned to its source, as the worker's START leaves it."""
+    conv = ConversionRecord(
+        id=conv_id,
+        owner="o",
+        source_file="src",
+        source_format="png",
+        target="jpg",
+        converter="image",
+        options={},
+        status=ConversionStatus.IN_PROGRESS,
+        queue="fast",
+        created_at=1_000,
+        expires_at=99_999_999_999_999,
+        request_id="req",
+        attempts=attempts,
+        worker=worker,
+        started_at=2_000,
+        stage="convert",
+        percent=40,
+        cancel=cancel,
+    )
+    await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
+    await redis.zadd(keys.CONVS_RUNNING, {conv_id: 2_000})
+    await redis.sadd(keys.file_pins("src"), conv_id)
+    if live:
+        await redis.hset(keys.worker(worker), mapping={"queues": "fast", "concurrency": 1})
+
+
+async def load(redis, conv_id="c1"):
+    return ConversionRecord.from_hash(conv_id, await redis.hgetall(keys.conv(conv_id)))
+
+
+def test_lost_job_is_requeued_once(redis):
+    async def scenario():
+        await run_conv(redis)
+        first = await recover_lost_jobs(redis)
+        second = await recover_lost_jobs(redis)
+        return (
+            first,
+            second,
+            await load(redis),
+            await redis.lrange(keys.pending("fast", "o"), 0, -1),
+            await redis.lrange(keys.pending_sessions("fast"), 0, -1),
+            await redis.zscore(keys.CONVS_RUNNING, "c1"),
+        )
+
+    first, second, conv, pending, sessions, running = asyncio.run(scenario())
+    assert (first, second) == (1, 0)
+    assert conv.status is ConversionStatus.NOT_STARTED
+    assert conv.attempts == 1
+    assert conv.worker is None
+    assert pending == ["c1"]
+    assert sessions == ["o"]
+    assert running is None
+
+
+def test_job_of_a_live_worker_is_left_alone(redis):
+    async def scenario():
+        await run_conv(redis, live=True)
+        return await recover_lost_jobs(redis), await load(redis)
+
+    moved, conv = asyncio.run(scenario())
+    assert moved == 0
+    assert conv.status is ConversionStatus.IN_PROGRESS
+    assert conv.worker == "dead"
+
+
+def test_lost_cancelled_job_is_cancelled_not_requeued(redis):
+    async def scenario():
+        await run_conv(redis, cancel=True)
+        moved = await recover_lost_jobs(redis)
+        return (
+            moved,
+            await load(redis),
+            await redis.exists(keys.pending("fast", "o")),
+            await redis.smembers(keys.file_pins("src")),
+        )
+
+    moved, conv, pending, pins = asyncio.run(scenario())
+    assert moved == 1
+    assert conv.status is ConversionStatus.CANCELLED
+    assert pending == 0
+    assert pins == set()
+
+
+def test_a_job_lost_too_often_fails(redis):
+    async def scenario():
+        await run_conv(redis, attempts=3)
+        moved = await recover_lost_jobs(redis)
+        return moved, await load(redis), await redis.exists(keys.pending("fast", "o"))
+
+    moved, conv, pending = asyncio.run(scenario())
+    assert moved == 1
+    assert conv.status is ConversionStatus.FAILED
+    assert conv.errors == [
+        {
+            "code": "conversion_failed",
+            "message": "The worker running this conversion stopped 3 times.",
+        }
+    ]
+    assert pending == 0
+
+
+def test_a_running_entry_without_a_record_is_dropped(redis):
+    async def scenario():
+        await redis.zadd(keys.CONVS_RUNNING, {"ghost": 1})
+        return await recover_lost_jobs(redis), await redis.zscore(keys.CONVS_RUNNING, "ghost")
+
+    moved, score = asyncio.run(scenario())
+    assert moved == 0
+    assert score is None

@@ -16,7 +16,7 @@ from convertly_core.infra import keys
 from convertly_core.infra.logs import configure_logging
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_scheduler import dispatcher, loop
+from convertly_scheduler import dispatcher, loop, recovery
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -66,6 +66,15 @@ def dispatch_job(
     return loop.Periodic("dispatch", settings.scheduler_tick_seconds, run)
 
 
+def recover_job(redis: Redis) -> loop.Periodic:
+    """Every cleanup interval: requeue the conversions whose worker died."""
+
+    async def run() -> None:
+        await recovery.recover_lost_jobs(redis)
+
+    return loop.Periodic("recover", settings.cleanup_interval_seconds, run)
+
+
 async def _main() -> None:
     stop = asyncio.Event()
     _stop_on_signals(stop)
@@ -80,7 +89,7 @@ async def _main() -> None:
     for broker in brokers.values():
         await broker.startup()
     storage = LocalStorage(settings.storage_dir)
-    jobs = [dispatch_job(redis, storage, brokers)]
+    jobs = [dispatch_job(redis, storage, brokers), recover_job(redis)]
     holder = holder_id()
     logger.info(f"Scheduler {holder} started")
     try:

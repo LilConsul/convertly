@@ -96,15 +96,18 @@ def _click_type(schema: dict[str, Any]) -> click.ParamType[object]:
     """Click type for a resolved schema; anything not listed in spec 5.5 is validated by core."""
     if "enum" in schema:
         return click.Choice(schema["enum"])
-    if not any(key in schema for key in _BOUNDS):
-        return click.STRING
+    bounded = any(key in schema for key in _BOUNDS)
     low, high, low_open, high_open = _range(schema)
     match schema.get("type"):
-        case "integer":
+        case "integer" if bounded:
             ints = (None if low is None else int(low), None if high is None else int(high))
             return click.IntRange(*ints, min_open=low_open, max_open=high_open)
-        case "number":
+        case "integer":
+            return click.INT
+        case "number" if bounded:
             return click.FloatRange(low, high, min_open=low_open, max_open=high_open)
+        case "number":
+            return click.FLOAT
         case _:
             return click.STRING
 

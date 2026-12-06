@@ -17,10 +17,28 @@ def test_image_options_types():
     assert opts["quality"].show_default is False  # MISSING default
 
 
+def _flag_names(cls) -> set[str]:
+    """Every long flag a converter defines, including --no-x secondaries, without dashes."""
+    return {
+        n.removeprefix("--") for o in converter_options(cls) for n in (*o.opts, *o.secondary_opts)
+    }
+
+
 def test_every_converter_builds_without_reserved_clash():
     for cls in registry.classes():
-        names = {o.opts[0].removeprefix("--") for o in converter_options(cls)}
-        assert not names & RESERVED, cls.name
+        assert not _flag_names(cls) & RESERVED, cls.name
+
+
+def test_reserved_check_catches_no_prefixed_secondary(make_converter):
+    cls = make_converter("c", {"png"}, {"jpg"}, fields={"color": (bool, True)})
+    assert _flag_names(cls) & RESERVED == {"no-color"}
+
+
+def test_unbounded_numbers_are_typed(make_converter):
+    cls = make_converter("n", {"png"}, {"jpg"}, fields={"count": (int, 1), "ratio": (float, 0.5)})
+    opts = {o.name: o for o in converter_options(cls)}
+    assert opts["count"].type is click.INT
+    assert opts["ratio"].type is click.FLOAT
 
 
 def test_one_kind_per_option_name():

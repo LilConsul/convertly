@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Planned | 2026-12-05 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Planned | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
 
@@ -151,13 +151,16 @@ File records are kept apart from the bytes. The bytes are on disk once per hash,
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `file:{id}` | `HASH` | `owner`, `name`, `size`, `format`, `sha256` (which blob), `created_at`, `expires_at`, `kind` (`upload` / `result`) | API on upload; worker for results | API, worker, scheduler | Until `expires_at` and while unpinned |
-| `files:expiry` | `ZSET` | member = file id, score = `expires_at`. One `ZRANGEBYSCORE` returns everything expired. | API, worker | Scheduler, every minute | Permanent; members leave with their files |
-| `file:{id}:pins` | `SET` | Conversion ids using the file. While not empty, the file is never deleted, even when expired. | API adds on `POST /v1/conversions`; worker removes when the job ends | Scheduler, before deleting | While jobs are active |
-| `files:owner:{owner}` | `ZSET` | member = file id, score = `created_at` | API | API (quota, listings) | Together with the files |
-| `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload | API: `GET /v1/files?sha256=` and the check in `POST /v1/files` | Key expiry set to the file's `expires_at` (`PXAT`), so a hit is always an unexpired file; deleted with the file |
-| `blob:{sha256}` | `HASH` | `size`, `refs` (reference count across all sessions), `created_at` | API, worker, scheduler | Scheduler | While `refs > 0` |
-| `blobs:orphan` | `ZSET` | member = sha256, score = when `refs` reached 0 | Scheduler | Scheduler | 5-minute grace period, then deleted from disk |
+| `file:{id}` | `HASH` | `owner`, `name`, `size`, `format`, `sha256` (which blob), `created_at`, `expires_at`, `kind` (`upload` / `result`) | API on upload, worker for results; deleted by the API (`DELETE /v1/files/{id}`) and the scheduler (expiry sweep) | API, worker, scheduler | Until `expires_at` and while unpinned |
+| `files:expiry` | `ZSET` | member = file id, score = `expires_at`. One `ZRANGEBYSCORE` returns everything expired. | API, worker add; API (`DELETE`) and scheduler remove | Scheduler, every minute | Permanent; members leave with their files |
+| `file:{id}:pins` | `SET` | Conversion ids using the file. While not empty, the file is never deleted, even when expired. | API adds on `POST /v1/conversions`; worker removes when the job ends; scheduler clears stale pins | Scheduler, before deleting | While jobs are active |
+| `files:owner:{owner}` | `ZSET` | member = file id, score = `created_at` | API on upload, worker for results; API (`DELETE`) and scheduler remove | API (quota, listings) | Together with the files |
+| `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload; API (`DELETE`) and scheduler delete it with the file | API: `GET /v1/files?sha256=` and the check in `POST /v1/files` | Key expiry set to the file's `expires_at` (`PXAT`), so a hit is always an unexpired file; deleted with the file |
+| `blob:{sha256}` | `HASH` | `size`, `refs` (reference count across all sessions), `created_at` | API and worker (`refs + 1`); API (`DELETE`) and scheduler (expiry sweep) (`refs - 1`) | Scheduler | Until the scheduler deletes the blob from disk |
+| `blobs:orphan` | `ZSET` | member = sha256, score = when `refs` reached 0 | Whoever takes `refs` to 0 adds it: API (`DELETE`), scheduler (expiry sweep). An upload or result with the same content removes it (API, worker). | Scheduler | 5-minute grace period, then deleted from disk if `refs` is still 0 |
+
+> [!IMPORTANT]
+> A file reference is taken and released in one place each, shared by every service. Taking one (an upload, a result) creates `file:{id}` and its index entries, does `refs + 1` and removes the blob from `blobs:orphan`. Releasing one (`DELETE` in the API, the expiry sweep in the scheduler) deletes `file:{id}` and its index entries, does `refs - 1` and, at 0, adds the blob to `blobs:orphan`, all in the same Lua script. Only the scheduler deletes blobs from disk.
 
 > [!TIP]
 > Redis key TTLs are not used for file expiry: Redis would drop the record but leave the bytes on disk, and expiry notifications are not guaranteed to arrive. The scheduler sweeps `files:expiry` instead.
@@ -186,7 +189,7 @@ Two stages: a fair queue per session, then the taskiq broker that workers take j
 |---|---|---|---|---|---|
 | `pending:{queue}:{owner}` | `LIST` | One session's waiting conversion ids; `queue` is `fast` or `slow` | API on `POST /v1/conversions` | Scheduler | Until handed to the broker |
 | `pending:{queue}:sessions` | `LIST` | Sessions that currently have waiting jobs; the scheduler goes round this list | API, scheduler | Scheduler | While the session has waiting jobs |
-| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. Workers read through the consumer group `workers` and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler (for now the API writes `queue:fast` directly) | Workers | Trimmed after acknowledgement |
+| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. Workers read through the consumer group `workers` and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler (for now the API writes `queue:fast` directly) | Workers | Should be trimmed by `MAXLEN`; not set yet, so the stream grows (Phase 2) |
 
 > [!NOTE]
 > The scheduler hands the broker only as many jobs as there are free worker slots. That is what keeps one session's 500-file batch from starving everyone else.

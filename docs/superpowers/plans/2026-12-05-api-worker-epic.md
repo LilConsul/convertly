@@ -111,6 +111,10 @@ Session → upload → conversion queued → worker converts → status polled �
 
 ## Phase 2: reliability
 
+Detailed plan: [`2026-12-06-phase-2-reliability.md`](2026-12-06-phase-2-reliability.md). Local
+dev without Redis needs a decision first (the API would have to run the worker's task, which
+the import rules forbid); secrets move to #26.
+
 Tasks:
 - [ ] **Shared Lua scripts in `convertly_core.infra`** (plain strings, no Redis import), so the
   API, worker and scheduler cannot drift apart. Do this first; the scheduler tasks below use it.

@@ -23,6 +23,7 @@ from convertly_cli.output import (
     progress,
 )
 from convertly_core.engine.conversion import convert as core_convert
+from convertly_core.engine.conversion import plan_conversion
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
@@ -247,6 +248,12 @@ def _options(ctx: click.Context, cls: type[Converter], printer: Printer) -> dict
 )
 @click.option("-o", "--output-dir", type=click.Path(path_type=Path), help="Where to write.")
 @click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
+@click.option("--dry-run", is_flag=True, help="Show what would be written, without writing it.")
+@click.option(
+    "--keep-times", is_flag=True, help="Give the result the source's access and modification times."
+)
+@click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
+@click.option("--reveal", is_flag=True, help="Show the result in the file manager when done.")
 @output_options
 @click.pass_context
 def convert(  # noqa: PLR0913 - one parameter per flag
@@ -256,6 +263,10 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     target: str | None,
     output_dir: Path | None,
     overwrite: bool,
+    dry_run: bool,
+    keep_times: bool,
+    open_: bool,
+    reveal: bool,
     quiet: bool,
     verbose: bool,
     json: bool,
@@ -276,6 +287,13 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     path = _input(ctx, file, printer)
     name, cls = _converter(path, target, printer)
     options = _options(ctx, cls, printer)
+    if dry_run:
+        try:
+            plan = plan_conversion(path, name, options, out_dir=output_dir, overwrite=overwrite)
+        except ConvertlyError as err:
+            printer.fail(suggest.failure_from(err, file_name=path.name, typed=name))
+        printer.plan(plan)
+        return
     logger.debug("converting %s to %s with %s", path, name, cls.__name__)
     input_size = path.stat().st_size
     with progress(mode) as recorder:
@@ -294,6 +312,8 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=name))
         seconds = time.perf_counter() - started
     logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
+    if keep_times:
+        _keep_times(path, result.output)
     printer.success(
         Outcome(
             result=result,
@@ -305,3 +325,11 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         ),
         verbose=verbose,
     )
+    if open_ or reveal:
+        click.launch(str(result.output), locate=reveal)
+
+
+def _keep_times(source: Path, output: Path) -> None:
+    """`--keep-times`: the result takes the source's access and modification times."""
+    st = source.stat()
+    os.utime(output, (st.st_atime, st.st_mtime))

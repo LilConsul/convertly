@@ -6,6 +6,12 @@ gone lost its worker: it goes back to the front of its session's pending list (a
 while it has starts left, else it fails. A conversion with a cancel request is cancelled
 instead, never requeued.
 
+A worker reads its jobs from the queue streams as a consumer named after its worker id. A
+consumer whose ``worker:{id}`` is gone is dead: its unacked messages would count as in flight
+until taskiq claims them ten minutes later, so recovery acks them and deletes the consumer. A
+message whose attempt never started goes back on its session's pending list first; one whose
+conversion started is recovered through ``convs:running``.
+
 A live worker can also lose a job without its key going away (a Redis call that failed or
 was retried left the lease behind). Such a job is lost too once the worker's heartbeat, taken
 after the job started and at least two beats after it, no longer lists it in ``current_jobs``.
@@ -15,6 +21,10 @@ import json
 import logging
 from typing import TYPE_CHECKING, Final
 
+from pydantic import BaseModel, ValidationError
+from redis.exceptions import ResponseError
+from taskiq.message import TaskiqMessage
+
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -23,8 +33,16 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import FINISH, REQUEUE, finish_args, requeue_args
+from convertly_core.infra.scripts import (
+    FINISH,
+    REPEND,
+    REQUEUE,
+    finish_args,
+    repend_args,
+    requeue_args,
+)
 from convertly_core.settings import settings
+from convertly_scheduler.dispatcher import WORKERS_GROUP
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -32,6 +50,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 STOPPED: Final = "conversion_failed"
+# Pending entries of a dead consumer read per XPENDING call.
+PENDING_BATCH: Final = 100
+
+
+class _Delivery(BaseModel):
+    """What a queue message names: the conversion and the attempt (a `Job`'s fields)."""
+
+    conversion_id: str
+    attempt: int = 1
 
 
 async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
@@ -109,3 +136,60 @@ async def recover_lost_jobs(redis: Redis) -> int:
             continue
         moved += await _recover(redis, conv)
     return moved
+
+
+async def _delivery(redis: Redis, stream: str, message_id: str) -> _Delivery | None:
+    """The conversion and attempt a taskiq stream entry carries; None when gone or malformed."""
+    entries = await redis.xrange(stream, message_id, message_id)
+    fields = entries[0][1] if entries is not None and len(entries) > 0 else None
+    data = None if fields is None else fields.get("data")
+    if data is None:
+        return None
+    try:
+        message = TaskiqMessage.model_validate_json(data)
+        return _Delivery.model_validate(message.args[0])
+    except IndexError, ValidationError:
+        return None
+
+
+async def _release(redis: Redis, stream: str, message_id: str) -> None:
+    """Ack one message of a dead consumer, putting an attempt that never started back first."""
+    delivery = await _delivery(redis, stream, message_id)
+    conv = None if delivery is None else await _load(redis, delivery.conversion_id)
+    if delivery is None or conv is None:
+        logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")
+        await redis.xack(stream, WORKERS_GROUP, message_id)
+        return
+    script_keys, argv = repend_args(
+        conv, stream=stream, group=WORKERS_GROUP, message_id=message_id, attempt=delivery.attempt
+    )
+    if await redis.eval(REPEND, len(script_keys), *script_keys, *argv):
+        logger.info(f"Conversion {conv.id} never started on a dead worker; queued again")
+
+
+async def _remove_consumer(redis: Redis, stream: str, consumer: str) -> None:
+    """Release every message `consumer` holds on `stream`, then delete it from the group."""
+    while entries := await redis.xpending_range(
+        stream, WORKERS_GROUP, "-", "+", PENDING_BATCH, consumername=consumer
+    ):
+        for entry in entries:
+            await _release(redis, stream, str(entry["message_id"]))
+    await redis.xgroup_delconsumer(stream, WORKERS_GROUP, consumer)
+    logger.info(f"Removed the dead consumer {consumer} from {stream}")
+
+
+async def reap_dead_consumers(redis: Redis) -> int:
+    """Remove the stream consumers whose worker is gone; return how many."""
+    removed = 0
+    for stream in (keys.QUEUE_FAST, keys.QUEUE_SLOW):
+        try:
+            consumers = await redis.xinfo_consumers(stream, WORKERS_GROUP)
+        except ResponseError:  # no stream or no group yet
+            continue
+        for consumer in consumers:
+            name = str(consumer["name"])
+            if await redis.exists(keys.worker(name)):
+                continue
+            await _remove_consumer(redis, stream, name)
+            removed += 1
+    return removed

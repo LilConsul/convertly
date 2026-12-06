@@ -7,6 +7,7 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
+from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.main import cleanup_job, dispatch_job, reconcile_job, recover_job
 
 
@@ -67,3 +68,14 @@ def test_reconcile_job_runs_every_reconcile_interval(redis, tmp_path):
     assert job.name == "reconcile"
     assert job.every_seconds == settings.reconcile_interval_seconds
     assert asyncio.run(job.run()) is None
+
+
+def test_recover_job_removes_dead_stream_consumers(redis):
+    async def scenario():
+        await redis.xgroup_create(keys.QUEUE_FAST, WORKERS_GROUP, id="0", mkstream=True)
+        await redis.xadd(keys.QUEUE_FAST, {"data": "{}"})
+        await redis.xreadgroup(WORKERS_GROUP, "dead", {keys.QUEUE_FAST: ">"}, count=1)
+        await recover_job(redis).run()
+        return await redis.xinfo_consumers(keys.QUEUE_FAST, WORKERS_GROUP)
+
+    assert asyncio.run(scenario()) == []

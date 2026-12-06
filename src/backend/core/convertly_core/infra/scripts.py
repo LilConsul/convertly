@@ -220,6 +220,29 @@ return 1
 """
 )
 
+# Release a queue message a dead stream consumer held: ack it and, when its attempt never
+# started (``not_started`` with ``attempts == attempt - 1``) and the conversion is not on its
+# pending list, put it back at the front of that list (and the session in rotation), or nothing
+# would ever run it again. 1 put back, 0 only acked.
+# KEYS: queue:{queue}, conv:{id}, pending:{queue}:{owner}, pending:{queue}:sessions
+# ARGV: consumer group, message id, conv id, attempt, owner
+REPEND: Final = (
+    JOIN_ROTATION_FN
+    + """
+local put_back = 0
+local attempts = tonumber(redis.call('HGET', KEYS[2], 'attempts') or '0')
+if redis.call('HGET', KEYS[2], 'status') == 'not_started'
+    and attempts == tonumber(ARGV[4]) - 1
+    and not redis.call('LPOS', KEYS[3], ARGV[3]) then
+  redis.call('LPUSH', KEYS[3], ARGV[3])
+  join_rotation(KEYS[4], ARGV[5])
+  put_back = 1
+end
+redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+return put_back
+"""
+)
+
 # After the scheduler kicked (or skipped) the head of a session's pending list: pop it, unless
 # the head changed meanwhile (a retry went to the front), then move the session to the back of
 # the round-robin list, or drop it from the list when it has nothing left. Peek, kick, then
@@ -390,3 +413,16 @@ def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[st
 def advance_args(queue: str, owner: str, conv_id: str | None) -> tuple[list[str], list[str]]:
     """``(KEYS, ARGV)`` for `ADVANCE`: move past `conv_id` (None: the list was empty)."""
     return [keys.pending_sessions(queue), keys.pending(queue, owner)], [owner, conv_id or ""]
+
+
+def repend_args(
+    conv: ConversionRecord, *, stream: str, group: str, message_id: str, attempt: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `REPEND`: release message `message_id` (attempt `attempt` of `conv`)."""
+    script_keys = [
+        stream,
+        keys.conv(conv.id),
+        keys.pending(conv.queue, conv.owner),
+        keys.pending_sessions(conv.queue),
+    ]
+    return script_keys, [group, message_id, conv.id, str(attempt), conv.owner]

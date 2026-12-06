@@ -68,10 +68,11 @@ def dispatch_job(
 
 
 def recover_job(redis: Redis) -> loop.Periodic:
-    """Every cleanup interval: requeue the conversions whose worker died."""
+    """Every cleanup interval: requeue the conversions whose worker died, drop dead consumers."""
 
     async def run() -> None:
         await recovery.recover_lost_jobs(redis)
+        await recovery.reap_dead_consumers(redis)
 
     return loop.Periodic("recover", settings.cleanup_interval_seconds, run)
 

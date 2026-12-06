@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+from taskiq import TaskiqState
 from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
 
@@ -85,7 +86,7 @@ def test_redis_client_gives_up_after_the_timeout():
 def test_worker_serves_the_configured_queue(redis):
     config = Settings(_env_file=None, worker_queue="slow")
 
-    broker = app.make_broker(config)
+    broker = app.make_broker(config, worker_id="w3")
     asyncio.run(heartbeat.beat(redis, "w3", settings=config, started_at=1))
 
     assert broker.queue_name == "queue:slow"
@@ -104,4 +105,23 @@ def test_worker_waits_for_running_tasks_on_shutdown(monkeypatch):
 
 def test_broker_reads_one_message_at_a_time():
     # A batch would hold jobs a busy worker cannot start yet while idle workers wait.
-    assert app.make_broker(Settings(_env_file=None)).count == 1
+    assert app.make_broker(Settings(_env_file=None), worker_id="w4").count == 1
+
+
+def test_stream_consumer_is_named_after_the_heartbeat_worker(monkeypatch):
+    # The scheduler matches stream consumers to worker:{id} keys to clean up dead ones.
+    async def no_heartbeat(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(heartbeat, "run", no_heartbeat)
+    state = TaskiqState()
+
+    async def scenario():
+        for event in (app._startup(state), app._shutdown(state)):
+            assert event is not None
+            await event
+
+    asyncio.run(scenario())
+
+    assert app.broker.consumer_name == app.WORKER_ID
+    assert state.worker_id == app.WORKER_ID

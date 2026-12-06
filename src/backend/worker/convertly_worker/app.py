@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
 from redis.asyncio import Redis
@@ -28,12 +28,18 @@ logger = logging.getLogger(__name__)
 install_request_id()  # before any log line: the format prints %(request_id)s
 
 
-def make_broker(config: Settings) -> RedisStreamBroker:
-    """The broker reading the stream of `config.worker_queue`."""
+# This process's worker id: its heartbeat key (worker:{id}), the lease holder in conv:{id}.worker
+# and its consumer name in the stream's group, so the scheduler can clean up a dead consumer.
+WORKER_ID: Final = uuid.uuid4().hex
+
+
+def make_broker(config: Settings, *, worker_id: str) -> RedisStreamBroker:
+    """The broker reading the stream of `config.worker_queue` as consumer `worker_id`."""
     return RedisStreamBroker(
         config.redis_url,
         queue_name=keys.queue_stream(config.worker_queue),
         consumer_group_name="workers",
+        consumer_name=worker_id,
         # Read from the start of the stream when the group is first created, so jobs the API
         # queued before any worker started are not skipped ("$", the default, would skip them).
         consumer_id="0",
@@ -44,7 +50,7 @@ def make_broker(config: Settings) -> RedisStreamBroker:
     )
 
 
-broker = make_broker(settings)
+broker = make_broker(settings, worker_id=WORKER_ID)
 
 
 def redis_client(config: Settings) -> Redis:
@@ -59,7 +65,7 @@ def redis_client(config: Settings) -> Redis:
 
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def _startup(state: TaskiqState) -> None:
-    worker_id = uuid.uuid4().hex
+    worker_id = WORKER_ID
     state.worker_id = worker_id  # the heartbeat's id, which holds this worker's leases
     state.redis = redis_client(settings)
     state.storage = LocalStorage(settings.storage_dir)

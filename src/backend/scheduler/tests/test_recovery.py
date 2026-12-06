@@ -1,11 +1,18 @@
 import asyncio
+import contextlib
 import json
 
+from redis.exceptions import ResponseError
+from taskiq.formatters.json_formatter import JSONFormatter
+from taskiq.message import TaskiqMessage
+
+from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms
 from convertly_core.settings import settings
-from convertly_scheduler import recovery
-from convertly_scheduler.recovery import recover_lost_jobs
+from convertly_scheduler import dispatcher, recovery
+from convertly_scheduler.dispatcher import WORKERS_GROUP
+from convertly_scheduler.recovery import reap_dead_consumers, recover_lost_jobs
 
 
 async def run_conv(
@@ -224,3 +231,113 @@ def test_a_job_restarted_after_the_load_is_not_failed(redis, monkeypatch):
         return moved, await redis.hget(keys.conv("c1"), "status")
 
     assert asyncio.run(scenario()) == (0, "in_progress")
+
+
+async def queued_conv(redis, conv_id="c1", *, attempts=0, pending=False):
+    """Store a waiting conversion; `pending` also puts it on its session's pending list."""
+    conv = ConversionRecord(
+        id=conv_id,
+        owner="o",
+        source_file="src",
+        source_format="png",
+        target="jpg",
+        converter="image",
+        status=ConversionStatus.NOT_STARTED,
+        queue="fast",
+        created_at=1_000,
+        expires_at=99_999_999_999_999,
+        attempts=attempts,
+    )
+    await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
+    if pending:
+        await redis.rpush(keys.pending("fast", "o"), conv_id)
+        await redis.rpush(keys.pending_sessions("fast"), "o")
+
+
+async def deliver(redis, consumer, payload):
+    """Kick `payload` into queue:fast as taskiq does and let `consumer` read it."""
+    stream = keys.QUEUE_FAST
+    with contextlib.suppress(ResponseError):  # the group exists already
+        await redis.xgroup_create(stream, WORKERS_GROUP, id="0", mkstream=True)
+    message = JSONFormatter().dumps(
+        TaskiqMessage(task_id="t1", task_name=CONVERT_TASK, labels={}, args=[payload], kwargs={})
+    )
+    await redis.xadd(stream, {"data": message.message})
+    await redis.xreadgroup(WORKERS_GROUP, consumer, {stream: ">"}, count=1)
+
+
+async def consumers(redis):
+    return {
+        c["name"]: c["pending"] for c in await redis.xinfo_consumers(keys.QUEUE_FAST, WORKERS_GROUP)
+    }
+
+
+def test_a_dead_consumer_is_acked_and_removed(redis):
+    async def scenario():
+        await run_conv(redis)
+        await deliver(redis, "dead", {"conversion_id": "c1", "attempt": 1})
+        removed = await reap_dead_consumers(redis)
+        return removed, await consumers(redis), await dispatcher._in_flight(redis, "fast")
+
+    removed, left, in_flight = asyncio.run(scenario())
+    assert removed == 1
+    assert left == {}
+    assert in_flight == 0
+
+
+def test_a_live_consumer_is_left_alone(redis):
+    async def scenario():
+        await run_conv(redis, worker="live", live=True)
+        await deliver(redis, "live", {"conversion_id": "c1", "attempt": 1})
+        return await reap_dead_consumers(redis), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (0, {"live": 1})
+
+
+def test_a_dead_consumers_unstarted_job_goes_back_to_its_session(redis):
+    async def scenario():
+        await queued_conv(redis)
+        await deliver(redis, "dead", {"conversion_id": "c1", "attempt": 1})
+        await reap_dead_consumers(redis)
+        return (
+            await redis.lrange(keys.pending("fast", "o"), 0, -1),
+            await redis.lrange(keys.pending_sessions("fast"), 0, -1),
+            await consumers(redis),
+        )
+
+    assert asyncio.run(scenario()) == (["c1"], ["o"], {})
+
+
+def test_an_unstarted_job_still_waiting_is_not_queued_twice(redis):
+    async def scenario():
+        await queued_conv(redis, pending=True)
+        await deliver(redis, "dead", {"conversion_id": "c1", "attempt": 1})
+        await reap_dead_consumers(redis)
+        return (
+            await redis.lrange(keys.pending("fast", "o"), 0, -1),
+            await redis.lrange(keys.pending_sessions("fast"), 0, -1),
+        )
+
+    assert asyncio.run(scenario()) == (["c1"], ["o"])
+
+
+def test_a_message_of_an_attempt_that_already_started_is_only_acked(redis):
+    async def scenario():
+        await queued_conv(redis, attempts=1)  # attempt 1 ran and was requeued
+        await deliver(redis, "dead", {"conversion_id": "c1", "attempt": 1})
+        await reap_dead_consumers(redis)
+        return await redis.exists(keys.pending("fast", "o")), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (0, {})
+
+
+def test_a_dead_consumers_malformed_message_is_acked(redis):
+    async def scenario():
+        await deliver(redis, "dead", {"nonsense": True})
+        return await reap_dead_consumers(redis), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (1, {})
+
+
+def test_reaping_without_streams_does_nothing(redis):
+    assert asyncio.run(reap_dead_consumers(redis)) == 0

@@ -267,6 +267,37 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
     assert list((storage.root / "tmp").iterdir()) == []
 
 
+def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monkeypatch):
+    job = seed()
+    real_save, real_eval = storage.save_file, redis.eval
+
+    def blob_already_stored(staged, sha):
+        copy = storage.temp_path()
+        copy.write_bytes(staged.read_bytes())
+        real_save(copy, sha)  # an earlier result with the same content
+        return real_save(staged, sha)
+
+    async def taken_then_lost(script, *args):
+        result = await real_eval(script, *args)
+        if script == SUCCEED:
+            argv = args[1 + args[0] :]
+            storage.delete(argv[7])  # the sweep had unlinked it before SUCCEED took the reference
+            raise RedisConnectionError("connection reset")  # and the reply never came
+        return result
+
+    monkeypatch.setattr(storage, "save_file", blob_already_stored)
+    monkeypatch.setattr(redis, "eval", taken_then_lost)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.SUCCEEDED
+    assert conv.result_file is not None
+    result = FileRecord.from_hash(conv.result_file, run(redis.hgetall(keys.file(conv.result_file))))
+    assert storage.path(result.sha256).read_bytes()[:2] == b"\xff\xd8"
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
 def test_logs_carry_the_request_id(seed, redis, storage, caplog):
     install_request_id()
     job = seed()

@@ -99,7 +99,7 @@ Session → upload → conversion queued → worker converts → status polled �
   - the final status and the pin removal are set atomically;
   - `worker:{id}` heartbeat.
 - [x] The frontend calls the `/api/v1` paths. `openapi.json` and `schema.d.ts` are regenerated.
-- [ ] **Smoke test against real Redis** (still open): run `docker compose up -d --build`;
+- [x] **Smoke test against real Redis** (done 2026-12-07, see Phase 2 acceptance): run `docker compose up -d --build`;
   then, with curl, get a session, upload a PNG, convert it to **jpg**, poll the status and
   download the result; then `docker compose down`. png→webp is not registered until #23.
 
@@ -110,7 +110,7 @@ dev without Redis needs a decision first (the API would have to run the worker's
 the import rules forbid); secrets move to #26.
 
 Tasks:
-- [ ] **Shared Lua scripts in `convertly_core.infra`** (plain strings, no Redis import), so the
+- [x] **Shared Lua scripts in `convertly_core.infra`** (plain strings, no Redis import), so the
   API, worker and scheduler cannot drift apart. Do this first; the scheduler tasks below use it.
   - *take a file reference*: create `file:{id}` + `files:owner` + `files:expiry`, `refs + 1`,
     remove the blob from `blobs:orphan`. Today it is copied in `files/repository.py`
@@ -130,34 +130,34 @@ Tasks:
   - a progress callback that raises is logged and never fails a conversion;
   - the session cookie is sent again on every use, so its `Max-Age` slides;
   - a non-ASCII credential is `401`, not `500`.
-- [ ] Still open from the Phase 1 review:
+- [x] Also from the Phase 1 review (secrets moved to #26):
   - give `conv:{id}` and `convs:owner:{owner}` a lifetime: the expiry sweep deletes them with
     their files;
   - the conversion left `not_started` when queuing fails (see Known gaps): mark it `failed`
     and unpin in the same request, or let the scheduler requeue it;
   - secrets: `secret:{conv_id}` (`GETDEL`), never stored in `options` or returned.
-- [ ] #48 worker:
+- [x] #48 worker:
   - leases and heartbeats;
   - limited retries for crashes (never for a `ConvertlyError`);
   - a cancelled job is acknowledged and not re-queued;
   - a message with an unknown `schema_version` goes back for another worker;
   - graceful shutdown on SIGTERM;
   - `current_jobs` in `worker:{id}`.
-- [ ] #48 scheduler process `convertly-scheduler`:
+- [x] #48 scheduler process `convertly-scheduler`:
   - its own compose service, one replica, guarded by `scheduler:lock`;
   - its own Dockerfile, which needs Dependabot and CODEOWNERS entries.
-- [ ] #47 fair dispatcher in the scheduler:
+- [x] #47 fair dispatcher in the scheduler:
   - `pending:{queue}:{owner}` and `pending:{queue}:sessions`;
   - jobs move into the broker round-robin, only as many as there are free worker slots;
   - it writes queue positions.
-- [ ] #47 `DELETE /v1/conversions/{id}`: sets the cancel flag. The worker kills the process
+- [x] #47 `DELETE /v1/conversions/{id}`: sets the cancel flag. The worker kills the process
   tree, removes the work dir and reports `cancelled`.
-- [ ] #47 `Idempotency-Key` (`idem:{owner}:{key}`): 409 `idempotency_key_reused` or
+- [x] #47 `Idempotency-Key` (`idem:{owner}:{key}`): 409 `idempotency_key_reused` or
   `request_in_progress`.
-- [ ] #47 result reuse within a session (`reuse:{owner}:{hash}`).
-- [ ] #47 the slow queue (`queue:slow`), chosen by converter and input size; separate fast
+- [x] #47 result reuse within a session (`reuse:{owner}:{hash}`).
+- [x] #47 the slow queue (`queue:slow`), chosen by converter and input size; separate fast
   and slow worker images.
-- [ ] #46 cleanup jobs in the scheduler:
+- [x] #46 cleanup jobs in the scheduler:
   - sweep `files:expiry` every minute, deleting only unpinned files through the shared
     *release a file reference* script;
   - clear stale pins;
@@ -166,11 +166,20 @@ Tasks:
   - remove work dirs left by dead workers.
 - [ ] #48 local dev without Redis (in-memory broker, with a warning at start).
 
-Acceptance:
-- `docker compose restart redis` loses no queued job.
-- A worker killed mid-job: another worker finishes the job.
-- `docker compose stop worker` lets the current job finish.
-- A second scheduler dispatches nothing twice.
+Acceptance (run against `docker compose up` on 2026-12-07; all passed):
+- [x] `docker compose restart redis` loses no queued job: 20 jobs queued with the workers
+  stopped (4 already in the stream), Redis restarted, workers started: 20 `succeeded`, each on
+  attempt 1.
+- [x] A worker killed mid-job: `docker compose kill worker-slow` during a 100 MB PNG→jpg, worker
+  started again; the scheduler logged "lost its worker; requeueing" about 80 s later and the job
+  `succeeded` on attempt 2.
+- [x] `docker compose stop worker-slow` during a job: the stop waited for it (`succeeded`,
+  attempt 1, stop took about 2 s).
+- [x] A second scheduler dispatches nothing twice: with `--scale scheduler=2` only the lock
+  holder dispatched (34 vs 0); 10 jobs `succeeded` on attempt 1. Killing the holder: the second
+  took the lock 14 s later (lock TTL 15 s) and dispatched the next jobs.
+- [x] Phase 1 smoke test: session, PNG upload, jpg conversion, download (`ff d8 ff`,
+  `Content-Disposition: attachment`, `nosniff`).
 
 ## Phase 3: user-facing features
 
@@ -245,4 +254,4 @@ Acceptance:
 - [ ] **Outdated design doc:** `docs/info/initial-project-design.md` §8 still describes
   RabbitMQ, polling, and "deleted after the response"; mark it or update it.
 - [ ] **Unassigned sub-issues:** #45–#53 have no assignees.
-- [ ] **Docker smoke test** of Phase 1 (above).
+- [x] **Docker smoke test** of Phase 1 (above).

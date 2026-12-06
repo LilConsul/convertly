@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import time
 
 import pytest
 
@@ -213,6 +214,36 @@ def test_blob_taken_between_claim_and_delete_is_kept(redis, storage, monkeypatch
     assert storage.path(SHA).read_bytes() == DATA
     assert list((storage.root / "tmp").iterdir()) == []
     assert "taken again" in caplog.text
+
+
+def test_temp_sweep_during_a_delete_keeps_a_blob_taken_again(redis, storage, monkeypatch):
+    real_eval, real_detach = redis.eval, storage.detach
+
+    async def upload_right_after_the_claim(script, *args):
+        claimed = await real_eval(script, *args)
+        if script == CLAIM_ORPHAN and claimed:
+            await take(redis, "f2", expires_at=NOW + 10_000_000)
+        return claimed
+
+    def reconcile_sweeps_tmp_right_after(sha256):
+        detached = real_detach(sha256)
+        cutoff = time.time() - settings.blob_grace_seconds  # a reconcile running right now
+        for stale in list(storage.stale_temp_files(cutoff)):
+            stale.unlink()
+        return detached
+
+    async def scenario():
+        store_blob(storage)
+        os.utime(storage.path(SHA), (1_000, 1_000))  # stored long ago
+        await take(redis)
+        await sweep_expired_files(redis, now=NOW)
+        monkeypatch.setattr(redis, "eval", upload_right_after_the_claim)
+        monkeypatch.setattr(storage, "detach", reconcile_sweeps_tmp_right_after)
+        deleted = await delete_orphan_blobs(redis, storage, now=NOW + GRACE_MS)
+        return deleted, storage.exists(SHA)
+
+    assert asyncio.run(scenario()) == (0, True)
+    assert storage.path(SHA).read_bytes() == DATA
 
 
 def test_shared_blob_survives_one_release(redis, storage):

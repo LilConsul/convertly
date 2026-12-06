@@ -92,6 +92,17 @@ def test_detach_moves_the_blob_out_to_a_staged_path(storage):
     assert not storage.exists(SHA)
 
 
+def test_detached_blob_is_not_a_stale_temp_file(storage):
+    storage.save_file(_staged(storage), SHA)
+    _age(storage.path(SHA), 1_000)
+
+    detached = storage.detach(SHA)
+
+    assert list(storage.stale_temp_files(older_than=2_000)) == []
+    assert detached is not None
+    assert detached.stat().st_mtime > 2_000
+
+
 def test_detach_of_a_missing_blob_is_none(storage):
     assert storage.detach(SHA) is None
 

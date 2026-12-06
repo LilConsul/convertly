@@ -84,7 +84,7 @@ async def _main() -> None:
         queue: RedisStreamBroker(
             settings.redis_url, queue_name=keys.queue_stream(queue), maxlen=settings.queue_maxlen
         )
-        for queue in ("fast",)
+        for queue in ("fast", "slow")
     }
     for broker in brokers.values():
         await broker.startup()

@@ -21,9 +21,15 @@ if TYPE_CHECKING:
     from convertly_api.sessions.service import Session
     from convertly_core.engine.conversion import CheckedConversion
 
-QUEUE_NAME: Final = "fast"
 LIST_LIMIT: Final = 100
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
+
+
+def _queue(checked: CheckedConversion, size: int) -> str:
+    """`slow` for a slow converter or an input of `slow_queue_min_size` bytes or more."""
+    if checked.queue == "slow" or size >= settings.slow_queue_min_size:
+        return "slow"
+    return "fast"
 
 
 def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
@@ -142,7 +148,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         converter=checked.converter,
         options=body.options,
         status=ConversionStatus.NOT_STARTED,
-        queue=QUEUE_NAME,
+        queue=_queue(checked, source.size),
         created_at=now,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id.get(),

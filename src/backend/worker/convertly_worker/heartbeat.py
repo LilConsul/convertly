@@ -21,8 +21,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-QUEUES = "fast"
-
 # Ids of the conversions this process is running; `tasks.process` keeps it current and every
 # beat publishes it as ``current_jobs``.
 CURRENT_JOBS: set[str] = set()
@@ -35,7 +33,7 @@ async def beat(redis: Redis, worker_id: str, *, settings: Settings, started_at: 
         pipe.hset(
             key,
             mapping={
-                "queues": QUEUES,
+                "queues": settings.worker_queue,
                 "concurrency": settings.worker_concurrency,
                 "current_jobs": json.dumps(sorted(CURRENT_JOBS)),
                 "started_at": started_at,

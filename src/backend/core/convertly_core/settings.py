@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     # Socket and connect timeout of every Redis call, so a dead Redis is a 503, not a hang.
     redis_timeout_seconds: float = Field(default=5, gt=0)
-    # Approximate length queue:fast is trimmed to on every enqueue. Keep it far above any real
+    # Approximate length each queue stream is trimmed to on every enqueue. Keep it far above any real
     # backlog: trimming also drops entries no worker has acknowledged yet.
     queue_maxlen: int = Field(default=10_000, gt=0)
     storage_dir: Path = BACKEND_ROOT / "storage"
@@ -123,6 +123,9 @@ class Settings(BaseSettings):
     # Send the session cookie with `Secure`. Turn off only for local testing over plain HTTP.
     cookie_secure: bool = True
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
+    # Input bytes from which a conversion goes to the slow queue, whatever its converter.
+    slow_queue_min_size: int = Field(default=50_000_000, gt=0)
+    worker_queue: Literal["fast", "slow"] = "fast"  # the queue this worker process serves
     worker_concurrency: int = Field(default=2, gt=0)  # conversions one worker runs at once
     worker_heartbeat_seconds: int = Field(default=10, gt=0)  # worker:{id} lives 3x this long
     # Starts per conversion before a crash or a lost worker fails it.

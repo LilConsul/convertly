@@ -529,3 +529,24 @@ def test_no_reuse_of_a_conversion_that_is_gone(client, uploaded, redis):
     run(redis.delete(f"conv:{first['id']}"))
 
     assert convert(client, uploaded["id"]).json()["id"] != first["id"]
+
+
+def test_large_input_goes_to_the_slow_queue(client, uploaded, redis, settings, use_settings):
+    use_settings(settings.model_copy(update={"slow_queue_min_size": 1}))
+
+    body = convert(client, uploaded["id"]).json()
+
+    owner = _owner(redis, uploaded["id"])
+    assert run(redis.hget(f"conv:{body['id']}", "queue")) == "slow"
+    assert run(redis.lrange(f"pending:slow:{owner}", 0, -1)) == [body["id"]]
+    assert run(redis.exists(f"pending:fast:{owner}")) == 0
+
+
+def test_slow_converter_goes_to_the_slow_queue(client, uploaded, redis, monkeypatch):
+    from convertly_core.framework import registry
+
+    monkeypatch.setattr(registry.find("png", "jpg"), "queue", "slow")
+
+    body = convert(client, uploaded["id"]).json()
+
+    assert run(redis.hget(f"conv:{body['id']}", "queue")) == "slow"

@@ -30,7 +30,7 @@ def no_arguments(ctx: click.Context) -> NoReturn:
     if not prompts.is_interactive():
         click.echo(ctx.get_help())
         ctx.exit(exit_status("usage"))
-    argv = prompts.wizard()
+    argv = prompts.wizard(frozenset(cli.commands))
     cli.main(args=argv, prog_name="convertly", standalone_mode=False)
     click.echo(f"Next time: convertly {shlex.join(argv)}")
     ctx.exit(0)

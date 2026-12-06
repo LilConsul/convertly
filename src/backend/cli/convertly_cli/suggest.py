@@ -12,6 +12,8 @@ from convertly_core.errors import ConvertlyError, InvalidOptionsError, Unsupport
 from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from convertly_core.framework.converter import Converter
 
 _CUTOFF = 0.6
@@ -36,6 +38,11 @@ def _available_targets(source: str) -> list[str]:
     """Formats `source` converts to on this machine, other than `source` itself (R1)."""
     targets = [t.format for t in catalog.targets_for(source) if t.available and t.format != source]
     return list(dict.fromkeys(targets))
+
+
+def has_targets(source: str) -> bool:
+    """True when `source` has a target available here: the picker and the wizard need one."""
+    return bool(_available_targets(source))
 
 
 def can_become(file_name: str, source: str) -> str:
@@ -102,12 +109,14 @@ def _options_hint(cls: type[Converter]) -> str:
     return f"Options for {cls.name}: {', '.join(labels) or 'none'}"
 
 
-def unknown_option(cls: type[Converter] | None, typed: str) -> Failure:
+def unknown_option(cls: type[Converter] | None, typed: str, extra: Iterable[str] = ()) -> Failure:
     """An option the converter `cls` (or, when None, no converter) does not take.
 
+    `extra` adds flags the converter does not own (the group's `--version`) to the candidates.
     The message keeps Click's "Did you mean" wording; the hint lists the valid options.
     """
-    possible = difflib.get_close_matches(typed, _flags(cls), n=_SIMILAR, cutoff=_CUTOFF)
+    candidates = list(dict.fromkeys([*_flags(cls), *extra]))
+    possible = difflib.get_close_matches(typed, candidates, n=_SIMILAR, cutoff=_CUTOFF)
     message = click.NoSuchOption(typed, possibilities=possible).format_message()
     hint = None if cls is None else _options_hint(cls)
     return Failure("usage", message, [], possible, hint)

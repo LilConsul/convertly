@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING
 import click
 import questionary
 
+from convertly_cli import suggest
 from convertly_cli.options import converter_options
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
 from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from convertly_core.framework.converter import Converter
 
 
@@ -150,18 +153,24 @@ def _valid_file(text: str) -> bool | str:
     if not path.is_file():
         return f"{text} is not a file"
     try:
-        detect_format(path)
+        source = detect_format(path)
     except ConvertlyError, OSError:
         return f"{text} is not a supported file"
+    if not suggest.has_targets(source):
+        return suggest.missing_target(path.name, source).message
     return True
 
 
-def wizard() -> list[str]:
-    """Ask for a file, a target and options; return the equivalent command-line arguments."""
+def wizard(commands: Collection[str] = ()) -> list[str]:
+    """Ask for a file, a target and options; return the equivalent command-line arguments.
+
+    `commands` are the group's subcommand names: a file named like one gets `convert` in front.
+    """
     file = _answer(questionary.path("File to convert:", validate=_valid_file).ask())
     path = Path(file)
     source = detect_format(path)
     target = pick_target(path.name, source)
     cls = registry.find(source, target)
     values = ask_options(cls)
-    return [file, "-t", target, *_option_argv(cls, values)]
+    head = ["convert", file] if file in commands else [file]
+    return [*head, "-t", target, *_option_argv(cls, values)]

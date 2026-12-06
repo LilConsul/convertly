@@ -171,6 +171,12 @@ def converter_of(ctx: click.Context) -> type[Converter] | None:
     return cast("type[Converter] | None", ctx.meta.get(CONVERTER_KEY))
 
 
+def _outer_flags(ctx: click.Context) -> frozenset[str]:
+    """Flags of the group above `convert` (`--version`, `--help`): never FILE, never a typo."""
+    parent = ctx.parent
+    return frozenset() if parent is None else _flag_names(parent.command.get_params(parent))
+
+
 def _input(ctx: click.Context, bound: Path, printer: Printer) -> Path:
     """Step 1: FILE must be a file. Messages show the path as the user typed it."""
     scanned = ctx.meta.get(FILE_KEY)
@@ -180,23 +186,24 @@ def _input(ctx: click.Context, bound: Path, printer: Printer) -> Path:
         printer.fail(Failure("invalid_input", f"{shown} is a folder, not a file", [], [], None))
     if path.is_file():
         return path
-    typo = _typo_before_file(ctx, str(bound), shown)
+    typo = _typo_before_file(ctx, str(bound), scanned)
     if typo is not None:
-        printer.fail(suggest.unknown_option(None, typo))
+        printer.fail(suggest.unknown_option(None, typo, _outer_flags(ctx)))
     return printer.fail(suggest.missing_file(shown))
 
 
-def _typo_before_file(ctx: click.Context, bound: str, scanned: str) -> str | None:
+def _typo_before_file(ctx: click.Context, bound: str, scanned: str | None) -> str | None:
     """An unknown option typed before FILE, when lenient parsing bound it to FILE.
 
     Click binds FILE to the first positional token, so an unknown option before the real file
     shows up as the bound FILE, and the real file is the scanned one. An unknown option after
     the file leaves the bound FILE equal to the scanned one, and is not reported here.
+    With no FILE at all (`--verison`), the scanned file is None and the bound value is the typo.
     """
     if bound == scanned or not _is_option_like(bound):
         return None
     flag = _flag_of(bound)
-    own = _flag_names(ctx.command.params) | {"-h", "--help"}
+    own = _flag_names(ctx.command.params) | _outer_flags(ctx) | {"-h", "--help"}
     return flag if flag not in own and takes_value(flag) is None else None
 
 
@@ -213,7 +220,7 @@ def _converter(
     """Step 2: a target must be given, and it must name a registered pair."""
     source = _source(path, printer)
     if target is None or target == TARGET_MISSING:
-        if not can_prompt:
+        if not can_prompt or not suggest.has_targets(source):
             printer.fail(suggest.missing_target(path.name, source))
         target = prompts.pick_target(path.name, source)
     try:
@@ -287,7 +294,6 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     **_converter_values: object,  # generated options; the user's ones come from `user_set`
 ) -> None:
     """Convert FILE to another format. Converter options are listed under their own heading."""
-    configure_logging(verbose=verbose, log_file=log_file)
     mode = choose_mode(
         json=json,
         quiet=quiet,
@@ -296,6 +302,14 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         env=os.environ,
     )
     printer = Printer(mode)
+    try:
+        configure_logging(verbose=verbose, log_file=log_file)
+    except OSError as err:
+        printer.fail(
+            Failure(
+                "invalid_input", f"cannot open log file {log_file}: {err.strerror}", [], [], None
+            )
+        )
     path = _input(ctx, file, printer)
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json

@@ -156,7 +156,7 @@ def test_picker_excludes_the_source_format(monkeypatch):
 
 def test_wizard_runs_and_teaches(png, monkeypatch):
     monkeypatch.setattr(prompts, "is_interactive", lambda: True)
-    monkeypatch.setattr(prompts, "wizard", lambda: [str(png), "-t", "jpg", "--quality", "80"])
+    monkeypatch.setattr(prompts, "wizard", lambda *_: [str(png), "-t", "jpg", "--quality", "80"])
     r = run()
     assert r.exit_code == 0
     assert "Next time: convertly" in r.output
@@ -177,3 +177,16 @@ def test_picker_options_given_after_it_are_parsed(png, monkeypatch):
     r = run(png, "--quality", "80")
     assert r.exit_code == 0
     assert spy.call_args.kwargs["options"] == {"quality": 80}
+
+
+def test_wizard_prefixes_convert_for_a_file_named_like_a_command(
+    png, tmp_path, answers, monkeypatch
+):
+    named = tmp_path / "formats"  # a PNG with no extension: detected by content
+    named.write_bytes(png.read_bytes())
+    monkeypatch.chdir(tmp_path)  # the bare name is what the group would take as a command
+    answers.extend(["formats", "gif", False])
+    argv = prompts.wizard(commands={"formats", "version", "convert"})
+    assert argv == ["convert", "formats", "-t", "gif"]
+    assert run(*argv).exit_code == 0
+    assert (tmp_path / "formats.gif").exists()

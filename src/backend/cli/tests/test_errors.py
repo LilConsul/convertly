@@ -5,11 +5,13 @@ import pytest
 
 import convertly_cli.commands.convert as convert_mod
 from cli.tests.conftest import run, run_main
+from convertly_cli import prompts
 from convertly_cli.output import Failure, Mode, Printer, _option_label
 from convertly_cli.suggest import can_become, unknown_option
 from convertly_core.converters.image import ImageConverter
 from convertly_core.errors import ErrorDetail
-from convertly_core.framework import registry, requirements
+from convertly_core.framework import catalog, registry, requirements
+from convertly_core.framework.catalog import Target
 from convertly_core.framework.requirements import Module
 
 
@@ -185,3 +187,65 @@ def test_unexpected_exception_prints_traceback_with_verbose(png, monkeypatch):
     r = run_main(png, "-t", "jpg", "-v")
     assert r.exit_code == 1
     assert "Traceback" in r.stderr
+
+
+@pytest.fixture
+def pdf(tmp_path):
+    """No converter here reads or writes PDF, so a PDF has no targets on this machine."""
+    p = tmp_path / "report.pdf"
+    p.write_bytes(b"%PDF-1.4\n%test\n")
+    return p
+
+
+def test_no_targets_in_a_terminal_does_not_open_the_picker(pdf, monkeypatch):
+    monkeypatch.setattr(prompts, "is_interactive", lambda: True)
+    picker = Mock(side_effect=AssertionError("the picker opened"))
+    monkeypatch.setattr(prompts, "pick_target", picker)
+    r = run_main(pdf)
+    assert r.exit_code == 2
+    assert "report.pdf (pdf) can become: no format on this machine" in r.stderr
+    assert "unexpected error" not in r.stderr
+
+
+def test_all_targets_disabled_fails_like_no_targets(png, monkeypatch):
+    monkeypatch.setattr(prompts, "is_interactive", lambda: True)
+    picker = Mock(side_effect=AssertionError("the picker opened"))
+    monkeypatch.setattr(prompts, "pick_target", picker)
+    monkeypatch.setattr(
+        catalog,
+        "targets_for",
+        lambda s: [Target("jpg", "image", "Pillow not installed")],  # noqa: ARG005
+    )
+    r = run_main(png)
+    assert r.exit_code == 2
+    assert "photo.png (png) can become: no format on this machine" in r.stderr
+    assert not picker.called
+
+
+def test_wizard_rejects_a_file_with_no_targets(pdf):
+    assert prompts._valid_file(str(pdf)) == (
+        "--to needs a format. report.pdf (pdf) can become: no format on this machine"
+    )
+
+
+def test_unknown_option_alone_is_a_usage_error():
+    r = run_main("--verison")
+    assert r.exit_code == 2
+    assert "Did you mean" in r.stderr
+    assert "--version" in r.stderr
+    assert "not found" not in r.stderr
+
+
+def test_unknown_option_alone_json_code_is_usage():
+    r = run_main("--verison", "--json")
+    body = json.loads(r.stdout)["error"]
+    assert r.exit_code == 2
+    assert body["code"] == "usage"
+    assert "--version" in body["suggestions"]
+
+
+def test_log_file_in_a_missing_folder_is_an_input_error(png, tmp_path):
+    r = run_main(png, "-t", "jpg", "--log-file", tmp_path / "missing" / "c.log")
+    assert r.exit_code == 3
+    assert "cannot open log file" in r.stderr
+    assert "unexpected error" not in r.stderr

@@ -13,6 +13,8 @@ WORKER_PATTERN: Final = "worker:*"
 QUEUE_FAST: Final = "queue:fast"
 # Conversions in progress: member conv id, score started_at. The scheduler finds lost jobs here.
 CONVS_RUNNING: Final = "convs:running"
+# The holder id of the one running scheduler (a second copy waits for it to expire).
+SCHEDULER_LOCK: Final = "scheduler:lock"
 
 
 def session(owner: str) -> str:

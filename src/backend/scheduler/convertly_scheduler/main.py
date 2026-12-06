@@ -1,0 +1,74 @@
+"""``convertly-scheduler``: dispatch, requeue and clean up, as the one scheduler holding the lock."""
+
+import asyncio
+import contextlib
+import logging
+import os
+import signal
+import socket
+import uuid
+
+from redis.asyncio import Redis
+from taskiq_redis import RedisStreamBroker
+
+from convertly_core.infra import keys
+from convertly_core.infra.logs import configure_logging
+from convertly_core.settings import Settings, settings
+from convertly_scheduler import loop
+
+logger = logging.getLogger(__name__)
+
+
+def redis_client(config: Settings) -> Redis:
+    """A Redis client whose calls give up after `redis_timeout_seconds`."""
+    return Redis.from_url(
+        config.redis_url,
+        decode_responses=True,
+        socket_timeout=config.redis_timeout_seconds,
+        socket_connect_timeout=config.redis_timeout_seconds,
+    )
+
+
+def holder_id() -> str:
+    """This process's id in ``scheduler:lock``: ``hostname:pid:uuid``."""
+    return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex}"
+
+
+def _stop_on_signals(stop: asyncio.Event) -> None:
+    """Set `stop` on SIGTERM and SIGINT; Windows has no `add_signal_handler`."""
+    running = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            running.add_signal_handler(sig, stop.set)
+        except NotImplementedError:
+            signal.signal(sig, lambda *_: running.call_soon_threadsafe(stop.set))
+
+
+async def _main() -> None:
+    stop = asyncio.Event()
+    _stop_on_signals(stop)
+    redis = redis_client(settings)
+    # The scheduler only kicks jobs into the streams, it never consumes them.
+    brokers = {
+        "fast": RedisStreamBroker(
+            settings.redis_url, queue_name=keys.QUEUE_FAST, maxlen=settings.queue_maxlen
+        ),
+    }
+    for broker in brokers.values():
+        await broker.startup()
+    holder = holder_id()
+    logger.info(f"Scheduler {holder} started")
+    try:
+        await loop.run(redis, jobs=[], holder=holder, stop=stop, settings=settings)
+    finally:
+        for broker in brokers.values():
+            await broker.shutdown()
+        await redis.aclose()
+        logger.info("Scheduler stopped")
+
+
+def run() -> None:
+    """Start the scheduler and run until SIGTERM or SIGINT."""
+    configure_logging(settings.log_level)
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(_main())

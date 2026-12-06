@@ -127,6 +127,8 @@ class Settings(BaseSettings):
     worker_heartbeat_seconds: int = Field(default=10, gt=0)  # worker:{id} lives 3x this long
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
+    scheduler_tick_seconds: float = Field(default=1, gt=0)  # dispatch interval; renews the lock
+    scheduler_lock_seconds: float = Field(default=15, gt=0)  # TTL of scheduler:lock
     core: CoreSettings = Field(default_factory=get_settings)
 
     @property

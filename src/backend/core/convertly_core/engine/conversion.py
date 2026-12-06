@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import FilePath, ValidationError, validate_call
+from pydantic import MISSING, FilePath, ValidationError, validate_call
 
 from convertly_core.errors import (
     ConversionFailedError,
@@ -164,6 +164,19 @@ class CheckedConversion:
     target: str
     converter: str
     queue: str
+    options: dict[str, object]
+
+
+def _check_requirements(cls: type[Converter]) -> None:
+    for req in cls.requires:
+        if (reason := check(req)) is not None:
+            raise MissingToolError(f"{cls.name}: {reason}")
+
+
+def _dump_options(converter: Converter) -> dict[str, object]:
+    """The validated options as plain JSON values, defaults included, unset fields left out."""
+    dumped = converter.model_dump(mode="json")
+    return {k: v for k, v in dumped.items() if getattr(converter, k, None) is not MISSING}
 
 
 def validate_conversion(
@@ -180,12 +193,83 @@ def validate_conversion(
         InvalidOptionsError: The options do not validate; `errors` holds the field locations.
     """
     cls = registry.find(source, target)
-    for req in cls.requires:
-        if (reason := check(req)) is not None:
-            raise MissingToolError(f"{cls.name}: {reason}")
+    _check_requirements(cls)
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
-    _build(cls, dict(options or {}), request, strings=False)
-    return CheckedConversion(target=request.target, converter=cls.name, queue=cls.queue)
+    converter = _build(cls, dict(options or {}), request, strings=False)
+    return CheckedConversion(
+        target=request.target,
+        converter=cls.name,
+        queue=cls.queue,
+        options=_dump_options(converter),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConversionPlan:
+    """What `convert` would do, worked out without converting anything."""
+
+    source_format: str
+    target_format: str
+    converter: str
+    options: dict[str, object]
+    output: Path
+
+
+def plan_conversion(
+    src: Path | str,
+    target: str,
+    options: Mapping[str, Any] | None = None,
+    *,
+    out_dir: Path | str | None = None,
+    overwrite: bool = False,
+) -> ConversionPlan:
+    """Check a conversion and name its output without running it (a dry run).
+
+    Raises what `convert` raises before it starts converting: InvalidInputError,
+    InputTooLargeError, UnsupportedConversionError, MissingToolError, InvalidOptionsError
+    and OutputExistsError. The output name assumes a single output file.
+    """
+    try:
+        return _plan_validated(
+            src=Path(src),
+            target=target,
+            options=dict(options or {}),
+            out_dir=None if out_dir is None else Path(out_dir),
+            overwrite=overwrite,
+        )
+    except ValidationError as exc:
+        failure = _argument_error(exc, src, target)
+    raise failure  # outside `except`: see convert()
+
+
+@validate_call(validate_return=True)
+def _plan_validated(
+    *,
+    src: FilePath,
+    target: FormatName,
+    options: dict[str, Any],
+    out_dir: Path | None,
+    overwrite: bool,
+) -> ConversionPlan:
+    request = _Request(src=src, source=_preflight(src), target=target)
+    cls = registry.find(request.source, request.target)
+    _check_requirements(cls)
+    converter = _build(cls, options, request, strings=False)
+    output = (out_dir or src.parent) / _output_name(src, target)
+    if output.exists() and not overwrite:
+        raise OutputExistsError(f"{output} already exists (pass overwrite to replace it)")
+    return ConversionPlan(
+        source_format=request.source,
+        target_format=target,
+        converter=cls.name,
+        options=_dump_options(converter),
+        output=output,
+    )
+
+
+def _output_name(src: Path, target: str, *, several: bool = False) -> str:
+    """The result's file name: `<stem>.<target>`, or `<stem>.zip` for several files."""
+    return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
 
 
 def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
@@ -234,10 +318,10 @@ def _execute(
         raise_if_cancelled()
         out = converter.run(src, target, work, progress=progress)
         members: list[str] = []
+        dest_name = _output_name(src, target, several=len(out.files) != 1)
         if len(out.files) == 1:
-            produced, dest_name = out.files[0], f"{src.stem}.{target}"
+            produced = out.files[0]
         else:
-            dest_name = f"{src.stem}.zip"
             members = [f.name for f in out.files]
             package = work / "_package"
             package.mkdir()

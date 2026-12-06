@@ -53,3 +53,14 @@ def test_checked_conversion_carries_the_converter_queue(monkeypatch):
     monkeypatch.setattr(registry.find("png", "jpg"), "queue", "slow")
 
     assert validate_conversion("png", "jpg", {}).queue == "slow"
+
+
+def test_checked_options_include_defaults():
+    checked = validate_conversion("png", "jpg", {"quality": 80})
+
+    assert checked.options["quality"] == 80
+    assert checked.options["strip_metadata"] is True
+
+
+def test_checked_options_leave_out_unset_fields():
+    assert "quality" not in validate_conversion("png", "jpg", {}).options

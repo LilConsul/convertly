@@ -93,6 +93,12 @@ async def release_idempotency(redis: Redis, owner: str, key: str) -> None:
     await redis.delete(keys.idem(owner, key))
 
 
+async def get_reuse(redis: Redis, owner: str, reuse_key: str) -> str | None:
+    """The id of the conversion that last produced this result for `owner`, if any."""
+    conv_id = await redis.get(keys.reuse(owner, reuse_key))
+    return None if conv_id is None else str(conv_id)
+
+
 async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> bool:
     """Pin the source file and store `record`; False when the source is gone or expired."""
     created = await redis.eval(

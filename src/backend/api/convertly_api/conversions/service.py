@@ -9,9 +9,9 @@ from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut, not
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
-from convertly_core import UnsupportedConversionError, validate_conversion
+from convertly_core import UnsupportedConversionError, __version__, validate_conversion
 from convertly_core.infra.logs import request_id
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms
+from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms, reuse_key
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -123,6 +123,16 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     if source is None:
         raise not_found("File")
     checked = _check(body, source.format)
+    key = reuse_key(
+        sha256=source.sha256,
+        target=checked.target,
+        options=body.options,
+        converter=checked.converter,
+        version=__version__,
+    )
+    earlier = await _reusable(redis, owner, key, now=now)
+    if earlier is not None:
+        return earlier
     record = ConversionRecord(
         id=new_id(),
         owner=owner,
@@ -136,10 +146,25 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         created_at=now,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id.get(),
+        reuse_key=key,
     )
     if not await repository.create_conversion(redis, record, now=now):
         raise not_found("File")
     return record
+
+
+async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> ConversionRecord | None:
+    """The session's earlier succeeded conversion for `key`, if its result is still there."""
+    conv_id = await repository.get_reuse(redis, owner, key)
+    if conv_id is None:
+        return None
+    earlier = await repository.get_conversion(redis, conv_id, owner=owner)
+    if earlier is None or earlier.status is not ConversionStatus.SUCCEEDED:
+        return None
+    if earlier.result_file is None:
+        return None
+    result = await files.get_file(redis, earlier.result_file, owner=owner, now=now)
+    return earlier if result is not None else None
 
 
 async def owned_conversion(

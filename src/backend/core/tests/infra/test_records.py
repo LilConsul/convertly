@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING
+
 import pytest
 
 from convertly_core.infra.records import (
@@ -6,7 +8,11 @@ from convertly_core.infra.records import (
     FileRecord,
     RecordError,
     now_ms,
+    reuse_key,
 )
+
+if TYPE_CHECKING:
+    from pydantic import JsonValue
 
 FILE = FileRecord(
     id="f1",
@@ -86,3 +92,37 @@ def test_expired():
 
 def test_now_ms_is_epoch_milliseconds():
     assert now_ms() > 1_700_000_000_000
+
+
+def _reuse_key(
+    *,
+    sha256: str = "a" * 64,
+    target: str = "jpg",
+    options: dict[str, JsonValue] | None = None,
+    converter: str = "image",
+    version: str = "1.0.0",
+) -> str:
+    chosen = {"quality": 80, "size": [1, 2]} if options is None else options
+    return reuse_key(
+        sha256=sha256, target=target, options=chosen, converter=converter, version=version
+    )
+
+
+def test_reuse_key_ignores_option_order():
+    first = _reuse_key(options={"quality": 80, "progressive": True})
+    second = _reuse_key(options={"progressive": True, "quality": 80})
+
+    assert first == second
+    assert len(first) == 64
+
+
+def test_reuse_key_changes_with_the_version():
+    assert _reuse_key(version="1.0.0") != _reuse_key(version="1.0.1")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"sha256": "b" * 64}, {"target": "png"}, {"options": {}}, {"converter": "other"}],
+)
+def test_reuse_key_changes_with_every_part(changes):
+    assert _reuse_key(**changes) != _reuse_key()

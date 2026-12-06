@@ -255,6 +255,14 @@ def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.F
     assert redis.pttl(keys.reuse("o", "k1")) > 0
 
 
+def test_succeed_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, queue_position=2)
+
+    assert succeed(redis, conv) == 1
+
+    assert load(redis).queue_position is None
+
+
 def test_succeed_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
     conv = running(redis)
 
@@ -310,6 +318,16 @@ def test_finish_without_a_worker_cancels_a_queued_conversion(redis: fakeredis.Fa
     assert load(redis).status is ConversionStatus.CANCELLED
     assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c0"]
     assert redis.smembers(keys.file_pins("src")) == set()
+
+
+def test_finish_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(queue_position=3)
+    store(redis, conv)
+    redis.rpush(keys.pending("fast", "o"), "c1")
+
+    assert finish(redis, conv, ConversionStatus.CANCELLED, worker=None) == 1
+
+    assert load(redis).queue_position is None
 
 
 def test_finish_never_moves_a_finished_conversion(redis: fakeredis.FakeRedis) -> None:

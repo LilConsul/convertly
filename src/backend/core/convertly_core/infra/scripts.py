@@ -116,6 +116,7 @@ take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
           ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], {unpack(ARGV, 10)})
 redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[5],
   'finished_at', ARGV[3], 'stage', 'done', 'percent', 100)
+redis.call('HDEL', KEYS[1], 'queue_position')
 redis.call('SREM', KEYS[7], ARGV[1])
 redis.call('ZREM', KEYS[8], ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], ARGV[4])
@@ -139,6 +140,7 @@ elseif not holds(KEYS[1], ARGV[3]) then
   return 0
 end
 redis.call('HSET', KEYS[1], 'status', ARGV[2], 'errors', ARGV[4], 'finished_at', ARGV[5])
+redis.call('HDEL', KEYS[1], 'queue_position')
 redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('ZREM', KEYS[3], ARGV[1])
 redis.call('LREM', KEYS[4], 0, ARGV[1])

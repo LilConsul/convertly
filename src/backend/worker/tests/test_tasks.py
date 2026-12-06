@@ -147,6 +147,16 @@ def test_a_redelivered_running_job_is_skipped(seed, redis, storage):
     assert set(run(redis.keys("file:*"))) == {"file:src1", "file:src1:pins"}
 
 
+def test_a_skipped_copy_keeps_the_running_jobs_work_dir(seed, redis, storage):
+    job = seed(status=ConversionStatus.IN_PROGRESS, attempts=1, attempt=1)
+    partial = job.out_dir / "partial.jpg"
+    partial.write_bytes(b"in progress")
+
+    process(job, redis, storage)
+
+    assert partial.read_bytes() == b"in progress"
+
+
 def crash(*_args, **_kwargs):
     raise RuntimeError("secret /internal/path")
 

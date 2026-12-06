@@ -92,7 +92,6 @@ async def process(
     try:
         await _process(job, redis, storage, worker_id)
     finally:
-        await asyncio.to_thread(shutil.rmtree, job.out_dir, ignore_errors=True)
         request_id.reset(token)
 
 
@@ -147,21 +146,24 @@ async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> 
         logger.warning(f"Skipping job for unknown conversion {job.conversion_id}")
         return
     script_keys, argv = start_args(conv.id, attempt=job.attempt, worker=worker_id, now=now_ms())
-    match await redis.eval(START, len(script_keys), *script_keys, *argv):
-        case 1:
-            conv = conv.model_copy(update={"attempts": job.attempt})
-        case -1:
+    started = await redis.eval(START, len(script_keys), *script_keys, *argv)
+    if started not in {1, -1}:
+        # Another delivery runs or ran this attempt: its work dir is not ours to remove.
+        logger.info(f"Conversion {conv.id} attempt {job.attempt} is not due; skipping")
+        return
+    try:
+        if started == -1:
             logger.info(f"Conversion {conv.id} was cancelled before it started")
             await _finish(redis, conv, ConversionStatus.CANCELLED, worker=None, errors=[])
             return
-        case _:
-            logger.info(f"Conversion {conv.id} attempt {job.attempt} is not due; skipping")
-            return
-    heartbeat.CURRENT_JOBS.add(conv.id)  # the heartbeat publishes it as current_jobs
-    try:
-        await _convert(job, conv, redis, storage, worker_id)
+        conv = conv.model_copy(update={"attempts": job.attempt})
+        heartbeat.CURRENT_JOBS.add(conv.id)  # the heartbeat publishes it as current_jobs
+        try:
+            await _convert(job, conv, redis, storage, worker_id)
+        finally:
+            heartbeat.CURRENT_JOBS.discard(conv.id)
     finally:
-        heartbeat.CURRENT_JOBS.discard(conv.id)
+        await asyncio.to_thread(shutil.rmtree, job.out_dir, ignore_errors=True)
 
 
 async def _convert(

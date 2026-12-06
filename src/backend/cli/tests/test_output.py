@@ -51,6 +51,8 @@ def test_empty_no_color_does_not_disable_colour():
         (340_000, "340 kB"),
         (1_200_000, "1.2 MB"),
         (99_900, "99.9 kB"),
+        (999_950, "1.0 MB"),
+        (999_999_999, "1.0 GB"),
         (2_500_000_000, "2.5 GB"),
     ],
 )
@@ -178,14 +180,20 @@ def test_quiet_prints_nothing(capsys, tmp_path):
     assert capsys.readouterr() == ("", "")
 
 
-def test_success_json_object(capsys, tmp_path):
-    Printer(Mode.JSON).success(_outcome(tmp_path), verbose=False)
+def test_success_json_is_exactly_the_conversion_result(capsys, tmp_path):
+    o = _outcome(tmp_path, stages={"encode": 0.25})
+    Printer(Mode.JSON).success(o, verbose=True)
+    stdout = capsys.readouterr().out
+    body = json.loads(stdout)
+    assert body == o.result.model_dump(mode="json")
+    assert set(body) == set(o.result.model_dump(mode="json"))
+    assert ConversionResult.model_validate_json(stdout) == o.result
+
+
+def test_success_json_has_no_sizes_or_timing(capsys, tmp_path):
+    Printer(Mode.JSON).success(_outcome(tmp_path), verbose=True)
     body = json.loads(capsys.readouterr().out)
-    assert (body["output"], body["converter"], body["output_size"]) == (
-        str(tmp_path / "photo.png"),
-        "image",
-        340_000,
-    )
+    assert not {"input_size", "output_size", "seconds", "stages"} & body.keys()
 
 
 def test_verbose_success_lists_stages_on_stderr(capsys, tmp_path):

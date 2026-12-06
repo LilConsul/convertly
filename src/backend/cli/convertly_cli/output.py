@@ -66,18 +66,25 @@ _DECIMAL_UNITS = ("kB", "MB", "GB", "TB")
 _ONE_DECIMAL_BELOW = 100
 
 
+def _decimal_text(value: float) -> str:
+    return f"{value:.1f}" if value < _ONE_DECIMAL_BELOW else f"{value:.0f}"
+
+
 def human_size(n: int) -> str:
-    """Decimal size: `999 B`, `1.2 kB`, `340 kB`, `1.2 MB`. One decimal below 100, none above."""
+    """Decimal size: `999 B`, `1.2 kB`, `340 kB`, `1.2 MB`. One decimal below 100, none above.
+
+    A value that rounds up to 1000 moves to the next unit (999_950 is `1.0 MB`).
+    """
     if n < _DECIMAL_STEP:
         return f"{n} B"
-    value = float(n)
-    unit = _DECIMAL_UNITS[0]
-    for unit in _DECIMAL_UNITS:
+    value = n / _DECIMAL_STEP
+    index = 0
+    while True:
+        text = _decimal_text(value)
+        if float(text) < _DECIMAL_STEP or index == len(_DECIMAL_UNITS) - 1:
+            return f"{text} {_DECIMAL_UNITS[index]}"
         value /= _DECIMAL_STEP
-        if value < _DECIMAL_STEP or unit == _DECIMAL_UNITS[-1]:
-            break
-    text = f"{value:.1f}" if value < _ONE_DECIMAL_BELOW else f"{value:.0f}"
-    return f"{text} {unit}"
+        index += 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +277,7 @@ class Printer:
             case Mode.QUIET:
                 return
             case Mode.JSON:
-                click.echo(json.dumps(self._success_body(o)))
+                click.echo(json.dumps(o.result.model_dump(mode="json")))
             case _:
                 click.echo(result_line(o, self.mode))
                 if verbose:
@@ -313,20 +320,6 @@ class Printer:
         if self.mode in (Mode.JSON, Mode.QUIET):
             return
         click.echo(text, err=True)
-
-    def _success_body(self, o: Outcome) -> dict[str, object]:
-        r = o.result
-        return {
-            "output": str(r.output),
-            "files": r.files,
-            "source_format": r.source_format,
-            "target_format": r.target_format,
-            "converter": r.converter,
-            "input_size": o.input_size,
-            "output_size": o.output_size,
-            "seconds": o.seconds,
-            "stages": o.stages,
-        }
 
     def _stage_lines(self, stages: Mapping[str, float]) -> None:
         for stage, seconds in stages.items():

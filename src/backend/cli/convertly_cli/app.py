@@ -2,13 +2,14 @@
 
 import logging
 import os
+import shlex
 import sys
 from typing import TYPE_CHECKING, NoReturn, override
 
 import click
 import rich_click
 
-from convertly_cli import suggest
+from convertly_cli import prompts, suggest
 from convertly_cli.commands.convert import convert, converter_of
 from convertly_cli.commands.formats import formats
 from convertly_cli.exit_codes import epilog, exit_status
@@ -25,17 +26,15 @@ logging.getLogger("convertly_cli").addHandler(logging.NullHandler())
 GROUP_FLAGS = frozenset({"--help", "-h", "--version"})
 
 
-def _wizard() -> NoReturn:
-    """Placeholder until the interactive wizard exists."""
-    raise NotImplementedError("wizard arrives in a later task")
-
-
 def no_arguments(ctx: click.Context) -> NoReturn:
     """Bare `convertly`: the wizard in a terminal, otherwise the help and exit 2."""
-    if sys.stdin.isatty() and sys.stdout.isatty():
-        _wizard()
-    click.echo(ctx.get_help())
-    ctx.exit(exit_status("usage"))
+    if not prompts.is_interactive():
+        click.echo(ctx.get_help())
+        ctx.exit(exit_status("usage"))
+    argv = prompts.wizard()
+    cli.main(args=argv, prog_name="convertly", standalone_mode=False)
+    click.echo(f"Next time: convertly {shlex.join(argv)}")
+    ctx.exit(0)
 
 
 class DefaultGroup(rich_click.RichGroup):

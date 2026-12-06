@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, cast, override
 import click
 import rich_click
 
-from convertly_cli import suggest
+from convertly_cli import prompts, suggest
 from convertly_cli.options import converter_options, takes_value, user_set
 from convertly_cli.output import (
     Failure,
@@ -211,7 +211,9 @@ def _converter(path: Path, target: str | None, printer: Printer) -> tuple[str, t
     """Step 2: a target must be given, and it must name a registered pair."""
     source = _source(path, printer)
     if target is None or target == TARGET_MISSING:
-        printer.fail(suggest.missing_target(path.name, source))
+        if not prompts.is_interactive():
+            printer.fail(suggest.missing_target(path.name, source))
+        target = prompts.pick_target(path.name, source)
     try:
         cls = registry.find(source, target)
     except ConvertlyError as err:

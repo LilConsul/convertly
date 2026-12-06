@@ -74,7 +74,9 @@ def test_upload_convert_poll_download(stack):
     kicked = asyncio.run(dispatcher.dispatch(redis(), storage, {"fast": broker}, queue="fast"))
     assert kicked == 1
     [payload] = payloads
-    asyncio.run(tasks.process(payload, redis=redis(), storage=storage, worker_id="w1"))
+    asyncio.run(
+        tasks.process(payload, redis=redis(), storage=storage, worker_id="w1", broker=broker)
+    )
 
     status = client.get(location).json()
     assert status["status"] == "succeeded"

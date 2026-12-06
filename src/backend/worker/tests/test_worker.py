@@ -86,3 +86,13 @@ def test_worker_serves_the_configured_queue(redis):
 
     assert broker.queue_name == "queue:slow"
     assert asyncio.run(redis.hget("worker:w3", "queues")) == "slow"
+
+
+def test_worker_waits_for_running_tasks_on_shutdown(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main, "run_worker", lambda args: calls.append(args) or 0)
+
+    main.run()
+
+    [args] = calls
+    assert args.wait_tasks_timeout == 300

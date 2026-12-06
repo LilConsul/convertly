@@ -1,11 +1,15 @@
 import asyncio
+import json
 import logging
 import threading
 import time
+from typing import TYPE_CHECKING, override
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
+from taskiq import BrokerMessage, InMemoryBroker
 
+from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.errors import ConversionCancelledError
 from convertly_core.framework.cancel import cancel_scope, raise_if_cancelled
 from convertly_core.infra import keys
@@ -14,6 +18,9 @@ from convertly_core.infra.records import ConversionRecord, ConversionStatus, Fil
 from convertly_core.infra.scripts import SUCCEED
 from convertly_core.settings import Settings, settings
 from convertly_worker import heartbeat, tasks
+
+if TYPE_CHECKING:
+    from pydantic import JsonValue
 
 LAST = settings.job_max_attempts - 1  # attempts before the job's last one
 
@@ -26,8 +33,28 @@ def conversion(redis):
     return ConversionRecord.from_hash("conv1", run(redis.hgetall(keys.conv("conv1"))))
 
 
-def process(job, redis, storage):
-    run(tasks.process(job.model_dump(mode="json"), redis=redis, storage=storage, worker_id="w1"))
+class RecordingBroker(InMemoryBroker):
+    """An in-memory broker that remembers what was kicked instead of running it."""
+
+    def __init__(self):
+        super().__init__()
+        self.kicked: list[BrokerMessage] = []
+
+    @override
+    async def kick(self, message):
+        self.kicked.append(message)
+
+
+def process(job, redis, storage, broker=None):
+    run(
+        tasks.process(
+            job.model_dump(mode="json"),
+            redis=redis,
+            storage=storage,
+            worker_id="w1",
+            broker=broker or RecordingBroker(),
+        )
+    )
 
 
 def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, storage):
@@ -172,10 +199,33 @@ def test_unknown_conversion_is_skipped(seed, redis, storage):
     assert run(redis.keys("conv:*")) == []
 
 
-def test_malformed_payload_is_dropped(redis, storage, caplog):
-    run(tasks.process({"schema_version": 99}, redis=redis, storage=storage, worker_id="w1"))
+@pytest.mark.parametrize("version", [None, 0, 1, True, "2", 2.5])
+def test_malformed_payload_is_dropped(redis, storage, caplog, version):
+    broker = RecordingBroker()
+    payload = {"schema_version": version}
+
+    run(tasks.process(payload, redis=redis, storage=storage, worker_id="w1", broker=broker))
 
     assert "malformed" in caplog.text.lower()
+    assert broker.kicked == []
+
+
+def test_newer_schema_version_goes_back_on_the_queue(redis, storage, caplog, monkeypatch):
+    monkeypatch.setattr(tasks, "REQUEUE_DELAY_SECONDS", 0)
+    broker = RecordingBroker()
+    payload: dict[str, JsonValue] = {
+        "schema_version": 99,
+        "conversion_id": "c9",
+        "future_field": [1],
+    }
+
+    run(tasks.process(payload, redis=redis, storage=storage, worker_id="w1", broker=broker))
+
+    [message] = broker.kicked
+    assert message.task_name == CONVERT_TASK
+    assert json.loads(message.message)["args"] == [payload]
+    assert "99" in caplog.text
+    assert "malformed" not in caplog.text.lower()
 
 
 def test_logs_carry_the_request_id(seed, redis, storage, caplog):
@@ -267,7 +317,11 @@ def test_cancel_flag_stops_a_running_job(seed, redis, storage, monkeypatch):
         async with asyncio.TaskGroup() as tg:
             tg.create_task(
                 tasks.process(
-                    job.model_dump(mode="json"), redis=redis, storage=storage, worker_id="w1"
+                    job.model_dump(mode="json"),
+                    redis=redis,
+                    storage=storage,
+                    worker_id="w1",
+                    broker=RecordingBroker(),
                 )
             )
             assert await asyncio.to_thread(started.wait, 5)

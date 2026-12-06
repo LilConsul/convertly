@@ -86,7 +86,9 @@ def test_kick_without_advance_runs_the_job_once(tmp_path, monkeypatch):
         # The next scheduler finds the job still at the head and kicks the same attempt again.
         await dispatcher.dispatch(redis, storage, {"fast": broker}, queue="fast")
         for payload in payloads:
-            await tasks.process(payload, redis=redis, storage=storage, worker_id="w1")
+            await tasks.process(
+                payload, redis=redis, storage=storage, worker_id="w1", broker=broker
+            )
         return (
             await redis.hgetall(keys.conv("c1")),
             await redis.zcard(keys.files_owner("o")),

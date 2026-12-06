@@ -104,6 +104,7 @@ services:
       context: src/backend
       dockerfile: worker/Dockerfile
       target: fast
+    stop_grace_period: 330s  # WORKER_SHUTDOWN_SECONDS (300) + 30: SIGTERM lets running jobs finish
     env_file:
       - path: .env
     environment:
@@ -132,6 +133,7 @@ services:
       context: src/backend
       dockerfile: worker/Dockerfile
       target: slow
+    stop_grace_period: 330s  # WORKER_SHUTDOWN_SECONDS (300) + 30: SIGTERM lets running jobs finish
     env_file:
       - path: .env
     environment:

@@ -79,5 +79,9 @@ async def convert(
     """Run one queued conversion."""
     state = context.state
     await tasks.process(
-        payload, redis=state.redis, storage=state.storage, worker_id=state.worker_id
+        payload,
+        redis=state.redis,
+        storage=state.storage,
+        worker_id=state.worker_id,
+        broker=context.broker,
     )

@@ -168,3 +168,20 @@ def test_unknown_option_after_a_missing_file_reports_the_file(png):
     r = run(png.with_name("missing.png"), "-t", "jpg", "--bogus", "1")
     assert r.exit_code == 3
     assert "missing.png not found" in r.stderr
+
+
+def test_unexpected_exception_reaches_the_log_file(png, monkeypatch, tmp_path):
+    monkeypatch.setattr(convert_mod, "core_convert", Mock(side_effect=RuntimeError("boom")))
+    log = tmp_path / "c.log"
+    r = run_main(png, "-t", "jpg", "--log-file", log)
+    assert r.exit_code == 1
+    text = log.read_text(encoding="utf-8")
+    assert "Traceback" in text
+    assert "boom" in text
+
+
+def test_unexpected_exception_prints_traceback_with_verbose(png, monkeypatch):
+    monkeypatch.setattr(convert_mod, "core_convert", Mock(side_effect=RuntimeError("boom")))
+    r = run_main(png, "-t", "jpg", "-v")
+    assert r.exit_code == 1
+    assert "Traceback" in r.stderr

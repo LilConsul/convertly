@@ -1,6 +1,6 @@
 import re
 
-from cli.tests.conftest import run
+from cli.tests.conftest import run, run_main
 from convertly_cli.output import Mode, progress
 from convertly_core.framework.progress import Progress
 
@@ -27,7 +27,7 @@ def test_progress_callback_records_stages():
 
 def test_log_file_is_released_after_the_run(png, tmp_path):
     log = tmp_path / "c.log"
-    assert run(png, "-t", "jpg", "--log-file", log).exit_code == 0
+    assert run_main(png, "-t", "jpg", "--log-file", log).exit_code == 0
     log.unlink()
     log.write_text("reopened", encoding="utf-8")
     assert log.read_text(encoding="utf-8") == "reopened"

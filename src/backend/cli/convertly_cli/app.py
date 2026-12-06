@@ -12,7 +12,7 @@ from convertly_cli import suggest
 from convertly_cli.commands.convert import convert, converter_of
 from convertly_cli.commands.formats import formats
 from convertly_cli.exit_codes import epilog, exit_status
-from convertly_cli.output import Failure, Mode, Printer, choose_mode
+from convertly_cli.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_core import __version__
 
 if TYPE_CHECKING:
@@ -96,4 +96,7 @@ def main(args: list[str] | None = None) -> None:
     except Exception as err:
         logger.exception("unexpected error")
         printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
+    finally:
+        # After the except blocks, so the logged exception still reaches the log handlers.
+        close_logging()
     sys.exit(code if isinstance(code, int) else 0)

@@ -1,4 +1,4 @@
-"""Fixtures for API tests: fake Redis (with Lua), a temporary storage dir and a recording broker."""
+"""Fixtures for API tests: fake Redis (with Lua) and a temporary storage dir."""
 
 import io
 from typing import TYPE_CHECKING
@@ -7,11 +7,9 @@ import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from taskiq import InMemoryBroker
 
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
-from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from integration_tests.conftest import _fresh_settings, use_settings  # noqa: F401 - shared fixtures
@@ -35,33 +33,15 @@ def storage(settings):
     return LocalStorage(settings.storage_dir)
 
 
-@pytest.fixture
-def queued():
-    """Payloads the API put on the queue, in order."""
-    return []
-
-
-@pytest.fixture
-def broker(queued):
-    memory = InMemoryBroker(await_inplace=True)
-
-    @memory.task(task_name=CONVERT_TASK)
-    async def record(payload: dict[str, object]) -> None:
-        queued.append(payload)
-
-    return memory
-
-
 def make_redis(server):
     return fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
 
 
 @pytest.fixture
-def client(settings, use_settings, redis_server, storage, broker) -> Iterator[TestClient]:
+def client(settings, use_settings, redis_server, storage) -> Iterator[TestClient]:
     use_settings(settings)
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
-    app.dependency_overrides[deps.get_broker] = lambda: broker
     try:
         with TestClient(app) as test_client:
             yield test_client

@@ -104,8 +104,6 @@ Session → upload → conversion queued → worker converts → status polled �
   download the result; then `docker compose down`. png→webp is not registered until #23.
 
 **Known gaps of the slice:**
-- If Redis fails between storing a conversion and queuing its job, the conversion stays
-  `not_started` and its source file stays pinned. Phase 2 fixes this.
 - A deleted file's blob stays on disk and is only listed in `blobs:orphan`, until the
   cleanup job exists.
 

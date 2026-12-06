@@ -77,6 +77,14 @@ local function holds(conv_key, worker)
 end
 """
 
+# A Lua function the scripts that queue a conversion embed (the API's submit, `REQUEUE`): put the session on the round-robin
+# list unless it is already there (each session once).
+JOIN_ROTATION_FN: Final = """
+local function join_rotation(sessions_key, owner)
+  if not redis.call('LPOS', sessions_key, owner) then redis.call('RPUSH', sessions_key, owner) end
+end
+"""
+
 # Start the next attempt: 1 started, 0 not this attempt's turn (already ran, a later one is
 # due, or finished), -1 cancel requested (nothing changes; the caller cancels it).
 # KEYS: conv:{id}, convs:running   ARGV: conv id, attempt, worker, now
@@ -143,13 +151,14 @@ return 1
 # ARGV: conv id, worker or '', owner
 REQUEUE: Final = (
     _HOLDS_FN
+    + JOIN_ROTATION_FN
     + """
 if not holds(KEYS[1], ARGV[2]) then return 0 end
 redis.call('HSET', KEYS[1], 'status', 'not_started')
 redis.call('HDEL', KEYS[1], 'worker')
 redis.call('ZREM', KEYS[2], ARGV[1])
 redis.call('LPUSH', KEYS[3], ARGV[1])
-if not redis.call('LPOS', KEYS[4], ARGV[3]) then redis.call('RPUSH', KEYS[4], ARGV[3]) end
+join_rotation(KEYS[4], ARGV[3])
 return 1
 """
 )

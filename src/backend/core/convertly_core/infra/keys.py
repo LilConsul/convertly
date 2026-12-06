@@ -52,6 +52,10 @@ def reuse(owner: str, reuse_key: str) -> str:
     return f"reuse:{owner}:{reuse_key}"
 
 
+def idem(owner: str, key: str) -> str:
+    return f"idem:{owner}:{key}"
+
+
 def pending(queue: str, owner: str) -> str:
     return f"pending:{queue}:{owner}"
 

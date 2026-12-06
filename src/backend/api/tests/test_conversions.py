@@ -328,3 +328,105 @@ def test_delete_of_another_session_is_404(client, uploaded, redis):
 def test_delete_of_an_unknown_conversion_is_404(client):
     client.get("/api/v1/session")
     assert client.delete(f"/api/v1/conversions/{uuid.uuid4().hex}").status_code == 404
+
+
+def _idem(key="k-1"):
+    return {"Idempotency-Key": key}
+
+
+def _conversion_count(redis):
+    return len(run(redis.keys("conv:*")))
+
+
+def _idem_owner(redis, uploaded):
+    return run(redis.hget(f"file:{uploaded['id']}", "owner"))
+
+
+def test_same_key_returns_the_same_conversion(client, uploaded, redis):
+    first = convert(client, uploaded["id"], headers=_idem())
+    second = convert(client, uploaded["id"], headers=_idem())
+
+    assert first.status_code == second.status_code == 202
+    assert second.json()["id"] == first.json()["id"]
+    assert second.headers["location"] == first.headers["location"]
+    assert _conversion_count(redis) == 1
+    assert run(redis.llen(f"pending:fast:{_idem_owner(redis, uploaded)}")) == 1
+
+
+def test_same_key_other_body_is_409_reused(client, uploaded, redis):
+    convert(client, uploaded["id"], headers=_idem())
+    response = convert(client, uploaded["id"], options={"quality": 50}, headers=_idem())
+
+    assert response.status_code == 409
+    error = response.json()["errors"][0]
+    assert error["code"] == "idempotency_key_reused"
+    assert error["target"] == {"type": "header", "name": "Idempotency-Key"}
+    assert _conversion_count(redis) == 1
+
+
+def test_same_key_while_running_is_409_in_progress(client, uploaded, redis):
+    owner = _idem_owner(redis, uploaded)
+    body = {"file_id": uploaded["id"], "targets": ["jpg"], "options": {}}
+    run(redis.hset(f"idem:{owner}:k-1", mapping={"state": "processing", "body_hash": _hash(body)}))
+
+    response = convert(client, uploaded["id"], headers=_idem())
+
+    assert response.status_code == 409
+    assert response.json()["errors"][0]["code"] == "request_in_progress"
+    _nothing_created(redis)
+
+
+def _hash(body):
+    import hashlib
+    import json
+
+    return hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def test_failed_submit_frees_the_key(client, uploaded, redis):
+    bad = convert(client, uploaded["id"], options={"quality": 1000}, headers=_idem())
+    assert bad.status_code == 400
+    assert run(redis.keys("idem:*")) == []
+
+    assert convert(client, uploaded["id"], headers=_idem()).status_code == 202
+
+
+def test_keys_are_per_session(client, uploaded, make_png, redis):
+    first = convert(client, uploaded["id"], headers=_idem())
+    other = TestClient(app)
+    other_file = other.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
+    second = convert(other, other_file["id"], headers=_idem())
+
+    assert second.status_code == 202
+    assert second.json()["id"] != first.json()["id"]
+    assert _conversion_count(redis) == 2
+
+
+@pytest.mark.parametrize("key", ["", "a" * 256, "café".encode(), "tab\tkey"])
+def test_bad_key_is_400(client, uploaded, redis, key):
+    response = convert(client, uploaded["id"], headers=_idem(key))
+
+    assert response.status_code == 400
+    error = response.json()["errors"][0]
+    assert error["code"] == "invalid_field"
+    assert error["target"] == {"type": "header", "name": "Idempotency-Key"}
+    _nothing_created(redis)
+
+
+def test_replay_of_an_expired_conversion_runs_again(client, uploaded, redis):
+    first = convert(client, uploaded["id"], headers=_idem()).json()
+    run(redis.delete(f"conv:{first['id']}"))
+
+    second = convert(client, uploaded["id"], headers=_idem())
+
+    assert second.status_code == 202
+    assert second.json()["id"] != first["id"]
+
+
+def test_key_lives_for_the_idempotency_ttl(client, uploaded, redis):
+    convert(client, uploaded["id"], headers=_idem())
+    owner = _idem_owner(redis, uploaded)
+
+    assert 0 < run(redis.pttl(f"idem:{owner}:k-1")) <= 86_400_000

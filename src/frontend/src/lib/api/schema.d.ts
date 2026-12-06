@@ -344,7 +344,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "not_found" | "method_not_allowed" | "file_in_use" | "service_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -611,7 +611,10 @@ export interface operations {
     create_conversion_api_v1_conversions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -630,7 +633,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description Invalid target or options */
+            /** @description Invalid target, options or Idempotency-Key */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -650,6 +653,15 @@ export interface operations {
             };
             /** @description No such conversion in this session */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `idempotency_key_reused`: the key was used with another body; `request_in_progress`: the key's first request is still running */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

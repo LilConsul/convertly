@@ -1,5 +1,6 @@
 """Registry of converter classes, keyed by name and by (source, target) format pair."""
 
+import difflib
 import functools
 import importlib
 import inspect
@@ -92,11 +93,25 @@ def find(source: str, target: str) -> type[Converter]:
     Raises:
         UnsupportedConversionError: If no converter handles the pair or a format is unknown.
     """
+    from convertly_core.framework import catalog  # avoids a cycle: catalog imports registry
+
     _load()
+    message = f"No conversion from {source} to {target}"
+    names: list[str] = []
+    for name in (source, target):
+        try:
+            names.append(normalize_format(name))
+        except ValueError:
+            raise UnsupportedConversionError(
+                message, suggestions=tuple(catalog.suggest_format(name))
+            ) from None
     try:
-        return _by_pair[(normalize_format(source), normalize_format(target))]
-    except KeyError, ValueError:
-        raise UnsupportedConversionError(f"No conversion from {source} to {target}") from None
+        return _by_pair[(names[0], names[1])]
+    except KeyError:
+        possible = tuple(sorted(t.format for t in catalog.targets_for(names[0]) if t.available))
+        raise UnsupportedConversionError(
+            message, source=names[0], target=names[1], possible=possible
+        ) from None
 
 
 def _reason(cls: type[Converter]) -> str | None:
@@ -130,5 +145,8 @@ def describe(name: str) -> dict[str, Any]:
     try:
         cls = _by_name[name]
     except KeyError:
-        raise UnsupportedConversionError(f"No converter named {name}") from None
+        raise UnsupportedConversionError(
+            f"No converter named {name}",
+            suggestions=tuple(difflib.get_close_matches(name, _by_name, n=3)),
+        ) from None
     return cls.model_json_schema(by_alias=False)

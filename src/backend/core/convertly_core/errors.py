@@ -22,9 +22,38 @@ class ConvertlyError(Exception):
 
 
 class UnsupportedConversionError(ConvertlyError):
-    """No converter handles this source/target pair, or the format is unknown."""
+    """No converter handles this source/target pair, or the format is unknown.
+
+    Args:
+        message: The error message.
+        source: Canonical source format, when both formats are known.
+        target: Canonical target format, when both formats are known.
+        possible: Available targets of `source`, sorted.
+        suggestions: Close matches for an unknown format or converter name, best first.
+
+    Attributes:
+        source: Canonical source format, or None.
+        target: Canonical target format, or None.
+        possible: Available targets of `source`, sorted.
+        suggestions: Close matches for an unknown name, best first.
+    """
 
     code = "unsupported"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        source: str | None = None,
+        target: str | None = None,
+        possible: tuple[str, ...] = (),
+        suggestions: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.source = source
+        self.target = target
+        self.possible = possible
+        self.suggestions = suggestions
 
 
 class InvalidOptionsError(ConvertlyError):

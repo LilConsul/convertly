@@ -67,3 +67,26 @@ def test_describe(make_converter):
 def test_loads_converters_package():
     registry.classes()
     assert "convertly_core.converters" in sys.modules
+
+
+def test_find_unregistered_pair_lists_possible(make_converter):
+    registry.register(make_converter("img", {"png"}, {"jpg", "gif"}))
+    with pytest.raises(UnsupportedConversionError) as info:
+        registry.find("png", "mp3")
+    assert (info.value.source, info.value.target) == ("png", "mp3")
+    assert info.value.possible == ("gif", "jpg")
+
+
+def test_find_unknown_name_suggests(make_converter):
+    registry.register(make_converter("img", {"png"}, {"jpg"}))
+    with pytest.raises(UnsupportedConversionError) as info:
+        registry.find("png", "jepg")
+    assert info.value.suggestions[0] == "jpg"
+    assert info.value.target is None
+
+
+def test_describe_unknown_converter_suggests(make_converter):
+    registry.register(make_converter("image", {"png"}, {"jpg"}))
+    with pytest.raises(UnsupportedConversionError) as info:
+        registry.describe("imgae")
+    assert info.value.suggestions == ("image",)

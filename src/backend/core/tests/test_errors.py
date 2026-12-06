@@ -29,3 +29,8 @@ def test_message():
 def test_invalid_options_carries_errors():
     err = e.InvalidOptionsError("bad", errors=[{"loc": ("quality",), "msg": "x", "type": "t"}])
     assert (str(err), err.errors[0]["loc"]) == ("bad", ("quality",))
+
+
+def test_unsupported_defaults_are_empty():
+    err = e.UnsupportedConversionError("x")
+    assert (err.source, err.target, err.possible, err.suggestions) == (None, None, (), ())

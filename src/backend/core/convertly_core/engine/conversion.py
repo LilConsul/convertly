@@ -27,7 +27,7 @@ from convertly_core.errors import (
     UnsupportedConversionError,
 )
 from convertly_core.formats import FORMATS, detect_format, normalize_format
-from convertly_core.framework import Converter, registry
+from convertly_core.framework import Converter, catalog, registry
 from convertly_core.framework.cancel import raise_if_cancelled
 from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
@@ -82,7 +82,10 @@ def _argument_error(exc: ValidationError, src: Path | str, target: str) -> Conve
         case ("src",):
             return InvalidInputError(f"Cannot read {src}: no such file")
         case ("target",):
-            return UnsupportedConversionError(f"Unknown target format {target}")
+            return UnsupportedConversionError(
+                f"Unknown target format {target}",
+                suggestions=tuple(catalog.suggest_format(target)),
+            )
         case _:
             return InvalidOptionsError("Invalid arguments", errors=_safe_errors(exc))
 

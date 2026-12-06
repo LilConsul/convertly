@@ -438,19 +438,6 @@
       },
       "QueueOut": {
         "properties": {
-          "estimated_start": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Not computed yet.",
-            "title": "Estimated Start"
-          },
           "name": {
             "description": "Queue the conversion runs on, e.g. \"fast\".",
             "title": "Name",
@@ -459,20 +446,20 @@
           "position": {
             "anyOf": [
               {
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Place in the queue; not computed yet.",
+            "description": "Place in the queue (1 starts next) while waiting; null once started, and until the scheduler has placed it.",
             "title": "Position"
           }
         },
         "required": [
           "name",
-          "position",
-          "estimated_start"
+          "position"
         ],
         "title": "QueueOut",
         "type": "object"

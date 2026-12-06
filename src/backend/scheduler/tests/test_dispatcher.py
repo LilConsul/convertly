@@ -1,0 +1,245 @@
+import asyncio
+
+import pytest
+from taskiq import InMemoryBroker
+
+from convertly_core.engine.jobs import CONVERT_TASK, Job
+from convertly_core.infra import keys
+from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
+from convertly_core.infra.storage import LocalStorage
+from convertly_scheduler.dispatcher import dispatch, free_slots, write_positions
+
+SHA = "b" * 64
+
+
+class Recorder:
+    """A broker that keeps the payloads kicked under `CONVERT_TASK`."""
+
+    def __init__(self):
+        self.payloads: list[dict[str, object]] = []
+        self.broker = InMemoryBroker(await_inplace=True)
+
+        @self.broker.task(task_name=CONVERT_TASK)
+        async def record(payload: dict[str, object]) -> None:
+            self.payloads.append(payload)
+
+    def ids(self) -> list[str]:
+        return [str(p["conversion_id"]) for p in self.payloads]
+
+
+@pytest.fixture
+def storage(tmp_path):
+    return LocalStorage(tmp_path / "storage")
+
+
+@pytest.fixture
+def recorder():
+    return Recorder()
+
+
+async def add_worker(redis, worker_id, *, queue="fast", concurrency=1):
+    await redis.hset(keys.worker(worker_id), mapping={"queues": queue, "concurrency": concurrency})
+    await redis.expire(keys.worker(worker_id), 30)
+
+
+async def queue_conv(redis, conv_id, owner, **changes):
+    """Store a conversion of one shared source file and queue it as the API's submit does."""
+    source = FileRecord(
+        id="src",
+        owner=owner,
+        name="cat.png",
+        size=10,
+        format="png",
+        sha256=SHA,
+        created_at=1_000,
+        expires_at=99_999_999_999_999,
+        kind="upload",
+    )
+    fields = {
+        "id": conv_id,
+        "owner": owner,
+        "source_file": "src",
+        "source_format": "png",
+        "target": "jpg",
+        "converter": "image",
+        "options": {"quality": 70},
+        "status": ConversionStatus.NOT_STARTED,
+        "queue": "fast",
+        "created_at": 1_000,
+        "expires_at": 99_999_999_999_999,
+        "request_id": f"req-{conv_id}",
+    }
+    conv = ConversionRecord.model_validate(fields | changes)
+    await redis.hset(keys.file("src"), mapping=source.to_hash())
+    await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
+    await redis.rpush(keys.pending("fast", owner), conv_id)
+    if await redis.lpos(keys.pending_sessions("fast"), owner) is None:
+        await redis.rpush(keys.pending_sessions("fast"), owner)
+
+
+def run_dispatch(redis, storage, recorder):
+    return dispatch(redis, storage, {"fast": recorder.broker}, queue="fast")
+
+
+def test_no_free_slots_dispatches_nothing(redis, storage, recorder):
+    async def scenario():
+        await queue_conv(redis, "a1", "a")
+        kicked = await run_dispatch(redis, storage, recorder)
+        return kicked, await redis.lrange(keys.pending("fast", "a"), 0, -1)
+
+    kicked, pending = asyncio.run(scenario())
+    assert kicked == 0
+    assert recorder.payloads == []
+    assert pending == ["a1"]
+
+
+def test_free_slots_counts_live_workers_of_that_queue_only(redis):
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=3)
+        await add_worker(redis, "w2", queue="slow", concurrency=4)
+        idle = await free_slots(redis, "fast")
+        stream = keys.queue_stream("fast")
+        await redis.xadd(stream, {"m": "1"})
+        await redis.xadd(stream, {"m": "2"})
+        await redis.xgroup_create(stream, "workers", id="0")
+        waiting = await free_slots(redis, "fast")  # both unread: lag 2
+        await redis.xreadgroup("workers", "c1", {stream: ">"}, count=1)
+        reading = await free_slots(redis, "fast")  # one pending, one lag
+        await redis.xadd(stream, {"m": "3"})
+        await redis.xadd(stream, {"m": "4"})
+        full = await free_slots(redis, "fast")  # 1 pending + 3 lag > 3 slots: floored
+        return idle, waiting, reading, full, await free_slots(redis, "slow")
+
+    assert asyncio.run(scenario()) == (3, 1, 1, 0, 4)
+
+
+def test_free_slots_counts_a_stream_without_its_group_as_empty(redis):
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=2)
+        await redis.xadd(keys.queue_stream("fast"), {"m": "1"})
+        return await free_slots(redis, "fast")
+
+    assert asyncio.run(scenario()) == 2
+
+
+def test_dispatch_interleaves_sessions(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=2)
+        for n in range(1, 6):
+            await queue_conv(redis, f"a{n}", "a")
+        await queue_conv(redis, "b1", "b")
+        kicked = await run_dispatch(redis, storage, recorder)
+        return (
+            kicked,
+            await redis.lrange(keys.pending("fast", "a"), 0, -1),
+            await redis.lrange(keys.pending_sessions("fast"), 0, -1),
+        )
+
+    kicked, pending_a, sessions = asyncio.run(scenario())
+    assert kicked == 2
+    assert recorder.ids() == ["a1", "b1"]
+    assert pending_a == ["a2", "a3", "a4", "a5"]
+    assert sessions == ["a"]  # b has nothing left
+
+
+def test_kicked_job_is_the_next_attempt(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1")
+        await queue_conv(redis, "a1", "a", attempts=1)  # a retried conversion
+        await run_dispatch(redis, storage, recorder)
+
+    asyncio.run(scenario())
+    [payload] = recorder.payloads
+    job = Job.model_validate(payload)
+    assert job.attempt == 2
+    assert job.source == storage.path(SHA)
+    assert job.out_dir == storage.work_dir("a1")
+    assert job.out_dir.is_dir()
+    assert (job.target, job.options, job.request_id) == ("jpg", {"quality": 70}, "req-a1")
+
+
+def test_a_cancelled_queued_job_is_skipped(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1")
+        await queue_conv(redis, "a1", "a", status=ConversionStatus.CANCELLED)
+        await queue_conv(redis, "a2", "a")
+        await redis.rpush(keys.pending("fast", "a"), "gone")  # its record no longer exists
+        await queue_conv(redis, "a3", "a")
+        kicked = await run_dispatch(redis, storage, recorder)
+        return kicked, await redis.lrange(keys.pending("fast", "a"), 0, -1)
+
+    kicked, pending = asyncio.run(scenario())
+    assert kicked == 1
+    assert recorder.ids() == ["a2"]
+    assert pending == ["gone", "a3"]
+
+
+def test_skipped_jobs_do_not_use_up_the_slots(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1")
+        await queue_conv(redis, "a1", "a", status=ConversionStatus.CANCELLED)
+        await redis.rpush(keys.pending("fast", "a"), "gone")
+        await queue_conv(redis, "a2", "a")
+        return await run_dispatch(redis, storage, recorder)
+
+    assert asyncio.run(scenario()) == 1
+    assert recorder.ids() == ["a2"]
+
+
+def test_positions_follow_the_rotation(redis):
+    async def scenario():
+        for n in range(1, 4):
+            await queue_conv(redis, f"a{n}", "a")
+        await queue_conv(redis, "b1", "b")
+        await redis.rpush(keys.pending("fast", "b"), "ghost")  # its record no longer exists
+        await write_positions(redis, queue="fast")
+        positions = {
+            conv_id: await redis.hget(keys.conv(conv_id), "queue_position")
+            for conv_id in ("a1", "a2", "a3", "b1")
+        }
+        return positions, await redis.exists(keys.conv("ghost"))
+
+    positions, ghost = asyncio.run(scenario())
+    # Rotation a, b: a1 b1 a2 ghost a3.
+    assert positions == {"a1": "1", "b1": "2", "a2": "3", "a3": "5"}
+    assert ghost == 0
+
+
+def test_positions_stop_at_the_limit_and_skip_started_jobs(redis):
+    async def scenario():
+        for n in range(1, 4):
+            await queue_conv(redis, f"a{n}", "a")
+        await queue_conv(redis, "b1", "b", status=ConversionStatus.IN_PROGRESS)
+        await write_positions(redis, queue="fast", limit=3)
+        return {
+            c: await redis.hget(keys.conv(c), "queue_position") for c in ("a1", "a2", "a3", "b1")
+        }
+
+    positions = asyncio.run(scenario())
+    assert positions == {"a1": "1", "a2": "3", "a3": None, "b1": None}
+
+
+def test_free_slots_counts_the_whole_stream_when_the_lag_is_unknown(redis):
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=5)
+        stream = keys.queue_stream("fast")
+        ids = [await redis.xadd(stream, {"m": str(n)}) for n in range(3)]
+        await redis.xgroup_create(stream, "workers", id="0")
+        await redis.xreadgroup("workers", "c1", {stream: ">"}, count=1)
+        await redis.xdel(stream, ids[1])  # Redis loses track of the lag
+        return await free_slots(redis, "fast")
+
+    # 5 slots - 1 pending - XLEN 2 (the lag is nil)
+    assert asyncio.run(scenario()) == 2
+
+
+def test_a_job_whose_source_is_gone_is_passed_over(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1")
+        await queue_conv(redis, "a1", "a")
+        await redis.delete(keys.file("src"))
+        kicked = await run_dispatch(redis, storage, recorder)
+        return kicked, await redis.exists(keys.pending_sessions("fast"))
+
+    assert asyncio.run(scenario()) == (0, 0)
+    assert recorder.payloads == []

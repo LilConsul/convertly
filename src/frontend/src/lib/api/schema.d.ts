@@ -475,18 +475,13 @@ export interface components {
         /** QueueOut */
         QueueOut: {
             /**
-             * Estimated Start
-             * @description Not computed yet.
-             */
-            estimated_start: string | null;
-            /**
              * Name
              * @description Queue the conversion runs on, e.g. "fast".
              */
             name: string;
             /**
              * Position
-             * @description Place in the queue; not computed yet.
+             * @description Place in the queue (1 starts next) while waiting; null once started, and until the scheduler has placed it.
              */
             position: number | null;
         };

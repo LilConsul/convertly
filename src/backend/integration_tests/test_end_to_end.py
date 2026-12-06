@@ -9,12 +9,16 @@ import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
+from taskiq import InMemoryBroker
 
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
+from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
-from convertly_worker import heartbeat
+from convertly_scheduler import dispatcher
+from convertly_worker import heartbeat, tasks
 
 
 @pytest.fixture
@@ -36,9 +40,8 @@ def stack(tmp_path, use_settings):
         app.dependency_overrides.clear()
 
 
-@pytest.mark.skip(reason="re-enabled in Task 5")
 def test_upload_convert_poll_download(stack):
-    client, redis, _storage, settings = stack
+    client, redis, storage, settings = stack
     asyncio.run(heartbeat.beat(redis(), "w1", settings=settings, started_at=0))
     assert client.get("/api/v1/ready").status_code == 200
     client.get("/api/v1/session")
@@ -53,13 +56,30 @@ def test_upload_convert_poll_download(stack):
     )
     assert created.status_code == 202
     location = created.headers["location"]
-    assert client.get(location).json()["status"] == "not_started"
+    queued = client.get(location).json()
+    assert queued["status"] == "not_started"
+    assert queued["queue"] == {"name": "fast", "position": None}
 
-    # Needs the scheduler's dispatcher to kick the pending job to the worker (Task 5).
+    asyncio.run(dispatcher.write_positions(redis(), queue="fast"))
+    assert client.get(location).json()["queue"] == {"name": "fast", "position": 1}
+
+    # The scheduler kicks the pending job; the worker runs what was kicked.
+    payloads: list[dict[str, JsonValue]] = []
+    broker = InMemoryBroker(await_inplace=True)
+
+    @broker.task(task_name=CONVERT_TASK)
+    async def record(payload: dict[str, JsonValue]) -> None:
+        payloads.append(payload)
+
+    kicked = asyncio.run(dispatcher.dispatch(redis(), storage, {"fast": broker}, queue="fast"))
+    assert kicked == 1
+    [payload] = payloads
+    asyncio.run(tasks.process(payload, redis=redis(), storage=storage, worker_id="w1"))
 
     status = client.get(location).json()
     assert status["status"] == "succeeded"
     assert status["errors"] == []
+    assert status["queue"]["position"] is None  # cleared when the job started
     download = client.get(f"{status['result']['href']}/content")
     assert download.status_code == 200
     assert download.content[:2] == b"\xff\xd8"

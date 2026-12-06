@@ -9,12 +9,14 @@ from convertly_core.infra.records import (
     StoredError,
 )
 from convertly_core.infra.scripts import (
+    ADVANCE,
     FINISH,
     RELEASE_FILE,
     REQUEUE,
     START,
     SUCCEED,
     TAKE_FILE,
+    advance_args,
     finish_args,
     flatten,
     release_file_args,
@@ -191,6 +193,14 @@ def test_start_takes_the_next_attempt_only(redis: fakeredis.FakeRedis) -> None:
     assert load(redis).worker == "w1"
 
 
+def test_start_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv(queue_position=3))
+
+    assert start(redis, attempt=1) == 1
+
+    assert load(redis).queue_position is None
+
+
 def test_start_never_reopens_a_finished_conversion(redis: fakeredis.FakeRedis) -> None:
     store(redis, make_conv(status=ConversionStatus.SUCCEEDED, attempts=1))
 
@@ -354,3 +364,40 @@ def test_requeue_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
 def test_finish_sets_only_failed_or_cancelled() -> None:
     with pytest.raises(ValueError, match="failed or cancelled"):
         finish_args(make_conv(), ConversionStatus.SUCCEEDED, worker=None, errors=[], now=1)
+
+
+def advance(redis: fakeredis.FakeRedis, owner: str, conv_id: str | None) -> int:
+    script_keys, argv = advance_args("fast", owner, conv_id)
+    return int(redis.eval(ADVANCE, len(script_keys), *script_keys, *argv))
+
+
+def test_advance_pops_the_head_and_rotates_the_session(redis: fakeredis.FakeRedis) -> None:
+    redis.rpush(keys.pending("fast", "a"), "a1", "a2")
+    redis.rpush(keys.pending_sessions("fast"), "a", "b")
+
+    assert advance(redis, "a", "a1") == 1
+
+    assert redis.lrange(keys.pending("fast", "a"), 0, -1) == ["a2"]
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b", "a"]
+
+
+def test_advance_keeps_a_head_that_changed(redis: fakeredis.FakeRedis) -> None:
+    # A retry went to the front between the peek and the advance: it must not be dropped.
+    redis.rpush(keys.pending("fast", "a"), "retry", "a1")
+    redis.rpush(keys.pending_sessions("fast"), "a", "b")
+
+    advance(redis, "a", "a1")
+
+    assert redis.lrange(keys.pending("fast", "a"), 0, -1) == ["retry", "a1"]
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b", "a"]
+
+
+def test_advance_drops_a_session_with_nothing_left(redis: fakeredis.FakeRedis) -> None:
+    redis.rpush(keys.pending("fast", "a"), "a1")
+    redis.rpush(keys.pending_sessions("fast"), "a", "b")
+
+    advance(redis, "a", "a1")
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b"]
+
+    advance(redis, "b", None)  # b's list was already empty
+    assert not redis.exists(keys.pending_sessions("fast"))

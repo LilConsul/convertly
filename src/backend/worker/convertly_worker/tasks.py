@@ -127,17 +127,17 @@ async def _process(job: Job, redis: Redis, storage: Storage) -> None:
         logger.info(f"Conversion {conv.id} is already finished; skipping")
         return
     logger.info(f"Converting {conv.id}: {conv.source_format} -> {conv.target}")
+    # Storing the result is inside the try too: a disk or Redis error there must not leave the
+    # conversion in progress with its source pinned.
     try:
         result = await asyncio.to_thread(run_job, job)
+        await _succeed(redis, storage, conv, result)
     except ConvertlyError as exc:
         logger.info(f"Conversion {conv.id} failed: {exc.code}")
         await _fail(redis, conv, StoredError(code=exc.code, message=_public_message(exc, job)))
-        return
     except Exception:
         logger.exception(f"Conversion {conv.id} crashed")
         await _fail(redis, conv, UNEXPECTED)
-        return
-    await _succeed(redis, storage, conv, result)
 
 
 async def _fail(redis: Redis, conv: ConversionRecord, error: StoredError) -> None:

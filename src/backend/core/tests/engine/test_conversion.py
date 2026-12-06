@@ -241,3 +241,26 @@ def test_no_done_progress_on_failure(src, make_converter):
     with pytest.raises(errors.ConversionFailedError):
         engine.convert(src, "jpg", progress=seen.append)
     assert seen == [Progress(0.0, "start")]
+
+
+@pytest.mark.parametrize("failing_stage", ["start", "work", "done"])
+def test_a_failing_progress_callback_never_fails_the_conversion(
+    src, make_converter, caplog, failing_stage
+):
+    def body(self, _src, target, work_dir):
+        self.report_progress(0.5, "work")
+        return write(b"x")(self, _src, target, work_dir)
+
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=body))
+    seen = []
+
+    def flaky(report):
+        seen.append(report.stage)
+        if report.stage == failing_stage:
+            raise ConnectionError("progress store is down")
+
+    result = engine.convert(src, "jpg", progress=flaky)
+
+    assert result.output.read_bytes() == b"x"
+    assert seen == ["start", "work", "done"]
+    assert "progress" in caplog.text.lower()

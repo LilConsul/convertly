@@ -189,7 +189,7 @@ Two stages: a fair queue per session, then the taskiq broker that workers take j
 |---|---|---|---|---|---|
 | `pending:{queue}:{owner}` | `LIST` | One session's waiting conversion ids; `queue` is `fast` or `slow` | API on `POST /v1/conversions` | Scheduler | Until handed to the broker |
 | `pending:{queue}:sessions` | `LIST` | Sessions that currently have waiting jobs; the scheduler goes round this list | API, scheduler | Scheduler | While the session has waiting jobs |
-| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. Workers read through the consumer group `workers` and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler (for now the API writes `queue:fast` directly) | Workers | Should be trimmed by `MAXLEN`; not set yet, so the stream grows (Phase 2) |
+| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. Workers read through the consumer group `workers` and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. | Scheduler (for now the API writes `queue:fast` directly) | Workers | Trimmed to about `QUEUE_MAXLEN` entries on every enqueue (acknowledged entries are never deleted, so this bounds the stream) |
 
 > [!NOTE]
 > The scheduler hands the broker only as many jobs as there are free worker slots. That is what keeps one session's 500-file batch from starving everyone else.

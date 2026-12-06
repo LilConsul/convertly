@@ -21,3 +21,18 @@ def test_dev_session_secret_logs_a_warning(caplog):
 def test_real_session_secret_logs_nothing(caplog):
     main.warn_about_insecure_settings(Settings(_env_file=None, session_secret="s" * 40))
     assert caplog.text == ""
+
+
+def test_redis_client_gives_up_after_the_timeout():
+    client = main.redis_client(Settings(_env_file=None, redis_timeout_seconds=2))
+
+    kwargs = client.connection_pool.connection_kwargs
+    assert kwargs["socket_timeout"] == 2
+    assert kwargs["socket_connect_timeout"] == 2
+
+
+def test_queue_broker_trims_the_stream():
+    broker = main.queue_broker(Settings(_env_file=None, queue_maxlen=50))
+
+    assert broker.queue_name == "queue:fast"
+    assert broker.maxlen == 50

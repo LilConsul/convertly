@@ -41,13 +41,14 @@ def _session_expired(*, clear_cookie: bool) -> ApiError:
     )
 
 
-def set_cookie(response: Response, session: Session) -> None:
-    """Send the session cookie: HttpOnly, SameSite=Strict, Secure unless turned off."""
-    if session.token is None:
-        return
+def set_cookie(response: Response, credential: str) -> None:
+    """Send the session cookie: HttpOnly, SameSite=Strict, Secure unless turned off.
+
+    Sent again on every request that uses it, so its Max-Age slides like the session's TTL.
+    """
     response.set_cookie(
         COOKIE_NAME,
-        session.token,
+        credential,
         max_age=settings.session_ttl_seconds,
         path=COOKIE_PATH,
         secure=settings.cookie_secure,
@@ -56,7 +57,7 @@ def set_cookie(response: Response, session: Session) -> None:
     )
 
 
-async def optional_session(request: Request, redis: RedisDep) -> Session | None:
+async def optional_session(request: Request, response: Response, redis: RedisDep) -> Session | None:
     """The caller's session, renewed; None without a credential; 401 for a bad or expired one."""
     found = _credential(request)
     if found is None:
@@ -65,6 +66,8 @@ async def optional_session(request: Request, redis: RedisDep) -> Session | None:
     session = await resume_session(redis, credential)
     if session is None:
         raise _session_expired(clear_cookie=from_cookie)
+    if from_cookie:
+        set_cookie(response, credential)
     return session
 
 
@@ -78,7 +81,8 @@ async def session_or_new(
     if current is not None:
         return current
     session = await create_session(redis)
-    set_cookie(response, session)
+    if session.token is not None:
+        set_cookie(response, session.token)
     return session
 
 

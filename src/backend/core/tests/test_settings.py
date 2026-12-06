@@ -101,3 +101,19 @@ def test_worker_settings_defaults():
     s = Settings(_env_file=None)
     assert s.worker_concurrency == 2
     assert s.worker_heartbeat_seconds == 10
+
+
+def test_redis_timeout_and_queue_maxlen_defaults():
+    s = Settings(_env_file=None)
+    assert s.redis_timeout_seconds == 5
+    assert s.queue_maxlen == 10_000
+
+
+def test_redis_timeout_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, redis_timeout_seconds=0)
+
+
+def test_queue_maxlen_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, queue_maxlen=0)

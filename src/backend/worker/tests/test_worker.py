@@ -4,6 +4,7 @@ from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.settings import Settings
 from convertly_worker import app, heartbeat, main
 
 
@@ -49,3 +50,15 @@ def test_run_starts_taskiq_with_acks_after_execution(monkeypatch):
     assert args.broker == "convertly_worker.app:broker"
     assert args.ack_type is AcknowledgeType.WHEN_EXECUTED
     assert args.workers == 1
+
+
+def test_broker_trims_the_stream_like_the_api():
+    assert app.broker.maxlen == app.settings.queue_maxlen
+
+
+def test_redis_client_gives_up_after_the_timeout():
+    client = app.redis_client(Settings(_env_file=None, redis_timeout_seconds=2))
+
+    kwargs = client.connection_pool.connection_kwargs
+    assert kwargs["socket_timeout"] == 2
+    assert kwargs["socket_connect_timeout"] == 2

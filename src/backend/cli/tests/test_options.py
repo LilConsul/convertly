@@ -1,0 +1,62 @@
+from typing import Literal
+
+import click
+from click.testing import CliRunner
+
+from convertly_cli.options import RESERVED, converter_options, takes_value, user_set
+from convertly_core.framework import registry
+
+
+def test_image_options_types():
+    opts = {o.name: o for o in converter_options(registry.find("png", "jpg"))}
+    assert isinstance(opts["quality"].type, click.IntRange)
+    assert (opts["quality"].type.min, opts["quality"].type.max) == (1, 100)
+    assert opts["strip_metadata"].is_bool_flag
+    assert "--no-strip-metadata" in opts["strip_metadata"].secondary_opts
+    assert opts["resize"].type is click.STRING
+    assert opts["quality"].show_default is False  # MISSING default
+
+
+def test_every_converter_builds_without_reserved_clash():
+    for cls in registry.classes():
+        names = {o.opts[0].removeprefix("--") for o in converter_options(cls)}
+        assert not names & RESERVED, cls.name
+
+
+def test_one_kind_per_option_name():
+    kinds: dict[str, bool] = {}
+    for cls in registry.classes():
+        for o in converter_options(cls):
+            assert kinds.setdefault(o.name, o.is_flag) == o.is_flag, o.name
+
+
+def test_takes_value():
+    assert takes_value("--quality") is True
+    assert takes_value("--no-strip-metadata") is False
+    assert takes_value("--nonsense") is None
+
+
+def test_literal_becomes_choice(make_converter):
+    cls = make_converter("m", {"png"}, {"jpg"}, fields={"mode": (Literal["fast", "small"], "fast")})
+    (opt,) = converter_options(cls)
+    assert isinstance(opt.type, click.Choice)
+    assert list(opt.type.choices) == ["fast", "small"]
+
+
+def test_user_set_returns_only_command_line_values(make_converter):
+    cls = make_converter(
+        "m",
+        {"png"},
+        {"jpg"},
+        fields={"mode": (Literal["fast", "small"], "fast"), "flag": (bool, True)},
+    )
+    seen: dict[str, object] = {}
+
+    @click.command(params=converter_options(cls))
+    @click.pass_context
+    def cmd(ctx, **_params):
+        seen.update(user_set(ctx, cls))
+
+    result = CliRunner().invoke(cmd, ["--mode", "small"])
+    assert result.exit_code == 0, result.output
+    assert seen == {"mode": "small"}

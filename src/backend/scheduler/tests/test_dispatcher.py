@@ -276,3 +276,21 @@ def test_dispatch_skips_at_most_max_skips_per_call(redis, storage, recorder, mon
         return await redis.lrange(keys.pending("fast", "a"), 0, -1)
 
     assert asyncio.run(scenario()) == ["gone3"]
+
+
+def test_a_job_that_cannot_be_built_fails_and_the_rest_are_dispatched(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=2)
+        await queue_conv(redis, "a1", "a", source_file="bad")
+        await redis.hset(keys.file("bad"), mapping={"sha256": "not-a-sha256"})
+        await queue_conv(redis, "b1", "b")
+        kicked = await run_dispatch(redis, storage, recorder)
+        conv = ConversionRecord.from_hash("a1", await redis.hgetall(keys.conv("a1")))
+        return kicked, conv, await redis.lrange(keys.pending("fast", "a"), 0, -1)
+
+    kicked, conv, pending = asyncio.run(scenario())
+    assert kicked == 1
+    assert recorder.ids() == ["b1"]
+    assert conv.status is ConversionStatus.FAILED
+    assert conv.errors[0]["code"] == "conversion_failed"
+    assert pending == []

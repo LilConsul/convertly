@@ -1,5 +1,6 @@
 import asyncio
 
+from redis.exceptions import ConnectionError as RedisConnectionError
 from taskiq import InMemoryBroker
 
 from convertly_core.engine.jobs import CONVERT_TASK
@@ -7,6 +8,7 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
+from convertly_scheduler import dispatcher
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.main import cleanup_job, dispatch_job, reconcile_job, recover_job
 
@@ -79,3 +81,21 @@ def test_recover_job_removes_dead_stream_consumers(redis):
         return await redis.xinfo_consumers(keys.QUEUE_FAST, WORKERS_GROUP)
 
     assert asyncio.run(scenario()) == []
+
+
+def test_dispatch_job_runs_every_queue_when_one_fails(redis, tmp_path, monkeypatch):
+    dispatched: list[str] = []
+
+    async def fake_dispatch(_redis, _storage, _brokers, *, queue):
+        if queue == "fast":
+            raise RedisConnectionError("connection reset")
+        dispatched.append(queue)
+        return 0
+
+    monkeypatch.setattr(dispatcher, "dispatch", fake_dispatch)
+    brokers = {"fast": InMemoryBroker(), "slow": InMemoryBroker()}
+    job = dispatch_job(redis, LocalStorage(tmp_path), brokers)
+
+    asyncio.run(job.run())
+
+    assert dispatched == ["slow"]

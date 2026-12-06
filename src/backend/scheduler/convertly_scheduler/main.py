@@ -10,6 +10,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.infra import keys
@@ -57,12 +58,18 @@ def _stop_on_signals(stop: asyncio.Event) -> None:
 def dispatch_job(
     redis: Redis, storage: Storage, brokers: Mapping[str, AsyncBroker]
 ) -> loop.Periodic:
-    """Every tick: dispatch each queue's waiting jobs, then refresh their queue positions."""
+    """Every tick: dispatch each queue's waiting jobs, then refresh their queue positions.
+
+    Each queue on its own: an error in one does not hold up the other.
+    """
 
     async def run() -> None:
         for queue in brokers:
-            await dispatcher.dispatch(redis, storage, brokers, queue=queue)
-            await dispatcher.write_positions(redis, queue=queue)
+            try:
+                await dispatcher.dispatch(redis, storage, brokers, queue=queue)
+                await dispatcher.write_positions(redis, queue=queue)
+            except RedisError, OSError:
+                logger.exception(f"Dispatching the {queue} queue failed")
 
     return loop.Periodic("dispatch", settings.scheduler_tick_seconds, run)
 

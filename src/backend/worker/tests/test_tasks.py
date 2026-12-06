@@ -1,14 +1,18 @@
 import asyncio
 import logging
+import threading
+import time
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from convertly_core.errors import ConversionCancelledError
+from convertly_core.framework.cancel import cancel_scope, raise_if_cancelled
 from convertly_core.infra import keys
 from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
 from convertly_core.infra.scripts import SUCCEED
-from convertly_core.settings import settings
+from convertly_core.settings import Settings, settings
 from convertly_worker import heartbeat, tasks
 
 LAST = settings.job_max_attempts - 1  # attempts before the job's last one
@@ -159,18 +163,6 @@ def test_a_conversion_error_is_never_retried(seed, redis, storage):
     assert not run(redis.exists(keys.pending("fast", "owner1")))
 
 
-def test_a_cancelled_conversion_is_not_run(seed, redis, storage):
-    job = seed(cancel=True)
-
-    process(job, redis, storage)
-
-    conv = conversion(redis)
-    assert conv.status is ConversionStatus.CANCELLED
-    assert conv.attempts == 0
-    assert conv.result_file is None
-    assert run(redis.smembers(keys.file_pins("src1"))) == set()
-
-
 def test_unknown_conversion_is_skipped(seed, redis, storage):
     job = seed()
     run(redis.delete(keys.conv("conv1")))
@@ -249,3 +241,74 @@ def test_a_running_job_is_listed_as_current_until_it_ends(seed, redis, storage, 
 
     assert seen == [{"conv1"}]
     assert set() == heartbeat.CURRENT_JOBS
+
+
+def stop_when_cancelled(started):
+    """A `run_job` that reports progress until its cancel check stops it (at most 10 s)."""
+
+    def fake_run_job(_job, *, cancelled=None, **_kwargs):
+        started.set()
+        with cancel_scope(cancelled):
+            for _ in range(200):
+                raise_if_cancelled()  # what Converter.report_progress does first
+                time.sleep(0.05)
+        raise AssertionError("never cancelled")
+
+    return fake_run_job
+
+
+def test_cancel_flag_stops_a_running_job(seed, redis, storage, monkeypatch):
+    job = seed()
+    started = threading.Event()
+    monkeypatch.setattr(tasks, "run_job", stop_when_cancelled(started))
+    monkeypatch.setattr(tasks, "settings", Settings(_env_file=None, cancel_poll_seconds=0.05))
+
+    async def scenario():
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(
+                tasks.process(
+                    job.model_dump(mode="json"), redis=redis, storage=storage, worker_id="w1"
+                )
+            )
+            assert await asyncio.to_thread(started.wait, 5)
+            await redis.hset(keys.conv("conv1"), "cancel", "1")
+
+    begun = time.monotonic()
+    run(scenario())
+
+    assert time.monotonic() - begun < 5
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.CANCELLED
+    assert conv.errors == []
+    assert conv.attempts == 1
+    assert run(redis.smembers(keys.file_pins("src1"))) == set()
+    assert run(redis.zscore(keys.CONVS_RUNNING, "conv1")) is None
+    assert not job.out_dir.exists()
+
+
+def test_cancelled_before_start_never_runs(seed, redis, storage, monkeypatch):
+    job = seed(cancel=True)
+    ran = []
+    monkeypatch.setattr(tasks, "run_job", lambda *a, **_k: ran.append(a))
+
+    process(job, redis, storage)
+
+    assert ran == []
+    conv = conversion(redis)
+    assert (conv.status, conv.attempts) == (ConversionStatus.CANCELLED, 0)
+    assert run(redis.smembers(keys.file_pins("src1"))) == set()
+
+
+def test_a_cancelled_error_is_never_a_failure_or_a_retry(seed, redis, storage, monkeypatch):
+    job = seed()
+
+    def cancelled(*_args, **_kwargs):
+        raise ConversionCancelledError("stopped")
+
+    monkeypatch.setattr(tasks, "run_job", cancelled)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert (conv.status, conv.errors) == (ConversionStatus.CANCELLED, [])
+    assert not run(redis.exists(keys.pending("fast", "owner1")))

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord
-from convertly_core.infra.scripts import JOIN_ROTATION_FN, flatten
+from convertly_core.infra.scripts import CANCEL, JOIN_ROTATION_FN, cancel_args, flatten
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -89,3 +89,9 @@ async def list_conversions(redis: Redis, *, owner: str, limit: int) -> list[Conv
         for conv_id, row in zip(ids, rows, strict=True)
         if row
     ]
+
+
+async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> str:
+    """Run `CANCEL` on `record`: ``cancelled``, ``requested``, or the finished status it has."""
+    script_keys, argv = cancel_args(record, now=now)
+    return str(await redis.eval(CANCEL, len(script_keys), *script_keys, *argv))

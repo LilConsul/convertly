@@ -10,10 +10,17 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from convertly_core.errors import ConversionFailedError, MissingToolError, ToolTimeoutError
+from convertly_core.errors import (
+    ConversionCancelledError,
+    ConversionFailedError,
+    MissingToolError,
+    ToolTimeoutError,
+)
+from convertly_core.framework.cancel import is_cancelled
 from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
@@ -21,6 +28,7 @@ if TYPE_CHECKING:
 
 _STDERR_TAIL = 500  # characters of stderr kept in a failure message
 _REAP_SECONDS = 5  # how long to wait for a killed tree to release its pipes
+_POLL_SECONDS = 0.25  # how often a running program's cancel check is polled
 _NEW_GROUP_FLAGS = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
 
 
@@ -44,6 +52,8 @@ def run_tool(
         ValueError: `args` is empty.
         MissingToolError: The program is not installed (not found on PATH).
         ToolTimeoutError: The program ran past the timeout; it and its children were killed.
+        ConversionCancelledError: The conversion was cancelled (see `cancel_scope`) while the
+            program ran; it and its children were killed.
         ConversionFailedError: The program exited with a non-zero code.
     """
     argv = [os.fspath(a) for a in args]
@@ -65,15 +75,28 @@ def run_tool(
     except FileNotFoundError:
         raise MissingToolError(f"{name} is not installed (not found on PATH)") from None
     with proc:
-        try:
-            stdout, stderr = proc.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
-            _kill_tree(proc)
-            raise ToolTimeoutError(f"{name} ran longer than {limit:g} s and was stopped") from None
+        stdout, stderr = _wait(proc, name, limit)
     if proc.returncode != 0:
         tail = stderr.decode(errors="replace").strip()[-_STDERR_TAIL:]
         raise ConversionFailedError(f"{name} exited with code {proc.returncode}: {tail}")
     return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+
+
+def _wait(proc: subprocess.Popen[bytes], name: str, limit: float) -> tuple[bytes, bytes]:
+    """Wait for `proc` in short steps, killing its tree on a timeout or a cancel."""
+    deadline = time.monotonic() + limit
+    while True:
+        step = min(_POLL_SECONDS, max(deadline - time.monotonic(), 0))
+        try:
+            return proc.communicate(timeout=step)
+        except subprocess.TimeoutExpired:
+            pass
+        if time.monotonic() >= deadline:
+            _kill_tree(proc)
+            raise ToolTimeoutError(f"{name} ran longer than {limit:g} s and was stopped")
+        if is_cancelled():
+            _kill_tree(proc)
+            raise ConversionCancelledError(f"{name} was stopped: the conversion was cancelled")
 
 
 def _kill_tree(proc: subprocess.Popen[bytes]) -> None:

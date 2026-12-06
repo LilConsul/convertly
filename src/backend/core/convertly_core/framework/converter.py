@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, ClassVar
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from convertly_core.errors import ConversionFailedError, ConvertlyError, MissingToolError
+from convertly_core.framework.cancel import raise_if_cancelled
 from convertly_core.framework.options import OPTION_CONFIG
 from convertly_core.framework.progress import Progress, ProgressCallback
 from convertly_core.framework.requirements import Requirement, check
@@ -59,12 +60,18 @@ class Converter(BaseModel, ABC):
     _progress: ProgressCallback | None = PrivateAttr(default=None)
 
     def report_progress(self, fraction: float, stage: str) -> None:
-        """Report progress from `_convert`. A no-op unless the caller passed a callback.
+        """Report progress from `_convert`, and stop there if the conversion was cancelled.
+
+        The report itself is a no-op unless the caller passed a callback.
 
         Args:
             fraction: How much is done, 0.0 to 1.0.
             stage: Short name of the current step, e.g. "encode".
+
+        Raises:
+            ConversionCancelledError: The conversion was cancelled (see `cancel_scope`).
         """
+        raise_if_cancelled()
         if self._progress is not None:
             self._progress(Progress(fraction, stage))
 

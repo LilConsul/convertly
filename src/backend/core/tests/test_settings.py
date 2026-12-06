@@ -103,6 +103,17 @@ def test_worker_settings_defaults():
     assert s.worker_heartbeat_seconds == 10
 
 
+def test_cancel_poll_default_and_env(monkeypatch):
+    assert Settings(_env_file=None).cancel_poll_seconds == 1
+    monkeypatch.setenv("CANCEL_POLL_SECONDS", "0.5")
+    assert Settings(_env_file=None).cancel_poll_seconds == 0.5
+
+
+def test_cancel_poll_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, cancel_poll_seconds=0)
+
+
 def test_redis_timeout_and_queue_maxlen_defaults():
     s = Settings(_env_file=None)
     assert s.redis_timeout_seconds == 5

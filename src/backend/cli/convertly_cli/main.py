@@ -22,6 +22,7 @@ EXIT_CODES: dict[str, int] = {
     "missing_tool": 5,
     "conversion_failed": 6,
     "timeout": 6,
+    "cancelled": 130,  # the CLI never cancels a conversion; as for an interrupt (128 + SIGINT)
 }
 
 

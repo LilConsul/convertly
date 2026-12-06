@@ -62,3 +62,26 @@ async def get_conversion(
 ) -> ConversionOut:
     """A conversion's status; once it succeeded, `result` links the converted file."""
     return ConversionOut.of(await service.owned_conversion(redis, conversion_id, session))
+
+
+@router.delete(
+    "/{conversion_id}",
+    responses={
+        202: {"model": ConversionOut, "description": "Cancel requested; the worker stops it soon"},
+        **_ERRORS,
+    },
+)
+async def cancel_conversion(
+    conversion_id: str, response: Response, session: OptionalSessionDep, redis: RedisDep
+) -> ConversionOut:
+    """Cancel a conversion.
+
+    ``200`` with the conversion when it is cancelled now (it was queued) or had already
+    finished (left unchanged, its result kept). ``202`` when it is running: the cancel is
+    requested (`cancel_requested`), and polling shows it ``cancelled`` once its worker stops.
+    """
+    record, requested = await service.cancel(redis, conversion_id, session)
+    if requested:
+        response.status_code = 202
+        response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
+    return ConversionOut.of(record)

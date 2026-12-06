@@ -62,6 +62,11 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "cancel_requested": {
+            "description": "A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.",
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
           "converter": {
             "title": "Converter",
             "type": "string"
@@ -162,6 +167,7 @@
           "href",
           "status",
           "attempts",
+          "cancel_requested",
           "progress",
           "queue",
           "source",
@@ -710,6 +716,87 @@
       }
     },
     "/api/v1/conversions/{conversion_id}": {
+      "delete": {
+        "description": "Cancel a conversion.\n\n``200`` with the conversion when it is cancelled now (it was queued) or had already\nfinished (left unchanged, its result kept). ``202`` when it is running: the cancel is\nrequested (`cancel_requested`), and polling shows it ``cancelled`` once its worker stops.",
+        "operationId": "cancel_conversion_api_v1_conversions__conversion_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionOut"
+                }
+              }
+            },
+            "description": "Cancel requested; the worker stops it soon"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such conversion in this session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Cancel Conversion",
+        "tags": [
+          "conversions"
+        ]
+      },
       "get": {
         "description": "A conversion's status; once it succeeded, `result` links the converted file.",
         "operationId": "get_conversion_api_v1_conversions__conversion_id__get",

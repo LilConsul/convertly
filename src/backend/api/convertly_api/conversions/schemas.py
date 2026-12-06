@@ -66,6 +66,10 @@ class ConversionOut(BaseModel):
     attempts: int = Field(
         description="How often the conversion has started; above 1 after a retry.", ge=0
     )
+    cancel_requested: bool = Field(
+        description="A cancel was requested while it ran; its worker stops it soon, and then "
+        "`status` is `cancelled`."
+    )
     progress: ProgressOut | None
     queue: QueueOut
     source: SourceOut
@@ -96,6 +100,7 @@ class ConversionOut(BaseModel):
             href=conversion_href(record.id),
             status=record.status,
             attempts=record.attempts,
+            cancel_requested=record.cancel,
             progress=progress,
             queue=QueueOut(name=record.queue, position=record.queue_position),
             source=SourceOut(file_id=record.source_file, format=record.source_format),

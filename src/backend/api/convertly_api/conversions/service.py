@@ -85,3 +85,20 @@ async def list_owned(redis: Redis, session: Session | None) -> list[ConversionRe
     if session is None:
         return []
     return await repository.list_conversions(redis, owner=session.owner, limit=LIST_LIMIT)
+
+
+async def cancel(
+    redis: Redis, conversion_id: str, session: Session | None
+) -> tuple[ConversionRecord, bool]:
+    """Cancel the session's conversion; return it and whether its worker has yet to stop it.
+
+    A queued conversion is cancelled at once. A running one gets a cancel request, which its
+    worker acts on within ``CANCEL_POLL_SECONDS`` (then the flag is True). A finished one is
+    left as it is, its result included. Another session's conversion is ``404``.
+    """
+    record = await owned_conversion(redis, conversion_id, session)
+    outcome = await repository.cancel_conversion(redis, record, now=now_ms())
+    if outcome == "":
+        raise not_found("Conversion")  # it expired in the meantime
+    current = await owned_conversion(redis, conversion_id, session)
+    return current, outcome == "requested"

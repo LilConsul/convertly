@@ -1,6 +1,9 @@
+import json
 import sys
+from typing import Literal
 from unittest.mock import Mock
 
+import pytest
 import questionary
 
 import convertly_cli.commands.convert as convert_mod
@@ -8,6 +11,98 @@ from cli.tests.conftest import run, run_main
 from convertly_cli import prompts
 from convertly_core.framework import catalog
 from convertly_core.framework.catalog import Target
+
+
+class _Stream:
+    """A stand-in for sys.stdin / sys.stdout with a fixed isatty answer."""
+
+    def __init__(self, *, tty: bool) -> None:
+        self._tty = tty
+
+    def isatty(self) -> bool:
+        return self._tty
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """Every questionary prompt returns the next queued answer, in the order the questions are asked."""
+    queue: list[object] = []
+
+    def prompt(*_args, **_kwargs):
+        return Mock(ask=lambda: queue.pop(0))
+
+    for name in ("confirm", "select", "text", "path"):
+        monkeypatch.setattr(questionary, name, prompt)
+    return queue
+
+
+def _options_converter(make_converter):
+    return make_converter(
+        "made",
+        ["png"],
+        ["jpg"],
+        fields={
+            "quality": (int, 80),
+            "strip": (bool, False),
+            "mode": (Literal["fast", "slow"] | None, None),
+            "tag": (str, "x"),
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("stdin", "stdout", "expected"),
+    [(True, False, False), (False, True, False), (True, True, True), (False, False, False)],
+)
+def test_is_interactive_needs_both_streams(monkeypatch, stdin, stdout, expected):
+    monkeypatch.setattr(sys, "stdin", _Stream(tty=stdin))
+    monkeypatch.setattr(sys, "stdout", _Stream(tty=stdout))
+    assert prompts.is_interactive() is expected
+
+
+def test_ask_options_returns_only_changed_answers(answers, make_converter):
+    cls = _options_converter(make_converter)
+    answers.extend([True, "90", True, "slow", ""])  # change?, quality, strip, mode, tag
+    assert prompts.ask_options(cls) == {"quality": 90, "strip": True, "mode": "slow"}
+
+
+def test_ask_options_omits_unchanged_answers(answers, make_converter):
+    cls = _options_converter(make_converter)
+    # quality typed as its default "80" (a string equal to the int default), strip kept,
+    # mode left at "keep the default", tag left empty.
+    answers.extend([True, "80", False, prompts._KEEP, ""])
+    assert prompts.ask_options(cls) == {}
+
+
+def test_ask_options_no_asks_nothing_more(answers, make_converter):
+    cls = _options_converter(make_converter)
+    answers.append(False)
+    assert prompts.ask_options(cls) == {}
+    assert answers == []
+
+
+def test_flag_without_default_is_not_sent_unless_picked(answers, make_converter):
+    cls = make_converter("made", ["png"], ["jpg"], fields={"flag": (bool | None, None)})
+    answers.extend([True, prompts._KEEP])
+    assert prompts.ask_options(cls) == {}
+    answers.extend([True, True])
+    assert prompts.ask_options(cls) == {"flag": True}
+
+
+def test_option_argv_maps_values_to_flags(make_converter):
+    cls = _options_converter(make_converter)
+    argv = prompts._option_argv(cls, {"quality": 90, "strip": False, "mode": "slow"})
+    assert argv == ["--quality", "90", "--no-strip", "--mode", "slow"]
+
+
+def test_json_mode_never_opens_the_picker(png, monkeypatch):
+    monkeypatch.setattr(prompts, "is_interactive", lambda: True)
+    picker = Mock()
+    monkeypatch.setattr(prompts, "pick_target", picker)
+    r = run(png, "--json")
+    assert r.exit_code == 2
+    assert not picker.called
+    assert json.loads(r.stdout)["error"]["code"] == "usage"
 
 
 def test_picker_used_when_interactive(png, monkeypatch):

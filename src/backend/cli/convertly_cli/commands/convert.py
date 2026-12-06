@@ -207,11 +207,13 @@ def _source(path: Path, printer: Printer) -> str:
         printer.fail(suggest.failure_from(err, file_name=path.name))
 
 
-def _converter(path: Path, target: str | None, printer: Printer) -> tuple[str, type[Converter]]:
+def _converter(
+    path: Path, target: str | None, printer: Printer, *, can_prompt: bool
+) -> tuple[str, type[Converter]]:
     """Step 2: a target must be given, and it must name a registered pair."""
     source = _source(path, printer)
     if target is None or target == TARGET_MISSING:
-        if not prompts.is_interactive():
+        if not can_prompt:
             printer.fail(suggest.missing_target(path.name, source))
         target = prompts.pick_target(path.name, source)
     try:
@@ -287,7 +289,9 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     )
     printer = Printer(mode)
     path = _input(ctx, file, printer)
-    name, cls = _converter(path, target, printer)
+    # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
+    can_prompt = prompts.is_interactive() and not json
+    name, cls = _converter(path, target, printer, can_prompt=can_prompt)
     options = _options(ctx, cls, printer)
     if dry_run:
         try:

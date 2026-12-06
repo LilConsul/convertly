@@ -69,23 +69,48 @@ def _check_text(opt: click.Option, text: str) -> bool | str:
     return True
 
 
+_KEEP = object()  # "leave the option alone": the answer is not sent to the command line
+_KEEP_TITLE = "keep the default"
+
+
 def _ask_text(opt: click.Option) -> object:
     default = "" if opt.default is None else str(opt.default)
     question = questionary.text(
         _label(opt), default=default, validate=lambda text: _check_text(opt, text)
     )
     text = _answer(question.ask())
-    return opt.default if text == "" else opt.type.convert(text, opt, None)
+    if text in ("", default):
+        return _KEEP
+    return opt.type.convert(text, opt, None)
+
+
+def _ask_flag(opt: click.Option) -> object:
+    if opt.default is not None:
+        return _answer(questionary.confirm(_label(opt), default=bool(opt.default)).ask())
+    # No default: a confirm would always answer something, so offer "keep" as well.
+    choices = [
+        questionary.Choice(_KEEP_TITLE, value=_KEEP),
+        questionary.Choice("on", value=True),
+        questionary.Choice("off", value=False),
+    ]
+    return _answer(questionary.select(_label(opt), choices=choices).ask())
+
+
+def _ask_choice(opt: click.Option, values: list[str]) -> object:
+    if opt.default is not None:
+        question = questionary.select(_label(opt), choices=values, default=str(opt.default))
+        return _answer(question.ask())
+    choices = [questionary.Choice(_KEEP_TITLE, value=_KEEP)]
+    choices += [questionary.Choice(value, value=value) for value in values]
+    return _answer(questionary.select(_label(opt), choices=choices).ask())
 
 
 def _ask_option(opt: click.Option) -> object:
-    """One option's value: a confirm for a flag, a select for choices, else typed text."""
+    """One option's value (or _KEEP): a confirm or select for a flag, a select for choices, else text."""
     if opt.is_flag:
-        return _answer(questionary.confirm(_label(opt), default=bool(opt.default)).ask())
+        return _ask_flag(opt)
     if isinstance(opt.type, click.Choice):
-        default = None if opt.default is None else str(opt.default)
-        question = questionary.select(_label(opt), choices=list(opt.type.choices), default=default)
-        return _answer(question.ask())
+        return _ask_choice(opt, list(opt.type.choices))
     return _ask_text(opt)
 
 
@@ -100,7 +125,7 @@ def ask_options(cls: type[Converter]) -> dict[str, object]:
     for opt in options:
         name = opt.name or ""
         value = _ask_option(opt)
-        if value != opt.default:
+        if value is not _KEEP and value != opt.default:
             answers[name] = value
     return answers
 

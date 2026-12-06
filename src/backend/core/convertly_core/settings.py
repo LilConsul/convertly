@@ -128,7 +128,8 @@ class Settings(BaseSettings):
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
     scheduler_tick_seconds: float = Field(default=1, gt=0)  # dispatch interval; renews the lock
-    scheduler_lock_seconds: float = Field(default=15, gt=0)  # TTL of scheduler:lock
+    # TTL of scheduler:lock: at least 1 ms (a valid PX) and 3 ticks (checked below).
+    scheduler_lock_seconds: float = Field(default=15, ge=0.001)
     core: CoreSettings = Field(default_factory=get_settings)
 
     @property
@@ -155,6 +156,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"max_upload_size ({self.max_upload_size}) exceeds "
                 f"CONVERTLY_MAX_INPUT_SIZE ({self.core.max_input_size})"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _lock_outlives_the_ticks(self) -> Self:
+        # The lock is renewed once per tick: without a margin it expires between renewals and
+        # a second scheduler could lead at the same time.
+        if self.scheduler_lock_seconds < 3 * self.scheduler_tick_seconds:
+            raise ValueError(
+                f"scheduler_lock_seconds ({self.scheduler_lock_seconds}) must be at least "
+                f"3 x scheduler_tick_seconds ({self.scheduler_tick_seconds})"
             )
         return self
 

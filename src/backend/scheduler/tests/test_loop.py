@@ -30,7 +30,7 @@ def test_second_loop_waits_for_the_lock(redis, settings):
         second = asyncio.create_task(
             run(redis, jobs=[Periodic("two", 0, two)], holder="b", stop=stop, settings=settings)
         )
-        await asyncio.sleep(0.15)
+        await until(lambda: one.count >= 5)  # several ticks pass; b never gets the lock
         waiting = two.count
         stop.set()
         await asyncio.gather(first, second)
@@ -91,18 +91,18 @@ def test_a_failing_job_does_not_stop_the_others(redis, settings):
 
 def test_a_job_runs_only_when_due(redis, settings):
     async def scenario():
-        counter = Counter()
+        counter, ticks = Counter(), Counter()
         stop = asyncio.Event()
         task = asyncio.create_task(
             run(
                 redis,
-                jobs=[Periodic("slow", 60, counter)],
+                jobs=[Periodic("slow", 60, counter), Periodic("tick", 0, ticks)],
                 holder="a",
                 stop=stop,
                 settings=settings,
             )
         )
-        await asyncio.sleep(0.15)
+        await until(lambda: ticks.count >= 5)
         stop.set()
         await task
         return counter.count

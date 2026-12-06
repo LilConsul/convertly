@@ -1,12 +1,17 @@
-"""Requeue the conversions whose worker died.
+"""Requeue the conversions whose worker died or no longer runs them.
 
 A conversion is leased while it is ``in_progress`` and ``worker:{conv.worker}`` exists; the
 worker's heartbeat renews that key. Every conversion in ``convs:running`` whose worker key is
 gone lost its worker: it goes back to the front of its session's pending list (attempts kept)
 while it has starts left, else it fails. A conversion with a cancel request is cancelled
 instead, never requeued.
+
+A live worker can also lose a job without its key going away (a Redis call that failed or
+was retried left the lease behind). Such a job is lost too once the worker's heartbeat, taken
+after the job started and at least two beats after it, no longer lists it in ``current_jobs``.
 """
 
+import json
 import logging
 from typing import TYPE_CHECKING, Final
 
@@ -68,8 +73,31 @@ async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
     return bool(await redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
 
 
+async def _still_running(redis: Redis, conv: ConversionRecord, *, now: int) -> bool:
+    """Whether `conv`'s worker is alive and, as far as its heartbeat tells, still runs it.
+
+    The worker no longer runs it when a beat taken after the start (``beat_at`` newer than
+    ``started_at``) does not list it, and the start is two beats old, so a beat that was
+    already on its way when the job started cannot drop it.
+    """
+    # No worker counts as lost: START always sets it in the same script that starts the run.
+    if conv.worker is None:
+        return False
+    worker_key = keys.worker(conv.worker)
+    if not await redis.exists(worker_key):
+        return False
+    beat_at, current_jobs = await redis.hmget(worker_key, ["beat_at", "current_jobs"])
+    if beat_at is None or current_jobs is None or conv.started_at is None:
+        return True
+    due = conv.started_at + 2 * settings.worker_heartbeat_seconds * 1000
+    if int(beat_at) <= conv.started_at or now < due or conv.id in json.loads(current_jobs):
+        return True
+    logger.warning(f"Worker {conv.worker} is alive but no longer runs conversion {conv.id}")
+    return False
+
+
 async def recover_lost_jobs(redis: Redis) -> int:
-    """Requeue, fail or cancel every running conversion whose worker is gone; return how many."""
+    """Requeue, fail or cancel every running conversion that lost its worker; return how many."""
     moved = 0
     for member in await redis.zrange(keys.CONVS_RUNNING, 0, -1):
         conv_id = str(member)
@@ -77,8 +105,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
             await redis.zrem(keys.CONVS_RUNNING, conv_id)
             continue
-        # No worker counts as lost: START always sets it in the same script that starts the run.
-        if conv.worker is not None and await redis.exists(keys.worker(conv.worker)):
+        if await _still_running(redis, conv, now=now_ms()):
             continue
         moved += await _recover(redis, conv)
     return moved

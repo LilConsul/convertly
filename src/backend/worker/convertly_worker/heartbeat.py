@@ -37,6 +37,9 @@ async def beat(redis: Redis, worker_id: str, *, settings: Settings, started_at: 
                 "concurrency": settings.worker_concurrency,
                 "current_jobs": json.dumps(sorted(CURRENT_JOBS)),
                 "started_at": started_at,
+                # When this list was taken: the scheduler trusts a missing job only from a
+                # beat after the job started.
+                "beat_at": now_ms(),
             },
         )
         pipe.expire(key, 3 * settings.worker_heartbeat_seconds)

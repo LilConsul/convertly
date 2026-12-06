@@ -1,13 +1,28 @@
 import asyncio
+import json
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus
+from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms
+from convertly_core.settings import settings
 from convertly_scheduler import recovery
 from convertly_scheduler.recovery import recover_lost_jobs
 
 
-async def run_conv(redis, conv_id="c1", *, worker="dead", attempts=1, cancel=False, live=False):
-    """Store a running conversion pinned to its source, as the worker's START leaves it."""
+async def run_conv(
+    redis,
+    conv_id="c1",
+    *,
+    worker="dead",
+    attempts=1,
+    cancel=False,
+    live=False,
+    started_at=2_000,
+    beat=None,
+):
+    """Store a running conversion pinned to its source, as the worker's START leaves it.
+
+    `beat` (``(beat_at, current_jobs)``) also writes the live worker's last heartbeat.
+    """
     conv = ConversionRecord(
         id=conv_id,
         owner="o",
@@ -23,16 +38,22 @@ async def run_conv(redis, conv_id="c1", *, worker="dead", attempts=1, cancel=Fal
         request_id="req",
         attempts=attempts,
         worker=worker,
-        started_at=2_000,
+        started_at=started_at,
         stage="convert",
         percent=40,
         cancel=cancel,
     )
     await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
-    await redis.zadd(keys.CONVS_RUNNING, {conv_id: 2_000})
+    await redis.zadd(keys.CONVS_RUNNING, {conv_id: started_at})
     await redis.sadd(keys.file_pins("src"), conv_id)
     if live:
         await redis.hset(keys.worker(worker), mapping={"queues": "fast", "concurrency": 1})
+    if beat is not None:
+        beat_at, current = beat
+        await redis.hset(
+            keys.worker(worker),
+            mapping={"beat_at": beat_at, "current_jobs": json.dumps(current)},
+        )
 
 
 async def load(redis, conv_id="c1"):
@@ -72,6 +93,53 @@ def test_job_of_a_live_worker_is_left_alone(redis):
     assert moved == 0
     assert conv.status is ConversionStatus.IN_PROGRESS
     assert conv.worker == "dead"
+
+
+LONG_AGO = 2_000  # started_at far more than two heartbeats back
+
+
+def test_a_job_its_live_worker_no_longer_runs_is_requeued(redis):
+    async def scenario():
+        await run_conv(redis, live=True, started_at=LONG_AGO, beat=(now_ms(), []))
+        moved = await recover_lost_jobs(redis)
+        return moved, await load(redis), await redis.lrange(keys.pending("fast", "o"), 0, -1)
+
+    moved, conv, pending = asyncio.run(scenario())
+    assert moved == 1
+    assert conv.status is ConversionStatus.NOT_STARTED
+    assert conv.worker is None
+    assert pending == ["c1"]
+
+
+def test_a_job_its_live_worker_lists_is_left_alone(redis):
+    async def scenario():
+        await run_conv(redis, live=True, started_at=LONG_AGO, beat=(now_ms(), ["c1"]))
+        return await recover_lost_jobs(redis), await load(redis)
+
+    moved, conv = asyncio.run(scenario())
+    assert moved == 0
+    assert conv.status is ConversionStatus.IN_PROGRESS
+
+
+def test_a_job_started_after_the_last_beat_is_left_alone(redis):
+    async def scenario():
+        await run_conv(redis, live=True, started_at=LONG_AGO, beat=(LONG_AGO - 1, []))
+        return await recover_lost_jobs(redis), await load(redis)
+
+    moved, conv = asyncio.run(scenario())
+    assert moved == 0
+    assert conv.status is ConversionStatus.IN_PROGRESS
+
+
+def test_a_job_started_within_two_beats_is_left_alone(redis):
+    async def scenario():
+        started = now_ms() - settings.worker_heartbeat_seconds * 1000
+        await run_conv(redis, live=True, started_at=started, beat=(now_ms(), []))
+        return await recover_lost_jobs(redis), await load(redis)
+
+    moved, conv = asyncio.run(scenario())
+    assert moved == 0
+    assert conv.status is ConversionStatus.IN_PROGRESS
 
 
 def test_lost_cancelled_job_is_cancelled_not_requeued(redis):

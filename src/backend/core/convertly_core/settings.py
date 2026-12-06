@@ -128,6 +128,8 @@ class Settings(BaseSettings):
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
     cancel_poll_seconds: float = Field(default=1, gt=0)  # how often a job checks its cancel flag
+    # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.
+    idempotency_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)
     # How often the scheduler sweeps: lost jobs, expiry, stale pins, orphan blobs.
     cleanup_interval_seconds: float = Field(default=60, gt=0)
     scheduler_tick_seconds: float = Field(default=1, gt=0)  # dispatch interval; renews the lock

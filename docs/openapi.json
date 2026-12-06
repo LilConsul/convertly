@@ -215,6 +215,8 @@
           "not_found",
           "method_not_allowed",
           "file_in_use",
+          "idempotency_key_reused",
+          "request_in_progress",
           "service_unavailable",
           "internal_error"
         ],
@@ -627,6 +629,26 @@
       "post": {
         "description": "Queue a conversion of an uploaded file. Poll ``Location`` for its status.",
         "operationId": "create_conversion_api_v1_conversions_post",
+        "parameters": [
+          {
+            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -656,7 +678,7 @@
                 }
               }
             },
-            "description": "Invalid target or options"
+            "description": "Invalid target, options or Idempotency-Key"
           },
           "401": {
             "content": {
@@ -677,6 +699,16 @@
               }
             },
             "description": "No such conversion in this session"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`idempotency_key_reused`: the key was used with another body; `request_in_progress`: the key's first request is still running"
           },
           "500": {
             "content": {

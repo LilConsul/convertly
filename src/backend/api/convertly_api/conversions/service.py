@@ -1,5 +1,8 @@
 """Submitting conversions and reading them back. The API never converts: it queues the id."""
 
+import hashlib
+import json
+import re
 from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut, not_found
@@ -20,6 +23,7 @@ if TYPE_CHECKING:
 
 QUEUE_NAME: Final = "fast"
 LIST_LIMIT: Final = 100
+_KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
 def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
@@ -42,8 +46,78 @@ def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
         ) from None
 
 
-async def submit(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
-    """Validate, pin the source file, store the conversion and queue it for the scheduler."""
+def _valid_key(key: str) -> str:
+    if not _KEY_PATTERN.fullmatch(key):
+        raise ApiError(
+            400,
+            ErrorCode.INVALID_FIELD,
+            "Idempotency-Key must be 1 to 255 printable ASCII characters.",
+            target=ErrorTargetOut(type="header", name="Idempotency-Key"),
+        )
+    return key
+
+
+def _body_hash(body: ConversionIn) -> str:
+    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+async def submit(
+    redis: Redis, body: ConversionIn, *, owner: str, idempotency_key: str | None = None
+) -> ConversionRecord:
+    """Validate, pin the source file, store the conversion and queue it for the scheduler.
+
+    With an `idempotency_key`, a retry of the same request returns the original conversion;
+    the same key with another body is ``409``, and so is the key while its first request runs.
+    """
+    if idempotency_key is None:
+        return await _create(redis, body, owner=owner)
+    key = _valid_key(idempotency_key)
+    body_hash = _body_hash(body)
+    ttl_ms = settings.idempotency_ttl_seconds * 1000
+    while True:
+        outcome, conv_id = await repository.claim_idempotency(
+            redis, owner, key, body_hash, ttl_ms=ttl_ms
+        )
+        match outcome:
+            case "reused":
+                raise ApiError(
+                    409,
+                    ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    "This Idempotency-Key was already used with a different request body.",
+                    target=ErrorTargetOut(type="header", name="Idempotency-Key"),
+                )
+            case "in_progress":
+                raise ApiError(
+                    409,
+                    ErrorCode.REQUEST_IN_PROGRESS,
+                    "A request with this Idempotency-Key is still being processed.",
+                    target=ErrorTargetOut(type="header", name="Idempotency-Key"),
+                )
+            case "done":
+                original = await repository.get_conversion(redis, conv_id or "", owner=owner)
+                if original is not None:
+                    return original
+                await repository.release_idempotency(redis, owner, key)  # it expired: go again
+            case "new":
+                return await _create_claimed(redis, body, owner=owner, key=key)
+
+
+async def _create_claimed(
+    redis: Redis, body: ConversionIn, *, owner: str, key: str
+) -> ConversionRecord:
+    """Create the conversion for a claimed key; any failure frees the key for a retry."""
+    try:
+        record = await _create(redis, body, owner=owner)
+        await repository.complete_idempotency(redis, owner, key, record.id)
+    except BaseException:
+        await repository.release_idempotency(redis, owner, key)
+        raise
+    return record
+
+
+async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
+    """Validate, pin the source file, store the conversion and queue it."""
     now = now_ms()
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:

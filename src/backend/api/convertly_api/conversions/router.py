@@ -1,8 +1,8 @@
 """Conversions: validate, pin the source, queue the conversion, report status. Never converts."""
 
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Header, Response
 
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import ErrorResponseOut
@@ -29,8 +29,18 @@ _ERRORS: Final[dict[int | str, dict[str, Any]]] = {
     "",
     status_code=202,
     responses={
-        400: {"model": ErrorResponseOut, "description": "Invalid target or options"},
+        400: {
+            "model": ErrorResponseOut,
+            "description": "Invalid target, options or Idempotency-Key",
+        },
         **_ERRORS,
+        409: {
+            "model": ErrorResponseOut,
+            "description": (
+                "`idempotency_key_reused`: the key was used with another body; "
+                "`request_in_progress`: the key's first request is still running"
+            ),
+        },
         501: {"model": ErrorResponseOut, "description": "Converter not available here"},
         503: {"model": ErrorResponseOut, "description": "Redis unavailable; see Retry-After"},
     },
@@ -41,9 +51,20 @@ async def create_conversion(
     response: Response,
     session: SessionDep,
     redis: RedisDep,
+    idempotency_key: Annotated[
+        str | None,
+        Header(
+            alias="Idempotency-Key",
+            description=(
+                "1 to 255 printable ASCII characters. A retry with the same key and body returns "
+                "the original conversion (same `Location`) instead of queuing another; keys are "
+                "per session and kept 24 hours."
+            ),
+        ),
+    ] = None,
 ) -> ConversionOut:
     """Queue a conversion of an uploaded file. Poll ``Location`` for its status."""
-    record = await service.submit(redis, body, owner=session.owner)
+    record = await service.submit(redis, body, owner=session.owner, idempotency_key=idempotency_key)
     response.headers["Location"] = conversion_href(record.id)
     response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)

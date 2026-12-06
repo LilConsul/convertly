@@ -6,7 +6,7 @@ file and queues it on its session's pending list in the same Lua script, so Redi
 all at once.
 """
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord
@@ -44,6 +44,53 @@ join_rotation(KEYS[6], ARGV[1])
 return 1
 """
 )
+
+
+# Claim an idempotency key: absent -> start it as ``processing`` and give it its TTL.
+# Returns {outcome, conv_id}: ``new``, ``reused`` (same key, another body), ``in_progress`` or
+# ``done`` (with the conversion id).
+# KEYS: idem:{owner}:{key}   ARGV: body hash, ttl in ms
+_CLAIM_IDEMPOTENCY: Final = """
+local f = redis.call('HMGET', KEYS[1], 'body_hash', 'state', 'conv_id')
+if not f[2] then
+  redis.call('HSET', KEYS[1], 'state', 'processing', 'body_hash', ARGV[1])
+  redis.call('PEXPIRE', KEYS[1], ARGV[2])
+  return {'new', ''}
+end
+if f[1] ~= ARGV[1] then return {'reused', ''} end
+if f[2] == 'processing' then return {'in_progress', ''} end
+return {'done', f[3] or ''}
+"""
+
+# Mark a claimed key ``done`` with its conversion, keeping its TTL; a key that already
+# expired stays gone. KEYS: idem:{owner}:{key}   ARGV: conversion id
+_COMPLETE_IDEMPOTENCY: Final = """
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'state', 'done', 'conv_id', ARGV[1])
+return 1
+"""
+
+type IdempotencyOutcome = Literal["new", "reused", "in_progress", "done"]
+
+
+async def claim_idempotency(
+    redis: Redis, owner: str, key: str, body_hash: str, *, ttl_ms: int
+) -> tuple[IdempotencyOutcome, str | None]:
+    """Claim ``idem:{owner}:{key}``; the outcome says what the caller must do."""
+    outcome, conv_id = await redis.eval(
+        _CLAIM_IDEMPOTENCY, 1, keys.idem(owner, key), body_hash, str(ttl_ms)
+    )
+    return cast("IdempotencyOutcome", str(outcome)), (str(conv_id) or None)
+
+
+async def complete_idempotency(redis: Redis, owner: str, key: str, conv_id: str) -> None:
+    """Record the conversion a claimed key produced, so a retry returns it."""
+    await redis.eval(_COMPLETE_IDEMPOTENCY, 1, keys.idem(owner, key), conv_id)
+
+
+async def release_idempotency(redis: Redis, owner: str, key: str) -> None:
+    """Forget a key (its request failed, or it points at an expired conversion)."""
+    await redis.delete(keys.idem(owner, key))
 
 
 async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> bool:

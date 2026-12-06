@@ -228,6 +228,35 @@ def test_newer_schema_version_goes_back_on_the_queue(redis, storage, caplog, mon
     assert "malformed" not in caplog.text.lower()
 
 
+def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storage, monkeypatch):
+    job = seed()
+    real_save, real_eval = storage.save_file, redis.eval
+
+    def blob_already_stored(staged, sha):
+        copy = storage.temp_path()
+        copy.write_bytes(staged.read_bytes())
+        real_save(copy, sha)  # an earlier result with the same content
+        return real_save(staged, sha)
+
+    async def scheduler_deletes_first(script, *args):
+        if script == SUCCEED:
+            argv = args[1 + args[0] :]
+            storage.delete(argv[7])  # ARGV[8], the result's sha256: the sweep unlinked it
+        return await real_eval(script, *args)
+
+    monkeypatch.setattr(storage, "save_file", blob_already_stored)
+    monkeypatch.setattr(redis, "eval", scheduler_deletes_first)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.SUCCEEDED
+    assert conv.result_file is not None
+    result = FileRecord.from_hash(conv.result_file, run(redis.hgetall(keys.file(conv.result_file))))
+    assert storage.path(result.sha256).read_bytes()[:2] == b"\xff\xd8"
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
 def test_logs_carry_the_request_id(seed, redis, storage, caplog):
     install_request_id()
     job = seed()

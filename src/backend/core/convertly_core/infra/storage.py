@@ -50,8 +50,20 @@ class Storage(Protocol):
         """A directory for one job's outputs, created if missing."""
         ...
 
-    def save_file(self, staged: Path, sha256: str) -> None:
-        """Move a staged file into the blob for `sha256` (the caller computed the hash)."""
+    def save_file(self, staged: Path, sha256: str) -> bool:
+        """Move a staged file into the blob for `sha256` (the caller computed the hash).
+
+        Returns True when it moved the file. When the blob is already stored it returns False
+        and leaves `staged` where it is: the scheduler may delete that blob until its reference
+        is taken, so the caller keeps the copy until then and calls `finish_save`.
+        """
+        ...
+
+    def finish_save(self, staged: Path, sha256: str) -> None:
+        """After the blob's reference is taken: put `staged` in place if the blob is missing.
+
+        Then `staged` is gone either way. Does nothing when `save_file` already moved it.
+        """
         ...
 
     def path(self, sha256: str) -> Path:
@@ -68,6 +80,13 @@ class Storage(Protocol):
 
     def delete(self, sha256: str) -> None:
         """Remove the blob; a missing blob is not an error."""
+        ...
+
+    def detach(self, sha256: str) -> Path | None:
+        """Move the blob out to a new staged path and return it; None when it is not stored.
+
+        A blob that turns out to be needed again goes back with `save_file`.
+        """
         ...
 
     def free_space(self) -> int:
@@ -117,13 +136,19 @@ class LocalStorage:
             raise ValueError(f"Invalid work dir name {name!r}")
         return self.root / "work" / name
 
-    def save_file(self, staged: Path, sha256: str) -> None:
+    def save_file(self, staged: Path, sha256: str) -> bool:
         dest = self.path(sha256)
         if dest.exists():
-            staged.unlink(missing_ok=True)
-            return
+            return False
         dest.parent.mkdir(parents=True, exist_ok=True)
         staged.replace(dest)
+        return True
+
+    def finish_save(self, staged: Path, sha256: str) -> None:
+        if not staged.exists():
+            return
+        self.save_file(staged, sha256)
+        staged.unlink(missing_ok=True)
 
     def path(self, sha256: str) -> Path:
         if not _SHA256.match(sha256):
@@ -138,6 +163,15 @@ class LocalStorage:
 
     def delete(self, sha256: str) -> None:
         self.path(sha256).unlink(missing_ok=True)
+
+    def detach(self, sha256: str) -> Path | None:
+        source = self.path(sha256)
+        detached = self.temp_path()
+        try:
+            source.replace(detached)
+        except FileNotFoundError:
+            return None
+        return detached
 
     def free_space(self) -> int:
         self.root.mkdir(parents=True, exist_ok=True)

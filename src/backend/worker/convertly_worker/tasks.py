@@ -258,7 +258,17 @@ async def _succeed(
         kind="result",
     )
     script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now)
-    done = await redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)
+    done = 0
+    try:
+        done = await redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)
+    finally:
+        # A blob already stored kept `output` until SUCCEED took its reference: the scheduler
+        # may have deleted that orphan blob meanwhile, so put the bytes back. Without the
+        # reference nothing is kept (an unreferenced blob is left to reconciliation).
+        if done:
+            await asyncio.to_thread(storage.finish_save, output, sha)
+        else:
+            await asyncio.to_thread(output.unlink, missing_ok=True)
     if done:
         logger.info(f"Conversion {conv.id} succeeded")
     else:

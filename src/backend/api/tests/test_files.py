@@ -5,7 +5,9 @@ from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 
+from convertly_api.files import repository
 from convertly_api.main import app
 
 
@@ -199,3 +201,46 @@ def test_upload_with_redis_down_is_503(client, png):
     response = upload(client, png)
     assert response.status_code == 503
     assert "retry-after" in response.headers
+
+
+def _staged_files(storage):
+    return list((storage.root / "tmp").iterdir())
+
+
+def test_upload_restores_a_blob_deleted_before_its_reference(client, png, storage, monkeypatch):
+    upload(TestClient(app), png)  # another session stores the blob
+    sha = hashlib.sha256(png).hexdigest()
+    real_create = repository.create_upload
+
+    async def scheduler_deletes_first(redis, record):
+        storage.delete(record.sha256)  # the orphan sweep claimed and unlinked it meanwhile
+        return await real_create(redis, record)
+
+    monkeypatch.setattr(repository, "create_upload", scheduler_deletes_first)
+
+    created = upload(client, png)
+
+    assert created.status_code == 201
+    assert storage.path(sha).read_bytes() == png
+    assert client.get(f"/api/v1/files/{created.json()['id']}/content").content == png
+    assert _staged_files(storage) == []
+
+
+def test_upload_of_known_content_leaves_no_staged_file(client, png, storage):
+    upload(client, png)
+
+    assert upload(client, png).status_code == 200
+    assert upload(TestClient(app), png).status_code == 201
+    assert _staged_files(storage) == []
+
+
+def test_upload_failing_to_record_leaves_no_staged_file(client, png, storage, monkeypatch):
+    upload(TestClient(app), png)
+
+    async def redis_fails(*_args):
+        raise RedisConnectionError("connection reset")
+
+    monkeypatch.setattr(repository, "create_upload", redis_fails)
+
+    assert upload(client, png).status_code == 503
+    assert _staged_files(storage) == []

@@ -1,12 +1,13 @@
 import asyncio
 import hashlib
+import logging
 import os
 
 import pytest
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
-from convertly_core.infra.scripts import TAKE_FILE, take_file_args
+from convertly_core.infra.scripts import CLAIM_ORPHAN, TAKE_FILE, take_file_args
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
 from convertly_scheduler.cleanup import (
@@ -188,6 +189,30 @@ def test_reused_orphan_is_not_deleted(redis, storage):
         )
 
     assert asyncio.run(scenario()) == (0, True, "1", None)
+
+
+def test_blob_taken_between_claim_and_delete_is_kept(redis, storage, monkeypatch, caplog):
+    real_eval = redis.eval
+
+    async def upload_right_after_the_claim(script, *args):
+        claimed = await real_eval(script, *args)
+        if script == CLAIM_ORPHAN and claimed:
+            await take(redis, "f2", expires_at=NOW + 10_000_000)  # its re-check already passed
+        return claimed
+
+    async def scenario():
+        store_blob(storage)
+        await take(redis)
+        await sweep_expired_files(redis, now=NOW)
+        monkeypatch.setattr(redis, "eval", upload_right_after_the_claim)
+        deleted = await delete_orphan_blobs(redis, storage, now=NOW + GRACE_MS)
+        return deleted, storage.exists(SHA), await redis.hget(keys.blob(SHA), "refs")
+
+    with caplog.at_level(logging.WARNING, logger="convertly_scheduler"):
+        assert asyncio.run(scenario()) == (0, True, "1")
+    assert storage.path(SHA).read_bytes() == DATA
+    assert list((storage.root / "tmp").iterdir()) == []
+    assert "taken again" in caplog.text
 
 
 def test_shared_blob_survives_one_release(redis, storage):

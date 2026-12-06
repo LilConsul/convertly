@@ -16,7 +16,7 @@ Dependencies point **one way**: `cli`, `api`, `worker` and `scheduler` depend on
 
 Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`; shared scripts live in `convertly_core.infra.scripts`. Update that file in the same PR when you add or change a key.
 
-File contents go through the `Storage` protocol (`convertly_core.infra.storage`; `LocalStorage` on `STORAGE_DIR`): content-addressed blobs under `blobs/ab/cd/<sha256>`, staged in `tmp/` and moved into place with an atomic rename. Never build blob paths yourself.
+File contents go through the `Storage` protocol (`convertly_core.infra.storage`; `LocalStorage` on `STORAGE_DIR`): content-addressed blobs under `blobs/ab/cd/<sha256>`, staged in `tmp/` and moved into place with an atomic rename. When the blob already exists, `save_file` returns False and keeps the staged copy: take the blob's reference (the Redis script) first, then call `finish_save`, which restores the blob from that copy if the scheduler deleted it meanwhile and removes the copy. Never build blob paths yourself.
 
 Tests that span members (the in-process end-to-end test) live in `src/backend/integration_tests/`. Its `conftest.py` also holds the shared fixtures (`use_settings`, the settings cache reset), which `api/tests/conftest.py` imports; there is no conftest at the backend root.
 

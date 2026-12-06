@@ -5,7 +5,7 @@ ClassVars. Subclasses implement only `_convert`; `run` adds the shared checks ar
 """
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
@@ -46,6 +46,8 @@ class Converter(BaseModel, ABC):
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
         requires: What it needs (Python modules); missing ones make it unavailable.
+        queue: ``slow`` for converters that run long or need heavy system tools; the rest
+            run on ``fast``.
     """
 
     model_config = OPTION_CONFIG | ConfigDict(
@@ -56,6 +58,7 @@ class Converter(BaseModel, ABC):
     sources: ClassVar[frozenset[str]]
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()
+    queue: ClassVar[Literal["fast", "slow"]] = "fast"
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
 

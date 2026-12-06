@@ -70,6 +70,7 @@ def queue_stream(queue: str) -> str:
 
 
 QUEUE_FAST: Final = queue_stream("fast")
+QUEUE_SLOW: Final = queue_stream("slow")
 
 
 def worker(worker_id: str) -> str:

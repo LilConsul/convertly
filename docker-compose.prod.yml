@@ -50,11 +50,30 @@ services:
     build:
       context: src/backend
       dockerfile: worker/Dockerfile
+      target: fast
     env_file:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
+    volumes:
+      - storage:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # Serves queue:slow: large inputs and slow converters. Add its system tools in the Dockerfile's slow stage.
+  worker-slow:
+    build:
+      context: src/backend
+      dockerfile: worker/Dockerfile
+      target: slow
+    env_file:
+      - path: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+      WORKER_QUEUE: slow
     volumes:
       - storage:/data
     depends_on:

@@ -76,3 +76,13 @@ def test_redis_client_gives_up_after_the_timeout():
     kwargs = client.connection_pool.connection_kwargs
     assert kwargs["socket_timeout"] == 2
     assert kwargs["socket_connect_timeout"] == 2
+
+
+def test_worker_serves_the_configured_queue(redis):
+    config = Settings(_env_file=None, worker_queue="slow")
+
+    broker = app.make_broker(config)
+    asyncio.run(heartbeat.beat(redis, "w3", settings=config, started_at=1))
+
+    assert broker.queue_name == "queue:slow"
+    assert asyncio.run(redis.hget("worker:w3", "queues")) == "slow"

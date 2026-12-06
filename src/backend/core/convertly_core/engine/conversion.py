@@ -155,10 +155,12 @@ class CheckedConversion:
     Attributes:
         target: Canonical target format.
         converter: Name of the converter that will run it.
+        queue: Queue the converter asks for (``fast`` or ``slow``).
     """
 
     target: str
     converter: str
+    queue: str
 
 
 def validate_conversion(
@@ -180,7 +182,7 @@ def validate_conversion(
             raise MissingToolError(f"{cls.name}: {reason}")
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
     _build(cls, dict(options or {}), request, strings=False)
-    return CheckedConversion(target=request.target, converter=cls.name)
+    return CheckedConversion(target=request.target, converter=cls.name, queue=cls.queue)
 
 
 def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:

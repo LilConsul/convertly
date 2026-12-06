@@ -93,6 +93,6 @@ Follow [`docs/howto/extend-core.md`](../../docs/howto/extend-core.md): a convert
 1. Declare `name`, `sources`, `targets` (canonical format names) and any `requires` (`Module`, `Program`), then implement `_convert(src, target, work_dir)`.
 2. Import the module in `converters/__init__.py`.
 3. Call external programs with `run_tool([...])` from `convertly_core.framework` (argument list, no shell, `tool_timeout_seconds` timeout that kills the process tree), never `subprocess` directly. Report progress with `self.report_progress(fraction, stage)`. Add a Python library with `uv add --package convertly-core <lib>`.
-4. Add system packages (ffmpeg, LibreOffice, ...) to `worker/Dockerfile` only. The API image must stay slim.
+4. Add system packages (ffmpeg, LibreOffice, ...) to `worker/Dockerfile` only: to the `fast` stage, or to the `slow` stage for a converter with `queue = "slow"`. The API image must stay slim.
 5. Test with tiny generated fixture files; tests that run a real tool are `integration`-marked.
 6. Check that `convertly formats` and `GET /api/v1/formats` list the new pair.

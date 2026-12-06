@@ -43,3 +43,13 @@ def test_missing_requirement_is_reported(make_converter):
 
     with pytest.raises(MissingToolError):
         validate_conversion("png", "jpg", {})
+
+
+def test_checked_conversion_carries_the_converter_queue(monkeypatch):
+    from convertly_core.framework import registry
+
+    assert validate_conversion("png", "jpg", {}).queue == "fast"
+
+    monkeypatch.setattr(registry.find("png", "jpg"), "queue", "slow")
+
+    assert validate_conversion("png", "jpg", {}).queue == "slow"

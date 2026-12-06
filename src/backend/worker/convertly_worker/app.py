@@ -1,6 +1,6 @@
 """The taskiq broker and task the worker runs (``taskiq worker convertly_worker.app:broker``).
 
-Jobs come from the ``queue:fast`` Redis stream through a consumer group (`RedisStreamBroker`),
+Jobs come from the ``queue:{WORKER_QUEUE}`` Redis stream through a consumer group (`RedisStreamBroker`),
 acknowledged once the task ends. On startup each worker process opens Redis and storage and
 starts its heartbeat; on shutdown it stops the heartbeat and closes Redis.
 """
@@ -27,15 +27,21 @@ logger = logging.getLogger(__name__)
 
 install_request_id()  # before any log line: the format prints %(request_id)s
 
-broker = RedisStreamBroker(
-    settings.redis_url,
-    queue_name=keys.QUEUE_FAST,
-    consumer_group_name="workers",
-    # Read from the start of the stream when the group is first created, so jobs the API
-    # queued before any worker started are not skipped ("$", the default, would skip them).
-    consumer_id="0",
-    maxlen=settings.queue_maxlen,  # results are acked, never deleted: keep the stream bounded
-)
+
+def make_broker(config: Settings) -> RedisStreamBroker:
+    """The broker reading the stream of `config.worker_queue`."""
+    return RedisStreamBroker(
+        config.redis_url,
+        queue_name=keys.queue_stream(config.worker_queue),
+        consumer_group_name="workers",
+        # Read from the start of the stream when the group is first created, so jobs the API
+        # queued before any worker started are not skipped ("$", the default, would skip them).
+        consumer_id="0",
+        maxlen=config.queue_maxlen,  # results are acked, never deleted: keep the stream bounded
+    )
+
+
+broker = make_broker(settings)
 
 
 def redis_client(config: Settings) -> Redis:
@@ -55,7 +61,7 @@ async def _startup(state: TaskiqState) -> None:
     state.redis = redis_client(settings)
     state.storage = LocalStorage(settings.storage_dir)
     state.heartbeat = asyncio.create_task(heartbeat.run(state.redis, worker_id, settings=settings))
-    logger.info(f"Worker {worker_id} started on {keys.QUEUE_FAST}")
+    logger.info(f"Worker {worker_id} started on {keys.queue_stream(settings.worker_queue)}")
 
 
 @broker.on_event(TaskiqEvents.WORKER_SHUTDOWN)

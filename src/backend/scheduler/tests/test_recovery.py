@@ -2,6 +2,7 @@ import asyncio
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
+from convertly_scheduler import recovery
 from convertly_scheduler.recovery import recover_lost_jobs
 
 
@@ -117,3 +118,41 @@ def test_a_running_entry_without_a_record_is_dropped(redis):
     moved, score = asyncio.run(scenario())
     assert moved == 0
     assert score is None
+
+
+def restarted_after_load(monkeypatch):
+    """Make another worker re-start the conversion right after recovery loaded it."""
+    real_load = recovery._load
+
+    async def load_then_restart(client, conv_id):
+        conv = await real_load(client, conv_id)
+        await client.hset(keys.conv(conv_id), mapping={"worker": "live", "attempts": 2})
+        return conv
+
+    monkeypatch.setattr(recovery, "_load", load_then_restart)
+
+
+def test_a_job_restarted_after_the_load_is_not_requeued(redis, monkeypatch):
+    async def scenario():
+        await run_conv(redis)
+        restarted_after_load(monkeypatch)
+        moved = await recover_lost_jobs(redis)
+        return (
+            moved,
+            await redis.hget(keys.conv("c1"), "status"),
+            await redis.hget(keys.conv("c1"), "worker"),
+            await redis.exists(keys.pending("fast", "o")),
+        )
+
+    moved, status, worker, pending = asyncio.run(scenario())
+    assert (moved, status, worker, pending) == (0, "in_progress", "live", 0)
+
+
+def test_a_job_restarted_after_the_load_is_not_failed(redis, monkeypatch):
+    async def scenario():
+        await run_conv(redis, attempts=3)
+        restarted_after_load(monkeypatch)
+        moved = await recover_lost_jobs(redis)
+        return moved, await redis.hget(keys.conv("c1"), "status")
+
+    assert asyncio.run(scenario()) == (0, "in_progress")

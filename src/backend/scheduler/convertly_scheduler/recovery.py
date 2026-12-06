@@ -43,12 +43,16 @@ async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
 async def _finish(
     redis: Redis, conv: ConversionRecord, status: ConversionStatus, errors: list[StoredError]
 ) -> int:
-    script_keys, argv = finish_args(conv, status, worker=None, errors=errors, now=now_ms())
+    script_keys, argv = finish_args(conv, status, worker=conv.worker, errors=errors, now=now_ms())
     return int(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
 
 
 async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
-    """Move one lost conversion; False when it was not ours to move any more."""
+    """Move one lost conversion; False when it was not ours to move any more.
+
+    Each script checks the lease against the worker just seen dead (`conv.worker`), so a worker
+    that re-started the conversion since the load keeps it.
+    """
     if conv.cancel:
         logger.info(f"Conversion {conv.id} lost its worker with a cancel pending; cancelling")
         return bool(await _finish(redis, conv, ConversionStatus.CANCELLED, []))
@@ -60,7 +64,7 @@ async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
         )
         return bool(await _finish(redis, conv, ConversionStatus.FAILED, [error]))
     logger.info(f"Conversion {conv.id} lost its worker {conv.worker}; requeueing")
-    script_keys, argv = requeue_args(conv, worker=None)
+    script_keys, argv = requeue_args(conv, worker=conv.worker)
     return bool(await redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
 
 
@@ -73,6 +77,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
             await redis.zrem(keys.CONVS_RUNNING, conv_id)
             continue
+        # No worker counts as lost: START always sets it in the same script that starts the run.
         if conv.worker is not None and await redis.exists(keys.worker(conv.worker)):
             continue
         moved += await _recover(redis, conv)

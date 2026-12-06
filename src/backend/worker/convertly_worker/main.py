@@ -1,4 +1,4 @@
-"""``convertly-worker``: run the taskiq worker on the fast queue."""
+"""``convertly-worker``: run the taskiq worker on the queue `WORKER_QUEUE` names."""
 
 from taskiq.acks import AcknowledgeType
 from taskiq.cli.common_args import LogLevel

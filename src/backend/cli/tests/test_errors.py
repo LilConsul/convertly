@@ -101,8 +101,9 @@ def test_unexpected_exception_is_one_line(png, monkeypatch):  # Review Focus 5
     monkeypatch.setattr(convert_mod, "core_convert", Mock(side_effect=RuntimeError("boom")))
     r = run_main(png, "-t", "jpg")
     assert r.exit_code == 1
-    assert "boom" in r.stderr
     assert "Traceback" not in r.stderr
+    lines = [line for line in r.stderr.splitlines() if line.strip()]
+    assert lines == ["Error: unexpected error: boom"]
 
 
 def test_ctrl_c_exits_130(png, monkeypatch):

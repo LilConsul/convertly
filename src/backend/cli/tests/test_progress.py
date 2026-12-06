@@ -23,3 +23,11 @@ def test_progress_callback_records_stages():
         cb(Progress(0.5, "encode"))
         cb(Progress(1.0, "done"))
     assert set(cb.stages) >= {"encode"}
+
+
+def test_log_file_is_released_after_the_run(png, tmp_path):
+    log = tmp_path / "c.log"
+    assert run(png, "-t", "jpg", "--log-file", log).exit_code == 0
+    log.unlink()
+    log.write_text("reopened", encoding="utf-8")
+    assert log.read_text(encoding="utf-8") == "reopened"

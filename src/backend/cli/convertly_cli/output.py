@@ -5,7 +5,6 @@ RICH uses colour and a live progress display on stderr; PLAIN is the same text w
 colour or escapes; QUIET prints nothing but still signals failure through the exit status.
 """
 
-import copy
 import json
 import logging
 import sys
@@ -49,41 +48,46 @@ class _StderrHandler(logging.Handler):
         click.echo(self.format(record), err=True)
 
 
-class _NoTracebackFormatter(logging.Formatter):
-    """Drops the traceback: the default terminal output stays one line per record."""
+class _WithoutException(logging.Filter):
+    """Keeps logged exceptions off the terminal: the printer already reports them in one line."""
 
     @override
-    def format(self, record: logging.LogRecord) -> str:
-        # Work on a copy: other handlers may already have cached the traceback on the record.
-        quiet = copy.copy(record)
-        quiet.exc_info = None
-        quiet.exc_text = None
-        return super().format(quiet)
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.exc_info is None
 
 
 _installed: list[logging.Handler] = []
 
 
-def configure_logging(*, verbose: bool, log_file: Path | None) -> None:
-    """Route CLI and core log records to stderr and `log_file`.
-
-    With `verbose`, DEBUG goes to stderr; with `log_file`, DEBUG is appended to it as UTF-8.
-    Otherwise only WARNING goes to stderr, without tracebacks. Handlers from an earlier call are
-    removed and closed first, so repeated calls in one process do not pile up.
-    """
+def close_logging() -> None:
+    """Remove and close the handlers `configure_logging` added, and reset the logger levels."""
     root = logging.getLogger()
     for handler in _installed:
         root.removeHandler(handler)
         handler.close()
     _installed.clear()
+    for name in _LOGGERS:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+
+
+def configure_logging(*, verbose: bool, log_file: Path | None) -> None:
+    """Route CLI and core log records to stderr and `log_file`.
+
+    With `verbose`, DEBUG and logged tracebacks go to stderr; with `log_file`, DEBUG (tracebacks
+    included) is appended to it as UTF-8. Otherwise only WARNING goes to stderr, and logged
+    exceptions stay off it. Handlers from an earlier call are removed first, so repeated calls
+    in one process do not pile up. Call `close_logging` when the command is done.
+    """
+    close_logging()
+    root = logging.getLogger()
 
     stderr = _StderrHandler()
+    stderr.setFormatter(logging.Formatter(_STDERR_FORMAT))
     if verbose:
         stderr.setLevel(logging.DEBUG)
-        stderr.setFormatter(logging.Formatter(_STDERR_FORMAT))
     else:
         stderr.setLevel(logging.WARNING)
-        stderr.setFormatter(_NoTracebackFormatter(_STDERR_FORMAT))
+        stderr.addFilter(_WithoutException())
     _installed.append(stderr)
 
     if log_file is not None:

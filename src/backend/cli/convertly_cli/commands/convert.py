@@ -18,6 +18,7 @@ from convertly_cli.output import (
     Outcome,
     Printer,
     choose_mode,
+    close_logging,
     configure_logging,
     output_options,
     progress,
@@ -265,6 +266,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
 ) -> None:
     """Convert FILE to another format. Converter options are listed under their own heading."""
     configure_logging(verbose=verbose, log_file=log_file)
+    ctx.call_on_close(close_logging)
     mode = choose_mode(
         json=json,
         quiet=quiet,

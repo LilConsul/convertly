@@ -23,9 +23,12 @@ UNICODE_NAME = f"my ph{chr(0xF6)}t{chr(0x43E)}"
     ],
 )
 def test_generated_option_anywhere(png, monkeypatch, args):
+    spy = Mock(wraps=convert_mod.core_convert)
+    monkeypatch.setattr(convert_mod, "core_convert", spy)
     monkeypatch.chdir(png.parent)
     r = run(*args)
     assert r.exit_code == 0, r.output
+    assert spy.call_args.kwargs["options"] == {"quality": 80}
 
 
 @pytest.mark.parametrize(
@@ -43,6 +46,10 @@ def test_generated_option_anywhere(png, monkeypatch, args):
         (["-o", "out", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
         (["--quality", "80", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
         (["--", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
+        # short clusters: a value option ends the cluster and takes the rest or the next arg
+        (["-vo", "out", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
+        (["-vtjpg", "photo.png"], Scan(file="photo.png", target="jpg", target_given=False)),
+        (["-qv", "photo.png", "-t"], Scan(file="photo.png", target=None, target_given=True)),
     ],
 )
 def test_prescan(args, expected):
@@ -120,6 +127,42 @@ def test_missing_target_is_usage_error(png):
 
 def test_missing_file(tmp_path):
     assert run("convert", tmp_path / "nope.png", "--to", "jpg").exit_code == 3
+
+
+def test_unknown_option_before_missing_file_reports_the_file(tmp_path):
+    r = run("--quality", "80", tmp_path / "missing.png", "-t", "jpg")
+    assert r.exit_code == 3
+    assert "missing.png not found" in r.stderr
+
+
+def test_unknown_format_after_unknown_option_is_unsupported(png):
+    r = run("--quality", "80", png, "-t", "jepg")
+    assert r.exit_code == 2
+    assert r.stderr.startswith("error:")
+
+
+def test_unknown_pair_with_unknown_option_is_reported_as_pair(png):
+    r = run(png, "-t", "mp3", "--quality", "1")
+    assert r.exit_code == 2
+    assert r.stderr.startswith("error:")
+
+
+def test_option_in_short_cluster_is_not_dropped(png, monkeypatch):
+    spy = Mock(wraps=convert_mod.core_convert)
+    monkeypatch.setattr(convert_mod, "core_convert", spy)
+    out = png.parent / "out"
+    out.mkdir()
+    r = run("-vo", out, png, "-t", "jpg", "--quality", "1")
+    assert r.exit_code == 0, r.stderr
+    assert spy.call_args.kwargs["options"] == {"quality": 1}
+
+
+def test_typo_option_in_short_cluster_is_reported(png):
+    out = png.parent / "out"
+    out.mkdir()
+    r = run("-vo", out, png, "-t", "jpg", "--qualty", "1")
+    assert r.exit_code == 2
+    assert "--qualty" in r.stderr
 
 
 def test_output_exists_then_overwrite(png):

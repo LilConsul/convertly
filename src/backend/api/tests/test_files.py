@@ -244,3 +244,20 @@ def test_upload_failing_to_record_leaves_no_staged_file(client, png, storage, mo
 
     assert upload(client, png).status_code == 503
     assert _staged_files(storage) == []
+
+
+def test_upload_whose_reply_is_lost_keeps_the_bytes(client, png, storage, monkeypatch):
+    upload(TestClient(app), png)  # another session stores the blob
+    sha = hashlib.sha256(png).hexdigest()
+    real_create = repository.create_upload
+
+    async def taken_then_lost(redis, record):
+        storage.delete(record.sha256)  # the orphan sweep claimed and unlinked it meanwhile
+        await real_create(redis, record)  # the reference was taken...
+        raise RedisConnectionError("connection reset")  # ...but the reply never came
+
+    monkeypatch.setattr(repository, "create_upload", taken_then_lost)
+
+    assert upload(client, png).status_code == 503
+    assert storage.path(sha).read_bytes() == png
+    assert _staged_files(storage) == []

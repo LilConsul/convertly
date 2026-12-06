@@ -1,0 +1,20 @@
+"""Rendering a core error on stderr and leaving with its exit status."""
+
+import sys
+from typing import NoReturn
+
+import click
+
+from convertly_cli.exit_codes import exit_status
+from convertly_core.errors import ConvertlyError, InvalidOptionsError
+from convertly_core.framework.options import kebab
+
+
+def fail(err: ConvertlyError) -> NoReturn:
+    """Print `err` (and its option problems) to stderr, then exit with its status."""
+    click.echo(f"error: {err}", err=True)
+    if isinstance(err, InvalidOptionsError):
+        for e in err.errors:
+            loc = kebab("-".join(str(p) for p in e["loc"]))
+            click.echo(f"  --{loc}: {e['msg']}", err=True)
+    sys.exit(exit_status(err.code))

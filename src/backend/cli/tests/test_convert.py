@@ -1,44 +1,8 @@
 import click
 import pytest
-from click.testing import CliRunner
 
-from convertly_cli.main import cli, parse_extra
-
-PIL = pytest.importorskip("PIL")
-from PIL import Image  # noqa: E402
-
-
-def run(*args):
-    return CliRunner().invoke(cli, list(map(str, args)))
-
-
-@pytest.fixture
-def png(tmp_path):
-    p = tmp_path / "photo.png"
-    Image.new("RGB", (8, 8), "red").save(p)
-    return p
-
-
-def test_version():
-    r = run("version")
-    assert (r.exit_code, r.stdout.strip()) == (0, "0.1.0")
-
-
-def test_formats_lists_pairs():
-    r = run("formats")
-    assert r.exit_code == 0
-    assert "png -> jpg" in r.stdout
-
-
-def test_formats_all():
-    assert run("formats", "--all").exit_code == 0
-
-
-def test_formats_describe():
-    r = run("formats", "image")
-    assert "--quality" in r.stdout
-    assert "--strip-metadata" in r.stdout
-    assert "Remove EXIF" in r.stdout
+from cli.tests.conftest import run
+from convertly_cli.commands.convert import parse_extra
 
 
 @pytest.mark.parametrize("opt", [["--quality", "50"], ["--quality=50"]])
@@ -81,16 +45,3 @@ def test_parse_extra():
     assert parse_extra(["--last"]) == {"last": "true"}
     with pytest.raises(click.UsageError):
         parse_extra(["stray"])
-
-
-def test_every_core_error_code_has_an_exit_code():
-    from convertly_cli.main import EXIT_CODES
-    from convertly_core import errors
-
-    codes = {
-        cls.code
-        for cls in vars(errors).values()
-        if isinstance(cls, type) and issubclass(cls, errors.ConvertlyError)
-    }
-    assert codes <= EXIT_CODES.keys()
-    assert EXIT_CODES["timeout"] == EXIT_CODES["conversion_failed"]

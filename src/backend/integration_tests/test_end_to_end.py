@@ -64,7 +64,7 @@ def test_upload_convert_poll_download(stack):
     assert client.get(location).json()["status"] == "not_started"
 
     [payload] = queued
-    asyncio.run(tasks.process(payload, redis=redis(), storage=storage))
+    asyncio.run(tasks.process(payload, redis=redis(), storage=storage, worker_id="w1"))
 
     status = client.get(location).json()
     assert status["status"] == "succeeded"

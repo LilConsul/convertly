@@ -56,6 +56,12 @@
       "ConversionOut": {
         "description": "A conversion and where it is.",
         "properties": {
+          "attempts": {
+            "description": "How often the conversion has started; above 1 after a retry.",
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
           "converter": {
             "title": "Converter",
             "type": "string"
@@ -155,6 +161,7 @@
           "id",
           "href",
           "status",
+          "attempts",
           "progress",
           "queue",
           "source",

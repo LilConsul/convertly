@@ -1,13 +1,15 @@
-"""Run one queued conversion: claim it, convert with the core, store the result, finish it.
+"""Run one queued conversion: start it, convert with the core, store the result, finish it.
 
-Delivery is at least once, so every status change is a compare-and-set Lua script: a job
-runs only from ``not_started`` or ``in_progress`` (a redelivery after a dead worker), and a
-finished conversion is never moved back. The final status, the result's file record and the
-removal of the source file's pin happen in one script.
+Delivery is at least once, so every status change is a compare-and-set script from
+`convertly_core.infra.scripts`. A job runs only as the conversion's next attempt
+(``attempts == job.attempt - 1``), so a redelivered copy of an attempt that already started is
+skipped. While it runs, this worker holds the lease (``status = in_progress``, ``worker`` = this
+worker), and only the lease holder can store a result or finish the conversion. A crash is
+retried (the conversion goes back to the front of its session's pending list) until
+`JOB_MAX_ATTEMPTS` starts; a `ConvertlyError` fails it at once.
 """
 
 import asyncio
-import json
 import logging
 import shutil
 import uuid
@@ -22,13 +24,24 @@ from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
+    ConversionStatus,
     FileRecord,
     RecordError,
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import TAKE_FILE_FN, take_file_args
+from convertly_core.infra.scripts import (
+    FINISH,
+    REQUEUE,
+    START,
+    SUCCEED,
+    finish_args,
+    requeue_args,
+    start_args,
+    succeed_args,
+)
 from convertly_core.infra.storage import sha256_file
+from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -38,49 +51,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Claim the conversion: 1 when it may run, 0 when it is finished (or gone).
-# KEYS: conv:{id}   ARGV: now
-_START: Final = """
-local status = redis.call('HGET', KEYS[1], 'status')
-if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
-redis.call('HSET', KEYS[1], 'status', 'in_progress', 'started_at', ARGV[1],
-  'stage', 'start', 'percent', 0)
-return 1
-"""
-
-# Store the result file, mark the conversion succeeded and unpin its source: 1, or 0 when
-# the conversion is no longer in progress (then nothing changes).
-# KEYS: conv, then the TAKE_FILE keys, then file:{source}:pins
-# ARGV: conv id, then the TAKE_FILE arguments (the result's id, created_at = now, ...).
-_SUCCEED: Final = (
-    TAKE_FILE_FN
-    + """
-if redis.call('HGET', KEYS[1], 'status') ~= 'in_progress' then return 0 end
-take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
-          ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], {unpack(ARGV, 7)})
-redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[2],
-  'finished_at', ARGV[3], 'stage', 'done', 'percent', 100)
-redis.call('SREM', KEYS[7], ARGV[1])
-return 1
-"""
-)
-
-# Mark the conversion failed and unpin its source: 1, or 0 when no longer in progress.
-# KEYS: conv, file:{source}:pins   ARGV: now, conv id, errors (JSON)
-_FAIL: Final = """
-if redis.call('HGET', KEYS[1], 'status') ~= 'in_progress' then return 0 end
-redis.call('HSET', KEYS[1], 'status', 'failed', 'errors', ARGV[3], 'finished_at', ARGV[1])
-redis.call('SREM', KEYS[2], ARGV[2])
-return 1
-"""
-
 UNEXPECTED: Final = StoredError(
     code="conversion_failed", message="The conversion failed unexpectedly."
 )
 
 
-async def process(payload: dict[str, JsonValue], *, redis: Redis, storage: Storage) -> None:
-    """Run the conversion `payload` describes (a `Job` as JSON)."""
+async def process(
+    payload: dict[str, JsonValue], *, redis: Redis, storage: Storage, worker_id: str
+) -> None:
+    """Run the conversion `payload` describes (a `Job` as JSON) as worker `worker_id`."""
     try:
         job = Job.model_validate(payload)
     except ValidationError:
@@ -88,7 +67,7 @@ async def process(payload: dict[str, JsonValue], *, redis: Redis, storage: Stora
         return
     token = request_id.set(job.request_id)
     try:
-        await _process(job, redis, storage)
+        await _process(job, redis, storage, worker_id)
     finally:
         await asyncio.to_thread(shutil.rmtree, job.out_dir, ignore_errors=True)
         request_id.reset(token)
@@ -117,38 +96,57 @@ def _public_message(exc: ConvertlyError, job: Job) -> str:
     return message
 
 
-async def _process(job: Job, redis: Redis, storage: Storage) -> None:
+async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> None:
     conv = await _load(redis, job.conversion_id)
     if conv is None:
         logger.warning(f"Skipping job for unknown conversion {job.conversion_id}")
         return
-    if not await redis.eval(_START, 1, keys.conv(conv.id), str(now_ms())):
-        logger.info(f"Conversion {conv.id} is already finished; skipping")
-        return
+    script_keys, argv = start_args(conv.id, attempt=job.attempt, worker=worker_id, now=now_ms())
+    match await redis.eval(START, len(script_keys), *script_keys, *argv):
+        case 1:
+            conv = conv.model_copy(update={"attempts": job.attempt})
+        case -1:
+            logger.info(f"Conversion {conv.id} was cancelled before it started")
+            await _finish(redis, conv, ConversionStatus.CANCELLED, worker=None, errors=[])
+            return
+        case _:
+            logger.info(f"Conversion {conv.id} attempt {job.attempt} is not due; skipping")
+            return
     logger.info(f"Converting {conv.id}: {conv.source_format} -> {conv.target}")
     # Storing the result is inside the try too: a disk or Redis error there must not leave the
     # conversion in progress with its source pinned.
     try:
         result = await asyncio.to_thread(run_job, job)
-        await _succeed(redis, storage, conv, result)
+        await _succeed(redis, storage, conv, result, worker_id)
     except ConvertlyError as exc:
         logger.info(f"Conversion {conv.id} failed: {exc.code}")
-        await _fail(redis, conv, StoredError(code=exc.code, message=_public_message(exc, job)))
+        error = StoredError(code=exc.code, message=_public_message(exc, job))
+        await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
     except Exception:
-        logger.exception(f"Conversion {conv.id} crashed")
-        await _fail(redis, conv, UNEXPECTED)
+        logger.exception(f"Conversion {conv.id} crashed on attempt {conv.attempts}")
+        await _crashed(redis, conv, worker_id)
 
 
-async def _fail(redis: Redis, conv: ConversionRecord, error: StoredError) -> None:
-    await redis.eval(
-        _FAIL,
-        2,
-        keys.conv(conv.id),
-        keys.file_pins(conv.source_file),
-        str(now_ms()),
-        conv.id,
-        json.dumps([error]),
-    )
+async def _crashed(redis: Redis, conv: ConversionRecord, worker_id: str) -> None:
+    """Retry the conversion while it has starts left, else fail it."""
+    if conv.attempts < settings.job_max_attempts:
+        script_keys, argv = requeue_args(conv, worker=worker_id)
+        if await redis.eval(REQUEUE, len(script_keys), *script_keys, *argv):
+            logger.info(f"Conversion {conv.id} requeued for another attempt")
+        return
+    await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[UNEXPECTED])
+
+
+async def _finish(
+    redis: Redis,
+    conv: ConversionRecord,
+    status: ConversionStatus,
+    *,
+    worker: str | None,
+    errors: list[StoredError],
+) -> None:
+    script_keys, argv = finish_args(conv, status, worker=worker, errors=errors, now=now_ms())
+    await redis.eval(FINISH, len(script_keys), *script_keys, *argv)
 
 
 async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -> str:
@@ -158,7 +156,7 @@ async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -
 
 
 async def _succeed(
-    redis: Redis, storage: Storage, conv: ConversionRecord, result: ConversionResult
+    redis: Redis, storage: Storage, conv: ConversionRecord, result: ConversionResult, worker_id: str
 ) -> None:
     output = result.output
     sha = await asyncio.to_thread(sha256_file, output)
@@ -178,20 +176,12 @@ async def _succeed(
         expires_at=conv.expires_at,
         kind="result",
     )
-    file_keys, file_argv = take_file_args(record)
-    done = await redis.eval(
-        _SUCCEED,
-        len(file_keys) + 2,
-        keys.conv(conv.id),
-        *file_keys,
-        keys.file_pins(conv.source_file),
-        conv.id,
-        *file_argv,
-    )
+    script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now)
+    done = await redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)
     if done:
         logger.info(f"Conversion {conv.id} succeeded")
     else:
-        logger.info(f"Conversion {conv.id} finished elsewhere; result discarded")
+        logger.info(f"Conversion {conv.id} is no longer ours; result discarded")
 
 
 def _new_id() -> str:

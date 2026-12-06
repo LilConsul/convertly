@@ -51,6 +51,7 @@ def redis_client(config: Settings) -> Redis:
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def _startup(state: TaskiqState) -> None:
     worker_id = uuid.uuid4().hex
+    state.worker_id = worker_id  # the heartbeat's id, which holds this worker's leases
     state.redis = redis_client(settings)
     state.storage = LocalStorage(settings.storage_dir)
     state.heartbeat = asyncio.create_task(heartbeat.run(state.redis, worker_id, settings=settings))
@@ -70,4 +71,7 @@ async def convert(
     payload: dict[str, JsonValue], context: Annotated[Context, TaskiqDepends()]
 ) -> None:
     """Run one queued conversion."""
-    await tasks.process(payload, redis=context.state.redis, storage=context.state.storage)
+    state = context.state
+    await tasks.process(
+        payload, redis=state.redis, storage=state.storage, worker_id=state.worker_id
+    )

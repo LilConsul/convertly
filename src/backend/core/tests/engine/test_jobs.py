@@ -107,3 +107,9 @@ def test_convert_task_name_is_shared():
     from convertly_core.engine.jobs import CONVERT_TASK
 
     assert CONVERT_TASK == "convertly.convert"
+
+
+def test_job_attempt_defaults_to_one(src, tmp_path):
+    assert job_for(src, tmp_path).attempt == 1
+    with pytest.raises(ValidationError):
+        job_for(src, tmp_path, attempt=0)

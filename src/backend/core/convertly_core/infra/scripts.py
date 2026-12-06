@@ -4,15 +4,22 @@ A file reference is taken and released in one place each (`TAKE_FILE`, `RELEASE_
 service keeps ``file:{id}``, its index entries and ``blob:{sha256}.refs`` consistent. Scripts that
 need more (the API's upload dedupe, the worker's result) embed `TAKE_FILE_FN` in their own script,
 so Redis still applies each as one atomic ``EVAL``. Every key a script touches is passed in ``KEYS``.
+
+A conversion's status changes only through `START`, `SUCCEED`, `FINISH` and `REQUEUE`. A worker
+holds the lease on a conversion while its status is ``in_progress`` and ``worker`` names it, so
+a worker whose job was taken away (requeued, cancelled) can no longer finish it.
+
 Pure strings and lists: no Redis import. What the keys hold is in ``docs/info/redis-keys.md``.
 """
 
+import json
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
+from convertly_core.infra.records import ConversionStatus
 
 if TYPE_CHECKING:
-    from convertly_core.infra.records import FileRecord
+    from convertly_core.infra.records import ConversionRecord, FileRecord, StoredError
 
 # A Lua function other scripts embed: create the file record, index it and take a blob reference.
 # `fields` is the file hash's flat field/value list; `created_at` and `expires_at` are epoch ms.
@@ -60,6 +67,92 @@ if redis.call('HINCRBY', KEYS[6], 'refs', -1) <= 0 then
 end
 return 1
 """
+
+# A Lua function the conversion scripts embed: whether `worker` holds the lease ('' skips the
+# worker check, for the API and the scheduler).
+_HOLDS_FN: Final = """
+local function holds(conv_key, worker)
+  if redis.call('HGET', conv_key, 'status') ~= 'in_progress' then return false end
+  return worker == '' or redis.call('HGET', conv_key, 'worker') == worker
+end
+"""
+
+# Start the next attempt: 1 started, 0 not this attempt's turn (already ran, a later one is
+# due, or finished), -1 cancel requested (nothing changes; the caller cancels it).
+# KEYS: conv:{id}, convs:running   ARGV: conv id, attempt, worker, now
+START: Final = """
+local status = redis.call('HGET', KEYS[1], 'status')
+if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
+if redis.call('HGET', KEYS[1], 'cancel') == '1' then return -1 end
+local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or '0')
+if attempts ~= tonumber(ARGV[2]) - 1 then return 0 end
+redis.call('HSET', KEYS[1], 'status', 'in_progress', 'attempts', ARGV[2], 'worker', ARGV[3],
+  'started_at', ARGV[4], 'stage', 'start', 'percent', 0)
+redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+return 1
+"""
+
+# Store the result, mark the conversion succeeded, unpin its source and let it expire: 1, or 0
+# when the worker no longer holds the lease (then nothing changes, the result is not stored).
+# KEYS: conv:{id}, the TAKE_FILE keys, file:{source}:pins, convs:running,
+#       and reuse:{owner}:{reuse_key} when the conversion has a reuse key
+# ARGV: conv id, worker, now, expires_at, then the TAKE_FILE arguments of the result.
+SUCCEED: Final = (
+    TAKE_FILE_FN
+    + _HOLDS_FN
+    + """
+if not holds(KEYS[1], ARGV[2]) then return 0 end
+take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
+          ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], {unpack(ARGV, 10)})
+redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[5],
+  'finished_at', ARGV[3], 'stage', 'done', 'percent', 100)
+redis.call('SREM', KEYS[7], ARGV[1])
+redis.call('ZREM', KEYS[8], ARGV[1])
+redis.call('PEXPIREAT', KEYS[1], ARGV[4])
+if KEYS[9] then redis.call('SET', KEYS[9], ARGV[1], 'PXAT', ARGV[4]) end
+return 1
+"""
+)
+
+# Fail or cancel a conversion, unpin its source and let it expire: 1, or 0 when it may not.
+# A worker needs the lease; without a worker ('', the API and the scheduler) any conversion
+# that is not finished yet may be finished, a queued one is also taken off its pending list.
+# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner}
+# ARGV: conv id, status, worker or '', errors (JSON), now, expires_at
+FINISH: Final = (
+    _HOLDS_FN
+    + """
+if ARGV[3] == '' then
+  local status = redis.call('HGET', KEYS[1], 'status')
+  if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
+elseif not holds(KEYS[1], ARGV[3]) then
+  return 0
+end
+redis.call('HSET', KEYS[1], 'status', ARGV[2], 'errors', ARGV[4], 'finished_at', ARGV[5])
+redis.call('SREM', KEYS[2], ARGV[1])
+redis.call('ZREM', KEYS[3], ARGV[1])
+redis.call('LREM', KEYS[4], 0, ARGV[1])
+redis.call('PEXPIREAT', KEYS[1], ARGV[6])
+return 1
+"""
+)
+
+# Put a running conversion back at the front of its session's pending list, `attempts` kept,
+# and the session on the round-robin list if it is not there: 1, or 0 without the lease.
+# KEYS: conv:{id}, convs:running, pending:{queue}:{owner}, pending:{queue}:sessions
+# ARGV: conv id, worker or '', owner
+REQUEUE: Final = (
+    _HOLDS_FN
+    + """
+if not holds(KEYS[1], ARGV[2]) then return 0 end
+redis.call('HSET', KEYS[1], 'status', 'not_started')
+redis.call('HDEL', KEYS[1], 'worker')
+redis.call('ZREM', KEYS[2], ARGV[1])
+redis.call('LPUSH', KEYS[3], ARGV[1])
+if not redis.call('LPOS', KEYS[4], ARGV[3]) then redis.call('RPUSH', KEYS[4], ARGV[3]) end
+return 1
+"""
+)
 
 
 def flatten(fields: dict[str, str]) -> list[str]:
@@ -122,3 +215,67 @@ def release_file_args(
         keys.BLOBS_ORPHAN,
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
+
+
+def start_args(conv_id: str, *, attempt: int, worker: str, now: int) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `START`: `worker` starts attempt number `attempt` at `now`."""
+    return [keys.conv(conv_id), keys.CONVS_RUNNING], [conv_id, str(attempt), worker, str(now)]
+
+
+def succeed_args(
+    conv: ConversionRecord, result: FileRecord, *, worker: str, now: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `SUCCEED`: `worker` stores `result` as `conv`'s result at `now`."""
+    file_keys, file_argv = take_file_args(result)
+    script_keys = [
+        keys.conv(conv.id),
+        *file_keys,
+        keys.file_pins(conv.source_file),
+        keys.CONVS_RUNNING,
+    ]
+    if conv.reuse_key is not None:
+        script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
+    return script_keys, [conv.id, worker, str(now), str(conv.expires_at), *file_argv]
+
+
+def finish_args(
+    conv: ConversionRecord,
+    status: ConversionStatus,
+    *,
+    worker: str | None,
+    errors: list[StoredError],
+    now: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `FINISH`.
+
+    Args:
+        conv: The conversion to finish.
+        status: ``failed`` or ``cancelled``.
+        worker: The worker that must hold the lease; None for the API and the scheduler.
+        errors: Why it failed (stored as JSON).
+        now: Epoch milliseconds, the ``finished_at``.
+
+    Raises:
+        ValueError: `status` is not ``failed`` or ``cancelled``.
+    """
+    if status not in {ConversionStatus.FAILED, ConversionStatus.CANCELLED}:
+        raise ValueError(f"FINISH sets failed or cancelled, not {status}")
+    script_keys = [
+        keys.conv(conv.id),
+        keys.file_pins(conv.source_file),
+        keys.CONVS_RUNNING,
+        keys.pending(conv.queue, conv.owner),
+    ]
+    argv = [conv.id, status, worker or "", json.dumps(errors), str(now), str(conv.expires_at)]
+    return script_keys, argv
+
+
+def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `REQUEUE`; `worker` None (the scheduler) skips the worker check."""
+    script_keys = [
+        keys.conv(conv.id),
+        keys.CONVS_RUNNING,
+        keys.pending(conv.queue, conv.owner),
+        keys.pending_sessions(conv.queue),
+    ]
+    return script_keys, [conv.id, worker or "", conv.owner]

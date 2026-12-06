@@ -7,7 +7,11 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from convertly_core.infra import keys
 from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
+from convertly_core.infra.scripts import SUCCEED
+from convertly_core.settings import settings
 from convertly_worker import tasks
+
+LAST = settings.job_max_attempts - 1  # attempts before the job's last one
 
 
 def run(coro):
@@ -19,7 +23,7 @@ def conversion(redis):
 
 
 def process(job, redis, storage):
-    run(tasks.process(job.model_dump(mode="json"), redis=redis, storage=storage))
+    run(tasks.process(job.model_dump(mode="json"), redis=redis, storage=storage, worker_id="w1"))
 
 
 def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, storage):
@@ -77,11 +81,7 @@ def test_invalid_options_fail_the_conversion(seed, redis, storage):
 
 
 def test_unexpected_crash_fails_without_internals(seed, redis, storage, monkeypatch):
-    job = seed()
-
-    def crash(*_args, **_kwargs):
-        raise RuntimeError("secret /internal/path")
-
+    job = seed(attempts=LAST)
     monkeypatch.setattr(tasks, "run_job", crash)
 
     process(job, redis, storage)
@@ -105,12 +105,70 @@ def test_a_finished_conversion_is_never_moved_back(seed, redis, storage, status)
     assert set(run(redis.keys("file:*"))) == {"file:src1", "file:src1:pins"}
 
 
-def test_a_redelivered_running_job_runs_again(seed, redis, storage):
-    job = seed(status=ConversionStatus.IN_PROGRESS)
+def test_a_redelivered_running_job_is_skipped(seed, redis, storage):
+    job = seed(status=ConversionStatus.IN_PROGRESS, attempts=1, attempt=1)
 
     process(job, redis, storage)
 
-    assert conversion(redis).status is ConversionStatus.SUCCEEDED
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.IN_PROGRESS
+    assert conv.result_file is None
+    assert set(run(redis.keys("file:*"))) == {"file:src1", "file:src1:pins"}
+
+
+def crash(*_args, **_kwargs):
+    raise RuntimeError("secret /internal/path")
+
+
+def test_a_crash_is_retried_while_attempts_remain(seed, redis, storage, monkeypatch):
+    job = seed()
+    monkeypatch.setattr(tasks, "run_job", crash)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.NOT_STARTED
+    assert conv.attempts == 1
+    assert conv.errors == []
+    assert run(redis.lindex(keys.pending("fast", "owner1"), 0)) == "conv1"
+    assert run(redis.lrange(keys.pending_sessions("fast"), 0, -1)) == ["owner1"]
+    assert run(redis.smembers(keys.file_pins("src1"))) == {"conv1"}
+
+
+def test_the_last_crash_fails_the_conversion(seed, redis, storage, monkeypatch):
+    job = seed(attempts=LAST)
+    monkeypatch.setattr(tasks, "run_job", crash)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.attempts == settings.job_max_attempts
+    assert conv.status is ConversionStatus.FAILED
+    assert conv.errors[0]["code"] == "conversion_failed"
+    assert not run(redis.exists(keys.pending("fast", "owner1")))
+
+
+def test_a_conversion_error_is_never_retried(seed, redis, storage):
+    job = seed(content=b"\x89PNG\r\n\x1a\n not really a png")
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.attempts == 1
+    assert conv.status is ConversionStatus.FAILED
+    assert not run(redis.exists(keys.pending("fast", "owner1")))
+
+
+def test_a_cancelled_conversion_is_not_run(seed, redis, storage):
+    job = seed(cancel=True)
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.CANCELLED
+    assert conv.attempts == 0
+    assert conv.result_file is None
+    assert run(redis.smembers(keys.file_pins("src1"))) == set()
 
 
 def test_unknown_conversion_is_skipped(seed, redis, storage):
@@ -123,7 +181,7 @@ def test_unknown_conversion_is_skipped(seed, redis, storage):
 
 
 def test_malformed_payload_is_dropped(redis, storage, caplog):
-    run(tasks.process({"schema_version": 99}, redis=redis, storage=storage))
+    run(tasks.process({"schema_version": 99}, redis=redis, storage=storage, worker_id="w1"))
 
     assert "malformed" in caplog.text.lower()
 
@@ -144,7 +202,7 @@ def test_logs_carry_the_request_id(seed, redis, storage, caplog):
 
 
 def test_storage_error_after_converting_fails_and_unpins(seed, redis, storage, monkeypatch):
-    job = seed()
+    job = seed(attempts=LAST)
 
     def disk_full(*_args, **_kwargs):
         raise OSError(28, "No space left on device")
@@ -160,11 +218,11 @@ def test_storage_error_after_converting_fails_and_unpins(seed, redis, storage, m
 
 
 def test_redis_error_storing_the_result_fails_and_unpins(seed, redis, storage, monkeypatch):
-    job = seed()
+    job = seed(attempts=LAST)
     real_eval = redis.eval
 
     async def flaky_eval(script, *args):
-        if script == tasks._SUCCEED:
+        if script == SUCCEED:
             raise RedisConnectionError("connection reset")
         return await real_eval(script, *args)
 

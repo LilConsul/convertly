@@ -34,6 +34,7 @@ def test_create_queues_a_job_and_answers_202(client, uploaded, queued, storage):
     assert body["href"] == response.headers["location"]
     assert int(response.headers["retry-after"]) >= 1
     assert body["status"] == "not_started"
+    assert body["attempts"] == 0
     assert body["source"] == {"file_id": uploaded["id"], "format": "png"}
     assert body["target"] == "jpg"
     assert body["converter"] == "image"

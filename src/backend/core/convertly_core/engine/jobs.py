@@ -35,6 +35,9 @@ class Job(BaseModel):
             Never holds secrets: pass those to `run_job(secrets=...)`.
         out_dir: Directory the result is written to. Owned by this job: reruns overwrite it.
         request_id: Id of the HTTP request that created the job, for tracing in logs.
+        attempt: Which start of the conversion this is (1 = first). The worker runs it only
+            when the conversion has had exactly ``attempt - 1`` starts, so a redelivered copy of
+            an attempt that already ran is skipped.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -46,6 +49,7 @@ class Job(BaseModel):
     options: dict[str, JsonValue] = Field(default_factory=dict)
     out_dir: Path
     request_id: str | None = None
+    attempt: int = Field(default=1, ge=1)
 
 
 def run_job(

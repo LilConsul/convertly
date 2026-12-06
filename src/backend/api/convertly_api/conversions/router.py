@@ -1,4 +1,4 @@
-"""Conversions: validate, pin the source, queue the conversion, report status. Never converts here."""
+"""Conversions: validate, pin the source, queue the conversion, report status. Never converts."""
 
 from typing import Any, Final
 

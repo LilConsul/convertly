@@ -77,8 +77,8 @@ local function holds(conv_key, worker)
 end
 """
 
-# A Lua function the scripts that queue a conversion embed (the API's submit, `REQUEUE`): put the session on the round-robin
-# list unless it is already there (each session once).
+# A Lua function the scripts that queue a conversion embed (the API's submit, `REQUEUE`): put
+# the session on the round-robin list unless it is already there (each session once).
 JOIN_ROTATION_FN: Final = """
 local function join_rotation(sessions_key, owner)
   if not redis.call('LPOS', sessions_key, owner) then redis.call('RPUSH', sessions_key, owner) end

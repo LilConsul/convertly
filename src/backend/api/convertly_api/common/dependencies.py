@@ -1,7 +1,8 @@
-"""Dependencies the routes share: Redis, and storage.
+"""Dependencies the routes share: Redis and storage.
 
-Redis is created once in the app's lifespan (`main.lifespan`) and kept on ``app.state``; tests replace these functions through ``app.dependency_overrides``. Settings are
-not a dependency: import ``settings`` from `convertly_core.settings`.
+Redis is created once in the app's lifespan (`main.lifespan`) and kept on ``app.state``; tests
+replace these functions through ``app.dependency_overrides``. Settings are not a dependency:
+import ``settings`` from `convertly_core.settings`.
 """
 
 from typing import Annotated

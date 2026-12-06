@@ -239,7 +239,15 @@ def _options(ctx: click.Context, cls: type[Converter], printer: Printer) -> dict
     return {**options, **user_set(extra, cls)}
 
 
-@click.command(cls=ConvertCommand)
+EXAMPLES = (
+    "Examples:\n\n"
+    "convertly photo.png -t jpg --quality 85\n\n"
+    "convertly photo.png -t jpg -o out/\n\n"
+    "convertly photo.png -t jpg --dry-run"
+)
+
+
+@click.command(cls=ConvertCommand, epilog=EXAMPLES)
 @click.argument("file", type=click.Path(path_type=Path))
 @click.option(
     "-t",

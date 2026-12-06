@@ -51,8 +51,12 @@ cd src/backend
 uv sync --all-extras        # everything, for local dev
 uv sync --extra cli         # or just one target: cli | api | worker
 uv run convertly --help     # CLI
-uv run convertly formats     # list conversions (`formats image` shows its options)
+uv run convertly            # no arguments: the wizard, in a terminal
+uv run convertly photo.png -t jpg                # short form: FILE and -t, no `convert`
+uv run convertly photo.png -t jpg --dry-run      # show what would be written
+uv run convertly photo.png -t jpg --json         # the result as JSON on stdout
 uv run convertly convert photo.png --to jpg --quality 80
+uv run convertly formats     # list conversions (`formats image` shows its options)
 uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .

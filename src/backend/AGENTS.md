@@ -14,6 +14,26 @@ uv workspace, Python 3.14 only (`requires-python = "==3.14.*"`). Read this befor
 
 Dependencies point **one way**: `cli`, `api`, `worker` and `scheduler` depend on `core`; `core` imports none of them, and they never import each other. Settings live in `convertly_core.settings`. The API, worker and scheduler use one model, `Settings` (`from convertly_core.settings import settings`), which composes the engine's `CoreSettings` (`CONVERTLY_*`, also read by the CLI) as `settings.core`. Add new ones there and to the root `.env.example`.
 
+### CLI modules (`cli/convertly_cli`)
+
+| Module                    | What it does                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `app.py`                  | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
+| `main.py`                 | Re-exports `cli` and `main` for the console script.                                                |
+| `commands/convert.py`     | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
+| `commands/formats.py`     | `formats`: lists the conversions, or one converter's options.                                       |
+| `options.py`              | Converter fields as Click options, in the panel `<Converter> options`; `RESERVED` names; the values the user typed. |
+| `output.py`               | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
+| `prompts.py`              | The only module that imports questionary: the target picker, option questions and the wizard.     |
+| `suggest.py`              | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
+| `errors.py`               | Renders a core error on stderr and exits with its status.                                           |
+| `exit_codes.py`           | The exit status for each error code, and the exit-code table in `--help`.                          |
+
+The CLI is the only place with terminal code: prints, prompts and colour. Shared lookups (formats, the
+targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and
+`registry`, never from copies in `cli`. Tests that need an interactive terminal switch
+`prompts.is_interactive` with `monkeypatch`; they never depend on the real terminal of the run.
+
 Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`; shared scripts live in `convertly_core.infra.scripts`. Update that file in the same PR when you add or change a key.
 
 File contents go through the `Storage` protocol (`convertly_core.infra.storage`; `LocalStorage` on `STORAGE_DIR`): content-addressed blobs under `blobs/ab/cd/<sha256>`, staged in `tmp/` and moved into place with an atomic rename. When the blob already exists, `save_file` returns False and keeps the staged copy: take the blob's reference (the Redis script) first, then call `finish_save`, which restores the blob from that copy if the scheduler deleted it meanwhile and removes the copy. Never build blob paths yourself.

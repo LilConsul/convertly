@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any
 
 import click
+import rich_click
 from click.core import ParameterSource
 
 from convertly_core.framework import registry
@@ -33,9 +34,13 @@ _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 
 
 def converter_options(cls: type[Converter]) -> list[click.Option]:
-    """One Click option per converter field, named after the field (snake_case)."""
+    """One Click option per converter field, named after the field (snake_case).
+
+    The options share a help panel titled after the converter, e.g. "Image options".
+    """
     schema = cls.model_json_schema(by_alias=False)
-    return [_option(name, prop) for name, prop in schema.get("properties", {}).items()]
+    panel = f"{cls.name.capitalize()} options"
+    return [_option(name, prop, panel) for name, prop in schema.get("properties", {}).items()]
 
 
 def takes_value(flag: str) -> bool | None:
@@ -61,26 +66,28 @@ def user_set(ctx: click.Context, cls: type[Converter]) -> dict[str, object]:
     return values
 
 
-def _option(name: str, prop: dict[str, Any]) -> click.Option:
+def _option(name: str, prop: dict[str, Any], panel: str) -> click.Option:
     schema = _resolve(prop)
     has_default = "default" in prop
     default = prop.get("default")
     help_text = prop.get("description")
     flag = kebab(name)
     if schema.get("type") == "boolean":
-        return click.Option(
+        return rich_click.RichOption(
             [f"--{flag}/--no-{flag}", name],
             is_flag=True,
             default=default,
             show_default=has_default,
             help=help_text,
+            panel=panel,
         )
-    return click.Option(
+    return rich_click.RichOption(
         [f"--{flag}", name],
         type=_click_type(schema),
         default=default,
         show_default=has_default,
         help=help_text,
+        panel=panel,
     )
 
 

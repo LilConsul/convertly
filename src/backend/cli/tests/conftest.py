@@ -1,3 +1,7 @@
+import io
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
+
 import pytest
 from click.testing import CliRunner
 
@@ -9,6 +13,27 @@ from PIL import Image  # noqa: E402
 
 def run(*args, **kwargs):
     return CliRunner().invoke(cli, list(map(str, args)), **kwargs)
+
+
+@dataclass(frozen=True, slots=True)
+class MainResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+def run_main(*args):
+    """Run the console entry point, so the top-level handling (Ctrl+C, usage errors) runs too."""
+    from convertly_cli.app import main
+
+    out, err = io.StringIO(), io.StringIO()
+    code = 0
+    with redirect_stdout(out), redirect_stderr(err):
+        try:
+            main([str(a) for a in args])
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 1
+    return MainResult(code, out.getvalue(), err.getvalue())
 
 
 @pytest.fixture

@@ -1,5 +1,5 @@
-"""Entry point: `convertly` is the group defined in `convertly_cli.app`."""
+"""Entry point: `convertly` runs `main`, which runs the group defined in `convertly_cli.app`."""
 
-from convertly_cli.app import cli
+from convertly_cli.app import cli, main
 
-__all__ = ["cli"]
+__all__ = ["cli", "main"]

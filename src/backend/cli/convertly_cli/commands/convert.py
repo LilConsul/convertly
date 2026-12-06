@@ -5,16 +5,16 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, cast, override
 
 import click
 import rich_click
 
-from convertly_cli.errors import fail
+from convertly_cli import suggest
 from convertly_cli.options import converter_options, takes_value, user_set
-from convertly_cli.output import Outcome, Printer, choose_mode, output_options, progress
+from convertly_cli.output import Failure, Outcome, Printer, choose_mode, output_options, progress
 from convertly_core.engine.conversion import convert as core_convert
-from convertly_core.errors import ConvertlyError, InvalidInputError
+from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
 
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
 TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
-SOURCE_KEY = "convertly.source"
 FILE_KEY = "convertly.file"
+UNKNOWN_KEY = "convertly.unknown"  # first option-like argument no converter takes, if any
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
 _OWN_VALUE_OPTIONS = frozenset({"-o", "--output-dir", "--log-file"}) | _TARGET_OPTIONS
@@ -104,6 +104,19 @@ def prescan(args: Sequence[str]) -> Scan:
     return Scan(file=file, target=target, target_given=target_given)
 
 
+def _first_unknown(args: Sequence[str], own: frozenset[str]) -> str | None:
+    """The first option-like argument that neither `convert` (`own`) nor any converter takes."""
+    for arg in args:
+        if arg == "--":
+            return None
+        if not _is_option_like(arg):
+            continue
+        name = arg.partition("=")[0] if arg.startswith("--") else arg[:2]
+        if name not in own and takes_value(name) is None:
+            return name
+    return None
+
+
 def _detect_source(file: str | None) -> str | None:
     if file is None or not Path(file).is_file():
         return None
@@ -128,16 +141,20 @@ class ConvertCommand(rich_click.RichCommand):
     @override
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         scan = prescan(args)
-        source = _detect_source(scan.file)
-        cls = _converter_class(source, scan.target)
+        cls = _converter_class(_detect_source(scan.file), scan.target)
         ctx.meta[FILE_KEY] = scan.file
-        ctx.meta[SOURCE_KEY] = source
         ctx.meta[CONVERTER_KEY] = cls
+        ctx.meta[UNKNOWN_KEY] = _first_unknown(args, self._own_names())
         if cls is None:
             # Parse leniently: the core reports the unsupported pair, which comes first.
             ctx.ignore_unknown_options = True
             ctx.allow_extra_args = True
         return super().parse_args(ctx, args)
+
+    def _own_names(self) -> frozenset[str]:
+        """Every flag `convert` defines itself, help included."""
+        names = {name for p in self.params for name in (*p.opts, *p.secondary_opts)}
+        return frozenset(names | {"-h", "--help"})
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -148,33 +165,60 @@ class ConvertCommand(rich_click.RichCommand):
         return [*params, *converter_options(cls)]
 
 
-def _target_name(target: str | None) -> str:
-    if target is None or target == TARGET_MISSING:
-        raise click.UsageError("--to needs a format, e.g. --to jpg.")
-    return target
+def converter_of(ctx: click.Context) -> type[Converter] | None:
+    """The converter the pre-scan found for this invocation, if it found one."""
+    return cast("type[Converter] | None", ctx.meta.get(CONVERTER_KEY))
 
 
-def _input_file(ctx: click.Context, bound: Path) -> Path:
-    """FILE as the pre-scan found it. Lenient parsing may bind an unknown option to FILE."""
+def _input(ctx: click.Context, bound: Path, printer: Printer) -> Path:
+    """Step 1: FILE must be a file. Messages show the path as the user typed it."""
     scanned = ctx.meta.get(FILE_KEY)
-    return bound if scanned is None else Path(scanned)
+    shown = str(bound) if scanned is None else scanned
+    path = Path(shown)
+    if path.is_dir():
+        printer.fail(Failure("invalid_input", f"{shown} is a folder, not a file", [], [], None))
+    if path.is_file():
+        return path
+    # Lenient parsing binds an unknown option to FILE, so the file is missing for that reason.
+    unknown = ctx.meta.get(UNKNOWN_KEY)
+    if unknown is not None:
+        printer.fail(suggest.unknown_option(None, unknown))
+    return printer.fail(suggest.missing_file(shown))
 
 
-def _check_input(file: Path) -> None:
-    if not file.is_file():
-        fail(InvalidInputError(f"{file.name} not found"))
+def _source(path: Path, printer: Printer) -> str:
+    try:
+        return detect_format(path)
+    except ConvertlyError as err:
+        printer.fail(suggest.failure_from(err, file_name=path.name))
 
 
-def _reject_leftovers(ctx: click.Context, file: Path, target: str) -> None:
-    """Arguments no converter option claimed. An unknown pair is reported first, as the core does."""
+def _converter(path: Path, target: str | None, printer: Printer) -> tuple[str, type[Converter]]:
+    """Step 2: a target must be given, and it must name a registered pair."""
+    source = _source(path, printer)
+    if target is None or target == TARGET_MISSING:
+        printer.fail(suggest.missing_target(path.name, source))
+    try:
+        cls = registry.find(source, target)
+    except ConvertlyError as err:
+        printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
+    return target, cls
+
+
+def _options(ctx: click.Context, cls: type[Converter], printer: Printer) -> dict[str, object]:
+    """Step 3: options the lenient parse kept aside are parsed against the converter's options."""
+    options = user_set(ctx, cls)
     if not ctx.args:
-        return
-    if ctx.meta.get(CONVERTER_KEY) is None:
-        try:
-            registry.find(detect_format(file), target)
-        except ConvertlyError as err:
-            fail(err)
-    raise click.UsageError(f"Unexpected arguments: {' '.join(ctx.args)}")
+        return options
+    params: list[click.Parameter] = [*converter_options(cls)]
+    parser = click.Command("convert", params=params)
+    try:
+        extra = parser.make_context("convert", list(ctx.args))
+    except click.NoSuchOption as err:
+        printer.fail(suggest.unknown_option(cls, err.option_name))
+    except click.UsageError as err:
+        printer.fail(suggest.from_click(err, cls))
+    return {**options, **user_set(extra, cls)}
 
 
 @click.command(cls=ConvertCommand)
@@ -215,18 +259,16 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         isatty=sys.stdout.isatty(),
         env=os.environ,
     )
-    file = _input_file(ctx, file)
-    _check_input(file)
-    name = _target_name(target)
-    _reject_leftovers(ctx, file, name)
-    cls = ctx.meta.get(CONVERTER_KEY)
-    options = user_set(ctx, cls) if cls is not None else {}
-    input_size = file.stat().st_size
+    printer = Printer(mode)
+    path = _input(ctx, file, printer)
+    name, cls = _converter(path, target, printer)
+    options = _options(ctx, cls, printer)
+    input_size = path.stat().st_size
     with progress(mode) as recorder:
         started = time.perf_counter()
         try:
             result = core_convert(
-                file,
+                path,
                 name,
                 options=options,
                 out_dir=output_dir,
@@ -235,12 +277,12 @@ def convert(  # noqa: PLR0913 - one parameter per flag
                 progress=recorder,
             )
         except ConvertlyError as err:
-            fail(err)
+            printer.fail(suggest.failure_from(err, file_name=path.name, typed=name))
         seconds = time.perf_counter() - started
-    Printer(mode).success(
+    printer.success(
         Outcome(
             result=result,
-            src=file,
+            src=path,
             input_size=input_size,
             output_size=result.output.stat().st_size,
             seconds=seconds,

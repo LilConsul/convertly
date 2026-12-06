@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.scripts]
-convertly = "convertly_cli.main:cli"
+convertly = "convertly_cli.main:main"
 
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14"]

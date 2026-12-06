@@ -111,7 +111,7 @@ def test_unknown_option_named(png):
 def test_unsupported(png):
     r = run("convert", png, "--to", "mp3")
     assert r.exit_code == 2
-    assert r.stderr.startswith("error:")
+    assert r.stderr.startswith("Error:")
 
 
 def test_bare_target_is_usage_error(png):
@@ -138,13 +138,13 @@ def test_unknown_option_before_missing_file_reports_the_file(tmp_path):
 def test_unknown_format_after_unknown_option_is_unsupported(png):
     r = run("--quality", "80", png, "-t", "jepg")
     assert r.exit_code == 2
-    assert r.stderr.startswith("error:")
+    assert r.stderr.startswith("Error:")
 
 
 def test_unknown_pair_with_unknown_option_is_reported_as_pair(png):
     r = run(png, "-t", "mp3", "--quality", "1")
     assert r.exit_code == 2
-    assert r.stderr.startswith("error:")
+    assert r.stderr.startswith("Error:")
 
 
 def test_option_in_short_cluster_is_not_dropped(png, monkeypatch):

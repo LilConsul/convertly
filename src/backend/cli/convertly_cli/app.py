@@ -1,15 +1,26 @@
 """The `convertly` command group: `convert` is the default command."""
 
+import logging
+import os
 import sys
-from typing import NoReturn, override
+from typing import TYPE_CHECKING, NoReturn, override
 
 import click
 import rich_click
 
-from convertly_cli.commands.convert import convert
+from convertly_cli import suggest
+from convertly_cli.commands.convert import convert, converter_of
 from convertly_cli.commands.formats import formats
 from convertly_cli.exit_codes import epilog, exit_status
+from convertly_cli.output import Failure, Mode, Printer, choose_mode
 from convertly_core import __version__
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+logger = logging.getLogger(__name__)
+# There is no log file yet (`--log-file` comes later): keep logged tracebacks off the terminal.
+logging.getLogger("convertly_cli").addHandler(logging.NullHandler())
 
 GROUP_FLAGS = frozenset({"--help", "-h", "--version"})
 
@@ -60,3 +71,29 @@ def version() -> None:
 
 cli.add_command(formats)
 cli.add_command(convert)
+
+
+def _requested_mode(args: Sequence[str]) -> Mode:
+    """The output mode from the raw arguments, for errors raised before the command runs."""
+    return choose_mode(
+        json="--json" in args,
+        quiet=any(a in ("-q", "--quiet") for a in args),
+        no_color="--no-color" in args,
+        isatty=sys.stdout.isatty(),
+        env=os.environ,
+    )
+
+
+def main(args: list[str] | None = None) -> None:
+    """Console entry point: run `cli`; anything that escapes it is rendered in the command's mode."""
+    printer = Printer(_requested_mode(sys.argv[1:] if args is None else args))
+    try:
+        code = cli.main(args=args, prog_name="convertly", standalone_mode=False)
+    except click.Abort, KeyboardInterrupt:
+        printer.fail(Failure("interrupted", "Interrupted.", [], [], None))
+    except click.UsageError as err:
+        printer.fail(suggest.from_click(err, None if err.ctx is None else converter_of(err.ctx)))
+    except Exception as err:
+        logger.exception("unexpected error")
+        printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
+    sys.exit(code if isinstance(code, int) else 0)

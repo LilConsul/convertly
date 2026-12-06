@@ -129,13 +129,18 @@ def result_line(o: Outcome, mode: Mode) -> str:
         f"{_change(o.input_size, o.output_size)}  {o.seconds:.1f} s"
     )
     if o.result.files:
-        line += f", {len(o.result.files)} files zipped"
+        count = len(o.result.files)
+        line += f", {count} file{'' if count == 1 else 's'} zipped"
     return line
 
 
 @dataclass(frozen=True, slots=True)
 class Failure:
-    """A rendered-later error: its stable code, message, field errors and help."""
+    """An error to render: its stable code, message, field errors, suggestions and a hint.
+
+    The message carries any "did you mean" or "can become" text for people; `suggestions`
+    is the same choice as a list, for JSON. The hint is one or more plain lines of help.
+    """
 
     code: str
     message: str
@@ -157,7 +162,13 @@ def _error_body(f: Failure) -> dict[str, object]:
 
 
 def _option_label(loc: tuple[int | str, ...]) -> str:
-    return f"--{kebab('-'.join(str(p) for p in loc))}"
+    """The flag a field error is about: its first location part as `--flag`; empty if none."""
+    return f"--{kebab(str(loc[0]))}" if loc else ""
+
+
+def _field_line(e: ErrorDetail) -> str:
+    label = _option_label(e["loc"])
+    return f"  {label}: {e['msg']}" if label else f"  {e['msg']}"
 
 
 def _plan_options(options: Mapping[str, object]) -> str:
@@ -337,9 +348,7 @@ class Printer:
     def _plain_failure(self, f: Failure) -> None:
         click.echo(f"Error: {f.message}", err=True)
         for e in f.errors:
-            click.echo(f"  {_option_label(e['loc'])}: {e['msg']}", err=True)
-        if f.suggestions:
-            click.echo(f"Try: {', '.join(f.suggestions)}", err=True)
+            click.echo(_field_line(e), err=True)
         if f.hint is not None:
             click.echo(f.hint, err=True)
 
@@ -347,8 +356,6 @@ class Printer:
         console = Console(stderr=True)
         console.print(Text.assemble(("Error: ", "bold red"), f.message))
         for e in f.errors:
-            console.print(Text(f"  {_option_label(e['loc'])}: {e['msg']}", style="dim"))
-        if f.suggestions:
-            console.print(Text(f"Try: {', '.join(f.suggestions)}", style="dim"))
+            console.print(Text(_field_line(e), style="dim"))
         if f.hint is not None:
             console.print(Text(f.hint, style="dim"))

@@ -72,13 +72,16 @@ def format_names() -> dict[str, str]:
 
 
 def suggest_format(text: str, n: int = 3) -> list[str]:
-    """Canonical format names close to what was typed, best first, without duplicates."""
+    """Canonical format names close to what was typed, best first, without duplicates.
+
+    A name that is known once a leading dot and case are dropped (`.PNG`) is the only suggestion.
+    """
     typed = text.strip().removeprefix(".").lower()
     names = format_names()
-    ranked = [typed] if typed in names else []
-    ranked += difflib.get_close_matches(typed, names, n=n, cutoff=0.6)
+    if typed in names:
+        return [names[typed]]
     out: list[str] = []
-    for name in ranked:
+    for name in difflib.get_close_matches(typed, names, n=n, cutoff=0.6):
         canonical = names[name]
         if canonical not in out:
             out.append(canonical)

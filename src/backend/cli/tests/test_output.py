@@ -228,3 +228,15 @@ def test_progress_yields_recorder_in_every_mode(mode):
         report(Progress(0.5, "encode"))
     assert isinstance(report, ProgressRecorder)
     assert "encode" in report.stages
+
+
+def test_result_line_says_one_file_zipped(tmp_path):
+    one = ConversionResult(
+        output=tmp_path / "pages.zip",
+        files=["a.png"],
+        source_format="pdf",
+        target_format="png",
+        converter="pdf",
+    )
+    line = result_line(_outcome(tmp_path, result=one), Mode.PLAIN)
+    assert line.endswith("0.4 s, 1 file zipped")

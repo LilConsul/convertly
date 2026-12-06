@@ -54,3 +54,7 @@ def test_suggest_format_dedupes_aliases():
 
 def test_suggest_format_nothing_close():
     assert catalog.suggest_format("zzzzzzzz") == []
+
+
+def test_suggest_format_known_name_only_drops_dot_and_case():
+    assert catalog.suggest_format(".PNG") == ["png"]

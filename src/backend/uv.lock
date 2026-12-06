@@ -331,6 +331,7 @@ dependencies = [
     { name = "click" },
     { name = "convertly-core" },
     { name = "questionary" },
+    { name = "rich" },
     { name = "rich-click" },
 ]
 
@@ -339,6 +340,7 @@ requires-dist = [
     { name = "click", specifier = ">=8.5.1" },
     { name = "convertly-core", editable = "core" },
     { name = "questionary", specifier = ">=2.1.1" },
+    { name = "rich", specifier = ">=15.0.0" },
     { name = "rich-click", specifier = ">=1.9.9" },
 ]
 

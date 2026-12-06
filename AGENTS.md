@@ -10,7 +10,7 @@ This file covers the whole repo. Before touching code, read the side you are wor
 ## Layout
 
 ```
-src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
+src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker, scheduler
 src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
 docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
@@ -25,7 +25,8 @@ docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-con
 ```
 browser ──► nginx ──/────► frontend (Vite in dev, static build in prod)
                └──/api/──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
-                              │                                 │
+                              │                  ▲              │
+                              │            scheduler (lock)     │
                               └────── shared storage volume ────┘
 ```
 
@@ -34,6 +35,7 @@ browser ──► nginx ──/────► frontend (Vite in dev, static bui
 - **api** (`:8000`, not published in Docker): every route lives under `/api/v1` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
 - **Redis**: the job queue between the API and the worker.
 - **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
+- **scheduler**: the single process (one replica, guarded by the Redis lock `scheduler:lock`, so a second copy only waits) that will dispatch pending jobs fairly to the broker, requeue jobs of dead workers and clean up expired files. Never converts.
 - **core**: pure conversion logic and the format registry, shared by the CLI, API and worker. The CLI converts locally without Redis.
 - Configuration comes from environment variables and the root `.env` (template: [`.env.example`](.env.example)). Uploads and results expire after `FILE_TTL_SECONDS`.
 

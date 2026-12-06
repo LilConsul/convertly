@@ -8,6 +8,7 @@ members = [
     "convertly-api",
     "convertly-cli",
     "convertly-core",
+    "convertly-scheduler",
     "convertly-worker",
 ]
 
@@ -250,6 +251,7 @@ dependencies = [
 all = [
     { name = "convertly-api" },
     { name = "convertly-cli" },
+    { name = "convertly-scheduler" },
     { name = "convertly-worker" },
 ]
 api = [
@@ -257,6 +259,9 @@ api = [
 ]
 cli = [
     { name = "convertly-cli" },
+]
+scheduler = [
+    { name = "convertly-scheduler" },
 ]
 worker = [
     { name = "convertly-worker" },
@@ -275,13 +280,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "convertly", extras = ["cli", "api", "worker"], marker = "extra == 'all'" },
+    { name = "convertly", extras = ["cli", "api", "worker", "scheduler"], marker = "extra == 'all'" },
     { name = "convertly-api", marker = "extra == 'api'", editable = "api" },
     { name = "convertly-cli", marker = "extra == 'cli'", editable = "cli" },
     { name = "convertly-core", extras = ["all"], editable = "core" },
+    { name = "convertly-scheduler", marker = "extra == 'scheduler'", editable = "scheduler" },
     { name = "convertly-worker", marker = "extra == 'worker'", editable = "worker" },
 ]
-provides-extras = ["cli", "api", "worker", "all"]
+provides-extras = ["cli", "api", "worker", "scheduler", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -357,6 +363,25 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.16.3" },
 ]
 provides-extras = ["image", "all"]
+
+[[package]]
+name = "convertly-scheduler"
+version = "0.1.0"
+source = { editable = "scheduler" }
+dependencies = [
+    { name = "convertly-core" },
+    { name = "redis" },
+    { name = "taskiq" },
+    { name = "taskiq-redis" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "convertly-core", editable = "core" },
+    { name = "redis", specifier = ">=8.2.0" },
+    { name = "taskiq", specifier = ">=0.13.0" },
+    { name = "taskiq-redis", specifier = ">=1.2.4" },
+]
 
 [[package]]
 name = "convertly-worker"

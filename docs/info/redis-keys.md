@@ -7,7 +7,7 @@
 What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
 
 > [!NOTE]
-> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan` (written, not yet swept), `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `queue:fast` and `worker:{id}`. Everything else below is still planned. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler will move jobs from there into `queue:fast`, but nothing reads the pending lists yet. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
+> **Built so far (phase 1, a thin end-to-end path):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan` (written, not yet swept), `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `queue:fast`, `worker:{id}` and `scheduler:lock`. Everything else below is still planned. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler will move jobs from there into `queue:fast`, but nothing reads the pending lists yet. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
 For the overall design, see [Project design](initial-project-design.md).
 
 > [!NOTE]
@@ -217,7 +217,7 @@ Which processes are alive and which one is in charge (#48).
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
 | `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (not yet), `started_at` | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue` | TTL three heartbeats, renewed by each heartbeat |
-| `scheduler:lock` | `STRING` | Process id of the one running scheduler; a second copy waits | Scheduler | Scheduler | Short TTL, renewed |
+| `scheduler:lock` | `STRING` | Holder id of the one running scheduler, `hostname:pid:uuid`; a second copy waits | Scheduler (`SET NX PX`; renewed and released only by its holder, in Lua) | Scheduler | `SCHEDULER_LOCK_SECONDS` TTL, renewed every `SCHEDULER_TICK_SECONDS` |
 | `metrics:{name}` | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |
 
 ## 10. Redis configuration

@@ -125,6 +125,35 @@ services:
         - *rebuild-pyproject-api
         - *rebuild-pyproject-worker
 
+  # One replica only: a second copy would wait on scheduler:lock and do nothing.
+  scheduler:
+    build:
+      context: src/backend
+      dockerfile: scheduler/Dockerfile
+    env_file:
+      - path: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+    volumes:
+      - storage:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./src/backend
+          target: /app
+          ignore: *backend-ignore
+        - *rebuild-uv-lock
+        - *rebuild-pyproject
+        - *rebuild-pyproject-core
+        - *rebuild-pyproject-api
+        - *rebuild-pyproject-worker
+        - action: rebuild
+          path: ./src/backend/scheduler/pyproject.toml
+
   redis:
     image: redis:8-alpine
     # Redis is the source of truth for jobs and sessions, not a cache (docs/info/redis-keys.md, 10):

@@ -22,6 +22,9 @@ if TYPE_CHECKING:
     from convertly_core.engine.conversion import CheckedConversion
 
 LIST_LIMIT: Final = 100
+# How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
+# request killed between claim and complete blocks retries this long, not a whole TTL.
+IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
@@ -80,10 +83,9 @@ async def submit(
         return await _create(redis, body, owner=owner)
     key = _valid_key(idempotency_key)
     body_hash = _body_hash(body)
-    ttl_ms = settings.idempotency_ttl_seconds * 1000
     while True:
         outcome, conv_id = await repository.claim_idempotency(
-            redis, owner, key, body_hash, ttl_ms=ttl_ms
+            redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
         )
         match outcome:
             case "reused":
@@ -115,7 +117,9 @@ async def _create_claimed(
     """Create the conversion for a claimed key; any failure frees the key for a retry."""
     try:
         record = await _create(redis, body, owner=owner)
-        await repository.complete_idempotency(redis, owner, key, record.id)
+        await repository.complete_idempotency(
+            redis, owner, key, record.id, ttl_ms=settings.idempotency_ttl_seconds * 1000
+        )
     except BaseException:
         await repository.release_idempotency(redis, owner, key)
         raise

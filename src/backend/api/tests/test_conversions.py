@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import exceptions as redis_errors
 
+from convertly_api.conversions import service
 from convertly_api.main import app
 
 
@@ -429,7 +430,22 @@ def test_key_lives_for_the_idempotency_ttl(client, uploaded, redis):
     convert(client, uploaded["id"], headers=_idem())
     owner = _idem_owner(redis, uploaded)
 
-    assert 0 < run(redis.pttl(f"idem:{owner}:k-1")) <= 86_400_000
+    assert 60_000 < run(redis.pttl(f"idem:{owner}:k-1")) <= 86_400_000
+
+
+def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeypatch):
+    # A request killed between claim and complete must not block retries for a whole day.
+    real_create = service._create
+    seen = []
+
+    async def create(client_redis, body, *, owner):
+        seen.append(await client_redis.pttl(f"idem:{owner}:k-1"))
+        return await real_create(client_redis, body, owner=owner)
+
+    monkeypatch.setattr(service, "_create", create)
+
+    assert convert(client, uploaded["id"], headers=_idem()).status_code == 202
+    assert 0 < seen[0] <= 60_000
 
 
 def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None):

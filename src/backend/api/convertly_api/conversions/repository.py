@@ -46,7 +46,8 @@ return 1
 )
 
 
-# Claim an idempotency key: absent -> start it as ``processing`` and give it its TTL.
+# Claim an idempotency key: absent -> start it as ``processing`` with a short TTL, so a request
+# killed before it completes blocks retries only briefly.
 # Returns {outcome, conv_id}: ``new``, ``reused`` (same key, another body), ``in_progress`` or
 # ``done`` (with the conversion id).
 # KEYS: idem:{owner}:{key}   ARGV: body hash, ttl in ms
@@ -62,11 +63,12 @@ if f[2] == 'processing' then return {'in_progress', ''} end
 return {'done', f[3] or ''}
 """
 
-# Mark a claimed key ``done`` with its conversion, keeping its TTL; a key that already
-# expired stays gone. KEYS: idem:{owner}:{key}   ARGV: conversion id
+# Mark a claimed key ``done`` with its conversion and give it its full TTL; a key that already
+# expired stays gone. KEYS: idem:{owner}:{key}   ARGV: conversion id, ttl in ms
 _COMPLETE_IDEMPOTENCY: Final = """
 if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 redis.call('HSET', KEYS[1], 'state', 'done', 'conv_id', ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1
 """
 
@@ -83,9 +85,11 @@ async def claim_idempotency(
     return cast("IdempotencyOutcome", str(outcome)), (str(conv_id) or None)
 
 
-async def complete_idempotency(redis: Redis, owner: str, key: str, conv_id: str) -> None:
-    """Record the conversion a claimed key produced, so a retry returns it."""
-    await redis.eval(_COMPLETE_IDEMPOTENCY, 1, keys.idem(owner, key), conv_id)
+async def complete_idempotency(
+    redis: Redis, owner: str, key: str, conv_id: str, *, ttl_ms: int
+) -> None:
+    """Record the conversion a claimed key produced, so a retry returns it for `ttl_ms`."""
+    await redis.eval(_COMPLETE_IDEMPOTENCY, 1, keys.idem(owner, key), conv_id, str(ttl_ms))
 
 
 async def release_idempotency(redis: Redis, owner: str, key: str) -> None:

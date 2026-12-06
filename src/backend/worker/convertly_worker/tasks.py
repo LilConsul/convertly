@@ -27,6 +27,7 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
+from convertly_core.infra.scripts import TAKE_FILE_FN, take_file_args
 from convertly_core.infra.storage import sha256_file
 
 if TYPE_CHECKING:
@@ -49,22 +50,20 @@ return 1
 
 # Store the result file, mark the conversion succeeded and unpin its source: 1, or 0 when
 # the conversion is no longer in progress (then nothing changes).
-# KEYS: conv, file:{result}, files:owner, blob, files:expiry, file:{source}:pins, blobs:orphan
-# ARGV: now, conv id, result id, sha256, size, expires_at, then the file hash's pairs.
-_SUCCEED: Final = """
+# KEYS: conv, then the TAKE_FILE keys, then file:{source}:pins
+# ARGV: conv id, then the TAKE_FILE arguments (the result's id, created_at = now, ...).
+_SUCCEED: Final = (
+    TAKE_FILE_FN
+    + """
 if redis.call('HGET', KEYS[1], 'status') ~= 'in_progress' then return 0 end
-redis.call('HSET', KEYS[2], unpack(ARGV, 7))
-redis.call('ZADD', KEYS[3], ARGV[1], ARGV[3])
-redis.call('HINCRBY', KEYS[4], 'refs', 1)
-redis.call('HSETNX', KEYS[4], 'size', ARGV[5])
-redis.call('HSETNX', KEYS[4], 'created_at', ARGV[1])
-redis.call('ZADD', KEYS[5], ARGV[6], ARGV[3])
-redis.call('ZREM', KEYS[7], ARGV[4])
-redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[3],
-  'finished_at', ARGV[1], 'stage', 'done', 'percent', 100)
-redis.call('SREM', KEYS[6], ARGV[2])
+take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
+          ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], {unpack(ARGV, 7)})
+redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[2],
+  'finished_at', ARGV[3], 'stage', 'done', 'percent', 100)
+redis.call('SREM', KEYS[7], ARGV[1])
 return 1
 """
+)
 
 # Mark the conversion failed and unpin its source: 1, or 0 when no longer in progress.
 # KEYS: conv, file:{source}:pins   ARGV: now, conv id, errors (JSON)
@@ -179,23 +178,15 @@ async def _succeed(
         expires_at=conv.expires_at,
         kind="result",
     )
+    file_keys, file_argv = take_file_args(record)
     done = await redis.eval(
         _SUCCEED,
-        7,
+        len(file_keys) + 2,
         keys.conv(conv.id),
-        keys.file(record.id),
-        keys.files_owner(conv.owner),
-        keys.blob(sha),
-        keys.FILES_EXPIRY,
+        *file_keys,
         keys.file_pins(conv.source_file),
-        keys.BLOBS_ORPHAN,
-        str(now),
         conv.id,
-        record.id,
-        sha,
-        str(size),
-        str(record.expires_at),
-        *[item for pair in record.to_hash().items() for item in pair],
+        *file_argv,
     )
     if done:
         logger.info(f"Conversion {conv.id} succeeded")

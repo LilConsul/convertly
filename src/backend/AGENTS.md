@@ -6,14 +6,14 @@ uv workspace, Python 3.14 only (`requires-python = "==3.14.*"`). Read this befor
 
 | Member   | Package            | What belongs here                                                                     |
 | -------- | ------------------ | ------------------------------------------------------------------------------------- |
-| `core`   | `convertly_core`   | Conversion logic (`engine/`, `framework/`, `formats/`, `converters/`), settings, and in `infra/` what the services share: `Storage`, Redis key names (`keys`), record encoding (`records`), request-id logging. Pure Python, **no web/queue deps**. |
+| `core`   | `convertly_core`   | Conversion logic (`engine/`, `framework/`, `formats/`, `converters/`), settings, and in `infra/` what the services share: `Storage`, Redis key names (`keys`), record encoding (`records`), Lua scripts shared by the services (`scripts`), request-id logging. Pure Python, **no web/queue deps**. |
 | `cli`    | `convertly_cli`    | Click app (`convertly`). Thin: parse args, call `core`, print.                        |
 | `api`    | `convertly_api`    | FastAPI app: upload, job status, download. Never converts in the request.             |
 | `worker` | `convertly_worker` | Runs conversions off the queue (taskiq + Redis) via `run_job`. The only place for CPU work. |
 
 Dependencies point **one way**: `cli`, `api` and `worker` depend on `core`; `core` imports none of them, and they never import each other. Settings live in `convertly_core.settings`. The API and worker use one model, `Settings` (`from convertly_core.settings import settings`), which composes the engine's `CoreSettings` (`CONVERTLY_*`, also read by the CLI) as `settings.core`. Add new ones there and to the root `.env.example`.
 
-Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`. Update that file in the same PR when you add or change a key.
+Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`; shared scripts live in `convertly_core.infra.scripts`. Update that file in the same PR when you add or change a key.
 
 File contents go through the `Storage` protocol (`convertly_core.infra.storage`; `LocalStorage` on `STORAGE_DIR`): content-addressed blobs under `blobs/ab/cd/<sha256>`, staged in `tmp/` and moved into place with an atomic rename. Never build blob paths yourself.
 

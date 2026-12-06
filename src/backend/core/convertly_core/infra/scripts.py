@@ -5,7 +5,8 @@ service keeps ``file:{id}``, its index entries and ``blob:{sha256}.refs`` consis
 need more (the API's upload dedupe, the worker's result) embed `TAKE_FILE_FN` in their own script,
 so Redis still applies each as one atomic ``EVAL``. Every key a script touches is passed in ``KEYS``.
 
-A conversion's status changes only through `START`, `SUCCEED`, `FINISH` and `REQUEUE`. A worker
+The scheduler hands queued conversions to the broker round-robin across sessions
+(`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH` and `REQUEUE`. A worker
 holds the lease on a conversion while its status is ``in_progress`` and ``worker`` names it, so
 a worker whose job was taken away (requeued, cancelled) can no longer finish it.
 
@@ -96,6 +97,7 @@ local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or '0')
 if attempts ~= tonumber(ARGV[2]) - 1 then return 0 end
 redis.call('HSET', KEYS[1], 'status', 'in_progress', 'attempts', ARGV[2], 'worker', ARGV[3],
   'started_at', ARGV[4], 'stage', 'start', 'percent', 0)
+redis.call('HDEL', KEYS[1], 'queue_position')
 redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
 return 1
 """
@@ -162,6 +164,23 @@ join_rotation(KEYS[4], ARGV[3])
 return 1
 """
 )
+
+# After the scheduler kicked (or skipped) the head of a session's pending list: pop it, unless
+# the head changed meanwhile (a retry went to the front), then move the session to the back of
+# the round-robin list, or drop it from the list when it has nothing left. Peek, kick, then
+# advance: a scheduler that dies before this kicks the same attempt again, which START skips.
+# KEYS: pending:{queue}:sessions, pending:{queue}:{owner}   ARGV: owner, conv id ('' for none)
+ADVANCE: Final = """
+if ARGV[2] ~= '' and redis.call('LINDEX', KEYS[2], 0) == ARGV[2] then
+  redis.call('LPOP', KEYS[2])
+end
+if redis.call('LLEN', KEYS[2]) == 0 then
+  redis.call('LREM', KEYS[1], 0, ARGV[1])
+elseif redis.call('LINDEX', KEYS[1], 0) == ARGV[1] then
+  redis.call('LMOVE', KEYS[1], KEYS[1], 'LEFT', 'RIGHT')
+end
+return 1
+"""
 
 
 def flatten(fields: dict[str, str]) -> list[str]:
@@ -288,3 +307,8 @@ def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[st
         keys.pending_sessions(conv.queue),
     ]
     return script_keys, [conv.id, worker or "", conv.owner]
+
+
+def advance_args(queue: str, owner: str, conv_id: str | None) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `ADVANCE`: move past `conv_id` (None: the list was empty)."""
+    return [keys.pending_sessions(queue), keys.pending(queue, owner)], [owner, conv_id or ""]

@@ -15,3 +15,5 @@ def test_key_names_match_the_redis_key_map():
     assert keys.worker("w") == "worker:w"
     assert keys.WORKER_PATTERN == "worker:*"
     assert keys.QUEUE_FAST == "queue:fast"
+    assert keys.queue_stream("slow") == "queue:slow"
+    assert keys.queue_stream("fast") == keys.QUEUE_FAST

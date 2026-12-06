@@ -36,8 +36,11 @@ class ProgressOut(BaseModel):
 
 class QueueOut(BaseModel):
     name: str = Field(description='Queue the conversion runs on, e.g. "fast".')
-    position: int | None = Field(description="Place in the queue; not computed yet.")
-    estimated_start: datetime | None = Field(description="Not computed yet.")
+    position: int | None = Field(
+        description="Place in the queue (1 starts next) while waiting; null once started, "
+        "and until the scheduler has placed it.",
+        ge=1,
+    )
 
 
 class SourceOut(BaseModel):
@@ -94,7 +97,7 @@ class ConversionOut(BaseModel):
             status=record.status,
             attempts=record.attempts,
             progress=progress,
-            queue=QueueOut(name=record.queue, position=None, estimated_start=None),
+            queue=QueueOut(name=record.queue, position=record.queue_position),
             source=SourceOut(file_id=record.source_file, format=record.source_format),
             target=record.target,
             converter=record.converter,

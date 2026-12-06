@@ -7,14 +7,23 @@ import os
 import signal
 import socket
 import uuid
+from typing import TYPE_CHECKING
 
 from redis.asyncio import Redis
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.infra import keys
 from convertly_core.infra.logs import configure_logging
+from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_scheduler import loop
+from convertly_scheduler import dispatcher, loop
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from taskiq import AsyncBroker
+
+    from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -44,22 +53,38 @@ def _stop_on_signals(stop: asyncio.Event) -> None:
             signal.signal(sig, lambda *_: running.call_soon_threadsafe(stop.set))
 
 
+def dispatch_job(
+    redis: Redis, storage: Storage, brokers: Mapping[str, AsyncBroker]
+) -> loop.Periodic:
+    """Every tick: dispatch each queue's waiting jobs, then refresh their queue positions."""
+
+    async def run() -> None:
+        for queue in brokers:
+            await dispatcher.dispatch(redis, storage, brokers, queue=queue)
+            await dispatcher.write_positions(redis, queue=queue)
+
+    return loop.Periodic("dispatch", settings.scheduler_tick_seconds, run)
+
+
 async def _main() -> None:
     stop = asyncio.Event()
     _stop_on_signals(stop)
     redis = redis_client(settings)
     # The scheduler only kicks jobs into the streams, it never consumes them.
     brokers = {
-        "fast": RedisStreamBroker(
-            settings.redis_url, queue_name=keys.QUEUE_FAST, maxlen=settings.queue_maxlen
-        ),
+        queue: RedisStreamBroker(
+            settings.redis_url, queue_name=keys.queue_stream(queue), maxlen=settings.queue_maxlen
+        )
+        for queue in ("fast",)
     }
     for broker in brokers.values():
         await broker.startup()
+    storage = LocalStorage(settings.storage_dir)
+    jobs = [dispatch_job(redis, storage, brokers)]
     holder = holder_id()
     logger.info(f"Scheduler {holder} started")
     try:
-        await loop.run(redis, jobs=[], holder=holder, stop=stop, settings=settings)
+        await loop.run(redis, jobs=jobs, holder=holder, stop=stop, settings=settings)
     finally:
         for broker in brokers.values():
             await broker.shutdown()

@@ -40,7 +40,7 @@ def test_create_answers_202_with_the_conversion(client, uploaded, redis):
     assert body["target"] == "jpg"
     assert body["converter"] == "image"
     assert body["options"] == {"quality": 80}
-    assert body["queue"] == {"name": "fast", "position": None, "estimated_start": None}
+    assert body["queue"] == {"name": "fast", "position": None}
     assert body["result"] is None
     assert body["errors"] == []
     assert datetime.fromisoformat(body["expires_at"]) > datetime.fromisoformat(body["created_at"])

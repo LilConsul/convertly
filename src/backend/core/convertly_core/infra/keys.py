@@ -10,7 +10,6 @@ from typing import Final
 FILES_EXPIRY: Final = "files:expiry"
 BLOBS_ORPHAN: Final = "blobs:orphan"
 WORKER_PATTERN: Final = "worker:*"
-QUEUE_FAST: Final = "queue:fast"
 # Conversions in progress: member conv id, score started_at. The scheduler finds lost jobs here.
 CONVS_RUNNING: Final = "convs:running"
 # The holder id of the one running scheduler (a second copy waits for it to expire).
@@ -59,6 +58,14 @@ def pending(queue: str, owner: str) -> str:
 
 def pending_sessions(queue: str) -> str:
     return f"pending:{queue}:sessions"
+
+
+def queue_stream(queue: str) -> str:
+    """The taskiq stream of `queue` (``fast`` or ``slow``): the scheduler writes, workers read."""
+    return f"queue:{queue}"
+
+
+QUEUE_FAST: Final = queue_stream("fast")
 
 
 def worker(worker_id: str) -> str:

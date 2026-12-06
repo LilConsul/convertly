@@ -10,6 +10,8 @@ from typing import Final
 FILES_EXPIRY: Final = "files:expiry"
 BLOBS_ORPHAN: Final = "blobs:orphan"
 WORKER_PATTERN: Final = "worker:*"
+# Every blob:{sha256}; the scheduler's reconciliation scans them for leaked orphans.
+BLOB_PATTERN: Final = "blob:*"
 # Conversions in progress: member conv id, score started_at. The scheduler finds lost jobs here.
 CONVS_RUNNING: Final = "convs:running"
 # The holder id of the one running scheduler (a second copy waits for it to expire).

@@ -1,4 +1,5 @@
 import hashlib
+import os
 
 import pytest
 
@@ -100,3 +101,66 @@ def test_sha256_file(tmp_path):
     path.write_bytes(b"hello")
 
     assert sha256_file(path) == SHA
+
+
+def _age(path, seconds):
+    os.utime(path, (seconds, seconds))
+
+
+def test_blob_paths_lists_each_blob_with_its_mtime(storage):
+    other = hashlib.sha256(b"other").hexdigest()
+    storage.save_file(_staged(storage), SHA)
+    storage.save_file(_staged(storage, b"other"), other)
+    _age(storage.path(SHA), 1_000)
+
+    blobs = dict(storage.blob_paths())
+
+    assert set(blobs) == {SHA, other}
+    assert blobs[SHA] == 1_000
+
+
+def test_blob_paths_skips_files_that_are_not_blobs(storage):
+    storage.save_file(_staged(storage), SHA)
+    (storage.path(SHA).parent / "notes.txt").write_text("x")
+
+    assert [sha for sha, _ in storage.blob_paths()] == [SHA]
+
+
+def test_blob_paths_of_an_empty_storage_is_empty(storage):
+    assert list(storage.blob_paths()) == []
+
+
+def test_work_dirs_lists_names_with_their_mtime(storage):
+    work = storage.work_dir("conv1")
+    _age(work, 2_000)
+
+    assert list(storage.work_dirs()) == [("conv1", 2_000)]
+
+
+def test_remove_work_dir_deletes_it_with_its_contents(storage):
+    work = storage.work_dir("conv1")
+    (work / "out.png").write_bytes(b"x")
+
+    storage.remove_work_dir("conv1")
+    storage.remove_work_dir("conv1")
+
+    assert not work.exists()
+
+
+def test_remove_work_dir_rejects_path_separators(storage):
+    with pytest.raises(ValueError, match="name"):
+        storage.remove_work_dir("../escape")
+
+
+def test_stale_temp_files_are_the_ones_older_than_the_cutoff(storage):
+    old, fresh = storage.temp_path(), storage.temp_path()
+    old.write_bytes(b"x")
+    fresh.write_bytes(b"x")
+    _age(old, 1_000)
+    _age(fresh, 3_000)
+
+    assert list(storage.stale_temp_files(older_than=2_000)) == [old]
+
+
+def test_stale_temp_files_of_an_empty_storage_is_empty(storage):
+    assert list(storage.stale_temp_files(older_than=2_000)) == []

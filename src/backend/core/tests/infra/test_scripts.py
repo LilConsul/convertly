@@ -11,6 +11,7 @@ from convertly_core.infra.records import (
 from convertly_core.infra.scripts import (
     ADVANCE,
     CANCEL,
+    CLAIM_ORPHAN,
     FINISH,
     RELEASE_FILE,
     REQUEUE,
@@ -19,6 +20,7 @@ from convertly_core.infra.scripts import (
     TAKE_FILE,
     advance_args,
     cancel_args,
+    claim_orphan_args,
     finish_args,
     flatten,
     release_file_args,
@@ -480,3 +482,57 @@ def test_cancel_leaves_a_finished_conversion(
 
 def test_cancel_of_a_missing_conversion_is_empty(redis: fakeredis.FakeRedis) -> None:
     assert cancel(redis, make_conv()) == ""
+
+
+def claim(redis: fakeredis.FakeRedis, *, older_than: int | None = 1_000) -> int:
+    script_keys, argv = claim_orphan_args(SHA, older_than=older_than)
+    return int(redis.eval(CLAIM_ORPHAN, len(script_keys), *script_keys, *argv))
+
+
+def test_claim_orphan_takes_a_blob_orphaned_before_the_cutoff(redis: fakeredis.FakeRedis) -> None:
+    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
+
+    assert claim(redis) == 1
+
+    assert not redis.exists(keys.blob(SHA))
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+
+
+def test_claim_orphan_waits_for_the_grace(redis: fakeredis.FakeRedis) -> None:
+    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 1_100})
+
+    assert claim(redis) == 0
+
+    assert redis.exists(keys.blob(SHA))
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) == 1_100
+
+
+def test_claim_orphan_leaves_a_blob_in_use(redis: fakeredis.FakeRedis) -> None:
+    redis.hset(keys.blob(SHA), mapping={"refs": 1, "size": 10})
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
+
+    assert claim(redis) == 0
+
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+
+
+def test_claim_orphan_leaves_a_rescued_blob(redis: fakeredis.FakeRedis) -> None:
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
+    take(redis, make_file())
+
+    assert claim(redis) == 0
+
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+
+
+def test_claim_orphan_without_a_cutoff_takes_only_an_unknown_blob(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    assert claim(redis, older_than=None) == 1
+
+    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
+    assert claim(redis, older_than=None) == 0
+    assert redis.exists(keys.blob(SHA))

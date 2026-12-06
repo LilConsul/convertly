@@ -148,3 +148,18 @@ def test_scheduler_lock_of_exactly_three_ticks_is_valid():
 def test_scheduler_lock_must_be_at_least_a_millisecond():
     with pytest.raises(ValidationError, match="scheduler_lock_seconds"):
         Settings(_env_file=None, scheduler_tick_seconds=0.0001, scheduler_lock_seconds=0.0005)
+
+
+def test_cleanup_defaults():
+    s = Settings(_env_file=None)
+    assert (s.reconcile_interval_seconds, s.blob_grace_seconds) == (3600, 300)
+
+
+def test_reconcile_interval_must_be_positive():
+    with pytest.raises(ValidationError, match="reconcile_interval_seconds"):
+        Settings(_env_file=None, reconcile_interval_seconds=0)
+
+
+def test_blob_grace_must_be_positive():
+    with pytest.raises(ValidationError, match="blob_grace_seconds"):
+        Settings(_env_file=None, blob_grace_seconds=0)

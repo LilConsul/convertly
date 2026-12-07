@@ -34,3 +34,14 @@ def test_exit_code_table_is_aligned():
     rows = [m for ln in run("--help").stdout.splitlines() if (m := row.match(ln))]
     assert len(rows) == len(MEANINGS)
     assert len({m.end() for m in rows}) == 1
+
+
+def test_every_core_error_code_has_a_status():
+    from convertly_core import errors
+
+    codes = {
+        cls.code
+        for cls in vars(errors).values()
+        if isinstance(cls, type) and issubclass(cls, errors.ConvertlyError)
+    }
+    assert codes <= set(EXIT_CODES)

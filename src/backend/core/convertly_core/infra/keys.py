@@ -1,0 +1,79 @@
+"""Redis key names shared by the API, the worker and the scheduler.
+
+Plain strings only (no Redis import), so every service builds the same names. What each key
+holds, who writes it and how long it lives is in ``docs/info/redis-keys.md``; change both
+together. ``owner`` is always the hash of a session token, never the token.
+"""
+
+from typing import Final
+
+FILES_EXPIRY: Final = "files:expiry"
+BLOBS_ORPHAN: Final = "blobs:orphan"
+WORKER_PATTERN: Final = "worker:*"
+# Every blob:{sha256}; the scheduler's reconciliation scans them for leaked orphans.
+BLOB_PATTERN: Final = "blob:*"
+# Conversions in progress: member conv id, score started_at. The scheduler finds lost jobs here.
+CONVS_RUNNING: Final = "convs:running"
+# The holder id of the one running scheduler (a second copy waits for it to expire).
+SCHEDULER_LOCK: Final = "scheduler:lock"
+
+
+def session(owner: str) -> str:
+    return f"session:{owner}"
+
+
+def file(file_id: str) -> str:
+    return f"file:{file_id}"
+
+
+def file_pins(file_id: str) -> str:
+    return f"file:{file_id}:pins"
+
+
+def files_owner(owner: str) -> str:
+    return f"files:owner:{owner}"
+
+
+def files_hash(owner: str, sha256: str) -> str:
+    return f"files:hash:{owner}:{sha256}"
+
+
+def blob(sha256: str) -> str:
+    return f"blob:{sha256}"
+
+
+def conv(conv_id: str) -> str:
+    return f"conv:{conv_id}"
+
+
+def convs_owner(owner: str) -> str:
+    return f"convs:owner:{owner}"
+
+
+def reuse(owner: str, reuse_key: str) -> str:
+    return f"reuse:{owner}:{reuse_key}"
+
+
+def idem(owner: str, key: str) -> str:
+    return f"idem:{owner}:{key}"
+
+
+def pending(queue: str, owner: str) -> str:
+    return f"pending:{queue}:{owner}"
+
+
+def pending_sessions(queue: str) -> str:
+    return f"pending:{queue}:sessions"
+
+
+def queue_stream(queue: str) -> str:
+    """The taskiq stream of `queue` (``fast`` or ``slow``): the scheduler writes, workers read."""
+    return f"queue:{queue}"
+
+
+QUEUE_FAST: Final = queue_stream("fast")
+QUEUE_SLOW: Final = queue_stream("slow")
+
+
+def worker(worker_id: str) -> str:
+    return f"worker:{worker_id}"

@@ -1,0 +1,36 @@
+"""Sessions: the browser's cookie session and bearer tokens for scripts."""
+
+from fastapi import APIRouter
+
+from convertly_api.common.dependencies import RedisDep
+from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.sessions.dependencies import SessionDep
+from convertly_api.sessions.schemas import SessionOut, SessionTokenOut
+from convertly_api.sessions.service import create_session
+
+router = APIRouter(
+    tags=["sessions"],
+    responses={401: {"model": ErrorResponseOut, "description": "Session expired or invalid"}},
+)
+
+
+@router.get("/session")
+async def get_session(session: SessionDep) -> SessionOut:
+    """The current session, renewed; creates one (and its cookie) when there is none.
+
+    Call it once at start, before other requests, so parallel first requests never create
+    several sessions.
+    """
+    return SessionOut(expires_at=session.expires_at)
+
+
+@router.post("/sessions", status_code=201)
+async def create_token_session(redis: RedisDep) -> SessionTokenOut:
+    """A new session for the CLI and scripts: send the token as ``Authorization: Bearer <token>``.
+
+    Only for the CLI and scripts. The browser frontend must not call this endpoint or handle
+    tokens: its session is the cookie, set automatically by ``GET /session``.
+    """
+    session = await create_session(redis)
+    assert session.token is not None  # noqa: S101 - create_session always signs a token
+    return SessionTokenOut(token=session.token, expires_at=session.expires_at)

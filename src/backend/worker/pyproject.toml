@@ -3,7 +3,12 @@ name = "convertly-worker"
 version = "0.1.0"
 description = "Background worker that runs slow conversions from the queue."
 requires-python = "==3.14.*"
-dependencies = ["convertly-core"]
+dependencies = [
+    "convertly-core",
+    "redis>=8.2.0",
+    "taskiq>=0.13.0",
+    "taskiq-redis>=1.2.4",
+]
 
 [project.scripts]
 convertly-worker = "convertly_worker.main:run"

@@ -7,10 +7,10 @@ from typing import NoReturn
 import click
 
 from convertly_core import __version__
-from convertly_core.engine import convert as core_convert
+from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.errors import ConvertlyError, InvalidOptionsError
 from convertly_core.framework import registry
-from convertly_core.options import kebab
+from convertly_core.framework.options import kebab
 
 EXIT_CODES: dict[str, int] = {
     "error": 1,
@@ -21,6 +21,8 @@ EXIT_CODES: dict[str, int] = {
     "output_exists": 3,
     "missing_tool": 5,
     "conversion_failed": 6,
+    "timeout": 6,
+    "cancelled": 130,  # the CLI never cancels a conversion; as for an interrupt (128 + SIGINT)
 }
 
 

@@ -5,18 +5,20 @@ ClassVars. Subclasses implement only `_convert`; `run` adds the shared checks ar
 """
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from convertly_core.errors import ConversionFailedError, ConvertlyError, MissingToolError
+from convertly_core.framework.cancel import raise_if_cancelled
+from convertly_core.framework.options import OPTION_CONFIG
+from convertly_core.framework.progress import Progress, ProgressCallback
 from convertly_core.framework.requirements import Requirement, check
-from convertly_core.options import OPTION_CONFIG
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from convertly_core.models import ConverterOutput
+    from convertly_core.framework.models import ConverterOutput
 
 
 class Converter(BaseModel, ABC):
@@ -44,6 +46,8 @@ class Converter(BaseModel, ABC):
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
         requires: What it needs (Python modules); missing ones make it unavailable.
+        queue: ``slow`` for converters that run long or need heavy system tools; the rest
+            run on ``fast``.
     """
 
     model_config = OPTION_CONFIG | ConfigDict(
@@ -54,14 +58,41 @@ class Converter(BaseModel, ABC):
     sources: ClassVar[frozenset[str]]
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()
+    queue: ClassVar[Literal["fast", "slow"]] = "fast"
 
-    def run(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    _progress: ProgressCallback | None = PrivateAttr(default=None)
+
+    def report_progress(self, fraction: float, stage: str) -> None:
+        """Report progress from `_convert`, and stop there if the conversion was cancelled.
+
+        The report itself is a no-op unless the caller passed a callback.
+
+        Args:
+            fraction: How much is done, 0.0 to 1.0.
+            stage: Short name of the current step, e.g. "encode".
+
+        Raises:
+            ConversionCancelledError: The conversion was cancelled (see `cancel_scope`).
+        """
+        raise_if_cancelled()
+        if self._progress is not None:
+            self._progress(Progress(fraction, stage))
+
+    def run(
+        self,
+        src: Path,
+        target: str,
+        work_dir: Path,
+        *,
+        progress: ProgressCallback | None = None,
+    ) -> ConverterOutput:
         """Run the conversion with the shared checks around `_convert`. Not overridden.
 
         Args:
             src: Input file.
             target: Canonical target format.
             work_dir: Private directory to write outputs into.
+            progress: Receives what `_convert` passes to `report_progress`, during this run only.
 
         Returns:
             The files produced.
@@ -74,12 +105,15 @@ class Converter(BaseModel, ABC):
         for req in self.requires:
             if (reason := check(req)) is not None:
                 raise MissingToolError(f"{self.name}: {reason}")
+        self._progress = progress
         try:
             out = self._convert(src, target, work_dir)
         except ConvertlyError:
             raise
         except Exception as exc:
             raise ConversionFailedError(f"{self.name} failed on {src.name}: {exc}") from exc
+        finally:
+            self._progress = None
         for f in out.files:
             if not f.is_file() or f.stat().st_size == 0:
                 raise ConversionFailedError(f"{self.name} produced no output for {src.name}")

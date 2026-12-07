@@ -1,7 +1,7 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from convertly_core.options import Dimensions, FormatName, Quality
+from convertly_core.framework.options import Dimensions, FormatName, Quality
 
 
 def ok(tp, value):

@@ -1,0 +1,213 @@
+"""Submitting conversions and reading them back. The API never converts: it queues the id."""
+
+import hashlib
+import json
+import re
+from typing import TYPE_CHECKING, Final
+
+from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut, not_found
+from convertly_api.common.ids import new_id
+from convertly_api.conversions import repository
+from convertly_api.files import repository as files
+from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core.infra.logs import request_id
+from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms, reuse_key
+from convertly_core.settings import settings
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
+
+    from convertly_api.conversions.schemas import ConversionIn
+    from convertly_api.sessions.service import Session
+    from convertly_core.engine.conversion import CheckedConversion
+
+LIST_LIMIT: Final = 100
+# How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
+# request killed between claim and complete blocks retries this long, not a whole TTL.
+IDEMPOTENCY_CLAIM_SECONDS: Final = 60
+_KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
+
+
+def _queue(checked: CheckedConversion, size: int) -> str:
+    """`slow` for a slow converter or an input of `slow_queue_min_size` bytes or more."""
+    if checked.queue == "slow" or size >= settings.slow_queue_min_size:
+        return "slow"
+    return "fast"
+
+
+def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
+    """Validate target and options against the converter, before anything is stored."""
+    if len(body.targets) > 1:
+        raise ApiError(
+            400,
+            ErrorCode.BATCH_NOT_SUPPORTED,
+            "Only one target per conversion is supported for now.",
+            target=ErrorTargetOut(type="field", name="targets"),
+        )
+    try:
+        return validate_conversion(source_format, body.targets[0], body.options)
+    except UnsupportedConversionError as exc:
+        raise ApiError(
+            400,
+            ErrorCode.UNSUPPORTED,
+            f"{exc}.",
+            target=ErrorTargetOut(type="field", name="targets.0"),
+        ) from None
+
+
+def _valid_key(key: str) -> str:
+    if not _KEY_PATTERN.fullmatch(key):
+        raise ApiError(
+            400,
+            ErrorCode.INVALID_FIELD,
+            "Idempotency-Key must be 1 to 255 printable ASCII characters.",
+            target=ErrorTargetOut(type="header", name="Idempotency-Key"),
+        )
+    return key
+
+
+def _body_hash(body: ConversionIn) -> str:
+    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+async def submit(
+    redis: Redis, body: ConversionIn, *, owner: str, idempotency_key: str | None = None
+) -> ConversionRecord:
+    """Validate, pin the source file, store the conversion and queue it for the scheduler.
+
+    With an `idempotency_key`, a retry of the same request returns the original conversion;
+    the same key with another body is ``409``, and so is the key while its first request runs.
+    """
+    if idempotency_key is None:
+        return await _create(redis, body, owner=owner)
+    key = _valid_key(idempotency_key)
+    body_hash = _body_hash(body)
+    while True:
+        outcome, conv_id = await repository.claim_idempotency(
+            redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
+        )
+        match outcome:
+            case "reused":
+                raise ApiError(
+                    409,
+                    ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    "This Idempotency-Key was already used with a different request body.",
+                    target=ErrorTargetOut(type="header", name="Idempotency-Key"),
+                )
+            case "in_progress":
+                raise ApiError(
+                    409,
+                    ErrorCode.REQUEST_IN_PROGRESS,
+                    "A request with this Idempotency-Key is still being processed.",
+                    target=ErrorTargetOut(type="header", name="Idempotency-Key"),
+                )
+            case "done":
+                original = await repository.get_conversion(redis, conv_id or "", owner=owner)
+                if original is not None:
+                    return original
+                await repository.release_idempotency(redis, owner, key)  # it expired: go again
+            case "new":
+                return await _create_claimed(redis, body, owner=owner, key=key)
+
+
+async def _create_claimed(
+    redis: Redis, body: ConversionIn, *, owner: str, key: str
+) -> ConversionRecord:
+    """Create the conversion for a claimed key; any failure frees the key for a retry."""
+    try:
+        record = await _create(redis, body, owner=owner)
+        await repository.complete_idempotency(
+            redis, owner, key, record.id, ttl_ms=settings.idempotency_ttl_seconds * 1000
+        )
+    except BaseException:
+        await repository.release_idempotency(redis, owner, key)
+        raise
+    return record
+
+
+async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
+    """Validate, pin the source file, store the conversion and queue it."""
+    now = now_ms()
+    source = await files.get_file(redis, body.file_id, owner=owner, now=now)
+    if source is None:
+        raise not_found("File")
+    checked = _check(body, source.format)
+    key = reuse_key(
+        sha256=source.sha256,
+        target=checked.target,
+        options=body.options,
+        converter=checked.converter,
+        version=__version__,
+    )
+    earlier = await _reusable(redis, owner, key, now=now)
+    if earlier is not None:
+        return earlier
+    record = ConversionRecord(
+        id=new_id(),
+        owner=owner,
+        source_file=source.id,
+        source_format=source.format,
+        target=checked.target,
+        converter=checked.converter,
+        options=body.options,
+        status=ConversionStatus.NOT_STARTED,
+        queue=_queue(checked, source.size),
+        created_at=now,
+        expires_at=now + settings.file_ttl_seconds * 1000,
+        request_id=request_id.get(),
+        reuse_key=key,
+    )
+    if not await repository.create_conversion(redis, record, now=now):
+        raise not_found("File")
+    return record
+
+
+async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> ConversionRecord | None:
+    """The session's earlier succeeded conversion for `key`, if its result is still there."""
+    conv_id = await repository.get_reuse(redis, owner, key)
+    if conv_id is None:
+        return None
+    earlier = await repository.get_conversion(redis, conv_id, owner=owner)
+    if earlier is None or earlier.status is not ConversionStatus.SUCCEEDED:
+        return None
+    if earlier.result_file is None:
+        return None
+    result = await files.get_file(redis, earlier.result_file, owner=owner, now=now)
+    return earlier if result is not None else None
+
+
+async def owned_conversion(
+    redis: Redis, conversion_id: str, session: Session | None
+) -> ConversionRecord:
+    """The session's conversion; ``404`` for anything else, another session's included."""
+    if session is None:
+        raise not_found("Conversion")
+    record = await repository.get_conversion(redis, conversion_id, owner=session.owner)
+    if record is None:
+        raise not_found("Conversion")
+    return record
+
+
+async def list_owned(redis: Redis, session: Session | None) -> list[ConversionRecord]:
+    """The session's newest conversions (at most `LIST_LIMIT`); empty without a session."""
+    if session is None:
+        return []
+    return await repository.list_conversions(redis, owner=session.owner, limit=LIST_LIMIT)
+
+
+async def cancel(
+    redis: Redis, conversion_id: str, session: Session | None
+) -> tuple[ConversionRecord, bool]:
+    """Cancel the session's conversion; return it and whether its worker has yet to stop it.
+
+    A queued conversion is cancelled at once. A running one gets a cancel request, which its
+    worker acts on within ``CANCEL_POLL_SECONDS`` (then the flag is True). A finished one is
+    left as it is, its result included. Another session's conversion is ``404``.
+    """
+    record = await owned_conversion(redis, conversion_id, session)
+    outcome = await repository.cancel_conversion(redis, record, now=now_ms())
+    if outcome == "":
+        raise not_found("Conversion")  # it expired in the meantime
+    current = await owned_conversion(redis, conversion_id, session)
+    return current, outcome == "requested"

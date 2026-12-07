@@ -1,7 +1,10 @@
 import tempfile
 from pathlib import Path
 
-from convertly_core.settings import CoreSettings, get_settings
+import pytest
+from pydantic import ValidationError
+
+from convertly_core.settings import DEV_SESSION_SECRET, CoreSettings, Settings, get_settings
 
 
 def test_defaults():
@@ -34,3 +37,129 @@ def test_init_beats_env(monkeypatch):
 def test_env_parses_byte_size(monkeypatch):
     monkeypatch.setenv("CONVERTLY_MAX_INPUT_SIZE", "1KB")
     assert CoreSettings().max_input_size == 1000
+
+
+def test_tool_timeout_default_and_env(monkeypatch):
+    assert get_settings().tool_timeout_seconds == 300
+    monkeypatch.setenv("CONVERTLY_TOOL_TIMEOUT_SECONDS", "5")
+    assert CoreSettings().tool_timeout_seconds == 5
+
+
+def test_tool_timeout_must_be_positive():
+    with pytest.raises(ValidationError):
+        CoreSettings(tool_timeout_seconds=0)
+
+
+def test_service_defaults():
+    s = Settings(_env_file=None)
+    assert s.file_ttl_seconds == 86_400
+    assert s.max_upload_size == 200_000_000
+    assert s.max_upload_size == s.core.max_input_size
+
+
+def test_service_settings_compose_core(monkeypatch):
+    monkeypatch.setenv("CONVERTLY_TOOL_TIMEOUT_SECONDS", "7")
+    s = Settings(_env_file=None)
+    assert isinstance(s.core, CoreSettings)
+    assert s.core.tool_timeout_seconds == 7
+
+
+def test_service_core_is_the_engine_settings():
+    assert Settings(_env_file=None).core is get_settings()
+
+
+def test_upload_limit_cannot_exceed_input_limit():
+    core = CoreSettings(max_input_size=1000)
+    with pytest.raises(ValidationError, match="max_upload_size"):
+        Settings(_env_file=None, max_upload_size=2000, core=core)
+    assert Settings(_env_file=None, max_upload_size=1000, core=core).max_upload_size == 1000
+
+
+def test_session_settings_defaults():
+    s = Settings(_env_file=None)
+    assert s.session_secret.get_secret_value() == DEV_SESSION_SECRET
+    assert s.uses_dev_session_secret
+    assert s.cookie_secure is True
+    assert s.session_ttl_seconds == 7 * 24 * 60 * 60
+
+
+def test_session_secret_from_env(monkeypatch):
+    monkeypatch.setenv("SESSION_SECRET", "x" * 40)
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    s = Settings(_env_file=None)
+    assert s.session_secret.get_secret_value() == "x" * 40
+    assert not s.uses_dev_session_secret
+    assert s.cookie_secure is False
+
+
+def test_session_secret_must_be_long_enough():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, session_secret="short")
+
+
+def test_worker_settings_defaults():
+    s = Settings(_env_file=None)
+    assert s.worker_concurrency == 2
+    assert s.worker_heartbeat_seconds == 10
+
+
+def test_cancel_poll_default_and_env(monkeypatch):
+    assert Settings(_env_file=None).cancel_poll_seconds == 1
+    monkeypatch.setenv("CANCEL_POLL_SECONDS", "0.5")
+    assert Settings(_env_file=None).cancel_poll_seconds == 0.5
+
+
+def test_cancel_poll_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, cancel_poll_seconds=0)
+
+
+def test_redis_timeout_and_queue_maxlen_defaults():
+    s = Settings(_env_file=None)
+    assert s.redis_timeout_seconds == 5
+    assert s.queue_maxlen == 10_000
+
+
+def test_redis_timeout_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, redis_timeout_seconds=0)
+
+
+def test_queue_maxlen_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, queue_maxlen=0)
+
+
+def test_scheduler_defaults_keep_the_lock_alive_between_ticks():
+    s = Settings(_env_file=None)
+    assert (s.scheduler_tick_seconds, s.scheduler_lock_seconds) == (1, 15)
+
+
+@pytest.mark.parametrize(("tick", "lock"), [(1, 1), (1, 2.9), (5, 10)])
+def test_scheduler_lock_must_be_at_least_three_ticks(tick, lock):
+    with pytest.raises(ValidationError, match="scheduler_lock_seconds"):
+        Settings(_env_file=None, scheduler_tick_seconds=tick, scheduler_lock_seconds=lock)
+
+
+def test_scheduler_lock_of_exactly_three_ticks_is_valid():
+    Settings(_env_file=None, scheduler_tick_seconds=1, scheduler_lock_seconds=3)
+
+
+def test_scheduler_lock_must_be_at_least_a_millisecond():
+    with pytest.raises(ValidationError, match="scheduler_lock_seconds"):
+        Settings(_env_file=None, scheduler_tick_seconds=0.0001, scheduler_lock_seconds=0.0005)
+
+
+def test_cleanup_defaults():
+    s = Settings(_env_file=None)
+    assert (s.reconcile_interval_seconds, s.blob_grace_seconds) == (3600, 300)
+
+
+def test_reconcile_interval_must_be_positive():
+    with pytest.raises(ValidationError, match="reconcile_interval_seconds"):
+        Settings(_env_file=None, reconcile_interval_seconds=0)
+
+
+def test_blob_grace_must_be_positive():
+    with pytest.raises(ValidationError, match="blob_grace_seconds"):
+        Settings(_env_file=None, blob_grace_seconds=0)

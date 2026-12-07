@@ -6,13 +6,13 @@ import { formatBytes, formatDuration } from '@/lib/format'
 
 type Limits = components['schemas']['LimitsOut']
 
-/** Upload size limit and file retention, from `/api/limits`. Renders nothing if unavailable. */
+/** Upload size limit and file retention, from `/api/v1/limits`. Renders nothing if unavailable. */
 export function LimitsInfo() {
   const [limits, setLimits] = useState<Limits | 'loading' | 'error'>('loading')
 
   useEffect(() => {
     api
-      .GET('/api/limits')
+      .GET('/api/v1/limits')
       .then(({ data }) => setLimits(data ?? 'error'))
       .catch(() => setLimits('error'))
   }, [])

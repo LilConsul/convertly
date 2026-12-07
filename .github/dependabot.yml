@@ -23,6 +23,7 @@ updates:
     directories:
       - /src/backend/api
       - /src/backend/worker
+      - /src/backend/scheduler
     schedule:
       interval: weekly
     commit-message:

@@ -1,0 +1,105 @@
+"""Storing uploads, looking files up for their owner and deleting them."""
+
+import asyncio
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from convertly_api.common.errors import ApiError, ErrorCode, not_found
+from convertly_api.common.ids import new_id
+from convertly_api.files import repository
+from convertly_core.formats import FORMATS, detect_format
+from convertly_core.infra.records import FileRecord, now_ms
+from convertly_core.settings import settings
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from redis.asyncio import Redis
+
+    from convertly_api.files.uploads import Upload
+    from convertly_api.sessions.service import Session
+    from convertly_core.infra.storage import Storage
+
+
+@dataclass(frozen=True, slots=True)
+class Download:
+    """What a download streams: the blob and how to present it."""
+
+    path: Path
+    media_type: str
+    filename: str
+
+
+async def store_upload(
+    redis: Redis, storage: Storage, upload: Upload, *, owner: str
+) -> tuple[FileRecord, bool]:
+    """Detect the format, keep the blob and record the file.
+
+    When the blob is already stored, the staged copy stays until the upload script has taken
+    its reference: the scheduler may delete an orphan blob up to that moment, and
+    `Storage.finish_save` then puts the copy back in place.
+    When the upload script raised, it may have taken the reference all the same, so the copy
+    is put in place then too (reconciliation removes a blob nothing references).
+
+    Returns:
+        The record and True, or this owner's existing file with the same content and False.
+    """
+    try:
+        fmt = await asyncio.to_thread(detect_format, upload.staged)
+        await asyncio.to_thread(storage.save_file, upload.staged, upload.sha256)
+    except BaseException:
+        await asyncio.to_thread(upload.staged.unlink, missing_ok=True)
+        raise
+    try:
+        now = now_ms()
+        stored = await repository.create_upload(
+            redis,
+            FileRecord(
+                id=new_id(),
+                owner=owner,
+                name=upload.name,
+                size=upload.size,
+                format=fmt,
+                sha256=upload.sha256,
+                created_at=now,
+                expires_at=now + settings.file_ttl_seconds * 1000,
+                kind="upload",
+            ),
+        )
+    finally:
+        await asyncio.to_thread(storage.finish_save, upload.staged, upload.sha256)
+    return stored
+
+
+async def owned_file(redis: Redis, file_id: str, session: Session | None) -> FileRecord:
+    """The session's unexpired file; ``404`` for anything else, another session's included."""
+    if session is None:
+        raise not_found("File")
+    record = await repository.get_file(redis, file_id, owner=session.owner, now=now_ms())
+    if record is None:
+        raise not_found("File")
+    return record
+
+
+async def download(storage: Storage, record: FileRecord) -> Download:
+    if not await asyncio.to_thread(storage.exists, record.sha256):
+        raise not_found("File")
+    fmt = FORMATS.get(record.format)
+    return Download(
+        path=storage.path(record.sha256),
+        media_type=fmt.mime if fmt else "application/octet-stream",
+        filename=record.name,
+    )
+
+
+async def delete(redis: Redis, record: FileRecord) -> None:
+    """Delete a file; ``409`` while a conversion still uses it."""
+    match await repository.delete_file(redis, record, now=now_ms()):
+        case -1:
+            raise ApiError(
+                409, ErrorCode.FILE_IN_USE, "A conversion still uses this file; retry later."
+            )
+        case 0:
+            raise not_found("File")
+        case _:
+            return

@@ -1,0 +1,75 @@
+"""File records in Redis: ``file:{id}`` and the indexes that point to it.
+
+Key names come from `convertly_core.infra.keys` and the hash encoding from `convertly_core.infra.records`,
+shared with the worker. Multi-key changes are Lua scripts, so Redis applies them atomically.
+"""
+
+from typing import TYPE_CHECKING, Final
+
+from convertly_core.infra import keys
+from convertly_core.infra.records import FileRecord, RecordError
+from convertly_core.infra.scripts import (
+    RELEASE_FILE,
+    TAKE_FILE_FN,
+    release_file_args,
+    take_file_args,
+)
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
+
+# Create an upload record unless this session already has the same content.
+# files:hash expires with the file it points to, so a hit is always an unexpired file.
+# KEYS: files:hash, then the TAKE_FILE keys. ARGV: the TAKE_FILE arguments.
+_CREATE_UPLOAD: Final = (
+    TAKE_FILE_FN
+    + """
+local existing = redis.call('GET', KEYS[1])
+if existing then return existing end
+take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
+          ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], {unpack(ARGV, 6)})
+redis.call('SET', KEYS[1], ARGV[1], 'PXAT', ARGV[3])
+return ARGV[1]
+"""
+)
+
+
+async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, bool]:
+    """Store `record`, or find this owner's unexpired file with the same content.
+
+    Returns:
+        The stored record and True, or the existing one and False.
+    """
+    file_keys, argv = take_file_args(record)
+    file_id = await redis.eval(
+        _CREATE_UPLOAD,
+        len(file_keys) + 1,
+        keys.files_hash(record.owner, record.sha256),
+        *file_keys,
+        *argv,
+    )
+    if file_id == record.id:
+        return record, True
+    existing = await get_file(redis, str(file_id), owner=record.owner, now=record.created_at)
+    if existing is None:  # expired between the two calls: store this one instead
+        raise RecordError(f"File {file_id} vanished during upload")
+    return existing, False
+
+
+async def get_file(redis: Redis, file_id: str, *, owner: str, now: int) -> FileRecord | None:
+    """The owner's unexpired file, or None (also for another session's file)."""
+    fields = await redis.hgetall(keys.file(file_id))
+    if not fields:
+        return None
+    record = FileRecord.from_hash(file_id, {str(k): str(v) for k, v in fields.items()})
+    if record.owner != owner or record.expired(now=now):
+        return None
+    return record
+
+
+async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:
+    """Delete `record`: 1 deleted, 0 already gone, -1 pinned by a conversion."""
+    release_keys, argv = release_file_args(
+        record.id, owner=record.owner, sha256=record.sha256, now=now
+    )
+    return int(await redis.eval(RELEASE_FILE, len(release_keys), *release_keys, *argv))

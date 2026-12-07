@@ -7,8 +7,8 @@ from pydantic import MISSING, ValidationInfo, field_validator
 
 from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.framework import Converter, Module, register
-from convertly_core.models import ConverterOutput
-from convertly_core.options import Quality, Resizable
+from convertly_core.framework.models import ConverterOutput
+from convertly_core.framework.options import Quality, Resizable
 from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
@@ -57,6 +57,7 @@ class ImageConverter(Converter, Resizable):
         from PIL import Image, ImageOps, ImageSequence
 
         Image.MAX_IMAGE_PIXELS = get_settings().max_image_pixels
+        self.report_progress(0.1, "decode")
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             try:
@@ -74,6 +75,7 @@ class ImageConverter(Converter, Resizable):
             frames = [f.copy() for f in ImageSequence.Iterator(im)] if keep_frames else [im.copy()]
         durations = [f.info.get("duration") for f in frames]
 
+        self.report_progress(0.5, "encode")
         frames = [ImageOps.exif_transpose(f) for f in frames]
         # exif_transpose drops the orientation tag, so keep the EXIF of the upright image.
         info["exif"] = frames[0].info.get("exif") or info.get("exif")

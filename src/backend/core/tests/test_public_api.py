@@ -7,6 +7,7 @@ import convertly_core
 def test_exports():
     from convertly_core import (  # noqa: F401
         ConversionFailedError,
+        ConversionPlan,
         ConversionResult,
         Converter,
         ConvertlyError,
@@ -17,6 +18,7 @@ def test_exports():
         ToolTimeoutError,
         UnsupportedConversionError,
         convert,
+        plan_conversion,
         register,
         run_job,
         run_tool,

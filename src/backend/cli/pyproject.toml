@@ -6,10 +6,13 @@ requires-python = "==3.14.*"
 dependencies = [
     "click>=8.5.1",
     "convertly-core",
+    "questionary>=2.1.1",
+    "rich>=15.0.0",
+    "rich-click>=1.9.9",
 ]
 
 [project.scripts]
-convertly = "convertly_cli.main:cli"
+convertly = "convertly_cli.main:main"
 
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14"]

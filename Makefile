@@ -94,7 +94,7 @@ api-types: check-uv check-bun
 
 .PHONY: install-cli
 install-cli: check-uv
-	uv tool install --force --reinstall --with-editable ./$(BACKEND)/core --editable ./$(BACKEND)/cli
+	uv tool install --force --reinstall --with-editable "./$(BACKEND)/core[all]" --editable ./$(BACKEND)/cli
 	@echo Installed. Try: convertly --help
 	@echo If the command is not found, run uv tool update-shell and open a new terminal.
 

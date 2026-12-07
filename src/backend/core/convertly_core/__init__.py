@@ -3,7 +3,13 @@
 Public API lives here. Heavy conversion libraries are only imported when a conversion runs.
 """
 
-from convertly_core.engine.conversion import CheckedConversion, convert, validate_conversion
+from convertly_core.engine.conversion import (
+    CheckedConversion,
+    ConversionPlan,
+    convert,
+    plan_conversion,
+    validate_conversion,
+)
 from convertly_core.engine.jobs import JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.errors import (
     ConversionCancelledError,
@@ -29,6 +35,7 @@ __all__ = [
     "CheckedConversion",
     "ConversionCancelledError",
     "ConversionFailedError",
+    "ConversionPlan",
     "ConversionResult",
     "Converter",
     "ConverterOutput",
@@ -46,6 +53,7 @@ __all__ = [
     "UnsupportedConversionError",
     "__version__",
     "convert",
+    "plan_conversion",
     "register",
     "run_job",
     "run_tool",

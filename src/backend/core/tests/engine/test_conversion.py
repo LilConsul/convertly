@@ -264,3 +264,9 @@ def test_a_failing_progress_callback_never_fails_the_conversion(
     assert result.output.read_bytes() == b"x"
     assert seen == ["start", "work", "done"]
     assert "progress" in caplog.text.lower()
+
+
+def test_unknown_target_suggests(src):
+    with pytest.raises(errors.UnsupportedConversionError) as info:
+        engine.convert(src, "jepg")
+    assert info.value.suggestions[0] == "jpg"

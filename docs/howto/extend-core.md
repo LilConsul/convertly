@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-05 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -219,6 +219,17 @@ Add to `framework/options.py` only when **two or more converters** need the same
 - **An option group** (`OptionGroup` subclass, like `Resizable`) for a set of options that
   converters mix in: `class ImageConverter(Converter, Resizable)`.
 
+**Names.** An option must not use a flag that `convert` defines itself (`--to`, `--output-dir`,
+`--json`, `--no-color`, `--help` and the rest; `convertly convert --help` lists them). A CLI test reads
+those flags from the `convert` command, so a new one is guarded without a list to update. The check
+covers every flag an option defines, including the `--no-x` form of a boolean, so a
+`color: bool` field clashes with `no-color` and the CLI tests fail. Each name must also mean the
+same kind of option in every converter: a flag in one converter cannot take a value in another,
+because the CLI reads `--name` before it knows which converter runs.
+
+**Help.** The attribute docstring of each field is its help text. The options of a converter
+are listed in their own panel, titled after the converter (`Image options`).
+
 ---
 
 ## 4. Requirements and settings
@@ -246,7 +257,7 @@ Add to `framework/options.py` only when **two or more converters** need the same
 
 Prefer the existing errors. Add one only for a failure the user must handle differently:
 subclass `ConvertlyError` in `errors.py` with a new stable `code`, export it from
-`__init__.py`, and add the code to `EXIT_CODES` in `cli/convertly_cli/main.py` (and to the
+`__init__.py`, and add the code to `EXIT_CODES` in `cli/convertly_cli/common/exit_codes.py` (and to the
 API's code → HTTP status mapping, once the API has one). Never rename a code.
 
 ---

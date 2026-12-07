@@ -209,9 +209,22 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 
 - **`validate_conversion(source, target, options) -> CheckedConversion`** (`engine/conversion.py`): the
   checks `convert()` makes before it touches a file (find the converter, its requirements,
-  the options with the target as context). The API calls it before queuing a job, so a bad
-  target or option is a `400` instead of a failed conversion. Raises
+  the options with the target as context). It returns the `target`, the `converter` name and
+  `options`: the validated values as JSON, defaults included. The API calls it before queuing a
+  job, so a bad target or option is a `400` instead of a failed conversion. Raises
   `UnsupportedConversionError`, `MissingToolError` or `InvalidOptionsError`.
+- **`plan_conversion(src, target, options, out_dir=, overwrite=) -> ConversionPlan`** (same module): a
+  dry run. It runs the same checks, then returns the source and target formats, the converter,
+  the validated options and the output path, without converting anything (the CLI's `--dry-run`).
+- **`UnsupportedConversionError`** carries `source`, `target` (canonical formats, or None when a
+  name is unknown), `possible` (the available targets of `source`, sorted) and `suggestions`
+  (close matches for an unknown name). `possible` includes the source format itself, as
+  same-format targets are kept; the CLI removes it when it lists what a file can become.
+- **`framework/catalog.py`**: the lookups the CLI help, its errors and its picker read, so no
+  format list is copied elsewhere. `targets_for(source)` and `sources_for(target)` return
+  `Target(format, converter, reason)` entries, available ones first, where `reason` is what is
+  missing on this machine (None when the conversion works). `format_names()` maps every name
+  and alias to its canonical name, and `suggest_format(text)` gives the close matches.
 - **`Storage`** (`infra/storage.py`): the protocol for file contents, and `LocalStorage` on
   `STORAGE_DIR`. Blobs are content-addressed (`blobs/ab/cd/<sha256>`), staged under `tmp/`
   and moved into place with an atomic rename; `work/<conversion id>/` holds a job's output.
@@ -229,7 +242,7 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | Path (under `src/backend/core/convertly_core/`) | Responsibility |
 |---|---|
 | `__init__.py` | Public API |
-| `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API |
+| `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API, `plan_conversion()` for dry runs |
 | `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
 | `infra/storage.py` | `Storage` protocol, `LocalStorage`, `sha256_file` |
 | `infra/keys.py` | Redis key names |
@@ -245,6 +258,7 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `formats/image.py`, `media.py`, `document.py`, `text.py` | Built-in formats by family |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
+| `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use |
 | `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra) |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

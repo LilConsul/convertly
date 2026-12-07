@@ -1,4 +1,4 @@
-from convertly_cli.exit_codes import EXIT_CODES, MEANINGS, exit_status
+from convertly_cli.common.exit_codes import EXIT_CODES, MEANINGS, exit_status
 from convertly_core import errors
 
 

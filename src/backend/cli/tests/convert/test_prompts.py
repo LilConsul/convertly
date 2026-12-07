@@ -6,9 +6,9 @@ from unittest.mock import Mock
 import pytest
 import questionary
 
-import convertly_cli.commands.convert as convert_mod
+import convertly_cli.convert.command as convert_mod
 from cli.tests.conftest import run, run_main
-from convertly_cli import prompts
+from convertly_cli.convert import prompts
 from convertly_core.framework import catalog
 from convertly_core.framework.catalog import Target
 

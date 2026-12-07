@@ -23,7 +23,7 @@ from rich.progress_bar import ProgressBar
 from rich.spinner import Spinner
 from rich.text import Text
 
-from convertly_cli.exit_codes import exit_status
+from convertly_cli.common.exit_codes import exit_status
 from convertly_core.framework.options import kebab
 
 if TYPE_CHECKING:

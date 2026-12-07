@@ -220,7 +220,7 @@ Add to `framework/options.py` only when **two or more converters** need the same
   converters mix in: `class ImageConverter(Converter, Resizable)`.
 
 **Names.** An option must not use a flag that `convert` defines itself. Those names are
-`RESERVED` in `cli/convertly_cli/options.py`: `to`, `output-dir`, `overwrite`, `dry-run`, `open`,
+`RESERVED` in `cli/convertly_cli/convert/options.py`: `to`, `output-dir`, `overwrite`, `dry-run`, `open`,
 `reveal`, `keep-times`, `quiet`, `verbose`, `json`, `log-file`, `no-color` and `help`. The check
 covers every flag an option defines, including the `--no-x` form of a boolean, so a
 `color: bool` field clashes with `no-color` and the CLI tests fail. Each name must also mean the
@@ -257,7 +257,7 @@ are listed in their own panel, titled after the converter (`Image options`).
 
 Prefer the existing errors. Add one only for a failure the user must handle differently:
 subclass `ConvertlyError` in `errors.py` with a new stable `code`, export it from
-`__init__.py`, and add the code to `EXIT_CODES` in `cli/convertly_cli/exit_codes.py` (and to the
+`__init__.py`, and add the code to `EXIT_CODES` in `cli/convertly_cli/common/exit_codes.py` (and to the
 API's code → HTTP status mapping, once the API has one). Never rename a code.
 
 ---

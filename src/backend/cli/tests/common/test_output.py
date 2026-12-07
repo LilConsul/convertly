@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from convertly_cli.output import (
+from convertly_cli.common.output import (
     Failure,
     Mode,
     Outcome,

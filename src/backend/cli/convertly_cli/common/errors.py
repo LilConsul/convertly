@@ -5,7 +5,7 @@ from typing import NoReturn
 
 import click
 
-from convertly_cli.exit_codes import exit_status
+from convertly_cli.common.exit_codes import exit_status
 from convertly_core.errors import ConvertlyError, InvalidOptionsError
 from convertly_core.framework.options import kebab
 

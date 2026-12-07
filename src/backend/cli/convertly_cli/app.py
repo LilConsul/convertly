@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, NoReturn, override
 import click
 import rich_click
 
-from convertly_cli import prompts, suggest
-from convertly_cli.commands.convert import convert, converter_of
-from convertly_cli.commands.formats import formats
-from convertly_cli.exit_codes import epilog, exit_status
-from convertly_cli.output import Failure, Mode, Printer, choose_mode, close_logging
+from convertly_cli.common.exit_codes import epilog, exit_status
+from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
+from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert.command import convert, converter_of
+from convertly_cli.formats.command import formats
 from convertly_core import __version__
 
 if TYPE_CHECKING:

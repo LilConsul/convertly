@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import click
 
-from convertly_cli.options import converter_options
-from convertly_cli.output import Failure
+from convertly_cli.common.output import Failure
+from convertly_cli.convert.options import converter_options
 from convertly_core.errors import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
 from convertly_core.framework import catalog, registry
 

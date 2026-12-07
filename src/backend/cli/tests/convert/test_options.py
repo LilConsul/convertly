@@ -3,7 +3,7 @@ from typing import Literal
 import click
 from click.testing import CliRunner
 
-from convertly_cli.options import RESERVED, converter_options, takes_value, user_set
+from convertly_cli.convert.options import RESERVED, converter_options, takes_value, user_set
 from convertly_core.framework import registry
 
 

@@ -1,7 +1,7 @@
 import re
 
 from cli.tests.conftest import run, run_main
-from convertly_cli.output import Mode, progress
+from convertly_cli.common.output import Mode, progress
 from convertly_core.framework.progress import Progress
 
 

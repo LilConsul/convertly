@@ -11,9 +11,7 @@ from typing import TYPE_CHECKING, cast, override
 import click
 import rich_click
 
-from convertly_cli import prompts, suggest
-from convertly_cli.options import converter_options, takes_value, user_set
-from convertly_cli.output import (
+from convertly_cli.common.output import (
     Failure,
     Outcome,
     Printer,
@@ -22,6 +20,8 @@ from convertly_cli.output import (
     output_options,
     progress,
 )
+from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert.options import converter_options, takes_value, user_set
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion
 from convertly_core.errors import ConvertlyError

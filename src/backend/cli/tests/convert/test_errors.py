@@ -3,11 +3,11 @@ from unittest.mock import Mock
 
 import pytest
 
-import convertly_cli.commands.convert as convert_mod
+import convertly_cli.convert.command as convert_mod
 from cli.tests.conftest import run, run_main
-from convertly_cli import prompts
-from convertly_cli.output import Failure, Mode, Printer, _option_label
-from convertly_cli.suggest import can_become, unknown_option
+from convertly_cli.common.output import Failure, Mode, Printer, _option_label
+from convertly_cli.convert import prompts
+from convertly_cli.convert.suggest import can_become, unknown_option
 from convertly_core.converters.image import ImageConverter
 from convertly_core.errors import ErrorDetail
 from convertly_core.framework import catalog, registry, requirements

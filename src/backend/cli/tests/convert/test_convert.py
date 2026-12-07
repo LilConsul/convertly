@@ -3,9 +3,9 @@ from unittest.mock import Mock
 
 import pytest
 
-import convertly_cli.commands.convert as convert_mod
+import convertly_cli.convert.command as convert_mod
 from cli.tests.conftest import run
-from convertly_cli.commands.convert import Scan, prescan
+from convertly_cli.convert.command import Scan, prescan
 from convertly_core.framework.models import ConversionResult
 
 Image = pytest.importorskip("PIL.Image")  # the module needs Pillow; skip it when missing

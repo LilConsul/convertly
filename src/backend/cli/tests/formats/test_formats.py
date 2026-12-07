@@ -21,6 +21,6 @@ def test_formats_describe():
 def test_formats_uses_rich_click():
     import rich_click
 
-    from convertly_cli.commands.formats import formats
+    from convertly_cli.formats.command import formats
 
     assert isinstance(formats, rich_click.RichCommand)

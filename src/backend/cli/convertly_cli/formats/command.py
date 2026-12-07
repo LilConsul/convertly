@@ -3,7 +3,7 @@
 import click
 import rich_click
 
-from convertly_cli.errors import fail
+from convertly_cli.common.errors import fail
 from convertly_core.errors import ConvertlyError
 from convertly_core.framework import registry
 from convertly_core.framework.options import kebab

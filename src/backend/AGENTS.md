@@ -16,18 +16,24 @@ Dependencies point **one way**: `cli`, `api`, `worker` and `scheduler` depend on
 
 ### CLI modules (`cli/convertly_cli`)
 
-| Module                    | What it does                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------- |
-| `app.py`                  | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
-| `main.py`                 | Re-exports `cli` and `main` for the console script.                                                |
-| `commands/convert.py`     | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
-| `commands/formats.py`     | `formats`: lists the conversions, or one converter's options.                                       |
-| `options.py`              | Converter fields as Click options, in the panel `<Converter> options`; `RESERVED` names; the values the user typed. |
-| `output.py`               | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
-| `prompts.py`              | The only module that imports questionary: the target picker, option questions and the wizard.     |
-| `suggest.py`              | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
-| `errors.py`               | Renders a core error on stderr and exits with its status.                                           |
-| `exit_codes.py`           | The exit status for each error code, and the exit-code table in `--help`.                          |
+Grouped by domain, like the API: one folder per command, plus `common/` for what every command shares.
+Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
+
+| Module                 | What it does                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `app.py`               | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
+| `main.py`              | Re-exports `cli` and `main` for the console script.                                                |
+| `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
+| `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; `RESERVED` names; the values the user typed. |
+| `convert/prompts.py`   | The only module that imports questionary: the target picker, option questions and the wizard.     |
+| `convert/suggest.py`   | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
+| `formats/command.py`   | `formats`: lists the conversions, or one converter's options.                                       |
+| `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
+| `common/errors.py`     | Renders a core error on stderr and exits with its status.                                           |
+| `common/exit_codes.py` | The exit status for each error code, and the exit-code table in `--help`.                          |
+
+A new command gets its own folder with a `command.py`; a module moves to `common/` once a second command
+needs it.
 
 The CLI is the only place with terminal code: prints, prompts and colour. Shared lookups (formats, the
 targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and

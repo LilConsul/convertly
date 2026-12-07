@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 import click
 import questionary
 
-from convertly_cli import suggest
-from convertly_cli.options import converter_options
+from convertly_cli.convert import suggest
+from convertly_cli.convert.options import converter_options
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
 from convertly_core.framework import catalog, registry

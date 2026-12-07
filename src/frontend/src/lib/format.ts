@@ -13,6 +13,13 @@ export function formatBytes(bytes: number): string {
   return `${decimal.format(value)} ${BYTE_UNITS[unit]}`
 }
 
+const alternatives = new Intl.ListFormat('en', { type: 'disjunction' })
+
+/** Items as an "or" list: `formatOr(['PNG', 'JPG', 'GIF'])` is `"PNG, JPG, or GIF"`. */
+export function formatOr(items: readonly string[]): string {
+  return alternatives.format(items)
+}
+
 const DURATION_UNITS = [
   ['day', 86_400],
   ['hour', 3600],

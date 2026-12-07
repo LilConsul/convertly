@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+import pytest
 from taskiq import TaskiqState
 from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
@@ -125,3 +126,16 @@ def test_stream_consumer_is_named_after_the_heartbeat_worker(monkeypatch):
 
     assert app.broker.consumer_name == app.WORKER_ID
     assert state.worker_id == app.WORKER_ID
+
+
+def test_worker_without_a_queue_refuses_to_start(monkeypatch):
+    monkeypatch.delenv("WORKER_QUEUE")
+    config = Settings(_env_file=None)
+
+    with pytest.raises(RuntimeError, match="WORKER_QUEUE"):
+        app.make_broker(config, worker_id="w4")
+
+
+def test_worker_queue_must_be_fast_or_slow():
+    with pytest.raises(ValueError, match="worker_queue"):
+        Settings.model_validate({"worker_queue": "medium"})

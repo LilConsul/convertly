@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import os
 
 import fakeredis
 import pytest
@@ -14,10 +15,13 @@ from convertly_core.infra.records import ConversionRecord, ConversionStatus, Fil
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 
+# convertly_worker.app builds its broker on import and has no default queue.
+os.environ.setdefault("WORKER_QUEUE", "fast")
+
 
 @pytest.fixture
 def settings(tmp_path):
-    return Settings(_env_file=None, storage_dir=tmp_path / "storage")
+    return Settings(_env_file=None, storage_dir=tmp_path / "storage", worker_queue="fast")
 
 
 @pytest.fixture

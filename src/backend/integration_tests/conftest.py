@@ -1,5 +1,6 @@
 """Fixtures for the integration tests, also imported by `api/tests/conftest.py`."""
 
+import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -9,6 +10,9 @@ from convertly_core.settings import Settings, get_app_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+# convertly_worker.app builds its broker on import and has no default queue.
+os.environ.setdefault("WORKER_QUEUE", "fast")
 
 
 @pytest.fixture(autouse=True)

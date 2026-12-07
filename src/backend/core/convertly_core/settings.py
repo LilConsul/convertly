@@ -125,7 +125,9 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
-    worker_queue: Literal["fast", "slow"] = "fast"  # the queue this worker process serves
+    # The queue this worker process serves. No default on purpose: a worker without it refuses to
+    # start (see convertly_worker.app.worker_queue), so a slow worker can never become a fast one.
+    worker_queue: Literal["fast", "slow"] | None = None
     worker_concurrency: int = Field(default=2, gt=0)  # conversions one worker runs at once
     worker_heartbeat_seconds: int = Field(default=10, gt=0)  # worker:{id} lives 3x this long
     # How long a stopping worker waits for running jobs (compose stop_grace_period: this + 30 s).
@@ -146,6 +148,15 @@ class Settings(BaseSettings):
     # TTL of scheduler:lock: at least 1 ms (a valid PX) and 3 ticks (checked below).
     scheduler_lock_seconds: float = Field(default=15, ge=0.001)
     core: CoreSettings = Field(default_factory=get_settings)
+
+    @property
+    def served_queue(self) -> Literal["fast", "slow"]:
+        """The queue this worker serves; a worker never guesses, so a missing one is an error."""
+        if self.worker_queue is None:
+            raise RuntimeError(
+                "WORKER_QUEUE is not set: start a worker with it set to fast or slow"
+            )
+        return self.worker_queue
 
     @property
     def uses_dev_session_secret(self) -> bool:

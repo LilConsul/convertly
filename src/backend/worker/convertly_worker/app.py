@@ -37,7 +37,7 @@ def make_broker(config: Settings, *, worker_id: str) -> RedisStreamBroker:
     """The broker reading the stream of `config.worker_queue` as consumer `worker_id`."""
     return RedisStreamBroker(
         config.redis_url,
-        queue_name=keys.queue_stream(config.worker_queue),
+        queue_name=keys.queue_stream(config.served_queue),
         consumer_group_name="workers",
         consumer_name=worker_id,
         # Read from the start of the stream when the group is first created, so jobs the API
@@ -70,7 +70,7 @@ async def _startup(state: TaskiqState) -> None:
     state.redis = redis_client(settings)
     state.storage = LocalStorage(settings.storage_dir)
     state.heartbeat = asyncio.create_task(heartbeat.run(state.redis, worker_id, settings=settings))
-    logger.info(f"Worker {worker_id} started on {keys.queue_stream(settings.worker_queue)}")
+    logger.info(f"Worker {worker_id} started on {keys.queue_stream(settings.served_queue)}")
 
 
 @broker.on_event(TaskiqEvents.WORKER_SHUTDOWN)

@@ -1,10 +1,16 @@
 # Weekly dependency updates for every ecosystem in the repo.
 #
-# Minor and patch updates are grouped into one PR per entry. Majors come one PR each, since they
-# are the ones that need a look.
+# Each entry bundles its updates into at most two PRs a week:
+#   - "<name>-major": every major update of the entry, together. Majors can break things, so they
+#     stay out of the routine PR and get their own look.
+#   - "<name>": everything else. It matches by `patterns: ["*"]` with no `update-types`, so it also
+#     catches updates Dependabot cannot classify as minor or patch, such as the "Update requirement"
+#     bumps of uv's version ranges (uv-build, fastapi[standard]), which used to come one PR each.
+# Order matters: a dependency goes to the first group it matches, so the major group comes first.
 #
-# Prefixes follow .gitmessage (Conventional Commits): the type, with the area as scope. Dependabot
-# adds the colon itself, so the titles come out as "build(be): bump ...".
+# Prefixes follow .gitmessage (Conventional Commits): the type, with the area as scope, or no scope
+# when an entry spans areas (the Dockerfiles). Dependabot adds the colon itself, so the titles come
+# out as "build(be): bump ...".
 version: 2
 
 updates:
@@ -16,21 +22,11 @@ updates:
     commit-message:
       prefix: "build(be)"
     groups:
-      uv-minor-patch:
-        update-types: [minor, patch]
-
-  - package-ecosystem: docker
-    directories:
-      - /src/backend/api
-      - /src/backend/worker
-      - /src/backend/scheduler
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "build(be)"
-    groups:
-      docker-backend-minor-patch:
-        update-types: [minor, patch]
+      uv-major:
+        patterns: ["*"]
+        update-types: [major]
+      uv:
+        patterns: ["*"]
 
   # ------------------------------------------------------------------ Frontend
   - package-ecosystem: bun
@@ -40,12 +36,17 @@ updates:
     commit-message:
       prefix: "build(fe)"
     groups:
-      bun-minor-patch:
-        update-types: [minor, patch]
+      bun-major:
+        patterns: ["*"]
+        update-types: [major]
+      bun:
+        patterns: ["*"]
 
   # The API type generator has its own package: openapi-typescript needs the TypeScript 5 compiler
   # API, which TypeScript 7 (used by the app) lacks. Keep it on TypeScript 5 until upstream
-  # supports 7 (openapi-ts/openapi-typescript#2841).
+  # supports 7 (openapi-ts/openapi-typescript#2841). It is a separate entry because `ignore`
+  # applies to every directory of an entry, and the app must keep getting TypeScript majors.
+  # Two dev dependencies only, so one group for all of it.
   - package-ecosystem: bun
     directory: /src/frontend/tools/api-types
     schedule:
@@ -56,29 +57,29 @@ updates:
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
     groups:
-      api-types-minor-patch:
-        update-types: [minor, patch]
+      api-types:
+        patterns: ["*"]
 
+  # ------------------------------------------------------------------ Docker
+  # Every Dockerfile in one entry, so one PR covers the images of all services. A new Dockerfile
+  # goes into this list.
   - package-ecosystem: docker
-    directory: /src/frontend
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "build(fe)"
-    groups:
-      docker-frontend-minor-patch:
-        update-types: [minor, patch]
-
-  # ------------------------------------------------------------------ Repo
-  - package-ecosystem: docker
-    directory: /src/nginx
+    directories:
+      - /src/backend/api
+      - /src/backend/worker
+      - /src/backend/scheduler
+      - /src/frontend
+      - /src/nginx
     schedule:
       interval: weekly
     commit-message:
       prefix: "build"
     groups:
-      docker-nginx-minor-patch:
-        update-types: [minor, patch]
+      docker-major:
+        patterns: ["*"]
+        update-types: [major]
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: docker-compose
     directory: /
@@ -87,8 +88,11 @@ updates:
     commit-message:
       prefix: "build"
     groups:
-      docker-compose-minor-patch:
-        update-types: [minor, patch]
+      docker-compose-major:
+        patterns: ["*"]
+        update-types: [major]
+      docker-compose:
+        patterns: ["*"]
 
   # ------------------------------------------------------------------ CI
   # Actions are pinned to commit SHAs in .github/workflows and .github/actions; Dependabot
@@ -102,5 +106,8 @@ updates:
     commit-message:
       prefix: "ci"
     groups:
-      github-actions-minor-patch:
-        update-types: [minor, patch]
+      github-actions-major:
+        patterns: ["*"]
+        update-types: [major]
+      github-actions:
+        patterns: ["*"]

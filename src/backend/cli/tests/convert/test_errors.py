@@ -46,6 +46,20 @@ def test_unknown_target_did_you_mean(png):
     r = run(png, "-t", "jepg")
     assert r.exit_code == 2
     assert "Did you mean: jpg?" in r.stderr
+    assert "photo.png (png) can become: bmp, gif, jpg, tiff" in r.stderr
+
+
+@pytest.mark.parametrize("typed", ["ap", "jpad"])
+def test_unknown_target_without_a_close_match_lists_what_the_file_can_become(png, typed):
+    r = run(png, "-t", typed)
+    assert r.exit_code == 2
+    assert f"unknown format '{typed}'" in r.stderr
+    assert "photo.png (png) can become: bmp, gif, jpg, tiff" in r.stderr
+
+
+def test_unknown_target_in_json_lists_the_targets(png):
+    error = json.loads(run(png, "-t", "ap", "--json").stdout)["error"]
+    assert error["suggestions"] == ["bmp", "gif", "jpg", "tiff"]
 
 
 def test_dot_and_case_in_target(png):  # Review Focus 2

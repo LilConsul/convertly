@@ -226,7 +226,7 @@ def _converter(
     try:
         cls = registry.find(source, target)
     except ConvertlyError as err:
-        printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
+        printer.fail(suggest.failure_from(err, file_name=path.name, typed=target, source=source))
     return target, cls
 
 

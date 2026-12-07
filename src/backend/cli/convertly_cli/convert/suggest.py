@@ -66,20 +66,36 @@ def missing_target(file_name: str, source: str) -> Failure:
     return Failure("usage", message, [], _available_targets(source), None)
 
 
-def _unknown_format(err: UnsupportedConversionError, typed: str | None) -> Failure:
+def _unknown_format(
+    err: UnsupportedConversionError, typed: str | None, file_name: str | None, source: str | None
+) -> Failure:
+    """An unknown format: the close matches, and what the file can become when its format is known.
+
+    With no close match the suggestions are the file's targets, so `--json` callers get a list too.
+    """
     message = "unknown format" if typed is None else f"unknown format '{typed}'"
     if err.suggestions:
         message += f". Did you mean: {', '.join(err.suggestions)}?"
-    return Failure(err.code, message, [], list(err.suggestions), None)
+    if source is None:
+        return Failure(err.code, message, [], list(err.suggestions), None)
+    suggestions = list(err.suggestions) or _available_targets(source)
+    return Failure(err.code, message, [], suggestions, can_become(file_name or source, source))
 
 
 def failure_from(
-    err: ConvertlyError, *, file_name: str | None, typed: str | None = None
+    err: ConvertlyError,
+    *,
+    file_name: str | None,
+    typed: str | None = None,
+    source: str | None = None,
 ) -> Failure:
-    """A core error as a `Failure`. `typed` is the format name the user typed, if any."""
+    """A core error as a `Failure`.
+
+    `typed` is the format name the user typed, and `source` the input's detected format, if known.
+    """
     match err:
         case UnsupportedConversionError(target=None):
-            return _unknown_format(err, typed)
+            return _unknown_format(err, typed, file_name, source)
         case UnsupportedConversionError(source=str() as source):
             hint = can_become(file_name or source, source)
             return Failure(err.code, str(err), [], _available_targets(source), hint)

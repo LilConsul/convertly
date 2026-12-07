@@ -5,7 +5,7 @@ description = "Conversion engine: converters and format registry. No web depende
 requires-python = "==3.14.*"
 dependencies = [
     "pydantic>=2.14.4",
-    "pydantic-settings>=2.16.3",
+    "pydantic-settings>=2.16.4",
 ]
 
 [project.optional-dependencies]

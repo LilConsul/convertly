@@ -8,6 +8,13 @@ from click.testing import CliRunner
 from convertly_cli.main import cli
 
 
+@pytest.fixture(autouse=True)
+def _plain_terminal(monkeypatch):
+    """CI sets FORCE_COLOR and GITHUB_ACTIONS, which make rich-click colour the help; tests expect a plain one."""
+    for var in ("FORCE_COLOR", "PY_COLORS", "GITHUB_ACTIONS"):
+        monkeypatch.delenv(var, raising=False)
+
+
 def run(*args, **kwargs):
     return CliRunner().invoke(cli, list(map(str, args)), **kwargs)
 

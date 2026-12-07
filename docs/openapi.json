@@ -1404,7 +1404,7 @@
     },
     "/api/v1/sessions": {
       "post": {
-        "description": "A new session for scripts: send the token as ``Authorization: Bearer <token>``.",
+        "description": "A new session for the CLI and scripts: send the token as ``Authorization: Bearer <token>``.\n\nOnly for the CLI and scripts. The browser frontend must not call this endpoint or handle\ntokens: its session is the cookie, set automatically by ``GET /session``.",
         "operationId": "create_token_session_api_v1_sessions_post",
         "responses": {
           "201": {

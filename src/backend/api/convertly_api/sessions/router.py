@@ -26,7 +26,11 @@ async def get_session(session: SessionDep) -> SessionOut:
 
 @router.post("/sessions", status_code=201)
 async def create_token_session(redis: RedisDep) -> SessionTokenOut:
-    """A new session for scripts: send the token as ``Authorization: Bearer <token>``."""
+    """A new session for the CLI and scripts: send the token as ``Authorization: Bearer <token>``.
+
+    Only for the CLI and scripts. The browser frontend must not call this endpoint or handle
+    tokens: its session is the cookie, set automatically by ``GET /session``.
+    """
     session = await create_session(redis)
     assert session.token is not None  # noqa: S101 - create_session always signs a token
     return SessionTokenOut(token=session.token, expires_at=session.expires_at)

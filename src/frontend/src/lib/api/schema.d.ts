@@ -237,7 +237,10 @@ export interface paths {
         put?: never;
         /**
          * Create Token Session
-         * @description A new session for scripts: send the token as ``Authorization: Bearer <token>``.
+         * @description A new session for the CLI and scripts: send the token as ``Authorization: Bearer <token>``.
+         *
+         *     Only for the CLI and scripts. The browser frontend must not call this endpoint or handle
+         *     tokens: its session is the cookie, set automatically by ``GET /session``.
          */
         post: operations["create_token_session_api_v1_sessions_post"];
         delete?: never;

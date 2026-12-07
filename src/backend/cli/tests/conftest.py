@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 
 import pytest
+import rich_click.rich_click
 from click.testing import CliRunner
 
 from convertly_cli.main import cli
@@ -10,9 +11,13 @@ from convertly_cli.main import cli
 
 @pytest.fixture(autouse=True)
 def _plain_terminal(monkeypatch):
-    """CI sets FORCE_COLOR and GITHUB_ACTIONS, which make rich-click colour the help; tests expect a plain one."""
+    """CI sets FORCE_COLOR and GITHUB_ACTIONS, which make rich-click colour the help; tests expect a plain one.
+
+    rich-click reads those variables once, at import, into `FORCE_TERMINAL`, so that is reset too.
+    """
     for var in ("FORCE_COLOR", "PY_COLORS", "GITHUB_ACTIONS"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(rich_click.rich_click, "FORCE_TERMINAL", None)
 
 
 def run(*args, **kwargs):

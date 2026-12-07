@@ -3,7 +3,8 @@ from typing import Literal
 import click
 from click.testing import CliRunner
 
-from convertly_cli.convert.options import RESERVED, converter_options, takes_value, user_set
+from convertly_cli.convert.command import convert
+from convertly_cli.convert.options import converter_options, takes_value, user_set
 from convertly_core.framework import registry
 
 
@@ -24,14 +25,27 @@ def _flag_names(cls) -> set[str]:
     }
 
 
-def test_every_converter_builds_without_reserved_clash():
+def _convert_flags() -> set[str]:
+    """The long flags `convert` defines itself, plus --help, without dashes.
+
+    Read from the command, so a flag added to `convert` is guarded without updating a list.
+    """
+    names = {n for p in convert.params for n in (*p.opts, *p.secondary_opts) if n.startswith("--")}
+    return {n.removeprefix("--") for n in names} | {"help"}
+
+
+def test_convert_flags_are_read_from_the_command():
+    assert {"to", "output-dir", "json", "no-color", "dry-run", "help"} <= _convert_flags()
+
+
+def test_no_converter_option_clashes_with_convert_flags():
     for cls in registry.classes():
-        assert not _flag_names(cls) & RESERVED, cls.name
+        assert not _flag_names(cls) & _convert_flags(), cls.name
 
 
-def test_reserved_check_catches_no_prefixed_secondary(make_converter):
+def test_clash_check_catches_no_prefixed_secondary(make_converter):
     cls = make_converter("c", {"png"}, {"jpg"}, fields={"color": (bool, True)})
-    assert _flag_names(cls) & RESERVED == {"no-color"}
+    assert _flag_names(cls) & _convert_flags() == {"no-color"}
 
 
 def test_unbounded_numbers_are_typed(make_converter):

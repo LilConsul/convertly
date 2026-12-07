@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -219,9 +219,9 @@ Add to `framework/options.py` only when **two or more converters** need the same
 - **An option group** (`OptionGroup` subclass, like `Resizable`) for a set of options that
   converters mix in: `class ImageConverter(Converter, Resizable)`.
 
-**Names.** An option must not use a flag that `convert` defines itself. Those names are
-`RESERVED` in `cli/convertly_cli/convert/options.py`: `to`, `output-dir`, `overwrite`, `dry-run`, `open`,
-`reveal`, `keep-times`, `quiet`, `verbose`, `json`, `log-file`, `no-color` and `help`. The check
+**Names.** An option must not use a flag that `convert` defines itself (`--to`, `--output-dir`,
+`--json`, `--no-color`, `--help` and the rest; `convertly convert --help` lists them). A CLI test reads
+those flags from the `convert` command, so a new one is guarded without a list to update. The check
 covers every flag an option defines, including the `--no-x` form of a boolean, so a
 `color: bool` field clashes with `no-color` and the CLI tests fail. Each name must also mean the
 same kind of option in every converter: a flag in one converter cannot take a value in another,

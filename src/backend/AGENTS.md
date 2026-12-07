@@ -24,7 +24,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `app.py`               | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
 | `main.py`              | Re-exports `cli` and `main` for the console script.                                                |
 | `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
-| `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; `RESERVED` names; the values the user typed. |
+| `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; the values the user typed. |
 | `convert/prompts.py`   | The only module that imports questionary: the target picker, option questions and the wizard.     |
 | `convert/suggest.py`   | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
 | `formats/command.py`   | `formats`: lists the conversions, or one converter's options.                                       |

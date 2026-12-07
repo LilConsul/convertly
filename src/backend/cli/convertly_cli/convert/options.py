@@ -12,24 +12,6 @@ from convertly_core.framework.options import kebab
 if TYPE_CHECKING:
     from convertly_core.framework.converter import Converter
 
-RESERVED: frozenset[str] = frozenset(
-    {
-        "to",
-        "output-dir",
-        "overwrite",
-        "dry-run",
-        "open",
-        "reveal",
-        "keep-times",
-        "quiet",
-        "verbose",
-        "json",
-        "log-file",
-        "no-color",
-        "help",
-    }
-)
-
 _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 
 

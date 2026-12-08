@@ -48,10 +48,13 @@ async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
     return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
 
 
-def supported_formats() -> list[FormatOut]:
+async def supported_formats(redis: Redis) -> list[FormatOut]:
+    """The conversions some live worker can run; the API's own image is not asked."""
+    capable = await repository.worker_converters(redis)
+    names = set().union(*capable.values())
     return [
         FormatOut(source=c.source, target=c.target, converter=c.converter)
-        for c in registry.supported()
+        for c in registry.conversions_for(names)
     ]
 
 

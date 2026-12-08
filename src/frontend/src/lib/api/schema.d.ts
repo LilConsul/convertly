@@ -132,7 +132,7 @@ export interface paths {
         };
         /**
          * Formats
-         * @description Every conversion this server supports.
+         * @description Every conversion a live worker can run now; empty while no worker is live.
          */
         get: operations["formats_api_v1_formats_get"];
         put?: never;
@@ -1108,6 +1108,15 @@ export interface operations {
             };
             /** @description Unexpected error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Redis unavailable; see Retry-After */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1220,7 +1220,7 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every conversion this server supports.",
+        "description": "Every conversion a live worker can run now; empty while no worker is live.",
         "operationId": "formats_api_v1_formats_get",
         "responses": {
           "200": {
@@ -1246,6 +1246,16 @@
               }
             },
             "description": "Unexpected error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Redis unavailable; see Retry-After"
           }
         },
         "summary": "Formats",

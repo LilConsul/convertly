@@ -8,7 +8,9 @@ from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_api.main import create_app
+from convertly_api.system import repository
 from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
+from convertly_core.framework import Module, registry
 
 
 def assert_error(response, status, code):
@@ -38,9 +40,45 @@ def test_limits_report_settings(client, settings):
     }
 
 
-def test_formats_include_image(client):
-    rows = client.get("/api/v1/formats").json()
-    assert {"source": "png", "target": "jpg", "converter": "image"} in rows
+PNG_TO_JPG = {"source": "png", "target": "jpg", "converter": "image"}
+
+
+def test_formats_come_from_live_workers(client, add_worker):
+    add_worker("w1", "fast", ["image"])
+    assert PNG_TO_JPG in client.get("/api/v1/formats").json()
+
+
+def test_formats_are_empty_without_live_workers(client):
+    assert client.get("/api/v1/formats").json() == []
+
+
+def test_formats_list_a_converter_the_api_cannot_run_itself(client, add_worker, monkeypatch):
+    monkeypatch.setattr(
+        registry.find("png", "jpg"), "requires", (Module("no_such_module_xyz", extra="x"),)
+    )
+    add_worker("w1", "slow", ["image"])
+    assert PNG_TO_JPG in client.get("/api/v1/formats").json()
+
+
+def test_formats_ignore_unknown_names_and_workers_without_the_field(client, redis, add_worker):
+    add_worker("w1", "fast", ["no-such-converter"])
+    asyncio.run(redis.hset("worker:w2", mapping={"queues": "fast"}))
+    assert client.get("/api/v1/formats").json() == []
+
+
+def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
+    add_worker("w1", "fast", ["image"])
+    add_worker("w2", "fast", ["other"])
+    add_worker("w3", "slow", [])
+    assert asyncio.run(repository.worker_converters(redis)) == {
+        "fast": {"image", "other"},
+        "slow": set(),
+    }
+
+
+@pytest.mark.usefixtures("redis_down")
+def test_formats_with_redis_down_is_503(client):
+    assert_error(client.get("/api/v1/formats"), 503, "service_unavailable")
 
 
 def test_public_reads_never_set_a_cookie(client):

@@ -1,6 +1,8 @@
 """Fixtures for API tests: fake Redis (with Lua) and a temporary storage dir."""
 
+import asyncio
 import io
+import json
 from typing import TYPE_CHECKING
 
 import fakeredis
@@ -59,6 +61,17 @@ def redis_down(redis_server):
 def redis(redis_server):
     """A client on the same fake server the app uses, for arranging and checking state."""
     return make_redis(redis_server)
+
+
+@pytest.fixture
+def add_worker(redis):
+    """Register a live worker: ``add(worker_id, queue, converter_names)``."""
+
+    def add(worker_id: str, queue: str, names: list[str]) -> None:
+        mapping = {"queues": queue, "converters": json.dumps(names)}
+        asyncio.run(redis.hset(f"worker:{worker_id}", mapping=mapping))
+
+    return add
 
 
 @pytest.fixture

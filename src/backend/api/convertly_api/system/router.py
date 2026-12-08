@@ -25,10 +25,15 @@ async def ready(redis: RedisDep, storage: StorageDep) -> ReadyOut:
     return await service.readiness(redis, storage)
 
 
-@router.get("/formats")
-async def formats() -> list[FormatOut]:
-    """Every conversion this server supports."""
-    return service.supported_formats()
+@router.get(
+    "/formats",
+    responses={
+        503: {"model": ErrorResponseOut, "description": "Redis unavailable; see Retry-After"}
+    },
+)
+async def formats(redis: RedisDep) -> list[FormatOut]:
+    """Every conversion a live worker can run now; empty while no worker is live."""
+    return await service.supported_formats(redis)
 
 
 @router.get("/limits")

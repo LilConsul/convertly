@@ -118,6 +118,10 @@ flowchart LR
   converter already owns. So every `(source, target)` pair maps to exactly one converter.
 - A converter whose `requires` are missing (e.g. Pillow not installed) stays registered but
   appears in `registry.unavailable()` with the reason, not in `registry.supported()`.
+  `registry.available_names()` lists the names of the converters that can run in this process
+  (a worker publishes them in its heartbeat); `registry.conversions_for(names)` turns names back
+  into `(source, target, converter)` rows without checking requirements (the API, which learns
+  from the workers what can run).
 
 ## What happens in `convert()`
 
@@ -212,7 +216,9 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
   the options with the target as context). It returns the `target`, the `converter` name and
   `options`: the validated values as JSON, defaults included. The API calls it before queuing a
   job, so a bad target or option is a `400` instead of a failed conversion. Raises
-  `UnsupportedConversionError`, `MissingToolError` or `InvalidOptionsError`.
+  `UnsupportedConversionError`, `MissingToolError` or `InvalidOptionsError`. The API passes
+  `check_requirements=False`: its image has no system tools, so it asks the live workers'
+  heartbeats which converters can run instead.
 - **`plan_conversion(src, target, options, out_dir=, overwrite=) -> ConversionPlan`** (same module): a
   dry run. It runs the same checks, then returns the source and target formats, the converter,
   the validated options and the output path, without converting anything (the CLI's `--dry-run`).

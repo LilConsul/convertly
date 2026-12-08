@@ -180,20 +180,28 @@ def _dump_options(converter: Converter) -> dict[str, object]:
 
 
 def validate_conversion(
-    source: str, target: str, options: Mapping[str, Any] | None = None
+    source: str,
+    target: str,
+    options: Mapping[str, Any] | None = None,
+    *,
+    check_requirements: bool = True,
 ) -> CheckedConversion:
     """Check a conversion before it is queued, without touching any file.
 
     Finds the converter for `source` -> `target`, checks that it can run on this machine and
     validates `options` against it, the same way `convert` will when the job runs.
+    `check_requirements=False` skips the requirement check, for a caller (the API) that is not
+    where the conversion runs and learns from the workers which converters can.
 
     Raises:
         UnsupportedConversionError: No converter handles the pair, or a format is unknown.
-        MissingToolError: The converter's requirements are missing on this machine.
+        MissingToolError: The converter's requirements are missing on this machine (only with
+            `check_requirements`).
         InvalidOptionsError: The options do not validate; `errors` holds the field locations.
     """
     cls = registry.find(source, target)
-    _check_requirements(cls)
+    if check_requirements:
+        _check_requirements(cls)
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
     converter = _build(cls, dict(options or {}), request, strings=False)
     return CheckedConversion(

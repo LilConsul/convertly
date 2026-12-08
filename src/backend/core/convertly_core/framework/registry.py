@@ -4,12 +4,15 @@ import difflib
 import functools
 import importlib
 import inspect
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from convertly_core.errors import UnsupportedConversionError
 from convertly_core.formats import FORMATS, normalize_format
 from convertly_core.framework.converter import Converter
 from convertly_core.framework.requirements import check
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class Conversion(NamedTuple):
@@ -126,6 +129,25 @@ def supported() -> list[Conversion]:
     _load()
     return sorted(
         Conversion(s, t, cls.name) for (s, t), cls in _by_pair.items() if _reason(cls) is None
+    )
+
+
+def available_names() -> list[str]:
+    """Names of the converters whose requirements are met in this process, sorted."""
+    _load()
+    return sorted(name for name, cls in _by_name.items() if _reason(cls) is None)
+
+
+def conversions_for(names: Iterable[str]) -> list[Conversion]:
+    """Every pair owned by a converter in `names`, without checking requirements.
+
+    For a process that learns elsewhere (a worker's heartbeat) which converters can run.
+    Unknown names are ignored.
+    """
+    _load()
+    wanted = set(names)
+    return sorted(
+        Conversion(s, t, cls.name) for (s, t), cls in _by_pair.items() if cls.name in wanted
     )
 
 

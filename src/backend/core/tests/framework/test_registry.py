@@ -90,3 +90,28 @@ def test_describe_unknown_converter_suggests(make_converter):
     with pytest.raises(UnsupportedConversionError) as info:
         registry.describe("imgae")
     assert info.value.suggestions == ("image",)
+
+
+def test_available_names_lists_converters_whose_requirements_are_met(make_converter):
+    registry.register(make_converter("zeta", {"png"}, {"jpg"}))
+    registry.register(make_converter("alpha", {"jpg"}, {"png"}))
+    assert registry.available_names() == ["alpha", "zeta"]
+
+
+def test_available_names_skips_a_converter_with_a_missing_requirement(make_converter):
+    missing = [Module("no_such_module_xyz", extra="ghost")]
+    registry.register(make_converter("ghost", {"png"}, {"jpg"}, requires=missing))
+    registry.register(make_converter("real", {"jpg"}, {"png"}))
+    assert registry.available_names() == ["real"]
+
+
+def test_conversions_for_expands_names_ignoring_requirements_and_unknown_names(make_converter):
+    missing = [Module("no_such_module_xyz", extra="ghost")]
+    registry.register(make_converter("ghost", {"png"}, {"jpg", "webp"}, requires=missing))
+    registry.register(make_converter("other", {"jpg"}, {"png"}))
+    rows = registry.conversions_for(["ghost", "no-such-converter"])
+    assert rows == [
+        registry.Conversion("png", "jpg", "ghost"),
+        registry.Conversion("png", "webp", "ghost"),
+    ]
+    assert registry.conversions_for([]) == []

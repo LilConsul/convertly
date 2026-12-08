@@ -681,7 +681,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Converter not available here */
+            /** @description No live worker can run this converter */
             501: {
                 headers: {
                     [name: string]: unknown;

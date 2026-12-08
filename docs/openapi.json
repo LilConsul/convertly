@@ -728,7 +728,7 @@
                 }
               }
             },
-            "description": "Converter not available here"
+            "description": "No live worker can run this converter"
           },
           "503": {
             "content": {

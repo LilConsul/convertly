@@ -566,3 +566,62 @@ def test_slow_converter_goes_to_the_slow_queue(client, uploaded, redis, monkeypa
     body = convert(client, uploaded["id"]).json()
 
     assert run(redis.hget(f"conv:{body['id']}", "queue")) == "slow"
+
+
+def _queued_on(client, uploaded, redis):
+    response = convert(client, uploaded["id"])
+    assert response.status_code == 202
+    return run(redis.hget(f"conv:{response.json()['id']}", "queue"))
+
+
+def test_submit_without_live_workers_is_accepted_on_the_usual_queue(client, uploaded, redis):
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_goes_to_the_preferred_queue_when_its_workers_can(
+    client, uploaded, redis, add_worker
+):
+    add_worker("w1", "fast", ["image"])
+    add_worker("w2", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_moves_to_the_queue_whose_workers_can(client, uploaded, redis, add_worker):
+    add_worker("w1", "fast", [])
+    add_worker("w2", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_a_slow_converter_only_fast_workers_have_goes_to_fast(
+    client, uploaded, redis, add_worker, monkeypatch
+):
+    from convertly_core.framework import registry
+
+    monkeypatch.setattr(registry.find("png", "jpg"), "queue", "slow")
+    add_worker("w1", "fast", ["image"])
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_is_501_when_no_live_worker_can_run_it(client, uploaded, redis, add_worker):
+    add_worker("w1", "fast", [])
+
+    response = convert(client, uploaded["id"])
+
+    assert response.status_code == 501
+    error = response.json()["errors"][0]
+    assert error["code"] == "missing_tool"
+    assert error["message"] == "No worker can run image right now."
+    assert error["target"] == {"type": "field", "name": "targets.0"}
+    _nothing_created(redis)
+
+
+def test_submit_accepts_a_converter_the_api_cannot_run_itself(
+    client, uploaded, redis, add_worker, monkeypatch
+):
+    from convertly_core.framework import Module, registry
+
+    monkeypatch.setattr(
+        registry.find("png", "jpg"), "requires", (Module("no_such_module_xyz", extra="x"),)
+    )
+    add_worker("w1", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "slow"

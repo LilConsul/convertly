@@ -9,6 +9,7 @@ from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut, not
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
+from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms, reuse_key
@@ -28,11 +29,28 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _queue(checked: CheckedConversion, size: int) -> str:
-    """`slow` for a slow converter or an input of `slow_queue_min_size` bytes or more."""
-    if checked.queue == "slow" or size >= settings.slow_queue_min_size:
-        return "slow"
-    return "fast"
+def _queue(checked: CheckedConversion, size: int, capable: dict[str, set[str]]) -> str:
+    """The queue to run on: one whose live workers have the converter.
+
+    The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
+    bytes or more, else `fast`; the other queue is used when only its workers have the
+    converter. With no live worker at all the job waits on the preferred queue.
+
+    Raises:
+        ApiError: ``501 missing_tool`` when workers are live but none has the converter.
+    """
+    slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
+    preferred, other = ("slow", "fast") if slow else ("fast", "slow")
+    if not capable or checked.converter in capable.get(preferred, set()):
+        return preferred
+    if checked.converter in capable.get(other, set()):
+        return other
+    raise ApiError(
+        501,
+        ErrorCode.MISSING_TOOL,
+        f"No worker can run {checked.converter} right now.",
+        target=ErrorTargetOut(type="field", name="targets.0"),
+    )
 
 
 def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
@@ -45,7 +63,10 @@ def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
             target=ErrorTargetOut(type="field", name="targets"),
         )
     try:
-        return validate_conversion(source_format, body.targets[0], body.options)
+        # Workers, not the API image, have the tools: `_queue` asks them who can run it.
+        return validate_conversion(
+            source_format, body.targets[0], body.options, check_requirements=False
+        )
     except UnsupportedConversionError as exc:
         raise ApiError(
             400,
@@ -143,6 +164,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     earlier = await _reusable(redis, owner, key, now=now)
     if earlier is not None:
         return earlier
+    queue = _queue(checked, source.size, await workers.worker_converters(redis))
     record = ConversionRecord(
         id=new_id(),
         owner=owner,
@@ -152,7 +174,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         converter=checked.converter,
         options=body.options,
         status=ConversionStatus.NOT_STARTED,
-        queue=_queue(checked, source.size),
+        queue=queue,
         created_at=now,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id.get(),

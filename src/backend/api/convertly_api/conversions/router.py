@@ -41,7 +41,7 @@ _ERRORS: Final[dict[int | str, dict[str, Any]]] = {
                 "`request_in_progress`: the key's first request is still running"
             ),
         },
-        501: {"model": ErrorResponseOut, "description": "Converter not available here"},
+        501: {"model": ErrorResponseOut, "description": "No live worker can run this converter"},
         503: {"model": ErrorResponseOut, "description": "Redis unavailable; see Retry-After"},
     },
 )

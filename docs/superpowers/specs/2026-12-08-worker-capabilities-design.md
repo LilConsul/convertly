@@ -53,7 +53,9 @@ names of registered converters whose requirements are met on this worker. Comput
 
 **API: reading capabilities.** One repository function scans `worker:*` (as readiness already does) and
 reads `queues` and `converters` from each, giving `{queue: set of converter names}`. Unknown names
-(a newer worker during a rollout) are ignored.
+(a newer worker during a rollout) are ignored. A queue with a live worker that publishes no readable
+`converters` (an older worker during a rollout) is *unknown* (`None`): it may run anything. A queue with
+no live worker is missing from the map and is unknown too.
 
 **`GET /formats`.** The union over all queues, expanded through the registry into
 `{source, target, converter}` rows, sorted as today. No live workers → empty list. *(My call: an empty
@@ -64,11 +66,13 @@ list is the honest answer; `/ready` already reports 503 then.)*
   check. `validate_conversion` gets a way to skip it (for example a `check_requirements=False`
   argument, default `True` so the CLI is unchanged). *(Exact shape left to the builder.)*
 - Queue: start from today's `_queue` (converter `queue`, then `slow_queue_min_size`).
-  - a live worker on that queue has the converter → that queue;
-  - otherwise a live worker on the other queue has it → the other queue;
-  - otherwise, if **no worker is live at all** → today's queue (the job waits, as it does now while
-    workers restart); *(my call: a deploy should not turn submits into errors)*
-  - otherwise → `501 missing_tool`, "No worker can run <converter> right now."
+  - a live worker on that queue lists the converter → that queue;
+  - otherwise a live worker on the other queue lists it → the other queue;
+  - otherwise a queue whose workers are unknown (none live, as while they restart, or an older worker
+    without `converters`), the preferred one first → the job waits there; *(a deploy should not turn
+    submits into errors)*
+  - otherwise (both queues have live workers that list their converters, and none lists this one)
+    → `501 missing_tool`, "No worker can run <converter> right now."
 
 **Docs.** `docs/info/redis-keys.md`: the `converters` field of `worker:{id}`. Any place that says the API
 checks requirements locally (`core-architecture.md`, backend `AGENTS.md`) is updated in the same PR.
@@ -77,8 +81,8 @@ checks requirements locally (`core-architecture.md`, backend `AGENTS.md`) is upd
 - Worker: the heartbeat writes `converters`.
 - API with fakeredis: `/formats` reflects workers' `converters`, including a converter whose requirement
   is missing in the API process (monkeypatched); empty with no workers.
-- Submit routing: preferred queue, fallback to the other queue, no workers → accepted, workers that
-  lack the converter → 501.
+- Submit routing: preferred queue, fallback to the other queue, no workers → accepted, one queue's
+  workers restarting or older → that queue, workers of both queues lacking the converter → 501.
 
 ## Left to the builder
 

@@ -76,10 +76,16 @@ def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
     }
 
 
-def test_worker_converters_skip_workers_without_the_field(redis, add_worker):
+def test_worker_converters_mark_a_queue_with_an_older_worker_unknown(redis, add_worker):
+    add_worker("w1", "fast", ["image"])
     asyncio.run(redis.hset("worker:old", mapping={"queues": "fast"}))
     add_worker("w2", "slow", ["image"])
-    assert asyncio.run(repository.worker_converters(redis)) == {"slow": {"image"}}
+    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None, "slow": {"image"}}
+
+
+def test_worker_converters_treat_an_unreadable_field_as_unknown(redis):
+    asyncio.run(redis.hset("worker:w1", mapping={"queues": "fast", "converters": "not json"}))
+    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None}
 
 
 @pytest.mark.usefixtures("redis_down")

@@ -28,25 +28,44 @@ async def live_workers(redis: Redis) -> int:
         return 0
 
 
-async def worker_converters(redis: Redis) -> dict[str, set[str]]:
-    """Queue -> names of the converters its live workers can run (``worker:{id}.converters``).
+type Capabilities = dict[str, set[str] | None]
+"""Queue -> the converters its live workers can run, or None when that is unknown.
 
-    A worker without the field (an older one during a rollout) is unknown, not "capable of
-    nothing", and is left out: with only such workers the result is empty and submits queue as
-    they did before workers reported converters. Redis errors propagate: the caller answers
+A queue missing from the map has no live worker. None means a live worker on it publishes no
+``converters`` (an older one during a rollout), so it may run anything.
+"""
+
+
+async def worker_converters(redis: Redis) -> Capabilities:
+    """What the live workers of each queue can run (``worker:{id}.converters``).
+
+    A worker without a readable field is unknown, not "capable of nothing": its queue becomes
+    None, whatever its other workers publish. Redis errors propagate: the caller answers
     ``503``.
     """
-    capable: dict[str, set[str]] = {}
+    capable: Capabilities = {}
     # SCAN walks the whole keyspace; a large COUNT keeps this to a few round trips.
     async for key in redis.scan_iter(match=keys.WORKER_PATTERN, count=SCAN_COUNT):
         queue, raw = await redis.hmget(key, ["queues", "converters"])
-        if queue is None or raw is None:  # expired since SCAN, or an older worker
+        if queue is None:  # expired since SCAN
             continue
-        try:
-            listed = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(listed, list):
-            names = capable.setdefault(str(queue), set())
-            names.update(n for n in listed if isinstance(n, str))
+        listed = _converter_names(raw)
+        known = capable.setdefault(str(queue), set())
+        if listed is None or known is None:
+            capable[str(queue)] = None
+        else:
+            known.update(listed)
     return capable
+
+
+def _converter_names(raw: str | bytes | None) -> list[str] | None:
+    """The names in a ``converters`` field; None when it is missing or unreadable."""
+    if raw is None:
+        return None
+    try:
+        listed = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(listed, list):
+        return None
+    return [name for name in listed if isinstance(name, str)]

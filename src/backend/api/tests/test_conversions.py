@@ -604,6 +604,7 @@ def test_a_slow_converter_only_fast_workers_have_goes_to_fast(
 
 def test_submit_is_501_when_no_live_worker_can_run_it(client, uploaded, redis, add_worker):
     add_worker("w1", "fast", [])
+    add_worker("w2", "slow", [])
 
     response = convert(client, uploaded["id"])
 
@@ -632,3 +633,21 @@ def test_workers_without_the_converters_field_do_not_block_submits(client, uploa
     run(redis.hset("worker:old-fast", mapping={"queues": "fast"}))
     run(redis.hset("worker:old-slow", mapping={"queues": "slow"}))
     assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_waits_for_a_queue_whose_workers_are_restarting(client, uploaded, redis, add_worker):
+    # Only fast workers are live and lack the converter; slow ones may have it once back.
+    add_worker("w1", "fast", [])
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_submit_goes_to_a_queue_with_an_older_worker(client, uploaded, redis, add_worker):
+    add_worker("w1", "fast", [])
+    run(redis.hset("worker:old-slow", mapping={"queues": "slow"}))
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_a_queue_that_lists_the_converter_beats_an_unknown_one(client, uploaded, redis, add_worker):
+    run(redis.hset("worker:old-fast", mapping={"queues": "fast"}))
+    add_worker("w2", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "slow"

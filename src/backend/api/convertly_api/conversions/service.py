@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn
     from convertly_api.sessions.service import Session
+    from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
 
 LIST_LIMIT: Final = 100
@@ -29,22 +30,28 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _queue(checked: CheckedConversion, size: int, capable: dict[str, set[str]]) -> str:
-    """The queue to run on: one whose live workers have the converter.
+def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
+    """The queue to run on: one whose live workers have the converter, else one that may.
 
     The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
-    bytes or more, else `fast`; the other queue is used when only its workers have the
-    converter. With no live worker at all the job waits on the preferred queue.
+    bytes or more, else `fast`. A queue whose live workers list the converter wins, the
+    preferred one first. Otherwise the job waits on a queue whose workers are unknown (none
+    live, as while they restart, or an older worker that lists nothing), the preferred one
+    first, so a deploy never turns a submit into an error.
 
     Raises:
-        ApiError: ``501 missing_tool`` when workers are live but none has the converter.
+        ApiError: ``501 missing_tool`` when every queue has live workers that list their
+            converters and none lists this one.
     """
     slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
-    preferred, other = ("slow", "fast") if slow else ("fast", "slow")
-    if not capable or checked.converter in capable.get(preferred, set()):
-        return preferred
-    if checked.converter in capable.get(other, set()):
-        return other
+    order = ("slow", "fast") if slow else ("fast", "slow")
+    for queue in order:
+        known = capable.get(queue)
+        if known is not None and checked.converter in known:
+            return queue
+    for queue in order:
+        if capable.get(queue) is None:
+            return queue
     raise ApiError(
         501,
         ErrorCode.MISSING_TOOL,

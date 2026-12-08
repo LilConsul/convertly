@@ -25,7 +25,9 @@ describe('FormatList', () => {
 
     render(<FormatList />)
 
-    expect(await screen.findByText('No conversions are available yet.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('No worker is running right now, so no conversions are available.'),
+    ).toBeInTheDocument()
   })
 
   it('shows an error when the formats cannot be loaded', async () => {

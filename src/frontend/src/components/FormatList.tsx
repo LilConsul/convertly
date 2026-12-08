@@ -20,7 +20,7 @@ function groupBySource(formats: Format[]): Array<[string, string[]]> {
     .sort(([a], [b]) => a.localeCompare(b))
 }
 
-/** Every conversion the API supports, from `/api/v1/formats`. */
+/** The conversions the live workers can run right now, from `/api/v1/formats`. */
 export function FormatList() {
   const [state, setState] = useState<State>({ kind: 'loading' })
 
@@ -46,7 +46,11 @@ export function FormatList() {
   }
 
   if (state.formats.length === 0) {
-    return <p className="text-muted-foreground">No conversions are available yet.</p>
+    return (
+      <p className="text-muted-foreground">
+        No worker is running right now, so no conversions are available.
+      </p>
+    )
   }
 
   return (

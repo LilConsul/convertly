@@ -160,6 +160,7 @@ def test_kicked_job_is_the_next_attempt(redis, storage, recorder):
     assert job.out_dir == storage.work_dir("a1")
     assert job.out_dir.is_dir()
     assert (job.target, job.options, job.request_id) == ("jpg", {"quality": 70}, "req-a1")
+    assert job.source_format == "png"  # the API's detection; a blob has no extension
 
 
 def test_a_cancelled_queued_job_is_skipped(redis, storage, recorder):

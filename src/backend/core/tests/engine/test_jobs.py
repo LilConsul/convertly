@@ -39,9 +39,10 @@ def echo(make_converter):
 
 def test_defaults(src, tmp_path):
     job = job_for(src, tmp_path)
-    assert job.schema_version == JOB_SCHEMA_VERSION == 1
+    assert job.schema_version == JOB_SCHEMA_VERSION == 2
     assert job.options == {}
     assert job.request_id is None
+    assert job.source_format is None
 
 
 def test_round_trips_through_json(src, tmp_path):
@@ -50,7 +51,7 @@ def test_round_trips_through_json(src, tmp_path):
 
 
 def test_unknown_schema_version_rejected(src, tmp_path):
-    data = job_for(src, tmp_path).model_dump(mode="json") | {"schema_version": 2}
+    data = job_for(src, tmp_path).model_dump(mode="json") | {"schema_version": 3}
     with pytest.raises(ValidationError, match="schema_version"):
         Job.model_validate(data)
 
@@ -113,3 +114,45 @@ def test_job_attempt_defaults_to_one(src, tmp_path):
     assert job_for(src, tmp_path).attempt == 1
     with pytest.raises(ValidationError):
         job_for(src, tmp_path, attempt=0)
+
+
+def test_a_version_1_message_still_runs(src, tmp_path):
+    data = job_for(src, tmp_path).model_dump(mode="json") | {"schema_version": 1}
+    data.pop("source_format")
+    assert Job.model_validate(data).source_format is None
+
+
+@pytest.fixture
+def blob(tmp_path):
+    """A text file stored like a blob: named by its hash, no extension."""
+    p = tmp_path / "blobs" / "66a045b4"
+    p.parent.mkdir()
+    p.write_text("Hello\n", encoding="utf-8")
+    return p
+
+
+@pytest.fixture
+def txt_to_md(isolated_registry, make_converter):  # noqa: ARG001 - registers into it
+    def body(_self, src, target, work_dir):
+        out = work_dir / f"out.{target}"
+        out.write_text(src.read_text(encoding="utf-8").upper(), encoding="utf-8")
+        return ConverterOutput(files=[out])
+
+    registry.register(make_converter("shout", {"txt"}, {"md"}, body=body))
+
+
+@pytest.mark.usefixtures("txt_to_md")
+def test_run_job_uses_the_known_source_format_of_a_file_without_extension(blob, tmp_path):
+    job = Job(
+        conversion_id="c1", source=blob, target="md", out_dir=tmp_path / "out", source_format="txt"
+    )
+    result = run_job(job)
+    assert result.source_format == "txt"
+    assert result.output.read_text(encoding="utf-8") == "HELLO\n"
+
+
+@pytest.mark.usefixtures("txt_to_md")
+def test_without_a_known_format_a_text_blob_cannot_be_detected(blob, tmp_path):
+    job = Job(conversion_id="c1", source=blob, target="md", out_dir=tmp_path / "out")
+    with pytest.raises(errors.InvalidInputError):
+        run_job(job)

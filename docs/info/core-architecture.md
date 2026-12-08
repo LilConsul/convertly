@@ -169,8 +169,11 @@ Pydantic `ValidationError`s never escape, and option values are never echoed in 
 ## Jobs, progress and external programs
 
 **`Job`** (`engine/jobs.py`) is a conversion as a queue message: a frozen Pydantic model with
-`schema_version` (`Literal[1]`, `JOB_SCHEMA_VERSION`; other versions fail validation),
-`conversion_id`, `source` (path in shared storage), `target`, `options` (JSON values,
+`schema_version` (`Literal[1, 2]`, `JOB_SCHEMA_VERSION` is 2; other versions fail validation),
+`conversion_id`, `source` (path in shared storage), `source_format` (the format the API
+detected on upload; a stored blob has no extension, so text formats, which are recognised by
+extension, could not be detected from it; `None` in version 1 messages, which detect it),
+`target`, `options` (JSON values,
 validated by the converter only when the job runs), `out_dir` and an optional `request_id`
 for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
 `Job` (it is stored in the queue stream); the worker reads them separately

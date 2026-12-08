@@ -109,6 +109,7 @@ async def _job(redis: Redis, storage: Storage, conv: ConversionRecord) -> Job | 
     return Job(
         conversion_id=conv.id,
         source=storage.path(str(sha256)),
+        source_format=conv.source_format,  # a blob has no extension to detect text formats by
         target=conv.target,
         options=conv.options,
         out_dir=await asyncio.to_thread(storage.work_dir, conv.id),

@@ -7,6 +7,7 @@ from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.framework import Module, registry
 from convertly_core.infra.records import now_ms
 from convertly_core.settings import Settings
 from convertly_worker import app, heartbeat, main
@@ -35,10 +36,19 @@ def test_heartbeat_registers_the_worker_with_a_short_ttl(redis, settings):
         "concurrency": "2",
         "current_jobs": "[]",
         "started_at": "123",
+        "converters": json.dumps(registry.available_names()),
     }
     assert before <= beat_at <= now_ms()
     ttl = asyncio.run(redis.ttl("worker:w1"))
     assert 0 < ttl <= 3 * settings.worker_heartbeat_seconds
+
+
+def test_heartbeat_lists_only_converters_this_worker_can_run(redis, settings, monkeypatch):
+    monkeypatch.setattr(
+        registry.find("png", "jpg"), "requires", (Module("no_such_module_xyz", extra="x"),)
+    )
+    asyncio.run(heartbeat.beat(redis, "w1", settings=settings, started_at=1))
+    assert "image" not in json.loads(asyncio.run(redis.hget("worker:w1", "converters")))
 
 
 def test_heartbeat_lists_current_jobs(redis, settings, monkeypatch):

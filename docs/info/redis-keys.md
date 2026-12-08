@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Planned | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Planned | 2026-12-08 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
 
@@ -226,7 +226,7 @@ Which processes are alive and which one is in charge (#48).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (JSON list of the conversion ids this process is running, rewritten by every beat), `beat_at` (when that beat took `current_jobs`), `started_at` (when the worker started) | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue`; scheduler: free slots (`queues`, `concurrency`), recovery (whether the worker lives, `beat_at` and `current_jobs`, dead stream consumers), dead work dirs | TTL three heartbeats, renewed by each heartbeat |
+| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (JSON list of the conversion ids this process is running, rewritten by every beat), `beat_at` (when that beat took `current_jobs`), `started_at` (when the worker started), `converters` (JSON list of the names of the converters whose requirements are met on this worker, sorted) | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue`, `GET /v1/formats` and conversion submit (`queues`, `converters`: which queue can run a converter); scheduler: free slots (`queues`, `concurrency`), recovery (whether the worker lives, `beat_at` and `current_jobs`, dead stream consumers), dead work dirs | TTL three heartbeats, renewed by each heartbeat |
 | `autoclaim:workers:queue:{queue}` | `STRING` | taskiq-redis's lock around its `XAUTOCLAIM` of messages idle longer than its idle timeout (10 minutes), so one worker at a time claims them; not built by `convertly_core.infra.keys` | Workers (taskiq-redis) | Workers (taskiq-redis) | Held for one claim; no TTL (the broker's `unacknowledged_lock_timeout` is unset) |
 | `scheduler:lock` | `STRING` | Holder id of the one running scheduler, `hostname:pid:uuid`; a second copy waits | Scheduler (`SET NX PX`; renewed and released only by its holder, in Lua) | Scheduler | `SCHEDULER_LOCK_SECONDS` TTL, renewed every `SCHEDULER_TICK_SECONDS` |
 | `metrics:{name}` | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |

@@ -241,7 +241,8 @@ are listed in their own panel, titled after the converter (`Image options`).
   available or a one-line reason that says how to fix it.
 - **A setting** (a limit, a program path): add a typed field with a default to
   `CoreSettings` in `core_settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
-  `convertly.toml`. Read it inside `_convert` with `get_settings()`, never at import time.
+  `convertly.toml`. Read it through the singleton, `from convertly_core.core_settings import core_settings`;
+  in tests, swap it with the `use_core_settings` fixture.
 - **Running a program**: call `run_tool([...])` from `convertly_core.framework`, never
   `subprocess` directly. It takes an argument list (no shell), applies
   `tool_timeout_seconds` (or `timeout=`), kills the whole process tree on timeout

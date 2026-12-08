@@ -23,6 +23,16 @@ def test_local_storage_is_a_storage(storage):
     assert isinstance(storage, Storage)
 
 
+def test_storage_missing_a_method_cannot_be_instantiated():
+    # Every abstract method but `finish_save`, taken from LocalStorage.
+    methods = {name: getattr(LocalStorage, name) for name in Storage.__abstractmethods__}
+    del methods["finish_save"]
+    incomplete = type("Incomplete", (Storage,), methods)
+
+    with pytest.raises(TypeError, match="finish_save"):
+        incomplete()
+
+
 def test_blobs_are_content_addressed(storage, tmp_path):
     storage.save_file(_staged(storage), SHA)
 
@@ -148,10 +158,6 @@ def test_work_dir_is_created_per_job(storage, tmp_path):
 def test_work_dir_rejects_path_separators(storage):
     with pytest.raises(ValueError, match="name"):
         storage.work_dir("../escape")
-
-
-def test_free_space_is_positive(storage):
-    assert storage.free_space() > 0
 
 
 def test_sha256_file(tmp_path):

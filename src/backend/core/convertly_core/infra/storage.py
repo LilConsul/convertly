@@ -3,7 +3,8 @@
 Bytes are stored once per SHA-256 under ``blobs/ab/cd/<sha256>``; the records that point to
 them (owner, name, expiry) live in Redis, not here. The API and the worker read and write
 contents only through `Storage`, so `LocalStorage` can later be swapped for S3-compatible
-storage. Pure Python: no web or queue imports.
+storage. `Storage` is an abstract base class: an implementation that misses a method fails
+when it is instantiated, not on the first call. Pure Python: no web or queue imports.
 """
 
 import hashlib
@@ -11,7 +12,8 @@ import os
 import re
 import shutil
 import uuid
-from typing import IO, TYPE_CHECKING, Final, Protocol, override, runtime_checkable
+from abc import ABC, abstractmethod
+from typing import IO, TYPE_CHECKING, Final, override
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -39,18 +41,18 @@ def _mtime(path: Path) -> float | None:
         return None
 
 
-@runtime_checkable
-class Storage(Protocol):
+class Storage(ABC):
     """Content-addressed file storage shared by the API and the worker."""
 
+    @abstractmethod
     def temp_path(self, suffix: str = "") -> Path:
         """A new, unused path to stage a file in before `save_file`."""
-        ...
 
+    @abstractmethod
     def work_dir(self, name: str) -> Path:
         """A directory for one job's outputs, created if missing."""
-        ...
 
+    @abstractmethod
     def save_file(self, staged: Path, sha256: str) -> bool:
         """Move a staged file into the blob for `sha256` (the caller computed the hash).
 
@@ -58,31 +60,31 @@ class Storage(Protocol):
         and leaves `staged` where it is: the scheduler may delete that blob until its reference
         is taken, so the caller keeps the copy until then and calls `finish_save`.
         """
-        ...
 
+    @abstractmethod
     def finish_save(self, staged: Path, sha256: str) -> None:
         """After the blob's reference is taken: put `staged` in place if the blob is missing.
 
         Then `staged` is gone either way. Does nothing when `save_file` already moved it.
         """
-        ...
 
+    @abstractmethod
     def path(self, sha256: str) -> Path:
         """A local path to read the blob from."""
-        ...
 
+    @abstractmethod
     def open(self, sha256: str) -> IO[bytes]:
         """Open the blob for reading."""
-        ...
 
+    @abstractmethod
     def exists(self, sha256: str) -> bool:
         """Whether the blob is stored."""
-        ...
 
+    @abstractmethod
     def delete(self, sha256: str) -> None:
         """Remove the blob; a missing blob is not an error."""
-        ...
 
+    @abstractmethod
     def detach(self, sha256: str) -> Path | None:
         """Move the blob out to a new staged path and return it; None when it is not stored.
 
@@ -90,27 +92,22 @@ class Storage(Protocol):
         alone until the grace has passed. A blob that turns out to be needed again goes back
         with `finish_save`.
         """
-        ...
 
-    def free_space(self) -> int:
-        """Bytes free for new blobs."""
-        ...
-
+    @abstractmethod
     def blob_paths(self) -> Iterator[tuple[str, float]]:
         """Every stored blob as ``(sha256, mtime)``, mtime in epoch seconds."""
-        ...
 
+    @abstractmethod
     def work_dirs(self) -> Iterator[tuple[str, float]]:
         """Every work directory as ``(name, mtime)``, mtime in epoch seconds."""
-        ...
 
+    @abstractmethod
     def remove_work_dir(self, name: str) -> None:
         """Remove a work directory and its contents; a missing one is not an error."""
-        ...
 
+    @abstractmethod
     def stale_temp_files(self, older_than: float) -> Iterator[Path]:
         """Staged files last modified before `older_than` (epoch seconds)."""
-        ...
 
 
 class LocalStorage(Storage):
@@ -186,11 +183,6 @@ class LocalStorage(Storage):
         except FileNotFoundError:
             return None
         return detached
-
-    @override
-    def free_space(self) -> int:
-        self.root.mkdir(parents=True, exist_ok=True)
-        return shutil.disk_usage(self.root).free
 
     @override
     def blob_paths(self) -> Iterator[tuple[str, float]]:

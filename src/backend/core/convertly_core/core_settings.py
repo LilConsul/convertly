@@ -1,9 +1,10 @@
 """Settings of the conversion engine, shared by the CLI and the services.
 
 ``CoreSettings`` is read from ``CONVERTLY_*`` variables, a ``.env`` file and a ``convertly.toml``
-file in the working directory, so the CLI works without any service configuration. The engine and
-converters read it with ``get_settings()`` when they need a value, never at import time: the
-working directory decides which ``.env`` and ``convertly.toml`` apply.
+file in the working directory, so the CLI works without any service configuration. Like the
+service settings, it is built once on import: import the ``core_settings`` singleton
+(``from convertly_core.core_settings import core_settings``). Tests swap it with the
+``use_core_settings`` fixture (``core/tests/conftest.py``).
 
 This module never imports the service settings (``convertly_core.settings``), so importing the
 engine never reads or validates the API, worker and scheduler configuration.
@@ -67,3 +68,6 @@ class CoreSettings(BaseSettings):
 def get_settings() -> CoreSettings:
     """The engine settings, read once per process. ``get_settings.cache_clear()`` reloads."""
     return CoreSettings()
+
+
+core_settings = get_settings()

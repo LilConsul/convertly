@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from pydantic import MISSING, ValidationInfo, field_validator
 
-from convertly_core.core_settings import get_settings
+from convertly_core.core_settings import core_settings
 from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.framework import Converter, Module, register
 from convertly_core.framework.models import ConverterOutput
@@ -56,7 +56,7 @@ class ImageConverter(Converter, Resizable):
     def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
         from PIL import Image, ImageOps, ImageSequence
 
-        Image.MAX_IMAGE_PIXELS = get_settings().max_image_pixels
+        Image.MAX_IMAGE_PIXELS = core_settings.max_image_pixels
         self.report_progress(0.1, "decode")
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)

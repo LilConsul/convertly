@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import MISSING, FilePath, ValidationError, validate_call
 
-from convertly_core.core_settings import get_settings
+from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
     ConversionFailedError,
     ConvertlyError,
@@ -129,7 +129,7 @@ class _Request:
 def _preflight(src: Path) -> str:
     try:
         size = src.stat().st_size
-        limit = get_settings().max_input_size
+        limit = core_settings.max_input_size
         if size > limit:
             raise InputTooLargeError(f"{src.name} is {size} bytes; the limit is {limit} bytes")
         return detect_format(src)
@@ -310,7 +310,7 @@ def _execute(
     progress: ProgressCallback,
 ) -> ConversionResult:
     src, target = request.src, request.target
-    temp_root = get_settings().temp_dir
+    temp_root = core_settings.temp_dir
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
     try:

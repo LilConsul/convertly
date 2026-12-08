@@ -225,7 +225,7 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
   `Target(format, converter, reason)` entries, available ones first, where `reason` is what is
   missing on this machine (None when the conversion works). `format_names()` maps every name
   and alias to its canonical name, and `suggest_format(text)` gives the close matches.
-- **`Storage`** (`infra/storage.py`): the protocol for file contents, and `LocalStorage` on
+- **`Storage`** (`infra/storage.py`): the abstract base class for file contents, and `LocalStorage` on
   `STORAGE_DIR`. Blobs are content-addressed (`blobs/ab/cd/<sha256>`), staged under `tmp/`
   and moved into place with an atomic rename; `work/<conversion id>/` holds a job's output.
   `save_file` keeps the staged copy when the blob already exists, and the caller calls
@@ -244,13 +244,13 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `__init__.py` | Public API |
 | `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API, `plan_conversion()` for dry runs |
 | `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
-| `infra/storage.py` | `Storage` protocol, `LocalStorage`, `sha256_file` |
+| `infra/storage.py` | `Storage` abstract base class, `LocalStorage`, `sha256_file` |
 | `infra/keys.py` | Redis key names |
 | `infra/records.py` | `FileRecord`, `ConversionRecord`, `ConversionStatus`: Redis hash encoding |
 | `infra/logs.py` | `request_id` context variable, `configure_logging` |
 | `framework/progress.py` | `Progress`, `ProgressCallback` |
 | `errors.py` | Error family with stable codes |
-| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and `get_settings()`; what the engine and the CLI read |
+| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
 | `settings.py` | The service `Settings` (API, worker, scheduler), which composes `CoreSettings` as `settings.core`, and its `settings` singleton, built on import; the engine never imports it |
 | `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |

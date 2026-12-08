@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from convertly_core.core_settings import get_settings
+from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
     ConversionCancelledError,
     ConversionFailedError,
@@ -60,7 +60,7 @@ def run_tool(
     if not argv:
         raise ValueError("run_tool needs a program to run")
     name = Path(argv[0]).name
-    limit = get_settings().tool_timeout_seconds if timeout is None else timeout
+    limit = core_settings.tool_timeout_seconds if timeout is None else timeout
     try:
         proc = subprocess.Popen(  # noqa: S603 - an argument list, never a shell
             argv,

@@ -625,3 +625,10 @@ def test_submit_accepts_a_converter_the_api_cannot_run_itself(
     )
     add_worker("w1", "slow", ["image"])
     assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_workers_without_the_converters_field_do_not_block_submits(client, uploaded, redis):
+    # Older workers during a rollout publish no `converters`: unknown, not "capable of nothing".
+    run(redis.hset("worker:old-fast", mapping={"queues": "fast"}))
+    run(redis.hset("worker:old-slow", mapping={"queues": "slow"}))
+    assert _queued_on(client, uploaded, redis) == "fast"

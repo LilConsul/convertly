@@ -76,6 +76,12 @@ def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
     }
 
 
+def test_worker_converters_skip_workers_without_the_field(redis, add_worker):
+    asyncio.run(redis.hset("worker:old", mapping={"queues": "fast"}))
+    add_worker("w2", "slow", ["image"])
+    assert asyncio.run(repository.worker_converters(redis)) == {"slow": {"image"}}
+
+
 @pytest.mark.usefixtures("redis_down")
 def test_formats_with_redis_down_is_503(client):
     assert_error(client.get("/api/v1/formats"), 503, "service_unavailable")

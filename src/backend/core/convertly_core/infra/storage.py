@@ -11,7 +11,7 @@ import os
 import re
 import shutil
 import uuid
-from typing import IO, TYPE_CHECKING, Final, Protocol, runtime_checkable
+from typing import IO, TYPE_CHECKING, Final, Protocol, override, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -113,7 +113,7 @@ class Storage(Protocol):
         ...
 
 
-class LocalStorage:
+class LocalStorage(Storage):
     """`Storage` on a local directory (``STORAGE_DIR``): ``blobs/``, ``tmp/`` and ``work/``.
 
     Staged files and work directories are on the same filesystem as the blobs, so moving
@@ -124,11 +124,13 @@ class LocalStorage:
     def __init__(self, root: Path) -> None:
         self.root = root
 
+    @override
     def temp_path(self, suffix: str = "") -> Path:
         tmp = self.root / "tmp"
         tmp.mkdir(parents=True, exist_ok=True)
         return tmp / f"{uuid.uuid4().hex}{suffix}"
 
+    @override
     def work_dir(self, name: str) -> Path:
         work = self._work_path(name)
         work.mkdir(parents=True, exist_ok=True)
@@ -139,6 +141,7 @@ class LocalStorage:
             raise ValueError(f"Invalid work dir name {name!r}")
         return self.root / "work" / name
 
+    @override
     def save_file(self, staged: Path, sha256: str) -> bool:
         dest = self.path(sha256)
         if dest.exists():
@@ -147,26 +150,32 @@ class LocalStorage:
         staged.replace(dest)
         return True
 
+    @override
     def finish_save(self, staged: Path, sha256: str) -> None:
         if not staged.exists():
             return
         self.save_file(staged, sha256)
         staged.unlink(missing_ok=True)
 
+    @override
     def path(self, sha256: str) -> Path:
         if not _SHA256.match(sha256):
             raise ValueError("Expected a lowercase hex sha256 digest")
         return self.root / "blobs" / sha256[:2] / sha256[2:4] / sha256
 
+    @override
     def open(self, sha256: str) -> IO[bytes]:
         return self.path(sha256).open("rb")
 
+    @override
     def exists(self, sha256: str) -> bool:
         return self.path(sha256).is_file()
 
+    @override
     def delete(self, sha256: str) -> None:
         self.path(sha256).unlink(missing_ok=True)
 
+    @override
     def detach(self, sha256: str) -> Path | None:
         source = self.path(sha256)
         detached = self.temp_path()
@@ -178,10 +187,12 @@ class LocalStorage:
             return None
         return detached
 
+    @override
     def free_space(self) -> int:
         self.root.mkdir(parents=True, exist_ok=True)
         return shutil.disk_usage(self.root).free
 
+    @override
     def blob_paths(self) -> Iterator[tuple[str, float]]:
         for blob in (self.root / "blobs").glob("*/*/*"):
             sha = blob.name
@@ -190,6 +201,7 @@ class LocalStorage:
                 if mtime is not None:
                     yield sha, mtime
 
+    @override
     def work_dirs(self) -> Iterator[tuple[str, float]]:
         work = self.root / "work"
         if not work.is_dir():
@@ -200,9 +212,11 @@ class LocalStorage:
                 if mtime is not None:
                     yield entry.name, mtime
 
+    @override
     def remove_work_dir(self, name: str) -> None:
         shutil.rmtree(self._work_path(name), ignore_errors=True)
 
+    @override
     def stale_temp_files(self, older_than: float) -> Iterator[Path]:
         tmp = self.root / "tmp"
         if not tmp.is_dir():

@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-08 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -19,7 +19,7 @@ Read it top to bottom: an arrow `A → B` means "A imports B", and every arrow p
 so there are no cycles. (The registry also imports `converters/` lazily, the first time
 it is asked for a converter, so nothing depends on import order.)
 An arrow into the "Building blocks" box means the module uses those blocks. `errors` and
-`settings` are used by nearly every module, so their arrows are left out.
+`core_settings` are used by nearly every module, so their arrows are left out.
 
 ```mermaid
 %%{init: {"flowchart": {"curve": "linear", "nodeSpacing": 50, "rankSpacing": 60}}}%%
@@ -43,7 +43,7 @@ flowchart TB
 
     subgraph L5["Foundation · used by nearly every module"]
         errors["<b>errors</b><br/><small>ConvertlyError + codes</small>"]
-        settings["<b>settings</b><br/><small>CoreSettings</small>"]
+        settings["<b>core_settings</b><br/><small>CoreSettings</small>"]
     end
 
     cli --> engine
@@ -83,7 +83,7 @@ flowchart TB
     style L5 fill:transparent,stroke:#d4d4d8,stroke-dasharray:4 3
 ```
 
-`errors`, `settings` and `models` import nothing from the core; `formats` only imports
+`errors`, `core_settings` and `models` import nothing from the core; `formats` only imports
 `errors`. The public API (`convertly_core/__init__`) re-exports `convert`, `Job`,
 `run_job`, `JOB_SCHEMA_VERSION`, `Progress`, `ProgressCallback`, the errors, `Converter`,
 `register`, `run_tool`, the two result models and `Resizable`. `jobs` sits on top of `engine`
@@ -250,7 +250,8 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `infra/logs.py` | `request_id` context variable, `configure_logging` |
 | `framework/progress.py` | `Progress`, `ProgressCallback` |
 | `errors.py` | Error family with stable codes |
-| `settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and the service `Settings`, which composes it as `settings.core` |
+| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and `get_settings()`; what the engine and the CLI read |
+| `settings.py` | The service `Settings` (API, worker, scheduler), which composes `CoreSettings` as `settings.core`, and its `settings` singleton, built on import; the engine never imports it |
 | `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |

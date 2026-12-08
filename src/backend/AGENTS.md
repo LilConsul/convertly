@@ -12,7 +12,7 @@ uv workspace, Python 3.14 only (`requires-python = "==3.14.*"`). Read this befor
 | `worker` | `convertly_worker` | Runs conversions off the queue (taskiq + Redis) via `run_job`. The only place for CPU work. |
 | `scheduler` | `convertly_scheduler` | The one process (guarded by `scheduler:lock`) that dispatches jobs, requeues lost ones and cleans up. Never converts. |
 
-Dependencies point **one way**: `cli`, `api`, `worker` and `scheduler` depend on `core`; `core` imports none of them, and they never import each other. Settings live in `convertly_core.settings`. The API, worker and scheduler use one model, `Settings` (`from convertly_core.settings import settings`), which composes the engine's `CoreSettings` (`CONVERTLY_*`, also read by the CLI) as `settings.core`. Add new ones there and to the root `.env.example`.
+Dependencies point **one way**: `cli`, `api`, `worker` and `scheduler` depend on `core`; `core` imports none of them, and they never import each other. Settings live in two modules. The API, worker and scheduler use one model, `Settings`, in `convertly_core.settings` (`from convertly_core.settings import settings`, a singleton built on import). It composes the engine's `CoreSettings` (`CONVERTLY_*`, also read by the CLI) as `settings.core`; that one lives in `convertly_core.core_settings` and is read with `get_settings()`. The engine and the CLI import only `core_settings`, never `settings`, so they never load the service configuration (a test checks it). Add new settings to the right model and to the root `.env.example`.
 
 ### CLI modules (`cli/convertly_cli`)
 

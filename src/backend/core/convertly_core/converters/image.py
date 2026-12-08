@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING, Any, override
 
 from pydantic import MISSING, ValidationInfo, field_validator
 
+from convertly_core.core_settings import get_settings
 from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.framework import Converter, Module, register
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.options import Quality, Resizable
-from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
     from pathlib import Path

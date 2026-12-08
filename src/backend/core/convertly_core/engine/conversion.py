@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import MISSING, FilePath, ValidationError, validate_call
 
+from convertly_core.core_settings import get_settings
 from convertly_core.errors import (
     ConversionFailedError,
     ConvertlyError,
@@ -33,7 +34,6 @@ from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
 from convertly_core.framework.progress import Progress, ProgressCallback, guarded
 from convertly_core.framework.requirements import check
-from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

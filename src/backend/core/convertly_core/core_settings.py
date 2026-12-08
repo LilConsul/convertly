@@ -1,0 +1,69 @@
+"""Settings of the conversion engine, shared by the CLI and the services.
+
+``CoreSettings`` is read from ``CONVERTLY_*`` variables, a ``.env`` file and a ``convertly.toml``
+file in the working directory, so the CLI works without any service configuration. The engine and
+converters read it with ``get_settings()`` when they need a value, never at import time: the
+working directory decides which ``.env`` and ``convertly.toml`` apply.
+
+This module never imports the service settings (``convertly_core.settings``), so importing the
+engine never reads or validates the API, worker and scheduler configuration.
+"""
+
+import functools
+import tempfile
+from pathlib import Path
+from typing import override
+
+from pydantic import ByteSize, Field
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    TomlConfigSettingsSource,
+)
+
+# Largest accepted input by default; the API's upload limit defaults to the same value.
+DEFAULT_MAX_INPUT_SIZE = 200_000_000
+
+
+class CoreSettings(BaseSettings):
+    """Core configuration.
+
+    Sources, highest priority first: init arguments, ``CONVERTLY_*`` environment
+    variables, a ``.env`` file, a ``convertly.toml`` file in the working directory, then
+    the defaults below.
+
+    Attributes:
+        temp_dir: Where per-conversion work directories are created.
+        max_input_size: Largest accepted input file (accepts "200MB").
+        max_image_pixels: Pillow decompression-bomb guard.
+        tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="CONVERTLY_", env_file=".env", toml_file="convertly.toml", extra="ignore"
+    )
+
+    temp_dir: Path = Field(default_factory=lambda: Path(tempfile.gettempdir()))
+    max_input_size: ByteSize = ByteSize(DEFAULT_MAX_INPUT_SIZE)
+    max_image_pixels: int = 100_000_000
+    tool_timeout_seconds: float = Field(default=300, gt=0)
+
+    @classmethod
+    @override
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Add ``convertly.toml`` as the lowest-priority source (file secrets unused)."""
+        return init_settings, env_settings, dotenv_settings, TomlConfigSettingsSource(settings_cls)
+
+
+@functools.cache
+def get_settings() -> CoreSettings:
+    """The engine settings, read once per process. ``get_settings.cache_clear()`` reloads."""
+    return CoreSettings()

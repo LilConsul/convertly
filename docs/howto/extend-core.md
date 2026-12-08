@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-08 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -240,7 +240,7 @@ are listed in their own panel, titled after the converter (`Image options`).
   `framework/requirements.py` and implement `missing_reason()`, returning `None` when
   available or a one-line reason that says how to fix it.
 - **A setting** (a limit, a program path): add a typed field with a default to
-  `CoreSettings` in `settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
+  `CoreSettings` in `core_settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
   `convertly.toml`. Read it inside `_convert` with `get_settings()`, never at import time.
 - **Running a program**: call `run_tool([...])` from `convertly_core.framework`, never
   `subprocess` directly. It takes an argument list (no shell), applies

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from convertly_core.core_settings import get_settings
 from convertly_core.errors import (
     ConversionCancelledError,
     ConversionFailedError,
@@ -21,7 +22,6 @@ from convertly_core.errors import (
     ToolTimeoutError,
 )
 from convertly_core.framework.cancel import is_cancelled
-from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

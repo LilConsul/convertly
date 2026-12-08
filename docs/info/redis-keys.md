@@ -2,12 +2,12 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Planned | 2026-12-08 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-What the API, the worker and the scheduler keep in Redis, and why, as planned in the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys.
+What the API, the worker and the scheduler keep in Redis, and why, for the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys. Keys and readers marked *(planned)* are designed but not built yet; everything else matches the code.
 
 > [!NOTE]
-> **Built so far (phase 2, reliability):** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan`, `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `reuse:{owner}:{hash}`, `idem:{owner}:{key}`, `pending:{queue}:{owner}`, `pending:{queue}:sessions`, `queue:fast`, `queue:slow`, `worker:{id}` and `scheduler:lock` (plus taskiq-redis's own `autoclaim:workers:queue:{queue}`). Everything else below is still planned. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler's dispatcher moves jobs from there into `queue:fast` or `queue:slow` round-robin across sessions, as many as the workers have free slots, and writes each waiting conversion's `queue_position`. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
+> **Built:** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan`, `conv:{id}`, `convs:owner:{owner}`, `convs:running`, `reuse:{owner}:{hash}`, `idem:{owner}:{key}`, `pending:{queue}:{owner}`, `pending:{queue}:sessions`, `queue:fast`, `queue:slow`, `worker:{id}` and `scheduler:lock` (plus taskiq-redis's own `autoclaim:workers:queue:{queue}`). **Planned:** `ratelimit:*`, `secret:{conv_id}`, `batch:{id}`, `batch:{id}:items`, the event streams of section 8 and `metrics:{name}`. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler's dispatcher moves jobs from there into `queue:fast` or `queue:slow` round-robin across sessions, as many as the workers have free slots, and writes each waiting conversion's `queue_position`. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
 For the overall design, see [Project design](initial-project-design.md).
 
 > [!NOTE]
@@ -15,7 +15,7 @@ For the overall design, see [Project design](initial-project-design.md).
 > `{owner}` always means the hash of the session token, never the token itself.
 
 > [!IMPORTANT]
-> Key names here are proposals. Change them if implementation shows a better shape, and update this file in the same PR.
+> The planned key names are proposals. Change them if implementation shows a better shape, and update this file in the same PR.
 
 ## Contents
 
@@ -50,7 +50,7 @@ flowchart LR
     upload["<b>Upload</b><br/><small>file:{id}<br/>blob:{sha256}.refs + 1<br/>files:expiry</small>"]
     convert["<b>Conversion</b><br/><small>conv:{id}<br/>file:{id}:pins + conv<br/>pending:{queue}:{owner}</small>"]
     queue["<b>Scheduler</b><br/><small>round-robin into<br/>queue:fast / queue:slow</small>"]
-    worker["<b>Worker</b><br/><small>conv:{id}:events<br/>final status, pin removed</small>"]
+    worker["<b>Worker</b><br/><small>final status, pin removed</small>"]
     cleanup["<b>Cleanup</b><br/><small>files:expiry → unpinned?<br/>blobs:orphan → disk</small>"]
 
     upload --> convert --> queue --> worker --> cleanup
@@ -58,8 +58,8 @@ flowchart LR
 
 1. **Upload:** `file:{id}` is created, `blob:{sha256}.refs` goes up, the expiry goes into `files:expiry`.
 2. **Conversion:** `conv:{id}` is created, the source file gets a pin in `file:{id}:pins`, the job goes into `pending:{queue}:{owner}`.
-3. **Queue:** the scheduler moves jobs round-robin into `queue:fast` / `queue:slow` and writes queue positions to the event streams.
-4. **Worker:** takes the job from the stream, writes progress to `conv:{id}:events`, and at the end sets the status and removes the pin in one Lua script.
+3. **Queue:** the scheduler moves jobs round-robin into `queue:fast` / `queue:slow` and writes each waiting conversion's `queue_position` to `conv:{id}` (and, once #50 is built, to the event streams).
+4. **Worker:** takes the job from the stream, sets `stage` and `percent` in `conv:{id}` (progress events in `conv:{id}:events` are planned, #50), and at the end sets the status and removes the pin in one Lua script.
 5. **Cleanup:** every `CLEANUP_INTERVAL_SECONDS` the scheduler finds expired files in `files:expiry`, drops their stale pins and deletes the unpinned ones; blobs nobody uses wait `BLOB_GRACE_SECONDS` (5 minutes) in `blobs:orphan` before they are deleted from disk.
 
 ## 3. How the keys point to each other
@@ -145,7 +145,7 @@ Who the user is and how much they may do. There are no accounts, only anonymous 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
 | `session:{owner}` | `HASH` | `created_at`, `last_seen` (for sliding expiry). The token is never stored, only its hash in the key name. | API, on the first state-changing request or `GET /v1/session` | API, on every request with a session | TTL 7 days, renewed on every request |
-| `ratelimit:{scope}:{id}:{window}` | `STRING` | Request counter (`INCR`); `scope` is `session` or `ip` | API | API (`429` when over the limit) | TTL = window length |
+| `ratelimit:{scope}:{id}:{window}` *(planned)* | `STRING` | Request counter (`INCR`); `scope` is `session` or `ip` | API | API (`429` when over the limit) | TTL = window length |
 
 ## 5. Files and storage
 
@@ -156,8 +156,8 @@ File records are kept apart from the bytes. The bytes are on disk once per hash,
 | `file:{id}` | `HASH` | `owner`, `name`, `size`, `format`, `sha256` (which blob), `created_at`, `expires_at`, `kind` (`upload` / `result`) | API on upload, worker for results; deleted by the API (`DELETE /v1/files/{id}`) and the scheduler (expiry sweep) | API, worker, scheduler | Until `expires_at` and while unpinned |
 | `files:expiry` | `ZSET` | member = file id, score = `expires_at`. One `ZRANGEBYSCORE` returns everything expired. | API, worker add; API (`DELETE`) and scheduler remove | Scheduler, every minute | Permanent; members leave with their files |
 | `file:{id}:pins` | `SET` | Conversion ids using the file. While not empty, the file is never deleted, even when expired. | API adds on `POST /v1/conversions`; removed when the conversion finishes: worker (`SUCCEED`, `FINISH`), API (`CANCEL`), scheduler (`FINISH` from the dispatcher and recovery); scheduler clears stale pins | Scheduler, before deleting | While jobs are active |
-| `files:owner:{owner}` | `ZSET` | member = file id, score = `created_at` | API on upload, worker for results; API (`DELETE`) and scheduler remove | API (quota, listings) | Together with the files |
-| `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload; API (`DELETE`) and scheduler delete it with the file | API: `GET /v1/files?sha256=` and the check in `POST /v1/files` | Key expiry set to the file's `expires_at` (`PXAT`), so a hit is always an unexpired file; deleted with the file |
+| `files:owner:{owner}` | `ZSET` | member = file id, score = `created_at` | API on upload, worker for results; API (`DELETE`) and scheduler remove | API: quota and listings *(planned)* | Together with the files |
+| `files:hash:{owner}:{sha256}` | `STRING` | file id. Whether this session already has this content, so the frontend can skip the upload. | API on upload; API (`DELETE`) and scheduler delete it with the file | API: the check in `POST /v1/files`; `GET /v1/files?sha256=` *(planned)* | Key expiry set to the file's `expires_at` (`PXAT`), so a hit is always an unexpired file; deleted with the file |
 | `blob:{sha256}` | `HASH` | `size`, `refs` (reference count across all sessions), `created_at` | API and worker (`refs + 1`); API (`DELETE`) and scheduler (expiry sweep) (`refs - 1`); deleted by the scheduler together with the blob on disk | Scheduler | Until the scheduler deletes the blob from disk |
 | `blobs:orphan` | `ZSET` | member = sha256, score = when `refs` reached 0 | Whoever takes `refs` to 0 adds it: API (`DELETE`), scheduler (expiry sweep, and reconciliation for a leaked `blob:` hash at 0). An upload or result with the same content removes it (API, worker); the scheduler removes it when it deletes the blob. | Scheduler | `BLOB_GRACE_SECONDS` (5 minutes), then deleted from disk if `refs` is still 0 |
 
@@ -186,9 +186,9 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 | `convs:owner:{owner}` | `ZSET` | member = conversion id, score = `created_at` (for paginated `GET /v1/conversions`) | API (on create: `PEXPIREAT` to the new `expires_at` with `GT`, and drops scores older than `FILE_TTL_SECONDS`) | API | Together with the conversions |
 | `idem:{owner}:{key}` | `HASH` | `body_hash` (catches the same key with a different body), `conv_id`, `state` (`processing` / `done`). Claimed (`processing`) by the `Idempotency-Key` header of `POST /v1/conversions`, set `done` with the conversion id after it is created, deleted when the request fails or its conversion expired | API | API | TTL 60 seconds while `processing` (a request killed before it completes frees the key soon), then `IDEMPOTENCY_TTL_SECONDS` (24 hours) from `done` |
 | `reuse:{owner}:{hash}` | `STRING` | conversion id. Same file + target + options + converter version within a session returns the finished result at once. | Worker, after success | API on `POST /v1/conversions`: a hit that is still `succeeded`, owned by the session and with an unexpired result is returned as is (`202`, nothing queued); anything else creates a new conversion | Until the result's `expires_at` |
-| `secret:{conv_id}` | `STRING` | A PDF or archive password, kept out of the queue message | API | Worker (`GETDEL`, read once) | Short TTL, deleted on read |
-| `batch:{id}` | `HASH` | `owner`, `status`, counts (done / failed / total), `created_at`, `expires_at` | API, worker | API | Until `expires_at` |
-| `batch:{id}:items` | `LIST` | Conversion ids of the batch, in order | API | API, scheduler | Together with the batch |
+| `secret:{conv_id}` *(planned)* | `STRING` | A PDF or archive password, kept out of the queue message | API | Worker (`GETDEL`, read once) | Short TTL, deleted on read |
+| `batch:{id}` *(planned)* | `HASH` | `owner`, `status`, counts (done / failed / total), `created_at`, `expires_at` | API, worker | API | Until `expires_at` |
+| `batch:{id}:items` *(planned)* | `LIST` | Conversion ids of the batch, in order | API | API, scheduler | Together with the batch |
 
 `status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through the compare-and-set Lua scripts in `convertly_core.infra.scripts` (`START`, `SUCCEED`, `FINISH`, `CANCEL`, `REQUEUE`), and never leaves a finished status. The one move back is a retry: `REQUEUE` moves `in_progress` → `not_started` (keeping `attempts`) after a crash or a lost worker, until `JOB_MAX_ATTEMPTS` starts; then the conversion fails (#48). The scheduler's `recover_lost_jobs` (every `CLEANUP_INTERVAL_SECONDS`) does this for every `convs:running` member whose `worker:{id}` key has expired: it requeues (clearing `worker`, `stage`, `percent` and `started_at`, so no stale progress is reported), fails it with `conversion_failed` once `attempts` reached `JOB_MAX_ATTEMPTS`, or cancels it when `cancel` is set. It does the same for a conversion whose worker is still alive but no longer runs it (a Redis call that failed or was retried left the lease behind): the worker's last beat came after the start (`beat_at` > `started_at`), the start is more than two heartbeats old, and `current_jobs` does not list it.
 
@@ -202,14 +202,14 @@ Two stages: a fair queue per session, then the taskiq broker that workers take j
 |---|---|---|---|---|---|
 | `pending:{queue}:{owner}` | `LIST` | One session's waiting conversion ids; `queue` is `fast` or `slow`. A retried conversion goes to the front. | API on `POST /v1/conversions` (`RPUSH`); worker and scheduler on a retry (`LPUSH`: `REQUEUE`, and recovery's `REPEND` for a dead consumer's job that never started); scheduler pops the head after kicking it (`ADVANCE`, only if the head is still that id); removed when a queued conversion is cancelled (API's `CANCEL`) or failed (`FINISH` from the dispatcher and recovery) | Scheduler (peeks the head with `LINDEX`; reads the first ones for queue positions) | Until handed to the broker |
 | `pending:{queue}:sessions` | `LIST` | Sessions that currently have waiting jobs, each once; the scheduler goes round this list: it takes the head session's first job, then moves the session to the back (`LMOVE ... LEFT RIGHT`) or drops it when its list is empty (`ADVANCE`) | API on `POST /v1/conversions` (when the session is not on it), scheduler, worker (on a retry) | Scheduler | While the session has waiting jobs |
-| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. `queue:slow` gets inputs of `SLOW_QUEUE_MIN_SIZE` bytes or more and converters with `queue = "slow"`; one worker process serves one queue (`WORKER_QUEUE`; the `worker` and `worker-slow` services). Workers read one message at a time through the consumer group `workers`, each as a consumer named after its `worker:{id}`, and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. The scheduler's recovery removes a consumer whose `worker:{id}` is gone (`XGROUP DELCONSUMER`) after acknowledging its messages; one whose attempt never started (`REPEND`: `not_started`, `attempts = attempt - 1`, not on its pending list) goes back to the front of `pending:{queue}:{owner}` first. | Scheduler (the dispatcher kicks; recovery acks a dead consumer's messages and deletes it) | Workers; scheduler (`XINFO GROUPS` for free slots, `XINFO CONSUMERS`, `XPENDING`) | Trimmed to about `QUEUE_MAXLEN` entries on every enqueue (acknowledged entries are never deleted, so this bounds the stream) |
+| `queue:fast`, `queue:slow` | `STREAM` | taskiq `RedisStreamBroker` messages: the core `Job` plus `schema_version`, task `convertly.convert`. `queue:slow` is preferred for inputs of `SLOW_QUEUE_MIN_SIZE` bytes or more and converters with `queue = "slow"`, `queue:fast` for the rest; the API uses the other queue when only its live workers list the converter in `worker:{id}.converters`, waits on a queue whose workers are unknown (none live, or one without `converters`) when neither lists it, and answers `501 missing_tool` only when both queues' live workers list their converters and none has this one; one worker process serves one queue (`WORKER_QUEUE`; the `worker` and `worker-slow` services). Workers read one message at a time through the consumer group `workers`, each as a consumer named after its `worker:{id}`, and acknowledge when the job ends; an unacknowledged job goes to another worker after an idle timeout. The scheduler's recovery removes a consumer whose `worker:{id}` is gone (`XGROUP DELCONSUMER`) after acknowledging its messages; one whose attempt never started (`REPEND`: `not_started`, `attempts = attempt - 1`, not on its pending list) goes back to the front of `pending:{queue}:{owner}` first. | Scheduler (the dispatcher kicks; recovery acks a dead consumer's messages and deletes it) | Workers; scheduler (`XINFO GROUPS` for free slots, `XINFO CONSUMERS`, `XPENDING`) | Trimmed to about `QUEUE_MAXLEN` entries on every enqueue (acknowledged entries are never deleted, so this bounds the stream) |
 
 > [!NOTE]
 > The scheduler hands the broker only as many jobs as there are free worker slots. That is what keeps one session's 500-file batch from starving everyone else. Free slots of a queue are the summed `concurrency` of the live `worker:{id}` whose `queues` is that queue, minus `pending + lag` of the stream's `workers` group (`XINFO GROUPS`; no stream or group counts as 0, a nil `lag` as `XLEN`). The order is peek, kick, then advance: a scheduler that dies after the kick kicks the same attempt again, and `START` skips the copy.
 
 ## 8. Progress (SSE)
 
-Event logs the API streams to the browser. A stream entry id is the SSE `id:`, so a client resumes with `Last-Event-ID` (#50).
+*Planned (#50): none of these keys is built yet.* Event logs the API streams to the browser. A stream entry id is the SSE `id:`, so a client resumes with `Last-Event-ID` (#50).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
@@ -226,10 +226,10 @@ Which processes are alive and which one is in charge (#48).
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (JSON list of the conversion ids this process is running, rewritten by every beat), `beat_at` (when that beat took `current_jobs`), `started_at` (when the worker started), `converters` (JSON list of the names of the converters whose requirements are met on this worker, sorted) | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue`, `GET /v1/formats` and conversion submit (`queues`, `converters`: which queue can run a converter); scheduler: free slots (`queues`, `concurrency`), recovery (whether the worker lives, `beat_at` and `current_jobs`, dead stream consumers), dead work dirs | TTL three heartbeats, renewed by each heartbeat |
+| `worker:{id}` | `HASH` | `queues`, `concurrency`, `current_jobs` (JSON list of the conversion ids this process is running, rewritten by every beat), `beat_at` (when that beat took `current_jobs`), `started_at` (when the worker started), `converters` (JSON list of the names of the converters whose requirements are met on this worker, sorted) | Worker (heartbeat every `WORKER_HEARTBEAT_SECONDS`) | API: `/v1/ready`, `GET /v1/queue` *(planned)*, `GET /v1/formats` and conversion submit (`queues`, `converters`: which queue can run a converter); scheduler: free slots (`queues`, `concurrency`), recovery (whether the worker lives, `beat_at` and `current_jobs`, dead stream consumers), dead work dirs | TTL three heartbeats, renewed by each heartbeat |
 | `autoclaim:workers:queue:{queue}` | `STRING` | taskiq-redis's lock around its `XAUTOCLAIM` of messages idle longer than its idle timeout (10 minutes), so one worker at a time claims them; not built by `convertly_core.infra.keys` | Workers (taskiq-redis) | Workers (taskiq-redis) | Held for one claim; no TTL (the broker's `unacknowledged_lock_timeout` is unset) |
 | `scheduler:lock` | `STRING` | Holder id of the one running scheduler, `hostname:pid:uuid`; a second copy waits | Scheduler (`SET NX PX`; renewed and released only by its holder, in Lua) | Scheduler | `SCHEDULER_LOCK_SECONDS` TTL, renewed every `SCHEDULER_TICK_SECONDS` |
-| `metrics:{name}` | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |
+| `metrics:{name}` *(planned)* | `HASH` | Counters by label (`converter`, `code`): wait time, run time, failures | Workers | API: `/metrics` (internal, not exposed by nginx) | Permanent |
 
 ## 10. Redis configuration
 

@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-08 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -95,7 +95,7 @@ What the consumers use:
 |---|---|
 | CLI | `engine.convert` (with `options_are_strings=True`), `registry.supported/unavailable/describe`, `errors` (exit codes), `options.kebab` |
 | API | `registry.supported`, `Job` (built and queued; more to come: `describe`, error codes → HTTP status) |
-| Worker | `run_job` (with `secrets=` and `progress=`), `Progress` |
+| Worker | `run_job` (with `cancelled=`; `secrets=` and `progress=` are planned, #26 and #50), `Progress` |
 
 ## The two registries
 
@@ -176,8 +176,8 @@ extension, could not be detected from it; `None` in version 1 messages, which de
 `target`, `options` (JSON values,
 validated by the converter only when the job runs), `out_dir` and an optional `request_id`
 for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
-`Job` (it is stored in the queue stream); the worker reads them separately
-(`secret:{conv_id}`, see [redis-keys.md](redis-keys.md)) and passes them in.
+`Job` (it is stored in the queue stream). *Planned (#26):* the worker will read them separately
+(`secret:{conv_id}`, see [redis-keys.md](redis-keys.md)) and pass them in; today it passes none.
 
 ```python
 def run_job(
@@ -185,6 +185,7 @@ def run_job(
     *,
     secrets: Mapping[str, str] | None = None,
     progress: ProgressCallback | None = None,
+    cancelled: CancelCheck | None = None,
 ) -> ConversionResult
 ```
 

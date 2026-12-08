@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to
-    # start (see convertly_worker.app.worker_queue), so a slow worker can never become a fast one.
+    # start (see served_queue below), so a slow worker can never become a fast one.
     worker_queue: Literal["fast", "slow"] | None = None
     worker_concurrency: int = Field(default=2, gt=0)  # conversions one worker runs at once
     worker_heartbeat_seconds: int = Field(default=10, gt=0)  # worker:{id} lives 3x this long

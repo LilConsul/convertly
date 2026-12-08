@@ -94,6 +94,10 @@ class Storage(ABC):
         """
 
     @abstractmethod
+    def free_space(self) -> int:
+        """Bytes free for new blobs."""
+
+    @abstractmethod
     def blob_paths(self) -> Iterator[tuple[str, float]]:
         """Every stored blob as ``(sha256, mtime)``, mtime in epoch seconds."""
 
@@ -183,6 +187,11 @@ class LocalStorage(Storage):
         except FileNotFoundError:
             return None
         return detached
+
+    @override
+    def free_space(self) -> int:
+        self.root.mkdir(parents=True, exist_ok=True)
+        return shutil.disk_usage(self.root).free
 
     @override
     def blob_paths(self) -> Iterator[tuple[str, float]]:

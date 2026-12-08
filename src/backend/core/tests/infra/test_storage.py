@@ -160,6 +160,10 @@ def test_work_dir_rejects_path_separators(storage):
         storage.work_dir("../escape")
 
 
+def test_free_space_is_positive(storage):
+    assert storage.free_space() > 0
+
+
 def test_sha256_file(tmp_path):
     path = tmp_path / "f"
     path.write_bytes(b"hello")

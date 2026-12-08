@@ -8,8 +8,10 @@ Recipes for growing `convertly_core`. Read [Core architecture](../info/core-arch
 first for how the parts fit together.
 
 **Adding a conversion never needs a change in the CLI or the API.** Formats and converters
-register themselves, the CLI turns unknown `--flags` into options, and both list
-`registry.supported()`.
+register themselves and the CLI turns unknown `--flags` into options. The CLI lists
+`registry.supported()`; the API lists what the live workers report in their heartbeats
+(`registry.available_names()` on each worker), so a converter whose tools exist only in the
+worker image still shows up in `GET /api/v1/formats`.
 
 **Keep the core to what the CLI and API reuse.** Add a setting, option type, requirement kind
 or error only when the converter you are writing needs it, not ahead of time.

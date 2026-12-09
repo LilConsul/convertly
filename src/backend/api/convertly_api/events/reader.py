@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Self, cast
 
 from redis.exceptions import RedisError
 
+from convertly_core.infra.scripts import EVENTS_MAXLEN
+
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
@@ -29,6 +31,9 @@ type XReadReply = list[tuple[str, list[StreamEntry]]]
 
 BACKOFF_START_SECONDS = 0.5
 BACKOFF_MAX_SECONDS = 10.0
+# Room for one trimmed stream's whole history plus live headroom: a client joining below that history
+# is replayed all of it by the first XREAD (before its catch-up marks anything sent) and must not overflow.
+DEFAULT_QUEUE_SIZE = 2 * EVENTS_MAXLEN
 
 
 def parse_id(entry_id: str) -> EntryId:
@@ -108,7 +113,9 @@ class Subscription:
 class StreamReader:
     """Follows the stream keys that have subscribers and fans their entries out."""
 
-    def __init__(self, redis: Redis, *, block_ms: int = 1000, queue_size: int = 256) -> None:
+    def __init__(
+        self, redis: Redis, *, block_ms: int = 1000, queue_size: int = DEFAULT_QUEUE_SIZE
+    ) -> None:
         self._redis = redis
         self._block_ms = block_ms
         self._queue_size = queue_size

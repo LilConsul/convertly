@@ -225,3 +225,21 @@ def test_subscribe_rejects_a_malformed_id():
     with pytest.raises(ValueError, match="not a stream entry id"):
         reader.subscribe(KEY, after="nope")
     assert reader.followed == set()
+
+
+def test_joining_below_a_long_history_is_not_dropped():
+    redis = make_redis()
+
+    async def scenario() -> tuple[list[str], list[str]]:
+        ids = [str(await redis.xadd(KEY, {"n": str(n)})) for n in range(600)]
+        reader = StreamReader(redis, block_ms=50)  # the default queue size
+        sub = reader.subscribe(KEY, after="0-0")  # nothing marked sent: the reader replays it all
+        async with asyncio.timeout(WAIT), asyncio.TaskGroup() as tg:
+            task = tg.create_task(reader.run())
+            try:
+                return [entry_id for entry_id, _ in await take(sub, 600)], ids
+            finally:
+                task.cancel()
+
+    seen, ids = asyncio.run(scenario())
+    assert seen == ids

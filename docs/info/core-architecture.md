@@ -95,7 +95,7 @@ What the consumers use:
 |---|---|
 | CLI | `engine.convert` (with `options_are_strings=True`), `registry.supported/unavailable/describe`, `errors` (exit codes), `options.kebab` |
 | API | `registry.supported`, `Job` (built and queued; more to come: `describe`, error codes → HTTP status) |
-| Worker | `run_job` (with `cancelled=`; `secrets=` and `progress=` are planned, #26 and #50), `Progress` |
+| Worker | `run_job` (with `cancelled=` and `progress=`, a throttled `ProgressReporter` that writes to Redis; `secrets=` is still planned, #26), `Progress` |
 
 ## The two registries
 

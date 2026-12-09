@@ -152,7 +152,12 @@ def test_succeeded_conversion_links_its_result(client, uploaded, redis):
     run(
         redis.hset(
             f"conv:{created['id']}",
-            mapping={"status": "succeeded", "result_file": "r1", "stage": "done", "percent": 100},
+            mapping={
+                "status": "succeeded",
+                "result_file": "r1",
+                "stage": "packaging",
+                "percent": 100,
+            },
         )
     )
 
@@ -160,7 +165,7 @@ def test_succeeded_conversion_links_its_result(client, uploaded, redis):
 
     assert body["status"] == "succeeded"
     assert body["result"] == {"file_id": "r1", "href": "/api/v1/files/r1"}
-    assert body["progress"] == {"stage": "done", "percent": 100}
+    assert body["progress"] == {"stage": "packaging", "percent": 100}
 
 
 def test_failed_conversion_carries_errors_in_the_error_model(client, uploaded, redis):
@@ -336,7 +341,7 @@ def _idem(key="k-1"):
 
 
 def _conversion_count(redis):
-    return len(run(redis.keys("conv:*")))
+    return len([k for k in run(redis.keys("conv:*")) if not k.endswith(":events")])
 
 
 def _idem_owner(redis, uploaded):
@@ -457,7 +462,7 @@ def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None):
     now = now_ms()
     fields = run(redis.hgetall(keys.conv(conv_id)))
     conv = ConversionRecord.from_hash(conv_id, fields)
-    script_keys, argv = start_args(conv_id, attempt=1, worker="w1", now=now)
+    script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
     run(redis.eval(START, len(script_keys), *script_keys, *argv))
     result = FileRecord(
         id=result_id,

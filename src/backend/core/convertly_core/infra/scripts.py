@@ -22,7 +22,15 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionStatus
 
 if TYPE_CHECKING:
-    from convertly_core.infra.records import ConversionRecord, FileRecord, StoredError
+    from convertly_core.infra.records import (
+        ConversionRecord,
+        FileRecord,
+        ProgressStage,
+        StoredError,
+    )
+
+# About how many entries each event stream keeps (trimmed with ``MAXLEN ~``).
+EVENTS_MAXLEN: Final = 1000
 
 # A Lua function other scripts embed: create the file record, index it and take a blob reference.
 # `fields` is the file hash's flat field/value list; `created_at` and `expires_at` are epoch ms.
@@ -113,23 +121,43 @@ local function join_rotation(sessions_key, owner)
 end
 """
 
+# A Lua function the scripts that emit an event embed: append `fields` (a flat field/value list)
+# to the conversion's stream and to its session's stream. The conversion's stream lives until the
+# conversion expires, the session's stream as long as the session (`session_ttl_ms`).
+EMIT_FN: Final = f"""
+local function emit(conv_key, conv_events, session_events, session_ttl_ms, fields)
+  redis.call('XADD', conv_events, 'MAXLEN', '~', {EVENTS_MAXLEN}, '*', unpack(fields))
+  local expires_at = redis.call('HGET', conv_key, 'expires_at')
+  if expires_at then redis.call('PEXPIREAT', conv_events, expires_at) end
+  redis.call('XADD', session_events, 'MAXLEN', '~', {EVENTS_MAXLEN}, '*', unpack(fields))
+  redis.call('PEXPIRE', session_events, session_ttl_ms)
+end
+"""
+
 # Start the next attempt: 1 started, 0 not this attempt's turn (already ran, a later one is
 # due, or finished), -1 a queued conversion with a cancel request (nothing changes; the caller
 # cancels it). A running one with a cancel request is stopped by its own worker, so a copy of
 # its attempt is skipped like any other duplicate.
-# KEYS: conv:{id}, convs:running   ARGV: conv id, attempt, worker, now
-START: Final = """
+# Emits a ``progress`` / ``converting`` event.
+# KEYS: conv:{id}, convs:running, conv:{id}:events, session:{owner}:events
+# ARGV: conv id, attempt, worker, now, session TTL (ms)
+START: Final = (
+    EMIT_FN
+    + """
 local status = redis.call('HGET', KEYS[1], 'status')
 if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
 if status == 'not_started' and redis.call('HGET', KEYS[1], 'cancel') == '1' then return -1 end
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or '0')
 if attempts ~= tonumber(ARGV[2]) - 1 then return 0 end
 redis.call('HSET', KEYS[1], 'status', 'in_progress', 'attempts', ARGV[2], 'worker', ARGV[3],
-  'started_at', ARGV[4], 'stage', 'start', 'percent', 0)
-redis.call('HDEL', KEYS[1], 'queue_position')
+  'started_at', ARGV[4], 'stage', 'converting', 'percent', 0)
+redis.call('HDEL', KEYS[1], 'queue_position', 'step')
 redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+emit(KEYS[1], KEYS[3], KEYS[4], ARGV[5],
+     {'event', 'progress', 'conversion_id', ARGV[1], 'stage', 'converting', 'percent', '0'})
 return 1
 """
+)
 
 # Store the result, mark the conversion succeeded, unpin its source and let it expire: 1, or 0
 # when the worker no longer holds the lease (then nothing changes, the result is not stored).
@@ -144,7 +172,7 @@ if not holds(KEYS[1], ARGV[2]) then return 0 end
 take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
           ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], {unpack(ARGV, 10)})
 redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[5],
-  'finished_at', ARGV[3], 'stage', 'done', 'percent', 100)
+  'finished_at', ARGV[3], 'percent', 100)
 redis.call('HDEL', KEYS[1], 'queue_position')
 redis.call('SREM', KEYS[7], ARGV[1])
 redis.call('ZREM', KEYS[8], ARGV[1])
@@ -201,21 +229,50 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[3])
 return 'cancelled'
 """
 
-# Put a running conversion back at the front of its session's pending list, `attempts` kept
-# and its progress cleared (`worker`, `stage`, `percent`, `started_at`), and
-#  the session on the round-robin list if it is not there: 1, or 0 without the lease.
-# KEYS: conv:{id}, convs:running, pending:{queue}:{owner}, pending:{queue}:sessions
-# ARGV: conv id, worker or '', owner
+# Put a running conversion back at the front of its session's pending list, `attempts` kept,
+# its progress cleared (`worker`, `percent`, `step`, `started_at`; the stage is ``queued``) and
+# the session on the round-robin list if it is not there: 1, or 0 without the lease.
+# Emits a ``progress`` / ``queued`` event.
+# KEYS: conv:{id}, convs:running, pending:{queue}:{owner}, pending:{queue}:sessions,
+#       conv:{id}:events, session:{owner}:events
+# ARGV: conv id, worker or '', owner, session TTL (ms)
 REQUEUE: Final = (
-    _HOLDS_FN
+    EMIT_FN
+    + _HOLDS_FN
     + JOIN_ROTATION_FN
     + """
 if not holds(KEYS[1], ARGV[2]) then return 0 end
-redis.call('HSET', KEYS[1], 'status', 'not_started')
-redis.call('HDEL', KEYS[1], 'worker', 'stage', 'percent', 'started_at')
+redis.call('HSET', KEYS[1], 'status', 'not_started', 'stage', 'queued')
+redis.call('HDEL', KEYS[1], 'worker', 'percent', 'step', 'started_at')
 redis.call('ZREM', KEYS[2], ARGV[1])
 redis.call('LPUSH', KEYS[3], ARGV[1])
 join_rotation(KEYS[4], ARGV[3])
+emit(KEYS[1], KEYS[5], KEYS[6], ARGV[4],
+     {'event', 'progress', 'conversion_id', ARGV[1], 'stage', 'queued'})
+return 1
+"""
+)
+
+# Report progress of a running conversion: 1, or 0 when the worker no longer holds the lease
+# (nothing changes, nothing is emitted). Emits a ``progress`` event.
+# KEYS: conv:{id}, conv:{id}:events, session:{owner}:events
+# ARGV: conv id, worker, stage, step ('' for none), percent, session TTL (ms)
+PROGRESS: Final = (
+    EMIT_FN
+    + _HOLDS_FN
+    + """
+if not holds(KEYS[1], ARGV[2]) then return 0 end
+redis.call('HSET', KEYS[1], 'stage', ARGV[3], 'percent', ARGV[5])
+local fields = {'event', 'progress', 'conversion_id', ARGV[1], 'stage', ARGV[3],
+                'percent', ARGV[5]}
+if ARGV[4] == '' then
+  redis.call('HDEL', KEYS[1], 'step')
+else
+  redis.call('HSET', KEYS[1], 'step', ARGV[4])
+  table.insert(fields, 'step')
+  table.insert(fields, ARGV[4])
+end
+emit(KEYS[1], KEYS[2], KEYS[3], ARGV[6], fields)
 return 1
 """
 )
@@ -344,9 +401,33 @@ def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str]
     return [keys.blob(sha256), keys.BLOBS_ORPHAN], [sha256, cutoff]
 
 
-def start_args(conv_id: str, *, attempt: int, worker: str, now: int) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `START`: `worker` starts attempt number `attempt` at `now`."""
-    return [keys.conv(conv_id), keys.CONVS_RUNNING], [conv_id, str(attempt), worker, str(now)]
+def event_keys(conv: ConversionRecord) -> list[str]:
+    """The two event streams a script emitting for `conv` writes: its own, then its session's."""
+    return [keys.conv_events(conv.id), keys.session_events(conv.owner)]
+
+
+def session_ttl_ms() -> str:
+    """The lifetime of a session's event stream (the session TTL) as the ARGV of an emitting script."""
+    from convertly_core.settings import settings
+
+    return str(settings.session_ttl_seconds * 1000)
+
+
+def start_args(
+    conv: ConversionRecord, *, attempt: int, worker: str, now: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `START`: `worker` starts attempt number `attempt` of `conv` at `now`."""
+    script_keys = [keys.conv(conv.id), keys.CONVS_RUNNING, *event_keys(conv)]
+    return script_keys, [conv.id, str(attempt), worker, str(now), session_ttl_ms()]
+
+
+def progress_args(
+    conv: ConversionRecord, *, worker: str, stage: ProgressStage, step: str | None, percent: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `PROGRESS`: `worker` reports `stage`, `step` (None for none) and `percent`."""
+    script_keys = [keys.conv(conv.id), *event_keys(conv)]
+    argv = [conv.id, worker, stage, step or "", str(percent), session_ttl_ms()]
+    return script_keys, argv
 
 
 def succeed_args(
@@ -420,8 +501,9 @@ def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[st
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
         keys.pending_sessions(conv.queue),
+        *event_keys(conv),
     ]
-    return script_keys, [conv.id, worker or "", conv.owner]
+    return script_keys, [conv.id, worker or "", conv.owner, session_ttl_ms()]
 
 
 def advance_args(queue: str, owner: str, conv_id: str | None) -> tuple[list[str], list[str]]:

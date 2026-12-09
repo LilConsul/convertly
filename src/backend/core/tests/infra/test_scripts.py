@@ -6,13 +6,16 @@ from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
     FileRecord,
+    ProgressStage,
     StoredError,
 )
 from convertly_core.infra.scripts import (
     ADVANCE,
     CANCEL,
     CLAIM_ORPHAN,
+    EVENTS_MAXLEN,
     FINISH,
+    PROGRESS,
     RELEASE_FILE,
     REQUEUE,
     START,
@@ -23,12 +26,14 @@ from convertly_core.infra.scripts import (
     claim_orphan_args,
     finish_args,
     flatten,
+    progress_args,
     release_file_args,
     requeue_args,
     start_args,
     succeed_args,
     take_file_args,
 )
+from convertly_core.settings import settings
 
 SHA = "a" * 64
 
@@ -178,7 +183,7 @@ def load(redis: fakeredis.FakeRedis, conv_id: str = "c1") -> ConversionRecord:
 
 
 def start(redis: fakeredis.FakeRedis, *, attempt: int, worker: str = "w1", now: int = 2_000) -> int:
-    script_keys, argv = start_args("c1", attempt=attempt, worker=worker, now=now)
+    script_keys, argv = start_args(make_conv(), attempt=attempt, worker=worker, now=now)
     return int(redis.eval(START, len(script_keys), *script_keys, *argv))
 
 
@@ -189,7 +194,7 @@ def test_start_takes_the_next_attempt_only(redis: fakeredis.FakeRedis) -> None:
     conv = load(redis)
     assert conv.status is ConversionStatus.IN_PROGRESS
     assert (conv.attempts, conv.worker, conv.started_at) == (1, "w1", 2_000)
-    assert (conv.stage, conv.percent) == ("start", 0)
+    assert (conv.stage, conv.percent) == ("converting", 0)
     assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
 
     assert start(redis, attempt=1, worker="w2") == 0
@@ -254,12 +259,8 @@ def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.F
 
     done = load(redis)
     assert done.status is ConversionStatus.SUCCEEDED
-    assert (done.result_file, done.finished_at, done.stage, done.percent) == (
-        "r1",
-        3_000,
-        "done",
-        100,
-    )
+    assert (done.result_file, done.finished_at, done.percent) == ("r1", 3_000, 100)
+    assert done.stage is None
     assert redis.hget(keys.file("r1"), "kind") == "result"
     assert redis.smembers(keys.file_pins("src")) == set()
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
@@ -371,7 +372,12 @@ def test_requeue_puts_the_job_first_in_its_session(redis: fakeredis.FakeRedis) -
     assert back.status is ConversionStatus.NOT_STARTED
     assert back.attempts == 1
     assert back.worker is None
-    assert (back.stage, back.percent, back.started_at) == (None, None, None)
+    assert (back.stage, back.percent, back.step, back.started_at) == (
+        ProgressStage.QUEUED,
+        None,
+        None,
+        None,
+    )
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
     assert redis.smembers(keys.file_pins("src")) == {"c1"}
 
@@ -536,3 +542,126 @@ def test_claim_orphan_without_a_cutoff_takes_only_an_unknown_blob(
     redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
     assert claim(redis, older_than=None) == 0
     assert redis.exists(keys.blob(SHA))
+
+
+CONV_EVENTS = keys.conv_events("c1")
+SESSION_EVENTS = keys.session_events("o")
+
+
+def entries(redis: fakeredis.FakeRedis, stream: str) -> list[dict[str, str]]:
+    items = redis.xrange(stream) or []
+    return [{str(k): str(v) for k, v in (fields or {}).items()} for _, fields in items]
+
+
+def progress(
+    redis: fakeredis.FakeRedis,
+    conv: ConversionRecord,
+    *,
+    worker: str = "w1",
+    stage: ProgressStage = ProgressStage.CONVERTING,
+    step: str | None = None,
+    percent: int = 10,
+) -> int:
+    script_keys, argv = progress_args(conv, worker=worker, stage=stage, step=step, percent=percent)
+    return int(redis.eval(PROGRESS, len(script_keys), *script_keys, *argv))
+
+
+def test_start_emits_converting(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv())
+
+    assert start(redis, attempt=1) == 1
+
+    expected = {"event": "progress", "conversion_id": "c1", "stage": "converting", "percent": "0"}
+    assert entries(redis, CONV_EVENTS) == [expected]
+    assert entries(redis, SESSION_EVENTS) == [expected]
+    assert redis.hget(keys.conv("c1"), "stage") == "converting"
+    assert redis.pttl(CONV_EVENTS) > 0
+
+
+def test_requeue_emits_queued(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv()
+    store(redis, conv)
+    start(redis, attempt=1)
+
+    assert requeue(redis, conv) == 1
+
+    back = load(redis)
+    assert back.stage is ProgressStage.QUEUED
+    assert (back.percent, back.step) == (None, None)
+    last = {"event": "progress", "conversion_id": "c1", "stage": "queued"}
+    assert entries(redis, CONV_EVENTS)[-1] == last
+    assert entries(redis, SESSION_EVENTS)[-1] == last
+
+
+def test_progress_writes_hash_and_streams(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert progress(redis, conv, step="encode", percent=42) == 1
+
+    stored = load(redis)
+    assert (stored.stage, stored.step, stored.percent) == (ProgressStage.CONVERTING, "encode", 42)
+    expected = {
+        "event": "progress",
+        "conversion_id": "c1",
+        "stage": "converting",
+        "percent": "42",
+        "step": "encode",
+    }
+    assert entries(redis, CONV_EVENTS)[-1] == expected
+    assert entries(redis, SESSION_EVENTS)[-1] == expected
+
+
+def test_progress_without_a_step_clears_it(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+    progress(redis, conv, step="encode")
+
+    progress(redis, conv, stage=ProgressStage.PACKAGING, step=None, percent=90)
+
+    assert load(redis).step is None
+    assert "step" not in entries(redis, CONV_EVENTS)[-1]
+
+
+def _after_finish(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> str:
+    finish(redis, conv, ConversionStatus.FAILED, worker="w1")
+    return "w1"
+
+
+def _after_requeue(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> str:
+    requeue(redis, conv)
+    return "w1"
+
+
+def _other_worker(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> str:  # noqa: ARG001
+    return "w2"
+
+
+@pytest.mark.parametrize("lose_lease", [_after_finish, _after_requeue, _other_worker])
+def test_progress_after_finish_is_ignored(redis: fakeredis.FakeRedis, lose_lease) -> None:
+    conv = running(redis)
+    redis.rpush(keys.pending("fast", "o"), "c1")
+    worker = lose_lease(redis, conv)
+    before = redis.hgetall(keys.conv("c1"))
+    length = (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS))
+
+    assert progress(redis, conv, worker=worker, step="late", percent=77) == 0
+
+    assert redis.hgetall(keys.conv("c1")) == before
+    assert (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS)) == length
+
+
+def test_session_stream_ttl_follows_session(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv())
+
+    start(redis, attempt=1)
+
+    assert abs(redis.pttl(SESSION_EVENTS) - settings.session_ttl_seconds * 1000) <= 1000
+
+
+def test_event_stream_is_capped(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    for i in range(1_200):
+        progress(redis, conv, percent=i % 100)
+
+    assert redis.xlen(CONV_EVENTS) <= EVENTS_MAXLEN + 100
+    assert redis.xlen(SESSION_EVENTS) <= EVENTS_MAXLEN + 100

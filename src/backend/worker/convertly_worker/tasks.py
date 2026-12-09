@@ -145,7 +145,7 @@ async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> 
     if conv is None:
         logger.warning(f"Skipping job for unknown conversion {job.conversion_id}")
         return
-    script_keys, argv = start_args(conv.id, attempt=job.attempt, worker=worker_id, now=now_ms())
+    script_keys, argv = start_args(conv, attempt=job.attempt, worker=worker_id, now=now_ms())
     started = await redis.eval(START, len(script_keys), *script_keys, *argv)
     if started not in {1, -1}:
         # Another delivery runs or ran this attempt: its work dir is not ours to remove.

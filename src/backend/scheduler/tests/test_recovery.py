@@ -8,7 +8,12 @@ from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    ProgressStage,
+    now_ms,
+)
 from convertly_core.settings import settings
 from convertly_scheduler import dispatcher, recovery
 from convertly_scheduler.dispatcher import WORKERS_GROUP
@@ -46,7 +51,7 @@ async def run_conv(
         attempts=attempts,
         worker=worker,
         started_at=started_at,
-        stage="convert",
+        stage=ProgressStage.CONVERTING,
         percent=40,
         cancel=cancel,
     )

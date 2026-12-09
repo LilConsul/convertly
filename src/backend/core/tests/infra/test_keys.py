@@ -11,6 +11,8 @@ def test_key_names_match_the_redis_key_map():
     assert keys.blob("h") == "blob:h"
     assert keys.BLOBS_ORPHAN == "blobs:orphan"
     assert keys.conv("c") == "conv:c"
+    assert keys.conv_events("c") == "conv:c:events"
+    assert keys.session_events("o") == "session:o:events"
     assert keys.convs_owner("o") == "convs:owner:o"
     assert keys.worker("w") == "worker:w"
     assert keys.WORKER_PATTERN == "worker:*"

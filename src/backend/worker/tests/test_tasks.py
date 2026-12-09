@@ -66,7 +66,7 @@ def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, stor
     assert conv.status is ConversionStatus.SUCCEEDED
     assert conv.started_at is not None
     assert conv.finished_at is not None
-    assert (conv.stage, conv.percent) == ("done", 100)
+    assert conv.percent == 100
     assert conv.result_file is not None
     result = FileRecord.from_hash(conv.result_file, run(redis.hgetall(keys.file(conv.result_file))))
     assert result.kind == "result"

@@ -5,6 +5,7 @@ from pydantic import Field
 
 from convertly_core.errors import UnsupportedConversionError
 from convertly_core.framework import catalog, registry
+from convertly_core.framework.catalog_schemas import Catalog
 from convertly_core.framework.requirements import Module
 
 
@@ -103,22 +104,20 @@ def test_catalog_uses_injected_availability(make_converter):
 
 def test_catalog_round_trips_as_json():
     cat = catalog.catalog()
-    assert catalog.Catalog.model_validate_json(cat.model_dump_json()) == cat
+    assert Catalog.model_validate_json(cat.model_dump_json()) == cat
 
 
 def test_converter_options_image():
     opts = {o.name: o for o in catalog.converter_options("image")}
     q = opts["quality"]
-    assert (q.flag, q.type, q.minimum, q.maximum, q.has_default) == (
-        "--quality",
+    assert (q.type, q.minimum, q.maximum, q.has_default) == (
         "integer",
         1,
         100,
         False,
     )
     s = opts["strip_metadata"]
-    assert (s.flag, s.type, s.default, s.has_default) == (
-        "--strip-metadata/--no-strip-metadata",
+    assert (s.type, s.default, s.has_default) == (
         "boolean",
         True,
         True,

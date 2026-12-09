@@ -2,7 +2,8 @@ import json
 
 from cli.tests.conftest import run, run_main
 from convertly_core.framework import registry
-from convertly_core.framework.catalog import Catalog, catalog
+from convertly_core.framework.catalog import catalog
+from convertly_core.framework.catalog_schemas import Catalog
 from convertly_core.framework.requirements import Module
 
 

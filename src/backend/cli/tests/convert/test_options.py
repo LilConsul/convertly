@@ -97,13 +97,14 @@ def test_user_set_returns_only_command_line_values(make_converter):
 def test_option_info_agrees_with_click_options():
     import click
 
+    from convertly_cli.formats.render import option_flag
     from convertly_core.framework import catalog
 
     for cls in registry.classes():
         info = {o.name: o for o in catalog.converter_options(cls.name)}
         for opt in converter_options(cls):
             o = info[opt.name]
-            assert o.flag == "/".join([*opt.opts, *opt.secondary_opts])
+            assert option_flag(o) == "/".join([*opt.opts, *opt.secondary_opts])
             assert (o.type == "boolean") == opt.is_flag
             if isinstance(opt.type, click.IntRange | click.FloatRange):
                 assert (o.minimum, o.maximum) == (opt.type.min, opt.type.max)

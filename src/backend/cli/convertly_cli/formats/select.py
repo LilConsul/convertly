@@ -17,7 +17,8 @@ from convertly_core.framework.catalog import resolve, suggest_format
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from convertly_core.framework.catalog import Catalog, ConverterInfo, FormatRow, Match
+    from convertly_core.framework.catalog import Match
+    from convertly_core.framework.catalog_schemas import Catalog, ConverterInfo, FormatRow
 
 
 @dataclass(frozen=True, slots=True)

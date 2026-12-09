@@ -11,7 +11,8 @@ import rich_click
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode
 from convertly_cli.formats.render import render_missing, render_options, render_rows, show
 from convertly_cli.formats.select import Filters, Selection, from_flags, from_query
-from convertly_core.framework.catalog import Catalog, catalog
+from convertly_core.framework.catalog import catalog
+from convertly_core.framework.catalog_schemas import Catalog
 
 if TYPE_CHECKING:
     from rich.console import RenderableType

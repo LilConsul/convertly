@@ -17,11 +17,17 @@ from rich.text import Text
 from rich_click.rich_help_configuration import RichHelpConfiguration
 
 from convertly_cli.common.output import Mode
+from convertly_core.framework.options import kebab
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from convertly_core.framework.catalog import Catalog, ConverterInfo, FormatRow, OptionInfo
+    from convertly_core.framework.catalog_schemas import (
+        Catalog,
+        ConverterInfo,
+        FormatRow,
+        OptionInfo,
+    )
 
 _FOOTNOTE = "* needs a missing tool; run `convertly formats --all` for install hints"
 
@@ -182,6 +188,12 @@ def _click_range(o: OptionInfo) -> str:
     return f"{low}x{high}" if low or high else ""
 
 
+def option_flag(o: OptionInfo) -> str:
+    """The option's CLI flag, spelled like `convert` spells it: `--quality`, `--x/--no-x`."""
+    flag = kebab(o.name)
+    return f"--{flag}/--no-{flag}" if o.type == "boolean" else f"--{flag}"
+
+
 def _metavar(o: OptionInfo) -> str:
     """The type column of `--help`: `INTEGER RANGE [1<=x<=100]`, `[a|b]`, nothing for flags."""
     match o.type:
@@ -209,7 +221,7 @@ def _rich_options(conv: ConverterInfo, title: str) -> Panel:
     grid.add_column(no_wrap=True, style=_style("style_metavar"))
     grid.add_column(overflow="fold", ratio=1)
     for o in conv.options:
-        grid.add_row(Text(o.flag), Text(_metavar(o)), _rich_help(o))
+        grid.add_row(Text(option_flag(o)), Text(_metavar(o)), _rich_help(o))
     return _panel(grid, title)
 
 
@@ -227,7 +239,7 @@ def render_options(conv: ConverterInfo, mode: Mode) -> RenderableType:
     table.add_column("Description", overflow="fold", ratio=1)
     for o in conv.options:
         kind = "flag" if o.type == "boolean" else o.type
-        table.add_row(*_cells(o.flag, kind, _default(o), _allowed(o), o.description))
+        table.add_row(*_cells(option_flag(o), kind, _default(o), _allowed(o), o.description))
     return table
 
 

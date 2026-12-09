@@ -39,7 +39,7 @@ needs it.
 
 The CLI is the only place with terminal code: prints, prompts and colour. Shared lookups (formats, the
 targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and
-`registry`, never from copies in `cli`. The catalog's Pydantic models (`Catalog`, `FormatRow`, `ConverterInfo`) are the
+`registry`, never from copies in `cli`. The catalog's Pydantic models (`Catalog`, `FormatRow`, `ConverterInfo`, in `framework/catalog_schemas.py`) are the
 public formats shape: `convertly formats --json` prints them and the API returns them, so change them as an API change. Tests that need an interactive terminal switch
 `prompts.is_interactive` with `monkeypatch`; they never depend on the real terminal of the run.
 

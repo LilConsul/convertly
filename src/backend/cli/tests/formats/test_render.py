@@ -105,11 +105,10 @@ def test_bracketed_reason_is_printed_as_is():
 
 
 def test_bracketed_description_is_printed_as_is():
-    from convertly_core.framework.catalog import OptionInfo
+    from convertly_core.framework.catalog_schemas import OptionInfo
 
     opt = OptionInfo(
         name="x",
-        flag="--x",
         type="text",
         default="[b]",
         has_default=True,

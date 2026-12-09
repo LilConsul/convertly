@@ -32,7 +32,7 @@ def test_heartbeat_registers_the_worker_with_a_short_ttl(redis, settings):
     fields = asyncio.run(redis.hgetall("worker:w1"))
     beat_at = int(fields.pop("beat_at"))
     assert fields == {
-        "queues": "fast",
+        "queue": "fast",
         "concurrency": "2",
         "current_jobs": "[]",
         "started_at": "123",
@@ -101,7 +101,7 @@ def test_worker_serves_the_configured_queue(redis):
     asyncio.run(heartbeat.beat(redis, "w3", settings=config, started_at=1))
 
     assert broker.queue_name == "queue:slow"
-    assert asyncio.run(redis.hget("worker:w3", "queues")) == "slow"
+    assert asyncio.run(redis.hget("worker:w3", "queue")) == "slow"
 
 
 def test_worker_waits_for_running_tasks_on_shutdown(monkeypatch):

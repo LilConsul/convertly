@@ -70,7 +70,7 @@ def add_worker(redis):
     """Register a live worker: ``add(worker_id, queue, converter_names)``."""
 
     def add(worker_id: str, queue: str, names: list[str]) -> None:
-        mapping = {"queues": queue, "converters": json.dumps(names)}
+        mapping = {"queue": queue, "converters": json.dumps(names)}
         asyncio.run(redis.hset(f"worker:{worker_id}", mapping=mapping))
 
     return add

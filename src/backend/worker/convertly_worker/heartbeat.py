@@ -35,7 +35,7 @@ async def beat(redis: Redis, worker_id: str, *, settings: Settings, started_at: 
         pipe.hset(
             key,
             mapping={
-                "queues": settings.served_queue,
+                "queue": settings.served_queue,
                 "concurrency": settings.worker_concurrency,
                 "current_jobs": json.dumps(sorted(CURRENT_JOBS)),
                 "started_at": started_at,

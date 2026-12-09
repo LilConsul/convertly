@@ -635,8 +635,8 @@ def test_submit_accepts_a_converter_the_api_cannot_run_itself(
 
 def test_workers_without_the_converters_field_do_not_block_submits(client, uploaded, redis):
     # Older workers during a rollout publish no `converters`: unknown, not "capable of nothing".
-    run(redis.hset("worker:old-fast", mapping={"queues": "fast"}))
-    run(redis.hset("worker:old-slow", mapping={"queues": "slow"}))
+    run(redis.hset("worker:old-fast", mapping={"queue": "fast"}))
+    run(redis.hset("worker:old-slow", mapping={"queue": "slow"}))
     assert _queued_on(client, uploaded, redis) == "fast"
 
 
@@ -648,12 +648,12 @@ def test_submit_waits_for_a_queue_whose_workers_are_restarting(client, uploaded,
 
 def test_submit_goes_to_a_queue_with_an_older_worker(client, uploaded, redis, add_worker):
     add_worker("w1", "fast", [])
-    run(redis.hset("worker:old-slow", mapping={"queues": "slow"}))
+    run(redis.hset("worker:old-slow", mapping={"queue": "slow"}))
     assert _queued_on(client, uploaded, redis) == "slow"
 
 
 def test_a_queue_that_lists_the_converter_beats_an_unknown_one(client, uploaded, redis, add_worker):
-    run(redis.hset("worker:old-fast", mapping={"queues": "fast"}))
+    run(redis.hset("worker:old-fast", mapping={"queue": "fast"}))
     add_worker("w2", "slow", ["image"])
     assert _queued_on(client, uploaded, redis) == "slow"
 

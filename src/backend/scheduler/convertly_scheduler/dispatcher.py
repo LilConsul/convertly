@@ -82,8 +82,8 @@ async def _capacity(redis: Redis, queue: str) -> int:
     """The summed ``concurrency`` of the live workers serving `queue`."""
     total = 0
     async for key in redis.scan_iter(match=keys.WORKER_PATTERN):
-        queues, concurrency = await redis.hmget(key, ["queues", "concurrency"])
-        if queues == queue and concurrency is not None:
+        served, concurrency = await redis.hmget(key, ["queue", "concurrency"])
+        if served == queue and concurrency is not None:
             total += int(concurrency)
     return total
 

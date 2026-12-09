@@ -42,7 +42,7 @@ def recorder():
 
 
 async def add_worker(redis, worker_id, *, queue="fast", concurrency=1):
-    await redis.hset(keys.worker(worker_id), mapping={"queues": queue, "concurrency": concurrency})
+    await redis.hset(keys.worker(worker_id), mapping={"queue": queue, "concurrency": concurrency})
     await redis.expire(keys.worker(worker_id), 30)
 
 

@@ -46,7 +46,7 @@ async def worker_converters(redis: Redis) -> Capabilities:
     capable: Capabilities = {}
     # SCAN walks the whole keyspace; a large COUNT keeps this to a few round trips.
     async for key in redis.scan_iter(match=keys.WORKER_PATTERN, count=SCAN_COUNT):
-        queue, raw = await redis.hmget(key, ["queues", "converters"])
+        queue, raw = await redis.hmget(key, ["queue", "converters"])
         if queue is None:  # expired since SCAN
             continue
         listed = _converter_names(raw)

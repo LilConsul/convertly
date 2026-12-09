@@ -59,7 +59,7 @@ async def run_conv(
     await redis.zadd(keys.CONVS_RUNNING, {conv_id: started_at})
     await redis.sadd(keys.file_pins("src"), conv_id)
     if live:
-        await redis.hset(keys.worker(worker), mapping={"queues": "fast", "concurrency": 1})
+        await redis.hset(keys.worker(worker), mapping={"queue": "fast", "concurrency": 1})
     if beat is not None:
         beat_at, current = beat
         await redis.hset(
@@ -354,7 +354,7 @@ def test_a_running_entry_started_after_the_load_is_kept(redis, monkeypatch):
     async def load_then_start(client, conv_id):
         conv = await real_load(client, conv_id)  # still not_started: a stale entry
         await client.hset(keys.conv(conv_id), mapping={"status": "in_progress", "worker": "w"})
-        await client.hset(keys.worker("w"), mapping={"queues": "fast", "concurrency": 1})
+        await client.hset(keys.worker("w"), mapping={"queue": "fast", "concurrency": 1})
         return conv
 
     async def scenario():

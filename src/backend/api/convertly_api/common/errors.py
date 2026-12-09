@@ -33,6 +33,7 @@ from redis.exceptions import (
 )
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from convertly_api.common.cookies import clear_cookie_header
 from convertly_core import ConvertlyError, InvalidOptionsError
 from convertly_core.infra.logs import request_id
 
@@ -216,6 +217,10 @@ class SessionExpiredHttpError(ApiError):
     status_code = HTTPStatus.UNAUTHORIZED
     code = ErrorCode.SESSION_EXPIRED
     message = "The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+
+    def __init__(self, *, clear_cookie: bool = False) -> None:
+        """`clear_cookie` removes the session cookie, for a credential that came from it."""
+        super().__init__(headers={"Set-Cookie": clear_cookie_header()} if clear_cookie else None)
 
 
 class NotFoundHttpError(ApiError):

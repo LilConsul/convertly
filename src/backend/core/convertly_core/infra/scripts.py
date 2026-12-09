@@ -38,6 +38,9 @@ if TYPE_CHECKING:
 # About how many entries each event stream keeps (trimmed with ``MAXLEN ~``).
 EVENTS_MAXLEN: Final = 1000
 
+# Where the shared scripts live: ``convertly_core/infra/lua/``.
+_PACKAGE: Final = "convertly_core.infra"
+
 
 def load_lua(package: str, name: str) -> str:
     """The text of ``lua/{name}`` in `package`: every Lua script lives in a ``.lua`` file.
@@ -48,58 +51,54 @@ def load_lua(package: str, name: str) -> str:
     return (files(package) / "lua" / name).read_text(encoding="utf-8")
 
 
-def _lua(name: str) -> str:
-    return load_lua("convertly_core.infra", name)
-
-
 # Embedded function: create the file record, index it and take a blob reference.
-TAKE_FILE_FN: Final = _lua("take_file_fn.lua")
+TAKE_FILE_FN: Final = load_lua(_PACKAGE, "take_file_fn.lua")
 
 # Take a file reference (never touches files:hash).
-TAKE_FILE: Final = TAKE_FILE_FN + _lua("take_file.lua")
+TAKE_FILE: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_file.lua")
 
 # Release a file reference: 1 released, 0 gone or not the owner's, -1 pinned by a conversion.
-RELEASE_FILE: Final = _lua("release_file.lua")
+RELEASE_FILE: Final = load_lua(_PACKAGE, "release_file.lua")
 
 # Claim a blob for deletion from disk: 1 claimed, 0 still in use or not due.
-CLAIM_ORPHAN: Final = _lua("claim_orphan.lua")
+CLAIM_ORPHAN: Final = load_lua(_PACKAGE, "claim_orphan.lua")
 
 # Embedded function: whether a worker holds a conversion's lease.
-_HOLDS_FN: Final = _lua("holds_fn.lua")
+_HOLDS_FN: Final = load_lua(_PACKAGE, "holds_fn.lua")
 
 # Embedded function: put a session on the round-robin list unless it is already there.
-JOIN_ROTATION_FN: Final = _lua("join_rotation_fn.lua")
+JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
 
 # Embedded function: append an event to the conversion's and the session's streams.
-EMIT_FN: Final = _lua("emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
+EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
 
 # Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
-START: Final = EMIT_FN + _lua("start.lua")
+START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
 
 # Store the result and mark the conversion succeeded: 1, or 0 without the lease.
-SUCCEED: Final = EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + _lua("succeed.lua")
+SUCCEED: Final = EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + load_lua(_PACKAGE, "succeed.lua")
 
 # Fail or cancel a conversion: 1, or 0 when it may not.
-FINISH: Final = EMIT_FN + _HOLDS_FN + _lua("finish.lua")
+FINISH: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "finish.lua")
 
 # Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = EMIT_FN + _lua("cancel.lua")
+CANCEL: Final = EMIT_FN + load_lua(_PACKAGE, "cancel.lua")
 
 # Put a running conversion back at the front of its session's pending list: 1, or 0 without the
 # lease.
-REQUEUE: Final = EMIT_FN + _HOLDS_FN + JOIN_ROTATION_FN + _lua("requeue.lua")
+REQUEUE: Final = EMIT_FN + _HOLDS_FN + JOIN_ROTATION_FN + load_lua(_PACKAGE, "requeue.lua")
 
 # Report progress of a running conversion: 1, or 0 without the lease.
-PROGRESS: Final = EMIT_FN + _HOLDS_FN + _lua("progress.lua")
+PROGRESS: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "progress.lua")
 
 # Drop a convs:running entry whose conversion is not running: 1 dropped, 0 kept.
-DROP_STALE_RUNNING: Final = _lua("drop_stale_running.lua")
+DROP_STALE_RUNNING: Final = load_lua(_PACKAGE, "drop_stale_running.lua")
 
 # Release a queue message a dead stream consumer held: 1 put back on its pending list, 0 acked.
-REPEND: Final = JOIN_ROTATION_FN + _lua("repend.lua")
+REPEND: Final = JOIN_ROTATION_FN + load_lua(_PACKAGE, "repend.lua")
 
 # Move a session's round-robin turn past the head of its pending list the scheduler kicked.
-ADVANCE: Final = _lua("advance.lua")
+ADVANCE: Final = load_lua(_PACKAGE, "advance.lua")
 
 
 def flatten(fields: dict[str, str]) -> list[str]:

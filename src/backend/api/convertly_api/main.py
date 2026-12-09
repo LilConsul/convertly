@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
@@ -67,20 +67,14 @@ async def _stop(task: asyncio.Task[None]) -> None:
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Create the Redis clients and start the stream reader; stop and close them on shutdown."""
     warn_about_insecure_settings(settings)
-    app.state.redis = redis_client(settings)
-    reader_redis = reader_client(settings)
-    app.state.reader = StreamReader(reader_redis)
-    reading = asyncio.create_task(app.state.reader.run(), name="stream-reader")
-    try:
+    # Undone in reverse order on shutdown, each step even if an earlier one raised.
+    async with AsyncExitStack() as stack:
+        app.state.redis = await stack.enter_async_context(redis_client(settings))
+        reader_redis = await stack.enter_async_context(reader_client(settings))
+        app.state.reader = StreamReader(reader_redis)
+        reading = asyncio.create_task(app.state.reader.run(), name="stream-reader")
+        stack.push_async_callback(_stop, reading)
         yield
-    finally:
-        try:
-            await _stop(reading)
-        finally:
-            try:
-                await reader_redis.aclose()
-            finally:
-                await app.state.redis.aclose()
 
 
 def create_app() -> FastAPI:

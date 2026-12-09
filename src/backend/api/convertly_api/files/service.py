@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import FileInUseHttpError, NotFoundHttpError
 from convertly_api.common.ids import new_id
@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_core.infra.storage import Storage
+
+# The media type of a download whose format is unknown, and what the route documents.
+OCTET_STREAM: Final = "application/octet-stream"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +90,7 @@ async def download(storage: Storage, record: FileRecord) -> Download:
     fmt = FORMATS.get(record.format)
     return Download(
         path=storage.path(record.sha256),
-        media_type=fmt.mime if fmt else "application/octet-stream",
+        media_type=fmt.mime if fmt else OCTET_STREAM,
         filename=record.name,
     )
 

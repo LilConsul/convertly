@@ -84,7 +84,8 @@ async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -
     "/{file_id}/content",
     response_class=FileResponse,
     responses={
-        HTTPStatus.OK: {"content": {"application/octet-stream": {}}},
+        # A binary body: without this, OpenAPI documents the download as JSON.
+        HTTPStatus.OK: {"content": {service.OCTET_STREAM: {}}},
         **error_responses(*_ERRORS),
     },
 )

@@ -97,21 +97,14 @@ def _option_check(cls: type[Converter], target: str | None) -> _Check:
 
 
 def _check_text(opt: click.Option, text: str, check: _Check = _no_check) -> bool | str:
-    """Validator for a typed option value, as questionary wants it: True, or what is wrong.
-
-    Empty keeps the default. Otherwise the value must pass Click's type (a number for an
-    integer option), then the converter's own check (`--resize abc` is a string, but not a size).
-    """
+    """Validator for a typed option value: empty keeps the default, otherwise it must convert."""
     if text == "":
         return True
     try:
         opt.type.convert(text, opt, None)
     except click.BadParameter as err:
         return err.format_message()
-    problem = check(opt.name or "", text)
-    if problem is not None:
-        return problem
-    return True
+    return check(opt.name or "", text) or True
 
 
 _KEEP = object()  # "leave the option alone": the answer is not sent to the command line

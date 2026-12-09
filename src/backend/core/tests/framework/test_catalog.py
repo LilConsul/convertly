@@ -151,3 +151,52 @@ def test_converter_options_unknown_suggests():
     with pytest.raises(UnsupportedConversionError) as exc:
         catalog.converter_options("imgae")
     assert exc.value.suggestions == ("image",)
+
+
+@pytest.mark.parametrize(
+    ("text", "via", "formats"),
+    [
+        ("jpg", "format", ("jpg",)),
+        (" JPEG ", "format", ("jpg",)),
+        ("tif", "format", ("tiff",)),
+        (".jpe", "extension", ("jpg",)),
+        (".PNG", "extension", ("png",)),
+        ("image/jpeg", "mime", ("jpg",)),
+        ("AUDIO/MPEG", "mime", ("mp3",)),
+    ],
+)
+def test_resolve_formats(text, via, formats):
+    m = catalog.resolve(text)
+    assert (m.via, m.formats) == (via, formats)
+
+
+def test_resolve_category_and_converter_together():
+    m = catalog.resolve("image")
+    assert (m.via, m.categories, m.converters) == ("category", ("image",), ("image",))
+
+
+def test_resolve_category_only():
+    m = catalog.resolve("Video")
+    assert (m.via, m.categories, m.converters) == ("category", ("video",), ())
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_resolve_converter_only(make_converter):
+    registry.register(make_converter("pillow", {"png"}, {"jpg"}))
+    m = catalog.resolve("pillow")
+    assert (m.via, m.converters, m.categories) == ("converter", ("pillow",), ())
+
+
+def test_resolve_typo_suggests():
+    m = catalog.resolve("jpgg")
+    assert m.via == "none"
+    assert m.suggestions[0] == "jpg"
+
+
+def test_resolve_typo_suggests_categories_and_converters():
+    assert "video" in catalog.resolve("vidoe").suggestions
+
+
+@pytest.mark.parametrize("text", ["", "   ", ".nope", "x/y", "photos/x.png"])
+def test_resolve_nothing(text):
+    assert catalog.resolve(text).via == "none"

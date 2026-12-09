@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, JsonValue
 
-from convertly_core.formats import FORMATS, Category
+from convertly_core.formats import FORMATS, Category, Format
 from convertly_core.formats import normalize_format as _normalize
 from convertly_core.framework import registry
 from convertly_core.framework.options import kebab
@@ -269,3 +269,65 @@ def _option(field: str, prop: dict[str, Any]) -> OptionInfo:
         choices=[str(c) for c in schema["enum"]] if kind == "choice" else None,
         description=prop.get("description", ""),
     )
+
+
+# --- resolving what someone typed (`convertly formats QUERY`) ----------------------------
+
+type Via = Literal["format", "category", "converter", "extension", "mime", "none"]
+
+
+@dataclass(frozen=True, slots=True)
+class Match:
+    """What a query named.
+
+    Attributes:
+        query: The text as typed.
+        via: How it matched: ``category`` also when a converter has the same name.
+        formats: Canonical formats matched (a name, an alias, an extension or a MIME type).
+        categories: Categories matched.
+        converters: Converter names matched.
+        suggestions: Close names (formats, categories, converters) when nothing matched.
+    """
+
+    query: str
+    via: Via
+    formats: tuple[str, ...] = ()
+    categories: tuple[Category, ...] = ()
+    converters: tuple[str, ...] = ()
+    suggestions: tuple[str, ...] = ()
+
+
+def resolve(text: str) -> Match:
+    """Work out what `text` names: a format, a category or converter, an extension or a MIME type.
+
+    Tried in that order on the trimmed, lowercased text; never touches the file system.
+    """
+    typed = text.strip().lower()
+    if (fmt := _canonical(typed)) is not None:
+        return Match(text, "format", formats=(fmt,))
+    categories = tuple(c for c in Category if c == typed)
+    converters = tuple(c.name for c in registry.classes() if c.name == typed)
+    if categories or converters:
+        via: Via = "category" if categories else "converter"
+        return Match(text, via, categories=categories, converters=converters)
+    if typed.startswith(".") and (found := _formats_where(lambda f: typed in f.extensions)):
+        return Match(text, "extension", formats=found)
+    if "/" in typed and (found := _formats_where(lambda f: f.mime == typed)):
+        return Match(text, "mime", formats=found)
+    return Match(text, "none", suggestions=tuple(_suggest_any(typed)))
+
+
+def _formats_where(test: Callable[[type[Format]], bool]) -> tuple[str, ...]:
+    return tuple(sorted(name for name, cls in FORMATS.items() if test(cls)))
+
+
+def _suggest_any(typed: str, n: int = 3) -> list[str]:
+    """Close names over formats (as canonical), categories and converters, best first."""
+    names = format_names()
+    names.update({c.value: c.value for c in Category})
+    names.update({c.name: c.name for c in registry.classes()})
+    out: list[str] = []
+    for name in difflib.get_close_matches(typed, names, n=n * 2, cutoff=0.6):
+        if (canonical := names[name]) not in out:
+            out.append(canonical)
+    return out[:n]

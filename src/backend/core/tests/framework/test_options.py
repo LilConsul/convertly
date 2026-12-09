@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -22,12 +24,32 @@ def test_quality():
     bad(Quality, 101)
 
 
-@pytest.mark.parametrize("raw", ["800x600", "800X600", (800, 600), [800, 600]])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "800x600",
+        "800X600",
+        "800*600",
+        "800\u00d7600",
+        "800 600",
+        "800,600",
+        "800;600",
+        "800:600",
+        " 800 * 600 ",
+        "800 x 600",
+        (800, 600),
+        [800, 600],
+    ],
+)
 def test_dimensions_parse(raw):
     assert ok(Dimensions, raw) == (800, 600)
 
 
-@pytest.mark.parametrize("raw", ["800", "0x5", "-1x5", "axb"])
+def test_dimensions_one_number_is_a_square():
+    assert ok(Dimensions, "80") == (80, 80)
+
+
+@pytest.mark.parametrize("raw", ["", "0x5", "-1x5", "axb", "800/600", "800**600", "800x", "x600"])
 def test_dimensions_reject(raw):
     bad(Dimensions, raw)
 
@@ -35,11 +57,9 @@ def test_dimensions_reject(raw):
 def test_dimensions_dump_and_schema():
     ta = TypeAdapter(Dimensions)
     assert ta.dump_python((800, 600), mode="json") == "800x600"
-    assert ta.json_schema() == {
-        "type": "string",
-        "pattern": r"^\d+[xX]\d+$",
-        "examples": ["800x600"],
-    }
+    schema = ta.json_schema()
+    assert schema["examples"] == ["800x600"]
+    assert re.fullmatch(schema["pattern"], "800 * 600")
 
 
 def test_format_name():

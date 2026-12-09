@@ -45,17 +45,24 @@ OPTION_CONFIG = ConfigDict(
     field_title_generator=nice_title,
 )
 
-_DIMS_RE = re.compile(r"^\s*(-?\d+)\s*[xX]\s*(-?\d+)\s*$")
+# Two numbers with any of x X * , ; : or the multiplication sign (U+00D7) between them, or just
+# spaces; one number alone is a square. Shared by the parser and the JSON schema.
+_DIMS_PATTERN = r"^\s*(-?\d+)(?:(?:\s*[xX*\u00d7,;:]\s*|\s+)(-?\d+))?\s*$"
+_DIMS_RE = re.compile(_DIMS_PATTERN)
 
 
 def parse_dims(v: object) -> object:
-    """'800x600' -> (800, 600). Non-strings pass through for normal validation."""
+    """Read typed dimensions: '800x600', '800*600', '800 600', '800,600' -> (800, 600).
+
+    One number is a square: '80' -> (80, 80). Non-strings pass through to normal validation.
+    """
     if not isinstance(v, str):
         return v
     m = _DIMS_RE.match(v)
     if not m:
-        raise ValueError("expected WIDTHxHEIGHT, e.g. 800x600")
-    return int(m[1]), int(m[2])
+        raise ValueError("expected WIDTHxHEIGHT (800x600, 800*600 or 800 600), or one number")
+    width = int(m[1])
+    return width, int(m[2]) if m[2] is not None else width
 
 
 Quality = Annotated[int, Field(ge=1, le=100)]
@@ -64,7 +71,13 @@ Dimensions = Annotated[
     tuple[PositiveInt, PositiveInt],
     BeforeValidator(parse_dims),
     PlainSerializer(lambda v: f"{v[0]}x{v[1]}", return_type=str),
-    WithJsonSchema({"type": "string", "pattern": r"^\d+[xX]\d+$", "examples": ["800x600"]}),
+    WithJsonSchema(
+        {
+            "type": "string",
+            "pattern": _DIMS_PATTERN,
+            "examples": ["800x600"],
+        }
+    ),
 ]
 
 FormatName = Annotated[str, AfterValidator(normalize_format)]

@@ -1525,9 +1525,14 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
-            "description": "Successful Response"
+            "description": "The file's bytes, as an attachment"
           },
           "400": {
             "content": {

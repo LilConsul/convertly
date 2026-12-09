@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from convertly_api.sessions.service import Session
     from convertly_core.infra.storage import Storage
 
-# The media type of a download whose format is unknown, and what the route documents.
-OCTET_STREAM: Final = "application/octet-stream"
+# The media type of a download whose format is unknown.
+_OCTET_STREAM: Final = "application/octet-stream"
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +90,7 @@ async def download(storage: Storage, record: FileRecord) -> Download:
     fmt = FORMATS.get(record.format)
     return Download(
         path=storage.path(record.sha256),
-        media_type=fmt.mime if fmt else OCTET_STREAM,
+        media_type=fmt.mime if fmt else _OCTET_STREAM,
         filename=record.name,
     )
 

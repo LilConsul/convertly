@@ -42,6 +42,12 @@ _UPLOAD_BODY: Final = {
     }
 }
 
+# The body is the file itself, served as its format's MIME type (octet-stream when unknown).
+_DOWNLOAD_BODY: Final = {
+    "description": "The file's bytes, as an attachment",
+    "content": {"*/*": {"schema": {"type": "string", "format": "binary"}}},
+}
+
 
 @router.post(
     "",
@@ -84,8 +90,7 @@ async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -
     "/{file_id}/content",
     response_class=FileResponse,
     responses={
-        # A binary body: without this, OpenAPI documents the download as JSON.
-        HTTPStatus.OK: {"content": {service.OCTET_STREAM: {}}},
+        HTTPStatus.OK: _DOWNLOAD_BODY,
         **error_responses(*_ERRORS),
     },
 )

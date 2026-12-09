@@ -37,6 +37,8 @@ def test_quality():
         "800:600",
         " 800 * 600 ",
         "800 x 600",
+        "800/600",
+        "800 / 600",
         (800, 600),
         [800, 600],
     ],
@@ -49,7 +51,7 @@ def test_dimensions_one_number_is_a_square():
     assert ok(Dimensions, "80") == (80, 80)
 
 
-@pytest.mark.parametrize("raw", ["", "0x5", "-1x5", "axb", "800/600", "800**600", "800x", "x600"])
+@pytest.mark.parametrize("raw", ["", "0x5", "-1x5", "axb", "800//600", "800**600", "800x", "x600"])
 def test_dimensions_reject(raw):
     bad(Dimensions, raw)
 

@@ -7,11 +7,11 @@ ClassVars. Subclasses implement only `_convert`; `run` adds the shared checks ar
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr
+from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationInfo, field_validator
 
 from convertly_core.errors import ConversionFailedError, ConvertlyError, MissingToolError
 from convertly_core.framework.cancel import raise_if_cancelled
-from convertly_core.framework.options import OPTION_CONFIG
+from convertly_core.framework.options import OPTION_CONFIG, TARGETS_KEY
 from convertly_core.framework.progress import Progress, ProgressCallback
 from convertly_core.framework.requirements import Requirement, check
 
@@ -61,6 +61,35 @@ class Converter(BaseModel, ABC):
     queue: ClassVar[Literal["fast", "slow"]] = "fast"
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
+
+    @classmethod
+    def option_targets(cls, name: str) -> frozenset[str] | None:
+        """The targets option `name` applies to (see `only_for`), or None for every target."""
+        extra = cls.model_fields[name].json_schema_extra
+        listed = extra.get(TARGETS_KEY) if isinstance(extra, dict) else None
+        return frozenset(str(t) for t in listed) if isinstance(listed, list) else None
+
+    @classmethod
+    def applies(cls, name: str, target: str) -> bool:
+        """Whether option `name` does anything when converting to `target`."""
+        targets = cls.option_targets(name)
+        return targets is None or target in targets
+
+    @field_validator("*")
+    @classmethod
+    def _only_for_its_targets(cls, value: object, info: ValidationInfo) -> object:
+        """Reject a value given for a target the option does not apply to.
+
+        Defaults pass, and so does everything when no target is in the context.
+        """
+        target = (info.context or {}).get("target")
+        name = info.field_name
+        if target is None or name is None or cls.applies(name, target):
+            return value
+        if value != cls.model_fields[name].default:
+            listed = ", ".join(sorted(cls.option_targets(name) or ()))
+            raise ValueError(f"{name} only applies to {listed} output")
+        return value
 
     def report_progress(self, fraction: float, stage: str) -> None:
         """Report progress from `_convert`, and stop there if the conversion was cancelled.

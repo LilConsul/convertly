@@ -13,6 +13,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    JsonValue,
     PlainSerializer,
     PositiveInt,
     WithJsonSchema,
@@ -45,9 +46,9 @@ OPTION_CONFIG = ConfigDict(
     field_title_generator=nice_title,
 )
 
-# Two numbers with any of x X * , ; : or the multiplication sign (U+00D7) between them, or just
-# spaces; one number alone is a square. Shared by the parser and the JSON schema.
-_DIMS_PATTERN = r"^\s*(-?\d+)(?:(?:\s*[xX*\u00d7,;:]\s*|\s+)(-?\d+))?\s*$"
+# Two numbers with any of x X * / , ; : or the multiplication sign (U+00D7) between them, or
+# just spaces; one number alone is a square. Shared by the parser and the JSON schema.
+_DIMS_PATTERN = r"^\s*(-?\d+)(?:(?:\s*[xX*/\u00d7,;:]\s*|\s+)(-?\d+))?\s*$"
 _DIMS_RE = re.compile(_DIMS_PATTERN)
 
 
@@ -63,6 +64,20 @@ def parse_dims(v: object) -> object:
         raise ValueError("expected WIDTHxHEIGHT (800x600, 800*600 or 800 600), or one number")
     width = int(m[1])
     return width, int(m[2]) if m[2] is not None else width
+
+
+TARGETS_KEY = "targets"
+
+
+def only_for(*targets: str) -> dict[str, JsonValue]:
+    """Field metadata for an option that applies only to some targets.
+
+    Use as `Field(..., json_schema_extra=only_for("jpg"))`. The schema then lists the targets,
+    so forms and prompts can leave the option out, and a value given for another target is
+    rejected when the converter is built for a conversion.
+    """
+    listed: list[JsonValue] = [*sorted(targets)]
+    return {TARGETS_KEY: listed}
 
 
 Quality = Annotated[int, Field(ge=1, le=100)]

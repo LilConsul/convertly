@@ -11,8 +11,6 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from redis.exceptions import RedisError
-
 from convertly_core.infra.records import ProgressStage
 from convertly_core.infra.scripts import PROGRESS, progress_args
 
@@ -99,10 +97,10 @@ class ProgressReporter:
         await asyncio.gather(*(asyncio.wrap_future(f) for f in pending))
 
     async def _write(self, stage: ProgressStage, step: str | None, percent: int) -> None:
-        script_keys, argv = progress_args(
-            self._conv, worker=self._worker_id, stage=stage, step=step, percent=percent
-        )
         try:
+            script_keys, argv = progress_args(
+                self._conv, worker=self._worker_id, stage=stage, step=step, percent=percent
+            )
             await self._redis.eval(PROGRESS, len(script_keys), *script_keys, *argv)
-        except RedisError, OSError:
+        except Exception:  # progress is advisory: nothing in a write may fail the conversion
             logger.warning(f"Could not write progress of {self._conv.id}", exc_info=True)

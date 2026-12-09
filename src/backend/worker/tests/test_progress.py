@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 import pytest
 from redis.exceptions import RedisError
@@ -76,3 +77,23 @@ def test_reporter_swallows_redis_errors(seed, redis, monkeypatch):
         await reporter.flush()
 
     asyncio.run(scenario())
+
+
+def test_reporter_swallows_unexpected_write_errors(seed, redis, monkeypatch, caplog):
+    seed()
+    conv = ConversionRecord.from_hash("conv1", asyncio.run(redis.hgetall(keys.conv("conv1"))))
+
+    async def boom(*_args: object, **_kwargs: object):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(redis, "eval", boom)
+
+    async def scenario():
+        reporter = ProgressReporter(redis, conv, "w1", asyncio.get_running_loop())
+        await asyncio.to_thread(reporter, Progress(0.5, "encode"))
+        await asyncio.to_thread(reporter, Progress(0.9, "mux"))
+        await reporter.flush()
+
+    with caplog.at_level(logging.WARNING, logger="convertly_worker.progress"):
+        asyncio.run(scenario())
+    assert "Could not write progress" in caplog.text

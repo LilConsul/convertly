@@ -5,7 +5,16 @@ import json
 import re
 from typing import TYPE_CHECKING, Final
 
-from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut, not_found
+from convertly_api.common.errors import (
+    BatchNotSupportedError,
+    ErrorTargetOut,
+    IdempotencyKeyReusedError,
+    InvalidFieldError,
+    MissingToolError,
+    NotFoundError,
+    RequestInProgressError,
+    UnsupportedError,
+)
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
@@ -46,7 +55,7 @@ def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
     first, so a deploy never turns a submit into an error.
 
     Raises:
-        ApiError: ``501 missing_tool`` when every queue has live workers that list their
+        MissingToolError: ``501 missing_tool`` when every queue has live workers that list their
             converters and none lists this one.
     """
     slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
@@ -58,42 +67,25 @@ def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
     for queue in order:
         if capable.get(queue) is None:
             return queue
-    raise ApiError(
-        501,
-        ErrorCode.MISSING_TOOL,
-        f"No worker can run {checked.converter} right now.",
-        target=ErrorTargetOut(type="field", name="targets.0"),
-    )
+    raise MissingToolError(checked.converter)
 
 
 def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
     """Validate target and options against the converter, before anything is stored."""
     if len(body.targets) > 1:
-        raise ApiError(
-            400,
-            ErrorCode.BATCH_NOT_SUPPORTED,
-            "Only one target per conversion is supported for now.",
-            target=ErrorTargetOut(type="field", name="targets"),
-        )
+        raise BatchNotSupportedError
     try:
         # Workers, not the API image, have the tools: `_queue` asks them who can run it.
         return validate_conversion(
             source_format, body.targets[0], body.options, check_requirements=False
         )
     except UnsupportedConversionError as exc:
-        raise ApiError(
-            400,
-            ErrorCode.UNSUPPORTED,
-            f"{exc}.",
-            target=ErrorTargetOut(type="field", name="targets.0"),
-        ) from None
+        raise UnsupportedError(f"{exc}.") from None
 
 
 def _valid_key(key: str) -> str:
     if not _KEY_PATTERN.fullmatch(key):
-        raise ApiError(
-            400,
-            ErrorCode.INVALID_FIELD,
+        raise InvalidFieldError(
             "Idempotency-Key must be 1 to 255 printable ASCII characters.",
             target=ErrorTargetOut(type="header", name="Idempotency-Key"),
         )
@@ -123,19 +115,9 @@ async def submit(
         )
         match outcome:
             case "reused":
-                raise ApiError(
-                    409,
-                    ErrorCode.IDEMPOTENCY_KEY_REUSED,
-                    "This Idempotency-Key was already used with a different request body.",
-                    target=ErrorTargetOut(type="header", name="Idempotency-Key"),
-                )
+                raise IdempotencyKeyReusedError
             case "in_progress":
-                raise ApiError(
-                    409,
-                    ErrorCode.REQUEST_IN_PROGRESS,
-                    "A request with this Idempotency-Key is still being processed.",
-                    target=ErrorTargetOut(type="header", name="Idempotency-Key"),
-                )
+                raise RequestInProgressError
             case "done":
                 original = await repository.get_conversion(redis, conv_id or "", owner=owner)
                 if original is not None:
@@ -165,7 +147,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     now = now_ms()
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
-        raise not_found("File")
+        raise NotFoundError("File")
     checked = _check(body, source.format)
     key = reuse_key(
         sha256=source.sha256,
@@ -195,7 +177,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         reuse_key=key,
     )
     if not await repository.create_conversion(redis, record, now=now):
-        raise not_found("File")
+        raise NotFoundError("File")
     return record
 
 
@@ -218,10 +200,10 @@ async def owned_conversion(
 ) -> ConversionRecord:
     """The session's conversion; ``404`` for anything else, another session's included."""
     if session is None:
-        raise not_found("Conversion")
+        raise NotFoundError("Conversion")
     record = await repository.get_conversion(redis, conversion_id, owner=session.owner)
     if record is None:
-        raise not_found("Conversion")
+        raise NotFoundError("Conversion")
     return record
 
 
@@ -244,6 +226,6 @@ async def cancel(
     record = await owned_conversion(redis, conversion_id, session)
     outcome = await repository.cancel_conversion(redis, record, now=now_ms())
     if outcome == "":
-        raise not_found("Conversion")  # it expired in the meantime
+        raise NotFoundError("Conversion")  # it expired in the meantime
     current = await owned_conversion(redis, conversion_id, session)
     return current, outcome == "requested"

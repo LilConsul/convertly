@@ -685,7 +685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionListOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -694,7 +694,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -730,7 +730,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description Invalid target, options or Idempotency-Key */
+            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: Idempotency-Key must be 1 to 255 printable ASCII characters. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -739,7 +739,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -748,7 +748,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: File not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -757,7 +757,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `idempotency_key_reused`: the key was used with another body; `request_in_progress`: the key's first request is still running */
+            /** @description `idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -766,7 +766,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -775,7 +775,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No live worker can run this converter */
+            /** @description `missing_tool`: No worker can run this conversion right now. */
             501: {
                 headers: {
                     [name: string]: unknown;
@@ -784,7 +784,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Redis unavailable; see Retry-After */
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -824,7 +824,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -833,7 +833,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: Conversion not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -842,7 +842,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -891,7 +891,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -900,7 +900,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: Conversion not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -909,7 +909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -952,7 +952,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -961,7 +961,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: Conversion not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -970,7 +970,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1011,7 +1011,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1020,7 +1020,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1065,7 +1065,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileOut"];
                 };
             };
-            /** @description Malformed body or no `file` part */
+            /** @description `invalid_request`: The body is not a valid multipart/form-data request.<br>`missing_field`: The request has no `file` part. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1074,7 +1074,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1083,7 +1083,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Larger than the upload limit */
+            /** @description `input_too_large`: The file is larger than the upload limit. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1092,7 +1092,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Not a file Convertly can read */
+            /** @description `invalid_input`: The file is not in a format Convertly can read. */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -1101,7 +1101,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1141,7 +1141,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1150,7 +1150,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such file in this session */
+            /** @description `not_found`: File not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1159,7 +1159,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1197,7 +1197,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1206,7 +1206,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such file in this session */
+            /** @description `not_found`: File not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1215,7 +1215,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description A conversion still uses the file */
+            /** @description `file_in_use`: A conversion still uses this file; retry later. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1224,7 +1224,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1264,7 +1264,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1273,7 +1273,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such file in this session */
+            /** @description `not_found`: File not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1282,7 +1282,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1311,7 +1311,7 @@ export interface operations {
                     "application/json": components["schemas"]["FormatOut"][];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1320,7 +1320,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Redis unavailable; see Retry-After */
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1349,7 +1349,7 @@ export interface operations {
                     "application/json": components["schemas"]["HealthOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1378,7 +1378,7 @@ export interface operations {
                     "application/json": components["schemas"]["LimitsOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1407,7 +1407,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadyOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1416,7 +1416,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Not ready; see Retry-After */
+            /** @description `service_unavailable`: Not ready: Redis, storage or a live worker is missing. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1445,7 +1445,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1454,7 +1454,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1483,7 +1483,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionTokenOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1492,7 +1492,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;

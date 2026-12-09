@@ -4,13 +4,14 @@ FastAPI's `EventSourceResponse` pings idle streams every 15 s and turns off prox
 """
 
 from collections.abc import AsyncIterator  # noqa: TC003 - FastAPI reads endpoint annotations
+from http import HTTPStatus
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, Header
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from convertly_api.common.dependencies import ReaderDep, RedisDep
-from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.common.errors import NotFoundError, SessionExpiredError, error_responses
 from convertly_api.conversions.service import owned_conversion
 from convertly_api.events import service
 from convertly_api.events.schemas import DoneEventOut, ProgressEventOut, SnapshotOut
@@ -27,12 +28,6 @@ _EVENTS: Final = (
 )
 
 
-def _error(description: str) -> dict[str, Any]:
-    """An error response: JSON, not the route's `text/event-stream` (where `model` would put it)."""
-    schema = {"$ref": f"#/components/schemas/{ErrorResponseOut.__name__}"}
-    return {"description": description, "content": {"application/json": {"schema": schema}}}
-
-
 type LastEventIdHeader = Annotated[
     str | None,
     Header(
@@ -47,12 +42,11 @@ type LastEventIdHeader = Annotated[
 
 def _responses(description: str) -> dict[int | str, dict[str, Any]]:
     return {
-        200: {
+        HTTPStatus.OK: {
             "model": SnapshotOut | ProgressEventOut | DoneEventOut,
             "description": f"{description} {_EVENTS}",
         },
-        401: _error("Session expired or invalid"),
-        500: _error("Unexpected error"),
+        **error_responses(SessionExpiredError),
     }
 
 
@@ -84,7 +78,7 @@ async def session_events(
     response_class=EventSourceResponse,
     responses={
         **_responses("Ends after `done`."),
-        404: _error("No such conversion in this session"),
+        **error_responses(NotFoundError("Conversion")),
     },
 )
 async def conversion_events(

@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from convertly_api.common.errors import unavailable
+from convertly_api.common.errors import ServiceUnavailableError
 from convertly_api.system import repository
 from convertly_api.system.schemas import FormatOut, LimitsOut, ReadyOut
 from convertly_core.framework import registry
@@ -44,7 +44,7 @@ async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
     ]
     if problems:
         logger.warning(f"Not ready: {' '.join(problems)}")
-        raise unavailable(*problems)
+        raise ServiceUnavailableError(*problems)
     return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
 
 

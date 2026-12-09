@@ -1,6 +1,6 @@
 import pytest
 
-from convertly_api.common.errors import ApiError
+from convertly_api.common.errors import BadRequestError
 from convertly_api.files.uploads import MultipartFileReader, sanitize_filename
 
 
@@ -60,15 +60,15 @@ def test_reader_returns_only_the_file_part_in_small_chunks():
 def test_reader_without_a_file_part_complains_at_the_end():
     reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}")
 
-    with pytest.raises(ApiError) as info:
+    with pytest.raises(BadRequestError) as info:
         read_all(reader, body(FIELD_PART))
 
-    assert info.value.status == 400
+    assert info.value.status_code == 400
     assert not reader.found
 
 
 @pytest.mark.parametrize("content_type", ["application/json", "multipart/form-data", ""])
 def test_reader_needs_a_multipart_content_type(content_type):
-    with pytest.raises(ApiError) as info:
+    with pytest.raises(BadRequestError) as info:
         MultipartFileReader(content_type)
-    assert info.value.status == 400
+    assert info.value.status_code == 400

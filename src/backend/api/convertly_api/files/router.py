@@ -1,12 +1,22 @@
 """Files: streaming upload, metadata, download and delete. Private to their session."""
 
-from typing import Any, Final
+from http import HTTPStatus
+from typing import Final
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
-from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.common.errors import (
+    BadRequestError,
+    FileInUseError,
+    InputTooLargeError,
+    InvalidInputError,
+    MissingFieldError,
+    NotFoundError,
+    SessionExpiredError,
+    error_responses,
+)
 from convertly_api.files import service
 from convertly_api.files.schemas import FileOut, file_href
 from convertly_api.files.uploads import check_declared_size, receive_upload
@@ -15,10 +25,7 @@ from convertly_core.settings import settings
 
 router = APIRouter(prefix="/files", tags=["files"])
 
-_ERRORS: Final[dict[int | str, dict[str, Any]]] = {
-    404: {"model": ErrorResponseOut, "description": "No such file in this session"},
-    401: {"model": ErrorResponseOut, "description": "Session expired or invalid"},
-}
+_ERRORS: Final = (SessionExpiredError, NotFoundError("File"))
 
 _UPLOAD_BODY: Final = {
     "requestBody": {
@@ -38,14 +45,17 @@ _UPLOAD_BODY: Final = {
 
 @router.post(
     "",
-    status_code=201,
+    status_code=HTTPStatus.CREATED,
     openapi_extra=_UPLOAD_BODY,
     responses={
-        200: {"model": FileOut, "description": "This session already has this content"},
-        400: {"model": ErrorResponseOut, "description": "Malformed body or no `file` part"},
-        401: _ERRORS[401],
-        413: {"model": ErrorResponseOut, "description": "Larger than the upload limit"},
-        415: {"model": ErrorResponseOut, "description": "Not a file Convertly can read"},
+        HTTPStatus.OK: {"model": FileOut, "description": "This session already has this content"},
+        **error_responses(
+            BadRequestError("The body is not a valid multipart/form-data request."),
+            MissingFieldError("The request has no `file` part."),
+            SessionExpiredError,
+            InputTooLargeError,
+            InvalidInputError,
+        ),
     },
 )
 async def upload_file(
@@ -59,12 +69,12 @@ async def upload_file(
     check_declared_size(request, settings.max_upload_size)
     upload = await receive_upload(request, storage, settings.max_upload_size)
     record, created = await service.store_upload(redis, storage, upload, owner=session.owner)
-    response.status_code = 201 if created else 200
+    response.status_code = HTTPStatus.CREATED if created else HTTPStatus.OK
     response.headers["Location"] = file_href(record.id)
     return FileOut.of(record)
 
 
-@router.get("/{file_id}", responses=_ERRORS)
+@router.get("/{file_id}", responses=error_responses(*_ERRORS))
 async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -> FileOut:
     """A file's metadata."""
     return FileOut.of(await service.owned_file(redis, file_id, session))
@@ -73,7 +83,10 @@ async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -
 @router.get(
     "/{file_id}/content",
     response_class=FileResponse,
-    responses={200: {"content": {"application/octet-stream": {}}}, **_ERRORS},
+    responses={
+        HTTPStatus.OK: {"content": {"application/octet-stream": {}}},
+        **error_responses(*_ERRORS),
+    },
 )
 async def download_file(
     file_id: str, session: OptionalSessionDep, redis: RedisDep, storage: StorageDep
@@ -92,11 +105,8 @@ async def download_file(
 
 @router.delete(
     "/{file_id}",
-    status_code=204,
-    responses={
-        **_ERRORS,
-        409: {"model": ErrorResponseOut, "description": "A conversion still uses the file"},
-    },
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=error_responses(*_ERRORS, FileInUseError),
 )
 async def delete_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -> None:
     """Delete a file. A file a queued or running conversion uses cannot be deleted yet."""

@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Final
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
-from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut
+from convertly_api.common.errors import (
+    BadRequestError,
+    ErrorTargetOut,
+    InputTooLargeError,
+    MissingFieldError,
+)
 
 if TYPE_CHECKING:
     from hashlib import _Hash as Hash
@@ -57,12 +62,10 @@ def sanitize_filename(raw: str) -> str:
     return name
 
 
-def _invalid(message: str, field: str | None = None) -> ApiError:
+def _invalid(message: str, field: str | None = None) -> BadRequestError:
     if field is None:
-        return ApiError(400, ErrorCode.INVALID_REQUEST, message)
-    target = ErrorTargetOut(type="field", name=field)
-    code = ErrorCode.MISSING_FIELD
-    return ApiError(400, code, message, target=target)
+        return BadRequestError(message)
+    return MissingFieldError(message, target=ErrorTargetOut(type="field", name=field))
 
 
 class MultipartFileReader:
@@ -151,19 +154,11 @@ class Upload:
     sha256: str
 
 
-def too_large(limit: int) -> ApiError:
-    return ApiError(
-        413,
-        ErrorCode.INPUT_TOO_LARGE,
-        f"The file is larger than the upload limit of {limit} bytes.",
-    )
-
-
 def check_declared_size(request: Request, limit: int) -> None:
     """Refuse a body whose ``Content-Length`` is already over the limit, before reading it."""
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limit + MULTIPART_OVERHEAD:
-        raise too_large(limit)
+        raise InputTooLargeError(limit)
 
 
 async def _stream_file_part(
@@ -178,7 +173,7 @@ async def _stream_file_part(
             for piece in reader.feed(chunk):
                 size += len(piece)
                 if size > limit:
-                    raise too_large(limit)
+                    raise InputTooLargeError(limit)
                 digest.update(piece)
                 await out.write(piece)
         reader.finish()
@@ -189,7 +184,8 @@ async def receive_upload(request: Request, storage: Storage, limit: int) -> Uplo
     """Stream the ``file`` part to a staged file, hashing and counting as it goes.
 
     Raises:
-        ApiError: ``400`` for a malformed body or no file part, ``413`` over `limit`.
+        BadRequestError: ``400`` for a malformed body or no file part.
+        InputTooLargeError: ``413`` over `limit`.
             The staged file is removed on any error.
     """
     import anyio

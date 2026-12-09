@@ -2,15 +2,21 @@
 
 Every error is ``{trace, status_code, errors: [{code, message, more_info, target}]}``: `trace`
 is the request id (also in ``X-Request-ID``), and each `code` is an `ErrorCode`. Validation
-errors are ``400``, never FastAPI's default ``422``. Core errors (`ConvertlyError`) map to a
-status through `CORE_STATUS`; Redis being unreachable is ``503`` with ``Retry-After``.
+errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is ``503`` with
+``Retry-After``.
+
+Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
+status, code and default message. Endpoint code raises them (``raise NotFoundError("File")``),
+a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
+routes document theirs with ``responses=error_responses(...)``.
 """
 
 import logging
 from enum import StrEnum
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
+from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -27,7 +33,8 @@ from redis.exceptions import (
 )
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from convertly_core import ConvertlyError, InvalidOptionsError
+from convertly_core import ConvertlyError
+from convertly_core import InvalidOptionsError as CoreInvalidOptionsError
 from convertly_core.infra.logs import request_id
 
 if TYPE_CHECKING:
@@ -39,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 ERROR_DOCS_URL: Final = "/api/docs#errors"
+ERROR_RESPONSE_REF: Final = {"$ref": "#/components/schemas/ErrorResponseOut"}
 
 # Redis errors that mean "unavailable right now", not "our bug": answered with 503.
 REDIS_UNAVAILABLE: Final = (
@@ -75,26 +83,14 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
-# Core error code -> HTTP status, when the API itself raises a core error.
-CORE_STATUS: Final[Mapping[str, int]] = {
-    "invalid_options": 400,
-    "unsupported": 400,
-    "invalid_input": 415,
-    "input_too_large": 413,
-    "missing_tool": 501,
-    "timeout": 504,  # a tool ran too long; the API never runs tools, kept for completeness
-    "output_exists": 409,  # only when overwrite is off, which the API and worker never do
-    "conversion_failed": 500,  # the converter crashed: our side, not the client's
-}
-
 _STATUS_CODE: Final[Mapping[int, ErrorCode]] = {
-    400: ErrorCode.INVALID_REQUEST,
-    401: ErrorCode.SESSION_EXPIRED,
-    404: ErrorCode.NOT_FOUND,
-    405: ErrorCode.METHOD_NOT_ALLOWED,
-    413: ErrorCode.INPUT_TOO_LARGE,
-    415: ErrorCode.INVALID_INPUT,
-    503: ErrorCode.SERVICE_UNAVAILABLE,
+    HTTPStatus.BAD_REQUEST: ErrorCode.INVALID_REQUEST,
+    HTTPStatus.UNAUTHORIZED: ErrorCode.SESSION_EXPIRED,
+    HTTPStatus.NOT_FOUND: ErrorCode.NOT_FOUND,
+    HTTPStatus.METHOD_NOT_ALLOWED: ErrorCode.METHOD_NOT_ALLOWED,
+    HTTPStatus.CONTENT_TOO_LARGE: ErrorCode.INPUT_TOO_LARGE,
+    HTTPStatus.UNSUPPORTED_MEDIA_TYPE: ErrorCode.INVALID_INPUT,
+    HTTPStatus.SERVICE_UNAVAILABLE: ErrorCode.SERVICE_UNAVAILABLE,
 }
 
 
@@ -132,39 +128,229 @@ def error_out(code: ErrorCode, message: str, target: ErrorTargetOut | None = Non
     return ErrorOut(code=code, message=message, more_info=more_info(code), target=target)
 
 
-class ApiError(Exception):
-    """An error response raised from endpoint code: status, errors and extra headers."""
+class ApiError(HTTPException):
+    """Base of every error raised from endpoint code; each subclass fixes its status and code.
+
+    A subclass sets `status_code`, `code` and a default `message` (and may set a default
+    `target`); raising it needs at most a more precise message, a target or extra headers.
+    """
+
+    status_code: int = HTTPStatus.INTERNAL_SERVER_ERROR
+    code: ErrorCode = ErrorCode.INTERNAL_ERROR
+    message: str = "Something went wrong on our side."
+    target: ErrorTargetOut | None = None
 
     def __init__(
         self,
-        status: int,
-        code: ErrorCode,
-        message: str,
+        message: str | None = None,
         *,
         target: ErrorTargetOut | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> None:
-        super().__init__(message)
-        self.status = status
-        self.errors = [error_out(code, message, target)]
-        self.headers = dict(headers or {})
+        self.message = message or type(self).message
+        self.target = target or type(self).target
+        super().__init__(type(self).status_code, self.message, dict(headers or {}))
+        self.errors = [error_out(self.code, self.message, self.target)]
 
 
-def not_found(what: str) -> ApiError:
+class BadRequestError(ApiError):
+    """``400``: the request is malformed."""
+
+    status_code = HTTPStatus.BAD_REQUEST
+    code = ErrorCode.INVALID_REQUEST
+    message = "The request is not valid."
+
+
+class MissingFieldError(BadRequestError):
+    """``400``: a required field is missing."""
+
+    code = ErrorCode.MISSING_FIELD
+    message = "A required field is missing."
+
+
+class InvalidFieldError(BadRequestError):
+    """``400``: a field, parameter or header has an invalid value."""
+
+    code = ErrorCode.INVALID_FIELD
+    message = "A field has an invalid value."
+
+
+class InvalidOptionsError(BadRequestError):
+    """``400``: the converter's options are not valid."""
+
+    code = ErrorCode.INVALID_OPTIONS
+    message = "The options are not valid for this converter."
+
+
+class UnsupportedError(BadRequestError):
+    """``400``: no converter turns the source into the target."""
+
+    code = ErrorCode.UNSUPPORTED
+    message = "This conversion is not supported."
+    target = ErrorTargetOut(type="field", name="targets.0")
+
+
+class BatchNotSupportedError(BadRequestError):
+    """``400``: more than one target in one conversion."""
+
+    code = ErrorCode.BATCH_NOT_SUPPORTED
+    message = "Only one target per conversion is supported for now."
+    target = ErrorTargetOut(type="field", name="targets")
+
+
+class SessionExpiredError(ApiError):
+    """``401``: the credential is forged or its session expired."""
+
+    status_code = HTTPStatus.UNAUTHORIZED
+    code = ErrorCode.SESSION_EXPIRED
+    message = "The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+
+
+class NotFoundError(ApiError):
     """``404``: unknown id, or another session's resource (never revealed as such)."""
-    return ApiError(404, ErrorCode.NOT_FOUND, f"{what} not found.")
+
+    status_code = HTTPStatus.NOT_FOUND
+    code = ErrorCode.NOT_FOUND
+    message = "Not found."
+
+    def __init__(self, what: str | None = None) -> None:
+        super().__init__(f"{what} not found." if what is not None else None)
 
 
-def unavailable(message: str, *more: str) -> ApiError:
+class FileInUseError(ApiError):
+    """``409``: a conversion still uses the file."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.FILE_IN_USE
+    message = "A conversion still uses this file; retry later."
+
+
+class IdempotencyKeyReusedError(ApiError):
+    """``409``: the Idempotency-Key was used with another request body."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.IDEMPOTENCY_KEY_REUSED
+    message = "This Idempotency-Key was already used with a different request body."
+    target = ErrorTargetOut(type="header", name="Idempotency-Key")
+
+
+class RequestInProgressError(ApiError):
+    """``409``: the first request with this Idempotency-Key still runs."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.REQUEST_IN_PROGRESS
+    message = "A request with this Idempotency-Key is still being processed."
+    target = ErrorTargetOut(type="header", name="Idempotency-Key")
+
+
+class OutputExistsError(ApiError):
+    """``409``: the output exists and overwrite is off (the API and worker never turn it off)."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.OUTPUT_EXISTS
+    message = "The output already exists."
+
+
+class InputTooLargeError(ApiError):
+    """``413``: the upload is over the size limit."""
+
+    status_code = HTTPStatus.CONTENT_TOO_LARGE
+    code = ErrorCode.INPUT_TOO_LARGE
+    message = "The file is larger than the upload limit."
+
+    def __init__(self, limit: int | None = None) -> None:
+        super().__init__(
+            f"The file is larger than the upload limit of {limit} bytes."
+            if limit is not None
+            else None
+        )
+
+
+class InvalidInputError(ApiError):
+    """``415``: the file is not one Convertly can read."""
+
+    status_code = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    code = ErrorCode.INVALID_INPUT
+    message = "The file is not in a format Convertly can read."
+
+
+class ConversionFailedError(ApiError):
+    """``500``: the converter crashed; our side, not the client's."""
+
+    code = ErrorCode.CONVERSION_FAILED
+    message = "The conversion failed."
+
+
+class MissingToolError(ApiError):
+    """``501``: every queue has live workers and none can run the converter."""
+
+    status_code = HTTPStatus.NOT_IMPLEMENTED
+    code = ErrorCode.MISSING_TOOL
+    message = "No worker can run this conversion right now."
+    target = ErrorTargetOut(type="field", name="targets.0")
+
+    def __init__(self, converter: str | None = None) -> None:
+        super().__init__(
+            f"No worker can run {converter} right now." if converter is not None else None
+        )
+
+
+class ServiceUnavailableError(ApiError):
     """``503`` with ``Retry-After``; one error per message."""
-    error = ApiError(
-        503,
-        ErrorCode.SERVICE_UNAVAILABLE,
-        message,
-        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+
+    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+    code = ErrorCode.SERVICE_UNAVAILABLE
+    message = "The service is temporarily unavailable. Retry later."
+
+    def __init__(self, *messages: str) -> None:
+        first, *more = messages or (None,)
+        super().__init__(first, headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+        self.errors += [error_out(self.code, m) for m in more if m]
+
+
+class ToolTimeoutError(ApiError):
+    """``504``: a tool ran too long (the API never runs tools)."""
+
+    status_code = HTTPStatus.GATEWAY_TIMEOUT
+    code = ErrorCode.TIMEOUT
+    message = "The conversion took too long."
+
+
+# Core error code -> the API error it is answered with, when the API itself raises a core error.
+CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
+    error.code: error
+    for error in (
+        InvalidOptionsError,
+        UnsupportedError,
+        InvalidInputError,
+        InputTooLargeError,
+        MissingToolError,
+        ToolTimeoutError,
+        OutputExistsError,
+        ConversionFailedError,
     )
-    error.errors += [error_out(ErrorCode.SERVICE_UNAVAILABLE, m) for m in more]
-    return error
+}
+
+
+def error_responses(*errors: type[ApiError] | ApiError) -> dict[int | str, dict[str, Any]]:
+    """The OpenAPI `responses` for the errors a route can answer with, each as the error body.
+
+    Pass a class for its default message or an instance for a precise one
+    (``NotFoundError("File")``); errors that share a status share one entry.
+    """
+    lines: dict[int, list[str]] = {}
+    for error in errors:
+        line = f"`{error.code}`: {error.message}"
+        if line not in lines.setdefault(error.status_code, []):
+            lines[error.status_code].append(line)
+    return {
+        status: {
+            "description": "<br>".join(described),
+            # Always JSON, also on a route whose own responses are another media type.
+            "content": {"application/json": {"schema": ERROR_RESPONSE_REF}},
+        }
+        for status, described in lines.items()
+    }
 
 
 def error_response(
@@ -203,7 +389,7 @@ def _validation_error(error: Mapping[str, object]) -> ErrorOut:
     return error_out(code, _sentence(f"`{name or 'body'}`: {message}"), target)
 
 
-def _option_errors(exc: InvalidOptionsError) -> Iterable[ErrorOut]:
+def _option_errors(exc: CoreInvalidOptionsError) -> Iterable[ErrorOut]:
     for detail in exc.errors:
         name = ".".join(["options", *(str(part) for part in detail["loc"])])
         yield error_out(
@@ -211,11 +397,6 @@ def _option_errors(exc: InvalidOptionsError) -> Iterable[ErrorOut]:
             _sentence(f"`{name}`: {detail['msg']}"),
             ErrorTargetOut(type="field", name=name),
         )
-
-
-def core_error_status(exc: ConvertlyError) -> int:
-    """The HTTP status for a core error raised while handling a request."""
-    return CORE_STATUS.get(exc.code, 500)
 
 
 def core_error_code(code: str) -> ErrorCode:
@@ -228,7 +409,7 @@ def core_error_code(code: str) -> ErrorCode:
 
 async def _on_api_error(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)  # noqa: S101 - registered for ApiError only
-    return error_response(exc.status, exc.errors, exc.headers)
+    return error_response(exc.status_code, exc.errors, exc.headers)
 
 
 async def _on_validation_error(_request: Request, exc: Exception) -> JSONResponse:
@@ -236,13 +417,17 @@ async def _on_validation_error(_request: Request, exc: Exception) -> JSONRespons
     errors = [_validation_error(e) for e in exc.errors()] or [
         error_out(ErrorCode.INVALID_REQUEST, "The request is not valid.")
     ]
-    return error_response(400, errors)
+    return error_response(HTTPStatus.BAD_REQUEST, errors)
 
 
 async def _on_http_error(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)  # noqa: S101 - registered for it only
     status = exc.status_code
-    fallback = ErrorCode.INTERNAL_ERROR if status >= 500 else ErrorCode.INVALID_REQUEST  # noqa: PLR2004
+    fallback = (
+        ErrorCode.INTERNAL_ERROR
+        if status >= HTTPStatus.INTERNAL_SERVER_ERROR
+        else ErrorCode.INVALID_REQUEST
+    )
     code = _STATUS_CODE.get(status, fallback)
     detail = exc.detail or HTTPStatus(status).phrase
     return error_response(status, [error_out(code, _sentence(detail))], exc.headers)
@@ -250,25 +435,24 @@ async def _on_http_error(_request: Request, exc: Exception) -> JSONResponse:
 
 async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ConvertlyError)  # noqa: S101 - registered for it only
-    if isinstance(exc, InvalidOptionsError) and exc.errors:
-        return error_response(400, list(_option_errors(exc)))
-    status = core_error_status(exc)
-    if status >= 500:  # noqa: PLR2004
+    error = CORE_ERRORS.get(exc.code, ApiError)
+    if isinstance(exc, CoreInvalidOptionsError) and exc.errors:
+        return error_response(error.status_code, list(_option_errors(exc)))
+    if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.error(f"Core error {exc.code} while handling a request")
-    return error_response(status, [error_out(core_error_code(exc.code), _sentence(str(exc)))])
+    return error_response(error.status_code, [error_out(error.code, _sentence(str(exc)))])
 
 
 async def _on_redis_unavailable(_request: Request, exc: Exception) -> JSONResponse:
     logger.warning(f"Redis unavailable: {type(exc).__name__}")
-    error = unavailable("The service is temporarily unavailable. Retry later.")
-    return error_response(error.status, error.errors, error.headers)
+    error = ServiceUnavailableError()
+    return error_response(error.status_code, error.errors, error.headers)
 
 
 def internal_error_response() -> JSONResponse:
     """The ``500`` response for an unexpected exception; never reveals its details."""
-    return error_response(
-        500, [error_out(ErrorCode.INTERNAL_ERROR, "Something went wrong on our side.")]
-    )
+    error = ApiError()
+    return error_response(error.status_code, error.errors)
 
 
 def install(app: FastAPI) -> None:

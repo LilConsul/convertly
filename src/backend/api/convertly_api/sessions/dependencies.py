@@ -9,7 +9,7 @@ from typing import Annotated, Final
 from fastapi import Depends, Request, Response
 
 from convertly_api.common.dependencies import RedisDep
-from convertly_api.common.errors import ApiError, ErrorCode
+from convertly_api.common.errors import SessionExpiredError
 from convertly_api.sessions.service import Session, create_session, resume_session
 from convertly_core.settings import settings
 
@@ -26,19 +26,14 @@ def _credential(request: Request) -> tuple[str, bool] | None:
     return (cookie, True) if cookie is not None else None
 
 
-def _session_expired(*, clear_cookie: bool) -> ApiError:
+def _session_expired(*, clear_cookie: bool) -> SessionExpiredError:
     headers: dict[str, str] = {}
     if clear_cookie:
         secure = "; Secure" if settings.cookie_secure else ""
         headers["Set-Cookie"] = (
             f'{COOKIE_NAME}=""; Max-Age=0; Path={COOKIE_PATH}; HttpOnly; SameSite=Strict{secure}'
         )
-    return ApiError(
-        401,
-        ErrorCode.SESSION_EXPIRED,
-        "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-        headers=headers,
-    )
+    return SessionExpiredError(headers=headers)
 
 
 def set_cookie(response: Response, credential: str) -> None:

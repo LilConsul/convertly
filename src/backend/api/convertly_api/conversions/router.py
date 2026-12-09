@@ -1,11 +1,24 @@
 """Conversions: validate, pin the source, queue the conversion, report status. Never converts."""
 
-from typing import Annotated, Any, Final
+from http import HTTPStatus
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Header, Response
 
 from convertly_api.common.dependencies import RedisDep
-from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.common.errors import (
+    BatchNotSupportedError,
+    IdempotencyKeyReusedError,
+    InvalidFieldError,
+    InvalidOptionsError,
+    MissingToolError,
+    NotFoundError,
+    RequestInProgressError,
+    ServiceUnavailableError,
+    SessionExpiredError,
+    UnsupportedError,
+    error_responses,
+)
 from convertly_api.conversions import service
 from convertly_api.conversions.schemas import (
     ConversionIn,
@@ -19,31 +32,24 @@ router = APIRouter(prefix="/conversions", tags=["conversions"])
 
 POLL_AFTER_SECONDS: Final = 1
 
-_ERRORS: Final[dict[int | str, dict[str, Any]]] = {
-    401: {"model": ErrorResponseOut, "description": "Session expired or invalid"},
-    404: {"model": ErrorResponseOut, "description": "No such conversion in this session"},
-}
+_ERRORS: Final = (SessionExpiredError, NotFoundError("Conversion"))
 
 
 @router.post(
     "",
-    status_code=202,
-    responses={
-        400: {
-            "model": ErrorResponseOut,
-            "description": "Invalid target, options or Idempotency-Key",
-        },
-        **_ERRORS,
-        409: {
-            "model": ErrorResponseOut,
-            "description": (
-                "`idempotency_key_reused`: the key was used with another body; "
-                "`request_in_progress`: the key's first request is still running"
-            ),
-        },
-        501: {"model": ErrorResponseOut, "description": "No live worker can run this converter"},
-        503: {"model": ErrorResponseOut, "description": "Redis unavailable; see Retry-After"},
-    },
+    status_code=HTTPStatus.ACCEPTED,
+    responses=error_responses(
+        BatchNotSupportedError,
+        UnsupportedError,
+        InvalidOptionsError,
+        InvalidFieldError("Idempotency-Key must be 1 to 255 printable ASCII characters."),
+        SessionExpiredError,
+        NotFoundError("File"),
+        IdempotencyKeyReusedError,
+        RequestInProgressError,
+        MissingToolError,
+        ServiceUnavailableError,
+    ),
 )
 async def create_conversion(
     *,
@@ -70,14 +76,14 @@ async def create_conversion(
     return ConversionOut.of(record)
 
 
-@router.get("", responses={401: _ERRORS[401]})
+@router.get("", responses=error_responses(SessionExpiredError))
 async def list_conversions(session: OptionalSessionDep, redis: RedisDep) -> ConversionListOut:
     """This session's conversions, newest first (at most 100). Empty without a session."""
     records = await service.list_owned(redis, session)
     return ConversionListOut(items=[ConversionOut.of(r) for r in records])
 
 
-@router.get("/{conversion_id}", responses=_ERRORS)
+@router.get("/{conversion_id}", responses=error_responses(*_ERRORS))
 async def get_conversion(
     conversion_id: str, session: OptionalSessionDep, redis: RedisDep
 ) -> ConversionOut:
@@ -88,8 +94,11 @@ async def get_conversion(
 @router.delete(
     "/{conversion_id}",
     responses={
-        202: {"model": ConversionOut, "description": "Cancel requested; the worker stops it soon"},
-        **_ERRORS,
+        HTTPStatus.ACCEPTED: {
+            "model": ConversionOut,
+            "description": "Cancel requested; the worker stops it soon",
+        },
+        **error_responses(*_ERRORS),
     },
 )
 async def cancel_conversion(
@@ -103,6 +112,6 @@ async def cancel_conversion(
     """
     record, requested = await service.cancel(redis, conversion_id, session)
     if requested:
-        response.status_code = 202
+        response.status_code = HTTPStatus.ACCEPTED
         response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)

@@ -35,16 +35,21 @@ def _answer[T](value: T | None) -> T:
 
 
 def _target_choices(source: str) -> list[questionary.Choice]:
-    """Targets of `source` (not `source` itself, R1), available first; unavailable ones are disabled."""
+    """Targets of `source`: its own format first ("keep format"), then the rest, available first.
+
+    Unavailable targets are shown disabled with their reason.
+    """
     seen: set[str] = set()
     choices: list[questionary.Choice] = []
-    for target in catalog.targets_for(source):
-        if target.format == source or target.format in seen:
+    targets = sorted(catalog.targets_for(source), key=lambda t: t.format != source)
+    for target in targets:
+        if target.format in seen:
             continue
         seen.add(target.format)
-        choices.append(
-            questionary.Choice(target.format, value=target.format, disabled=target.reason)
+        title = (
+            f"{target.format} ({suggest.KEEP_FORMAT})" if target.format == source else target.format
         )
+        choices.append(questionary.Choice(title, value=target.format, disabled=target.reason))
     return choices
 
 

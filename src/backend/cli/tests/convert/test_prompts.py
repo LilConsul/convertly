@@ -138,19 +138,32 @@ def test_picker_disables_unavailable(monkeypatch):
     assert captured["c"][1].disabled == "ffmpeg not found"
 
 
-def test_picker_excludes_the_source_format(monkeypatch):
+def test_picker_offers_keep_format_first(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        questionary,
+        "select",
+        lambda msg, choices, **k: captured.setdefault("c", choices) and Mock(ask=lambda: "png"),  # noqa: ARG005
+    )
+    monkeypatch.setattr(
+        catalog,
+        "targets_for",
+        lambda s: [Target("jpg", "image", None), Target("png", "image", None)],  # noqa: ARG005
+    )
+    assert prompts.pick_target("a.png", "png") == "png"
+    assert [c.value for c in captured["c"]] == ["png", "jpg"]
+    assert captured["c"][0].title == "png (keep format)"
+
+
+def test_picker_without_same_format_target(monkeypatch):
     captured = {}
     monkeypatch.setattr(
         questionary,
         "select",
         lambda msg, choices, **k: captured.setdefault("c", choices) and Mock(ask=lambda: "jpg"),  # noqa: ARG005
     )
-    monkeypatch.setattr(
-        catalog,
-        "targets_for",
-        lambda s: [Target("png", "image", None), Target("jpg", "image", None)],  # noqa: ARG005
-    )
-    prompts.pick_target("a.png", "png")
+    monkeypatch.setattr(catalog, "targets_for", lambda s: [Target("jpg", "image", None)])  # noqa: ARG005
+    prompts.pick_target("a.webp", "webp")
     assert [c.value for c in captured["c"]] == ["jpg"]
 
 

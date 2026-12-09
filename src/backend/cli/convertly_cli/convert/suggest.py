@@ -8,7 +8,12 @@ import click
 
 from convertly_cli.common.output import Failure
 from convertly_cli.convert.options import converter_options
-from convertly_core.errors import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
+from convertly_core.errors import (
+    ConvertlyError,
+    InvalidOptionsError,
+    OutputExistsError,
+    UnsupportedConversionError,
+)
 from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
@@ -34,10 +39,18 @@ def similar_files(path: Path, n: int = _SIMILAR) -> list[str]:
     return [str(folder / name) for name in close]
 
 
+KEEP_FORMAT = "keep format"
+
+
 def _available_targets(source: str) -> list[str]:
-    """Formats `source` converts to on this machine, other than `source` itself (R1)."""
-    targets = [t.format for t in catalog.targets_for(source) if t.available and t.format != source]
-    return list(dict.fromkeys(targets))
+    """Formats `source` converts to on this machine; `source` itself first (keep the format)."""
+    targets = [t.format for t in catalog.targets_for(source) if t.available]
+    ordered = sorted(dict.fromkeys(targets), key=lambda f: f != source)  # stable: rest keep order
+    return ordered
+
+
+def _labelled(source: str, targets: list[str]) -> list[str]:
+    return [f"{t} ({KEEP_FORMAT})" if t == source else t for t in targets]
 
 
 def has_targets(source: str) -> bool:
@@ -46,8 +59,8 @@ def has_targets(source: str) -> bool:
 
 
 def can_become(file_name: str, source: str) -> str:
-    """`photo.jpg (jpg) can become: bmp, gif, png, tiff`, listing what works here."""
-    listed = ", ".join(_available_targets(source)) or "no format on this machine"
+    """`photo.jpg (jpg) can become: jpg (keep format), bmp, gif, png, tiff`, what works here."""
+    listed = ", ".join(_labelled(source, _available_targets(source))) or "no format on this machine"
     return f"{file_name} ({source}) can become: {listed}"
 
 
@@ -101,6 +114,9 @@ def failure_from(
             return Failure(err.code, str(err), [], _available_targets(source), hint)
         case InvalidOptionsError():
             return Failure(err.code, str(err), list(err.errors), [], None)
+        case OutputExistsError():
+            hint = "Pass --overwrite to replace it, or -o DIR to write it to another folder."
+            return Failure(err.code, str(err), [], [], hint)
         case _:
             return Failure(err.code, str(err), [], [], None)
 

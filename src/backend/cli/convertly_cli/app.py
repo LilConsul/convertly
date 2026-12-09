@@ -1,0 +1,107 @@
+"""The `convertly` command group: `convert` is the default command."""
+
+import logging
+import os
+import shlex
+import sys
+from typing import TYPE_CHECKING, NoReturn, override
+
+import click
+import rich_click
+
+from convertly_cli.common.exit_codes import epilog, exit_status
+from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
+from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert.command import convert, converter_of
+from convertly_cli.formats.command import formats
+from convertly_core import __version__
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+logger = logging.getLogger(__name__)
+# Records logged outside a run (before configure_logging or after close_logging) stay silent
+# instead of reaching logging's last-resort stderr handler.
+logging.getLogger("convertly_cli").addHandler(logging.NullHandler())
+
+
+def no_arguments(ctx: click.Context) -> NoReturn:
+    """Bare `convertly`: the wizard in a terminal, otherwise the help and exit 2."""
+    if not prompts.is_interactive():
+        click.echo(ctx.get_help())
+        ctx.exit(exit_status("usage"))
+    argv = prompts.wizard(frozenset(cli.commands))
+    cli.main(args=argv, prog_name="convertly", standalone_mode=False)
+    click.echo(f"Next time: convertly {shlex.join(argv)}")
+    ctx.exit(0)
+
+
+class DefaultGroup(rich_click.RichGroup):
+    """A group that runs `default_command` when the first argument is not a command."""
+
+    default_command = "convert"
+
+    @override
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        # Shell completion parses with resilient_parsing and must never start the wizard.
+        if not args:
+            if not ctx.resilient_parsing:
+                no_arguments(ctx)
+        elif args[0] not in self.commands and args[0] not in _group_flags(self, ctx):
+            args = [self.default_command, *args]
+        return super().parse_args(ctx, args)
+
+
+def _group_flags(group: click.Group, ctx: click.Context) -> frozenset[str]:
+    """Every flag the group itself defines (`--help`, `-h`, `--version`), so none is taken as FILE."""
+    return frozenset(name for p in group.get_params(ctx) for name in (*p.opts, *p.secondary_opts))
+
+
+@click.group(
+    cls=DefaultGroup,
+    help="Convertly: a simple way of converting files.",
+    epilog=epilog(),
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+@click.version_option(__version__, "--version", message="%(version)s")
+def cli() -> None:
+    """Convertly command group."""
+
+
+@cli.command()
+def version() -> None:
+    """Show the convertly version."""
+    click.echo(__version__)
+
+
+cli.add_command(formats)
+cli.add_command(convert)
+
+
+def _requested_mode(args: Sequence[str]) -> Mode:
+    """The output mode from the raw arguments, for errors raised before the command runs."""
+    return choose_mode(
+        json="--json" in args,
+        quiet=any(a in ("-q", "--quiet") for a in args),
+        no_color="--no-color" in args,
+        isatty=sys.stdout.isatty(),
+        env=os.environ,
+    )
+
+
+def main(args: list[str] | None = None) -> None:
+    """Console entry point: run `cli`; anything that escapes it is rendered in the command's mode."""
+    printer = Printer(_requested_mode(sys.argv[1:] if args is None else args))
+    try:
+        code = cli.main(args=args, prog_name="convertly", standalone_mode=False)
+    except click.Abort, KeyboardInterrupt:
+        printer.fail(Failure("interrupted", "Interrupted.", [], [], None))
+    except click.UsageError as err:
+        printer.fail(suggest.from_click(err, None if err.ctx is None else converter_of(err.ctx)))
+    except Exception as err:
+        logger.exception("unexpected error")
+        printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
+    finally:
+        # After the except blocks, so the logged exception still reaches the log handlers.
+        close_logging()
+    sys.exit(code if isinstance(code, int) else 0)

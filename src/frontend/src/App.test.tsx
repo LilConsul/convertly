@@ -6,9 +6,11 @@ import { requestedPaths, stubApi } from './test/stubApi'
 describe('App', () => {
   it('renders the page and loads health, formats and limits from the API', async () => {
     const fetchMock = stubApi({
-      '/api/health': () => Response.json({ status: 'ok' }),
-      '/api/formats': () => Response.json([{ converter: 'image', source: 'png', target: 'jpg' }]),
-      '/api/limits': () => Response.json({ max_upload_size: 104_857_600, file_ttl_seconds: 3600 }),
+      '/api/v1/health': () => Response.json({ status: 'ok' }),
+      '/api/v1/formats': () =>
+        Response.json([{ converter: 'image', source: 'png', target: 'jpg' }]),
+      '/api/v1/limits': () =>
+        Response.json({ max_upload_size: 104_857_600, file_ttl_seconds: 3600 }),
     })
 
     render(<App />)
@@ -18,9 +20,9 @@ describe('App', () => {
     expect(await screen.findByText('jpg')).toBeInTheDocument()
     expect(await screen.findByText('100 MB')).toBeInTheDocument()
     expect(requestedPaths(fetchMock).toSorted()).toEqual([
-      '/api/formats',
-      '/api/health',
-      '/api/limits',
+      '/api/v1/formats',
+      '/api/v1/health',
+      '/api/v1/limits',
     ])
   })
 

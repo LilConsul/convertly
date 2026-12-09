@@ -1,0 +1,149 @@
+"""Smart errors: each mistake becomes a `Failure` that says what to type instead (spec 5.7)."""
+
+import difflib
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import click
+
+from convertly_cli.common.output import Failure
+from convertly_cli.convert.options import converter_options
+from convertly_core.errors import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
+from convertly_core.framework import catalog, registry
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from convertly_core.framework.converter import Converter
+
+_CUTOFF = 0.6
+_SIMILAR = 3
+
+
+def similar_files(path: Path, n: int = _SIMILAR) -> list[str]:
+    """Files in `path`'s folder whose names are close to `path`'s name, best first.
+
+    Paths are written with the folder as the user typed it, so `out/photo.jgp` gives `out/photo.jpg`.
+    """
+    folder = path.parent
+    try:
+        names = [entry.name for entry in folder.iterdir() if entry.is_file()]
+    except OSError:
+        return []
+    close = difflib.get_close_matches(path.name, names, n=n, cutoff=_CUTOFF)
+    return [str(folder / name) for name in close]
+
+
+def _available_targets(source: str) -> list[str]:
+    """Formats `source` converts to on this machine, other than `source` itself (R1)."""
+    targets = [t.format for t in catalog.targets_for(source) if t.available and t.format != source]
+    return list(dict.fromkeys(targets))
+
+
+def has_targets(source: str) -> bool:
+    """True when `source` has a target available here: the picker and the wizard need one."""
+    return bool(_available_targets(source))
+
+
+def can_become(file_name: str, source: str) -> str:
+    """`photo.jpg (jpg) can become: bmp, gif, png, tiff`, listing what works here."""
+    listed = ", ".join(_available_targets(source)) or "no format on this machine"
+    return f"{file_name} ({source}) can become: {listed}"
+
+
+def missing_file(shown: str) -> Failure:
+    """The input does not exist: say so, with the files of its folder that look like it."""
+    similar = similar_files(Path(shown))
+    message = f"{shown} not found"
+    if similar:
+        message += f". Did you mean: {', '.join(similar)}?"
+    return Failure("invalid_input", message, [], similar, None)
+
+
+def missing_target(file_name: str, source: str) -> Failure:
+    """No target given: list what this file can become."""
+    message = f"--to needs a format. {can_become(file_name, source)}"
+    return Failure("usage", message, [], _available_targets(source), None)
+
+
+def _unknown_format(
+    err: UnsupportedConversionError, typed: str | None, file_name: str | None, source: str | None
+) -> Failure:
+    """An unknown format: the close matches, and what the file can become when its format is known.
+
+    With no close match the suggestions are the file's targets, so `--json` callers get a list too.
+    """
+    message = "unknown format" if typed is None else f"unknown format '{typed}'"
+    if err.suggestions:
+        message += f". Did you mean: {', '.join(err.suggestions)}?"
+    if source is None:
+        return Failure(err.code, message, [], list(err.suggestions), None)
+    suggestions = list(err.suggestions) or _available_targets(source)
+    return Failure(err.code, message, [], suggestions, can_become(file_name or source, source))
+
+
+def failure_from(
+    err: ConvertlyError,
+    *,
+    file_name: str | None,
+    typed: str | None = None,
+    source: str | None = None,
+) -> Failure:
+    """A core error as a `Failure`.
+
+    `typed` is the format name the user typed, and `source` the input's detected format, if known.
+    """
+    match err:
+        case UnsupportedConversionError(target=None):
+            return _unknown_format(err, typed, file_name, source)
+        case UnsupportedConversionError(source=str() as source):
+            hint = can_become(file_name or source, source)
+            return Failure(err.code, str(err), [], _available_targets(source), hint)
+        case InvalidOptionsError():
+            return Failure(err.code, str(err), list(err.errors), [], None)
+        case _:
+            return Failure(err.code, str(err), [], [], None)
+
+
+def _flags(cls: type[Converter] | None) -> list[str]:
+    """Long option names of `cls`, or of every registered converter when `cls` is None."""
+    classes = registry.classes() if cls is None else [cls]
+    names = [
+        name
+        for c in classes
+        for opt in converter_options(c)
+        for name in (*opt.opts, *opt.secondary_opts)
+        if name.startswith("--")
+    ]
+    return list(dict.fromkeys(names))
+
+
+def _options_hint(cls: type[Converter]) -> str:
+    labels = [
+        "/".join((opt.opts[0], *opt.secondary_opts)) for opt in converter_options(cls) if opt.opts
+    ]
+    return f"Options for {cls.name}: {', '.join(labels) or 'none'}"
+
+
+def unknown_option(cls: type[Converter] | None, typed: str, extra: Iterable[str] = ()) -> Failure:
+    """An option the converter `cls` (or, when None, no converter) does not take.
+
+    `extra` adds flags the converter does not own (the group's `--version`) to the candidates.
+    The message keeps Click's "Did you mean" wording; the hint lists the valid options.
+    """
+    candidates = list(dict.fromkeys([*_flags(cls), *extra]))
+    possible = difflib.get_close_matches(typed, candidates, n=_SIMILAR, cutoff=_CUTOFF)
+    message = click.NoSuchOption(typed, possibilities=possible).format_message()
+    hint = None if cls is None else _options_hint(cls)
+    return Failure("usage", message, [], possible, hint)
+
+
+def from_click(err: click.UsageError, cls: type[Converter] | None) -> Failure:
+    """A Click usage error as a `Failure`: Click's own text, plus how to get help."""
+    lines: list[str] = []
+    if isinstance(err, click.NoSuchOption) and cls is not None:
+        lines.append(_options_hint(cls))
+    if err.ctx is not None:
+        lines.append(f"Try '{err.ctx.command_path} {err.ctx.help_option_names[0]}' for help.")
+    possible = list(err.possibilities or []) if isinstance(err, click.NoSuchOption) else []
+    return Failure("usage", err.format_message(), [], possible, "\n".join(lines) or None)

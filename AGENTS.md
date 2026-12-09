@@ -10,7 +10,7 @@ This file covers the whole repo. Before touching code, read the side you are wor
 ## Layout
 
 ```
-src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker
+src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), worker, scheduler
 src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
 docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
@@ -25,15 +25,17 @@ docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-con
 ```
 browser ──► nginx ──/────► frontend (Vite in dev, static build in prod)
                └──/api/──► api (FastAPI) ──job──► Redis ──► worker ──► converters (core)
-                              │                                 │
+                              │                  ▲              │
+                              │            scheduler (lock)     │
                               └────── shared storage volume ────┘
 ```
 
 - **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/`). `/api/` goes to the API unchanged. `/` is the frontend: in dev it is proxied to Vite, in prod nginx builds the frontend and serves the static files itself (the Dockerfile's `dev` and `prod` stages pick `frontend-dev.conf` or `frontend-static.conf`). Its upload limit follows `MAX_UPLOAD_SIZE`.
 - **frontend**: in the dev stack (`docker-compose.yml`), the Vite dev server with HMR; in prod (`docker-compose.prod.yml`) there is no frontend container, the edge nginx serves the static build. Not published. Run outside Docker, Vite (`:5173`) proxies `/api` to the API.
-- **api** (`:8000`, not published in Docker): every route lives under `/api` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
+- **api** (`:8000`, not published in Docker): every route lives under `/api/v1` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
 - **Redis**: the job queue between the API and the worker.
-- **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...).
+- **worker**: picks up jobs and runs the converter from `core`. The worker image is the only one with system tools (ffmpeg, LibreOffice, ...). It has two stages, `fast` and `slow`; the `worker` service serves `queue:fast` and `worker-slow` serves `queue:slow`. `WORKER_QUEUE` has no default and is not in `.env`: compose sets it per service and a worker refuses to start without it (a local run sets it on the command line). `worker-slow` takes its concurrency from `WORKER_SLOW_CONCURRENCY`. Inputs of `SLOW_QUEUE_MIN_SIZE` bytes or more, and converters with `queue = "slow"`, go to `slow`.
+- **scheduler**: the single process (one replica, guarded by the Redis lock `scheduler:lock`, so a second copy only waits) that will dispatch pending jobs fairly to the broker, requeue jobs of dead workers and clean up expired files. Never converts.
 - **core**: pure conversion logic and the format registry, shared by the CLI, API and worker. The CLI converts locally without Redis.
 - Configuration comes from environment variables and the root `.env` (template: [`.env.example`](.env.example)). Uploads and results expire after `FILE_TTL_SECONDS`.
 
@@ -77,6 +79,6 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
-- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. A new Dockerfile or package directory needs its own entry there. Its commit prefixes are Conventional Commits types with the area as scope (`build(be)`, `ci`); Dependabot adds the `: ` itself.
+- [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. Each entry bundles its weekly updates into at most two PRs: one `<name>-major` group with all majors and one `<name>` group with everything else (`patterns: ["*"]`, major group first). A new Dockerfile goes into the `directories` list of the single `docker` entry; a new package directory needs its own entry with the same two groups. Its commit prefixes are Conventional Commits types with the area as scope (`build(be)`, `build(fe)`, `ci`), or no scope when an entry spans areas (`build` for the Dockerfiles and compose files); Dependabot adds the `: ` itself.
 - Gate jobs with `if:` on the `changes` outputs, never with `on.<event>.paths`: a skipped workflow leaves required checks pending.
 - Job names are the required status checks in the branch ruleset. Renaming one means updating the ruleset too.

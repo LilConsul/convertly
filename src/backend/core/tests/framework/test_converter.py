@@ -5,9 +5,10 @@ from pydantic import ValidationError
 
 from convertly_core.errors import ConversionFailedError, InvalidInputError, MissingToolError
 from convertly_core.framework.converter import Converter
+from convertly_core.framework.models import ConverterOutput
+from convertly_core.framework.options import Resizable, nice_title
+from convertly_core.framework.progress import Progress
 from convertly_core.framework.requirements import Module
-from convertly_core.models import ConverterOutput
-from convertly_core.options import Resizable, nice_title
 
 
 class Dummy(Converter):
@@ -109,3 +110,45 @@ def test_resizable_mixin():
 
     assert R(resize="10x20").resize == (10, 20)
     assert "resize" in R.model_json_schema()["properties"]
+
+
+class Reporting(Converter):
+    name = "reporting"
+    sources = frozenset({"png"})
+    targets = frozenset({"jpg"})
+
+    @override
+    def _convert(self, src, target, work_dir):
+        self.report_progress(0.5, "half")
+        out = work_dir / "o.jpg"
+        out.write_bytes(b"x")
+        return ConverterOutput(files=[out])
+
+
+def test_report_progress_is_a_noop_without_callback(tmp_path):
+    src = tmp_path / "a.png"
+    src.write_bytes(b"x")
+    Reporting().run(src, "jpg", tmp_path)  # no callback: must not fail
+
+
+def test_report_progress_forwards_to_run_callback(tmp_path):
+    src = tmp_path / "a.png"
+    src.write_bytes(b"x")
+    seen = []
+    Reporting().run(src, "jpg", tmp_path, progress=seen.append)
+    assert seen == [Progress(0.5, "half")]
+
+
+def test_callback_is_uninstalled_after_run(tmp_path):
+    src = tmp_path / "a.png"
+    src.write_bytes(b"x")
+    seen = []
+    conv = Reporting()
+    conv.run(src, "jpg", tmp_path, progress=seen.append)
+    conv.report_progress(0.9, "late")
+    assert seen == [Progress(0.5, "half")]
+
+
+def test_callback_is_not_an_option():
+    assert "progress" not in Reporting.model_json_schema().get("properties", {})
+    assert Reporting().model_dump() == {}

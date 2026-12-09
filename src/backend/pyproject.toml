@@ -3,6 +3,7 @@
 #   uv sync --extra cli        # command-line tool only
 #   uv sync --extra api        # HTTP API
 #   uv sync --extra worker     # conversion worker
+#   uv sync --extra scheduler  # scheduler
 #   uv sync --all-extras       # everything (local dev)
 [project]
 name = "convertly"
@@ -16,7 +17,8 @@ dependencies = ["convertly-core[all]"]
 cli = ["convertly-cli"]
 api = ["convertly-api"]
 worker = ["convertly-worker"]
-all = ["convertly[cli,api,worker]"]
+scheduler = ["convertly-scheduler"]
+all = ["convertly[cli,api,worker,scheduler]"]
 
 [dependency-groups]
 dev = [
@@ -24,8 +26,9 @@ dev = [
   "pytest>=8.4",
   "pytest-xdist>=3.8",
   "pytest-cov>=7.0",
-  "ty>=0.0.114",
+  "ty>=1.1.0",
   "pre-commit>=4.5",
+  "fakeredis[lua]>=2.41.0",
 ]
 
 [tool.uv]
@@ -33,13 +36,14 @@ package = false
 default-groups = ["dev"]
 
 [tool.uv.workspace]
-members = ["core", "cli", "api", "worker"]
+members = ["core", "cli", "api", "worker", "scheduler"]
 
 [tool.uv.sources]
 convertly-core = { workspace = true }
 convertly-cli = { workspace = true }
 convertly-api = { workspace = true }
 convertly-worker = { workspace = true }
+convertly-scheduler = { workspace = true }
 
 [tool.ruff]
 target-version = "py314"
@@ -117,12 +121,14 @@ runtime-evaluated-base-classes = [
     "convertly_core.framework.converter.Converter",
 ]
 runtime-evaluated-decorators = ["pydantic.validate_call"]
+# FastAPI reads endpoint annotations at runtime: the dependency aliases must stay importable.
+exempt-modules = ["typing", "convertly_api.common.dependencies", "convertly_api.sessions.dependencies"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = [
+"**/*tests/**" = [ # tests/ of each member and integration_tests/
     "ANN",     # annotations are noise in tests
     "S",       # bandit: asserts (S101), hardcoded values etc. are fine in tests
     "DTZ",     # naive datetimes are fine in fixtures
@@ -133,6 +139,7 @@ max-complexity = 10
 ]
 "conftest.py" = [
     "SLF001",  # the isolation fixture resets the registry's private state
+    "F811",    # fixtures imported from integration_tests/conftest.py are then taken as parameters
 ]
 
 [tool.ruff.format]
@@ -141,7 +148,8 @@ indent-style = "space"
 docstring-code-format = true
 
 [tool.pytest.ini_options]
-testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests"]
+testpaths = ["core/tests", "cli/tests", "api/tests", "worker/tests", "scheduler/tests", "integration_tests"]  # integration_tests/: across members
+pythonpath = ["."]  # so member conftests can import shared fixtures from integration_tests
 addopts = [
     "--import-mode=importlib",
     "-n=auto",          # run in parallel; use `-n 0` to run serially (e.g. for debugging)
@@ -150,6 +158,7 @@ addopts = [
     "--cov=convertly_cli",
     "--cov=convertly_api",
     "--cov=convertly_worker",
+    "--cov=convertly_scheduler",
     "--cov-report=term-missing", # report only; add --cov-fail-under once real code exists
     "--strict-markers",
 ]
@@ -159,14 +168,14 @@ markers = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["convertly_core", "convertly_cli", "convertly_api", "convertly_worker"]
+known-first-party = ["convertly_core", "convertly_cli", "convertly_api", "convertly_worker", "convertly_scheduler"]
 
 [tool.ty.environment]
 python-version = "3.14"
-extra-paths = ["core", "cli", "api", "worker"] # workspace packages live in these folders
+extra-paths = ["core", "cli", "api", "worker", "scheduler"] # workspace packages live in these folders
 
 [tool.ty.src]
-include = ["core", "cli", "api", "worker"]
+include = ["core", "cli", "api", "worker", "scheduler", "integration_tests"]
 
 [tool.ty.rules]
 all = "error" # strict from the start: every rule, including warn/ignore-level ones, fails the check

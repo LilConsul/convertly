@@ -2,7 +2,7 @@
 # Sourced by the nginx image entrypoint before templates are rendered.
 # Derives client_max_body_size from MAX_UPLOAD_SIZE (bytes, same setting the API enforces),
 # plus 1 MiB headroom for the multipart envelope, so nginx never rejects an upload the API allows.
-max_upload_size="${MAX_UPLOAD_SIZE:-104857600}"
+max_upload_size="${MAX_UPLOAD_SIZE:-200000000}"
 case "$max_upload_size" in
     '' | *[!0-9]*)
         echo "MAX_UPLOAD_SIZE must be a whole number of bytes, got '$max_upload_size'" >&2

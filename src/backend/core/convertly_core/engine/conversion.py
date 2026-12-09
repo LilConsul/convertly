@@ -1,0 +1,343 @@
+"""The only entry point callers use: `convert()` (CLI, API).
+
+Flow: preflight (size, detection) -> find converter -> validate options with context ->
+run in a private work directory -> zip several outputs -> move the result into place.
+No Pydantic ValidationError ever escapes; everything raised is a ConvertlyError.
+"""
+
+import contextlib
+import shutil
+import tempfile
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from pydantic import MISSING, FilePath, ValidationError, validate_call
+
+from convertly_core.errors import (
+    ConversionFailedError,
+    ConvertlyError,
+    ErrorDetail,
+    InputTooLargeError,
+    InvalidInputError,
+    InvalidOptionsError,
+    MissingToolError,
+    OutputExistsError,
+    UnsupportedConversionError,
+)
+from convertly_core.formats import FORMATS, detect_format, normalize_format
+from convertly_core.framework import Converter, catalog, registry
+from convertly_core.framework.cancel import raise_if_cancelled
+from convertly_core.framework.models import ConversionResult
+from convertly_core.framework.options import FormatName
+from convertly_core.framework.progress import Progress, ProgressCallback, guarded
+from convertly_core.framework.requirements import check
+from convertly_core.settings import get_settings
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def _safe_errors(exc: ValidationError) -> list[ErrorDetail]:
+    """Field locations and messages only: never the input values."""
+    return [ErrorDetail(loc=e["loc"], msg=e["msg"], type=e["type"]) for e in exc.errors()]
+
+
+def convert(  # noqa: PLR0913 - public API; everything after `options` is keyword-only
+    src: Path | str,
+    target: str,
+    options: Mapping[str, Any] | None = None,
+    *,
+    out_dir: Path | str | None = None,
+    overwrite: bool = False,
+    options_are_strings: bool = False,
+    progress: ProgressCallback | None = None,
+) -> ConversionResult:
+    """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values.
+
+    `progress` receives `Progress(0.0, "start")` before the converter runs, whatever the
+    converter reports, and `Progress(1.0, "done")` once the output is in place. An error
+    raised by `progress` is logged and never fails the conversion.
+    """
+    try:
+        return _convert_validated(
+            src=Path(src),
+            target=target,
+            options=dict(options or {}),
+            out_dir=None if out_dir is None else Path(out_dir),
+            overwrite=overwrite,
+            options_are_strings=options_are_strings,
+            progress=progress,
+        )
+    except ValidationError as exc:
+        failure = _argument_error(exc, src, target)
+    # Raised outside `except` so the ValidationError (which holds raw input values,
+    # e.g. passwords) is not chained onto the error as __context__.
+    raise failure
+
+
+def _argument_error(exc: ValidationError, src: Path | str, target: str) -> ConvertlyError:
+    match exc.errors()[0]["loc"][:1]:
+        case ("src",):
+            return InvalidInputError(f"Cannot read {src}: no such file")
+        case ("target",):
+            return UnsupportedConversionError(
+                f"Unknown target format {target}",
+                suggestions=tuple(catalog.suggest_format(target)),
+            )
+        case _:
+            return InvalidOptionsError("Invalid arguments", errors=_safe_errors(exc))
+
+
+@validate_call(validate_return=True)
+def _convert_validated(  # noqa: PLR0913 - mirrors convert()
+    *,
+    src: FilePath,
+    target: FormatName,
+    options: dict[str, Any],
+    out_dir: Path | None,
+    overwrite: bool,
+    options_are_strings: bool,
+    progress: ProgressCallback | None,
+) -> ConversionResult:
+    request = _Request(src=src, source=_preflight(src), target=target)
+    cls = registry.find(request.source, request.target)
+    converter = _build(cls, options, request, strings=options_are_strings)
+    return _execute(
+        converter,
+        request,
+        out_dir=out_dir or src.parent,
+        overwrite=overwrite,
+        progress=guarded(progress) if progress else _ignore_progress,
+    )
+
+
+def _ignore_progress(_progress: Progress, /) -> None:
+    """The default progress callback: drop the report."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Request:
+    """A validated conversion: the input file, its detected format and the target format."""
+
+    src: Path
+    source: str
+    target: str
+
+
+def _preflight(src: Path) -> str:
+    try:
+        size = src.stat().st_size
+        limit = get_settings().max_input_size
+        if size > limit:
+            raise InputTooLargeError(f"{src.name} is {size} bytes; the limit is {limit} bytes")
+        return detect_format(src)
+    except OSError as exc:
+        failure = InvalidInputError(f"Cannot read {src.name}: {exc.strerror or exc}")
+    raise failure
+
+
+def _build(
+    cls: type[Converter], options: dict[str, Any], request: _Request, *, strings: bool
+) -> Converter:
+    context = {"source": request.source, "target": request.target}
+    try:
+        if strings:
+            return cls.model_validate_strings(options, context=context)
+        return cls.model_validate(options, context=context)
+    except ValidationError as exc:
+        failure = InvalidOptionsError(f"Invalid options for {cls.name}", errors=_safe_errors(exc))
+    raise failure  # outside `except`: see convert()
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedConversion:
+    """A conversion that passed `validate_conversion`.
+
+    Attributes:
+        target: Canonical target format.
+        converter: Name of the converter that will run it.
+        queue: Queue the converter asks for (``fast`` or ``slow``).
+    """
+
+    target: str
+    converter: str
+    queue: str
+    options: dict[str, object]
+
+
+def _check_requirements(cls: type[Converter]) -> None:
+    for req in cls.requires:
+        if (reason := check(req)) is not None:
+            raise MissingToolError(f"{cls.name}: {reason}")
+
+
+def _dump_options(converter: Converter) -> dict[str, object]:
+    """The validated options as plain JSON values, defaults included, unset fields left out."""
+    dumped = converter.model_dump(mode="json")
+    return {k: v for k, v in dumped.items() if getattr(converter, k, None) is not MISSING}
+
+
+def validate_conversion(
+    source: str, target: str, options: Mapping[str, Any] | None = None
+) -> CheckedConversion:
+    """Check a conversion before it is queued, without touching any file.
+
+    Finds the converter for `source` -> `target`, checks that it can run on this machine and
+    validates `options` against it, the same way `convert` will when the job runs.
+
+    Raises:
+        UnsupportedConversionError: No converter handles the pair, or a format is unknown.
+        MissingToolError: The converter's requirements are missing on this machine.
+        InvalidOptionsError: The options do not validate; `errors` holds the field locations.
+    """
+    cls = registry.find(source, target)
+    _check_requirements(cls)
+    request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
+    converter = _build(cls, dict(options or {}), request, strings=False)
+    return CheckedConversion(
+        target=request.target,
+        converter=cls.name,
+        queue=cls.queue,
+        options=_dump_options(converter),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConversionPlan:
+    """What `convert` would do, worked out without converting anything."""
+
+    source_format: str
+    target_format: str
+    converter: str
+    options: dict[str, object]
+    output: Path
+
+
+def plan_conversion(
+    src: Path | str,
+    target: str,
+    options: Mapping[str, Any] | None = None,
+    *,
+    out_dir: Path | str | None = None,
+    overwrite: bool = False,
+) -> ConversionPlan:
+    """Check a conversion and name its output without running it (a dry run).
+
+    Raises what `convert` raises before it starts converting: InvalidInputError,
+    InputTooLargeError, UnsupportedConversionError, MissingToolError, InvalidOptionsError
+    and OutputExistsError. The output name assumes a single output file.
+    """
+    try:
+        return _plan_validated(
+            src=Path(src),
+            target=target,
+            options=dict(options or {}),
+            out_dir=None if out_dir is None else Path(out_dir),
+            overwrite=overwrite,
+        )
+    except ValidationError as exc:
+        failure = _argument_error(exc, src, target)
+    raise failure  # outside `except`: see convert()
+
+
+@validate_call(validate_return=True)
+def _plan_validated(
+    *,
+    src: FilePath,
+    target: FormatName,
+    options: dict[str, Any],
+    out_dir: Path | None,
+    overwrite: bool,
+) -> ConversionPlan:
+    request = _Request(src=src, source=_preflight(src), target=target)
+    cls = registry.find(request.source, request.target)
+    _check_requirements(cls)
+    converter = _build(cls, options, request, strings=False)
+    output = (out_dir or src.parent) / _output_name(src, target)
+    if output.exists() and not overwrite:
+        raise OutputExistsError(f"{output} already exists (pass overwrite to replace it)")
+    return ConversionPlan(
+        source_format=request.source,
+        target_format=target,
+        converter=cls.name,
+        options=_dump_options(converter),
+        output=output,
+    )
+
+
+def _output_name(src: Path, target: str, *, several: bool = False) -> str:
+    """The result's file name: `<stem>.<target>`, or `<stem>.zip` for several files."""
+    return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
+
+
+def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
+    method = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
+    with zipfile.ZipFile(dest, "w", compression=method) as z:
+        for f in files:
+            z.write(f, arcname=f.name)
+    return dest
+
+
+def _place(produced: Path, dest: Path) -> None:
+    """Put `produced` at `dest` without ever leaving `dest` missing or half-written.
+
+    The file is first copied next to `dest` (same folder, so the same drive), then swapped
+    in with an atomic `os.replace`. An existing `dest` stays intact until that last step.
+    """
+    staging = dest.with_name(f".{dest.name}.convertly-tmp")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(produced, staging)
+        Path(staging).replace(dest)
+    except OSError as exc:
+        # Best effort: if dest.parent is not a directory, unlinking fails too (on POSIX).
+        with contextlib.suppress(OSError):
+            staging.unlink(missing_ok=True)
+        failure = ConversionFailedError(f"Could not write {dest}: {exc.strerror or exc}")
+    else:
+        return
+    raise failure
+
+
+def _execute(
+    converter: Converter,
+    request: _Request,
+    *,
+    out_dir: Path,
+    overwrite: bool,
+    progress: ProgressCallback,
+) -> ConversionResult:
+    src, target = request.src, request.target
+    temp_root = get_settings().temp_dir
+    temp_root.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
+    try:
+        progress(Progress(0.0, "start"))
+        raise_if_cancelled()
+        out = converter.run(src, target, work, progress=progress)
+        members: list[str] = []
+        dest_name = _output_name(src, target, several=len(out.files) != 1)
+        if len(out.files) == 1:
+            produced = out.files[0]
+        else:
+            members = [f.name for f in out.files]
+            package = work / "_package"
+            package.mkdir()
+            produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
+        dest = out_dir / dest_name
+        if dest.exists() and not overwrite:
+            raise OutputExistsError(f"{dest} already exists (pass overwrite to replace it)")
+        raise_if_cancelled()
+        _place(produced, dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    progress(Progress(1.0, "done"))
+    return ConversionResult(
+        output=dest,
+        files=members,
+        source_format=request.source,
+        target_format=target,
+        converter=converter.name,
+    )

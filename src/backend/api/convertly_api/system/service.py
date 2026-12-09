@@ -1,0 +1,62 @@
+"""Readiness checks and the list of supported conversions."""
+
+import asyncio
+import logging
+from typing import TYPE_CHECKING
+
+from convertly_api.common.errors import unavailable
+from convertly_api.system import repository
+from convertly_api.system.schemas import FormatOut, LimitsOut, ReadyOut
+from convertly_core.framework import registry
+from convertly_core.settings import settings
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
+
+    from convertly_core.infra.storage import Storage
+
+logger = logging.getLogger(__name__)
+
+
+def _storage_writable(storage: Storage) -> bool:
+    try:
+        probe = storage.temp_path(".ready")
+        probe.write_bytes(b"ok")
+        probe.unlink()
+    except OSError:
+        return False
+    return True
+
+
+async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
+    """Redis answers, storage is writable and a worker is live; otherwise ``503``."""
+    redis_ok = await repository.redis_answers(redis)
+    workers = await repository.live_workers(redis) if redis_ok else 0
+    storage_ok = await asyncio.to_thread(_storage_writable, storage)
+    problems = [
+        message
+        for ok, message in (
+            (redis_ok, "Redis is not reachable."),
+            (storage_ok, "Storage is not writable."),
+            (workers > 0, "No worker is live."),
+        )
+        if not ok
+    ]
+    if problems:
+        logger.warning(f"Not ready: {' '.join(problems)}")
+        raise unavailable(*problems)
+    return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
+
+
+def supported_formats() -> list[FormatOut]:
+    return [
+        FormatOut(source=c.source, target=c.target, converter=c.converter)
+        for c in registry.supported()
+    ]
+
+
+def limits() -> LimitsOut:
+    return LimitsOut(
+        max_upload_size=settings.max_upload_size,
+        file_ttl_seconds=settings.file_ttl_seconds,
+    )

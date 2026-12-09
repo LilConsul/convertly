@@ -1,0 +1,538 @@
+import fakeredis
+import pytest
+
+from convertly_core.infra import keys
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    FileRecord,
+    StoredError,
+)
+from convertly_core.infra.scripts import (
+    ADVANCE,
+    CANCEL,
+    CLAIM_ORPHAN,
+    FINISH,
+    RELEASE_FILE,
+    REQUEUE,
+    START,
+    SUCCEED,
+    TAKE_FILE,
+    advance_args,
+    cancel_args,
+    claim_orphan_args,
+    finish_args,
+    flatten,
+    release_file_args,
+    requeue_args,
+    start_args,
+    succeed_args,
+    take_file_args,
+)
+
+SHA = "a" * 64
+
+
+def make_file(file_id: str = "f1", owner: str = "o") -> FileRecord:
+    return FileRecord(
+        id=file_id,
+        owner=owner,
+        name="cat.png",
+        size=10,
+        format="png",
+        sha256=SHA,
+        created_at=1_000,
+        expires_at=5_000,
+        kind="upload",
+    )
+
+
+@pytest.fixture
+def redis() -> fakeredis.FakeRedis:
+    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+
+
+def take(redis: fakeredis.FakeRedis, record: FileRecord) -> None:
+    file_keys, argv = take_file_args(record)
+    redis.eval(TAKE_FILE, len(file_keys), *file_keys, *argv)
+
+
+def release(
+    redis: fakeredis.FakeRedis, record: FileRecord, *, owner: str | None = "o", now: int = 9_000
+) -> int:
+    file_keys, argv = release_file_args(
+        record.id, owner=owner, sha256=record.sha256, now=now, file_owner=record.owner
+    )
+    return int(redis.eval(RELEASE_FILE, len(file_keys), *file_keys, *argv))
+
+
+def test_take_file_indexes_and_counts_the_blob(redis: fakeredis.FakeRedis) -> None:
+    take(redis, make_file())
+
+    assert redis.hget(keys.file("f1"), "name") == "cat.png"
+    assert redis.zscore(keys.files_owner("o"), "f1") == 1_000
+    assert redis.zscore(keys.FILES_EXPIRY, "f1") == 5_000
+    assert redis.hgetall(keys.blob(SHA)) == {"refs": "1", "size": "10", "created_at": "1000"}
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+
+
+def test_take_file_rescues_an_orphan_blob(redis: fakeredis.FakeRedis) -> None:
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 500})
+
+    take(redis, make_file())
+
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+
+
+def test_release_file_marks_the_last_reference_orphan(redis: fakeredis.FakeRedis) -> None:
+    record = make_file()
+    take(redis, record)
+
+    assert release(redis, record) == 1
+
+    assert not redis.exists(keys.file("f1"))
+    assert redis.zscore(keys.files_owner("o"), "f1") is None
+    assert redis.zscore(keys.FILES_EXPIRY, "f1") is None
+    assert redis.hget(keys.blob(SHA), "refs") == "0"
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) == 9_000
+
+
+def test_release_file_keeps_a_shared_blob(redis: fakeredis.FakeRedis) -> None:
+    first, second = make_file("f1"), make_file("f2")
+    take(redis, first)
+    take(redis, second)
+
+    assert release(redis, first) == 1
+
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+    assert redis.exists(keys.file("f2"))
+
+
+def test_release_file_drops_the_dedupe_entry_only_for_its_own_file(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    first, second = make_file("f1"), make_file("f2")
+    take(redis, first)
+    take(redis, second)
+    redis.set(keys.files_hash("o", SHA), "f2")
+
+    release(redis, first)
+    assert redis.get(keys.files_hash("o", SHA)) == "f2"
+
+    release(redis, second)
+    assert redis.get(keys.files_hash("o", SHA)) is None
+
+
+def test_release_file_refuses_while_pinned(redis: fakeredis.FakeRedis) -> None:
+    record = make_file()
+    take(redis, record)
+    redis.sadd(keys.file_pins("f1"), "c1")
+
+    assert release(redis, record) == -1
+
+    assert redis.exists(keys.file("f1"))
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+
+
+def test_release_file_checks_the_owner(redis: fakeredis.FakeRedis) -> None:
+    record = make_file()
+    take(redis, record)
+
+    assert release(redis, record, owner="other") == 0
+    assert redis.exists(keys.file("f1"))
+
+    assert release(redis, record, owner=None) == 1
+    assert not redis.exists(keys.file("f1"))
+
+
+def test_release_file_of_a_missing_file_does_nothing(redis: fakeredis.FakeRedis) -> None:
+    assert release(redis, make_file(), owner=None) == 0
+    assert not redis.exists(keys.blob(SHA))
+
+
+def make_conv(**changes: object) -> ConversionRecord:
+    fields: dict[str, object] = {
+        "id": "c1",
+        "owner": "o",
+        "source_file": "src",
+        "source_format": "png",
+        "target": "jpg",
+        "converter": "image",
+        "status": ConversionStatus.NOT_STARTED,
+        "queue": "fast",
+        "created_at": 1_000,
+        "expires_at": 99_999_999_999_999,
+    }
+    return ConversionRecord.model_validate(fields | changes)
+
+
+def store(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> None:
+    redis.hset(keys.conv(conv.id), items=flatten(conv.to_hash()))
+    redis.sadd(keys.file_pins(conv.source_file), conv.id)
+
+
+def load(redis: fakeredis.FakeRedis, conv_id: str = "c1") -> ConversionRecord:
+    fields = redis.hgetall(keys.conv(conv_id))
+    return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
+
+
+def start(redis: fakeredis.FakeRedis, *, attempt: int, worker: str = "w1", now: int = 2_000) -> int:
+    script_keys, argv = start_args("c1", attempt=attempt, worker=worker, now=now)
+    return int(redis.eval(START, len(script_keys), *script_keys, *argv))
+
+
+def test_start_takes_the_next_attempt_only(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv())
+
+    assert start(redis, attempt=1) == 1
+    conv = load(redis)
+    assert conv.status is ConversionStatus.IN_PROGRESS
+    assert (conv.attempts, conv.worker, conv.started_at) == (1, "w1", 2_000)
+    assert (conv.stage, conv.percent) == ("start", 0)
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
+
+    assert start(redis, attempt=1, worker="w2") == 0
+    assert start(redis, attempt=3, worker="w2") == 0
+    assert load(redis).worker == "w1"
+
+
+def test_start_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv(queue_position=3))
+
+    assert start(redis, attempt=1) == 1
+
+    assert load(redis).queue_position is None
+
+
+def test_start_never_reopens_a_finished_conversion(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv(status=ConversionStatus.SUCCEEDED, attempts=1))
+
+    assert start(redis, attempt=2) == 0
+    assert load(redis).status is ConversionStatus.SUCCEEDED
+
+
+def test_start_refuses_a_cancelled_conversion(redis: fakeredis.FakeRedis) -> None:
+    store(redis, make_conv(cancel=True))
+
+    assert start(redis, attempt=1) == -1
+
+    conv = load(redis)
+    assert conv.status is ConversionStatus.NOT_STARTED
+    assert conv.attempts == 0
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+
+
+def test_start_leaves_a_running_cancel_to_its_worker(redis: fakeredis.FakeRedis) -> None:
+    running(redis, cancel=True)
+
+    assert start(redis, attempt=1, worker="w2") == 0  # a duplicate, not a cancel
+
+    conv = load(redis)
+    assert (conv.status, conv.worker, conv.cancel) == (ConversionStatus.IN_PROGRESS, "w1", True)
+
+
+def running(redis: fakeredis.FakeRedis, **changes: object) -> ConversionRecord:
+    conv = make_conv(
+        status=ConversionStatus.IN_PROGRESS, attempts=1, worker="w1", started_at=2_000, **changes
+    )
+    store(redis, conv)
+    redis.zadd(keys.CONVS_RUNNING, {conv.id: 2_000})
+    return conv
+
+
+def succeed(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str = "w1") -> int:
+    result = make_file("r1").model_copy(update={"kind": "result", "created_at": 3_000})
+    script_keys, argv = succeed_args(conv, result, worker=worker, now=3_000)
+    return int(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv))
+
+
+def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, reuse_key="k1")
+
+    assert succeed(redis, conv) == 1
+
+    done = load(redis)
+    assert done.status is ConversionStatus.SUCCEEDED
+    assert (done.result_file, done.finished_at, done.stage, done.percent) == (
+        "r1",
+        3_000,
+        "done",
+        100,
+    )
+    assert redis.hget(keys.file("r1"), "kind") == "result"
+    assert redis.smembers(keys.file_pins("src")) == set()
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+    assert redis.pttl(keys.conv("c1")) > 0
+    assert redis.get(keys.reuse("o", "k1")) == "c1"
+    assert redis.pttl(keys.reuse("o", "k1")) > 0
+
+
+def test_succeed_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, queue_position=2)
+
+    assert succeed(redis, conv) == 1
+
+    assert load(redis).queue_position is None
+
+
+def test_succeed_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert succeed(redis, conv, worker="w2") == 0
+
+    assert redis.keys("file:*") == [keys.file_pins("src")]
+    assert load(redis).status is ConversionStatus.IN_PROGRESS
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
+
+
+def finish(
+    redis: fakeredis.FakeRedis,
+    conv: ConversionRecord,
+    status: ConversionStatus,
+    *,
+    worker: str | None = "w1",
+) -> int:
+    error = StoredError(code="conversion_failed", message="Boom.")
+    script_keys, argv = finish_args(conv, status, worker=worker, errors=[error], now=4_000)
+    return int(redis.eval(FINISH, len(script_keys), *script_keys, *argv))
+
+
+def test_finish_sets_a_ttl_and_unpins(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    done = load(redis)
+    assert done.status is ConversionStatus.FAILED
+    assert done.errors == [{"code": "conversion_failed", "message": "Boom."}]
+    assert done.finished_at == 4_000
+    assert redis.pttl(keys.conv("c1")) > 0
+    assert redis.smembers(keys.file_pins("src")) == set()
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+
+
+def test_finish_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert finish(redis, conv, ConversionStatus.FAILED, worker="w2") == 0
+
+    assert load(redis).status is ConversionStatus.IN_PROGRESS
+    assert redis.pttl(keys.conv("c1")) == -1
+
+
+def test_finish_without_a_worker_cancels_a_queued_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv()
+    store(redis, conv)
+    redis.rpush(keys.pending("fast", "o"), "c0", "c1")
+
+    assert finish(redis, conv, ConversionStatus.CANCELLED, worker=None) == 1
+
+    assert load(redis).status is ConversionStatus.CANCELLED
+    assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c0"]
+    assert redis.smembers(keys.file_pins("src")) == set()
+
+
+def test_finish_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(queue_position=3)
+    store(redis, conv)
+    redis.rpush(keys.pending("fast", "o"), "c1")
+
+    assert finish(redis, conv, ConversionStatus.CANCELLED, worker=None) == 1
+
+    assert load(redis).queue_position is None
+
+
+def test_finish_never_moves_a_finished_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(status=ConversionStatus.SUCCEEDED)
+    store(redis, conv)
+
+    assert finish(redis, conv, ConversionStatus.FAILED, worker=None) == 0
+    assert load(redis).status is ConversionStatus.SUCCEEDED
+
+
+def requeue(
+    redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str | None = "w1"
+) -> int:
+    script_keys, argv = requeue_args(conv, worker=worker)
+    return int(redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
+
+
+def test_requeue_puts_the_job_first_in_its_session(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+    redis.rpush(keys.pending("fast", "o"), "c2")
+    redis.rpush(keys.pending_sessions("fast"), "other", "o")
+
+    assert requeue(redis, conv) == 1
+
+    assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c1", "c2"]
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["other", "o"]
+    back = load(redis)
+    assert back.status is ConversionStatus.NOT_STARTED
+    assert back.attempts == 1
+    assert back.worker is None
+    assert (back.stage, back.percent, back.started_at) == (None, None, None)
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
+    assert redis.smembers(keys.file_pins("src")) == {"c1"}
+
+
+def test_requeue_adds_the_session_once(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert requeue(redis, conv, worker=None) == 1
+
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["o"]
+
+
+def test_requeue_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert requeue(redis, conv, worker="w2") == 0
+
+    assert load(redis).status is ConversionStatus.IN_PROGRESS
+    assert not redis.exists(keys.pending("fast", "o"))
+
+
+def test_finish_sets_only_failed_or_cancelled() -> None:
+    with pytest.raises(ValueError, match="failed or cancelled"):
+        finish_args(make_conv(), ConversionStatus.SUCCEEDED, worker=None, errors=[], now=1)
+
+
+def advance(redis: fakeredis.FakeRedis, owner: str, conv_id: str | None) -> int:
+    script_keys, argv = advance_args("fast", owner, conv_id)
+    return int(redis.eval(ADVANCE, len(script_keys), *script_keys, *argv))
+
+
+def test_advance_pops_the_head_and_rotates_the_session(redis: fakeredis.FakeRedis) -> None:
+    redis.rpush(keys.pending("fast", "a"), "a1", "a2")
+    redis.rpush(keys.pending_sessions("fast"), "a", "b")
+
+    assert advance(redis, "a", "a1") == 1
+
+    assert redis.lrange(keys.pending("fast", "a"), 0, -1) == ["a2"]
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b", "a"]
+
+
+def test_advance_keeps_a_head_that_changed(redis: fakeredis.FakeRedis) -> None:
+    # A retry went to the front between the peek and the advance: it must not be dropped.
+    redis.rpush(keys.pending("fast", "a"), "retry", "a1")
+    redis.rpush(keys.pending_sessions("fast"), "a", "b")
+
+    advance(redis, "a", "a1")
+
+    assert redis.lrange(keys.pending("fast", "a"), 0, -1) == ["retry", "a1"]
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b", "a"]
+
+
+def test_advance_drops_a_session_with_nothing_left(redis: fakeredis.FakeRedis) -> None:
+    redis.rpush(keys.pending("fast", "a"), "a1")
+    redis.rpush(keys.pending_sessions("fast"), "a", "b")
+
+    advance(redis, "a", "a1")
+    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b"]
+
+    advance(redis, "b", None)  # b's list was already empty
+    assert not redis.exists(keys.pending_sessions("fast"))
+
+
+def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> str:
+    script_keys, argv = cancel_args(conv, now=4_000)
+    return str(redis.eval(CANCEL, len(script_keys), *script_keys, *argv))
+
+
+def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(queue_position=2)
+    store(redis, conv)
+    redis.rpush(keys.pending("fast", "o"), "c0", "c1")
+
+    assert cancel(redis, conv) == "cancelled"
+
+    done = load(redis)
+    assert done.status is ConversionStatus.CANCELLED
+    assert (done.errors, done.finished_at, done.queue_position) == ([], 4_000, None)
+    assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c0"]
+    assert redis.smembers(keys.file_pins("src")) == set()
+    assert redis.pexpiretime(keys.conv("c1")) == conv.expires_at
+
+
+def test_cancel_asks_a_running_conversion_to_stop(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert cancel(redis, conv) == "requested"
+
+    still = load(redis)
+    assert (still.status, still.cancel) == (ConversionStatus.IN_PROGRESS, True)
+    assert redis.smembers(keys.file_pins("src")) == {"c1"}
+    assert redis.zscore(keys.CONVS_RUNNING, "c1") == 2_000
+
+
+@pytest.mark.parametrize(
+    "status", [ConversionStatus.SUCCEEDED, ConversionStatus.FAILED, ConversionStatus.CANCELLED]
+)
+def test_cancel_leaves_a_finished_conversion(
+    redis: fakeredis.FakeRedis, status: ConversionStatus
+) -> None:
+    conv = make_conv(status=status)
+    store(redis, conv)
+
+    assert cancel(redis, conv) == status
+
+    assert load(redis) == conv
+
+
+def test_cancel_of_a_missing_conversion_is_empty(redis: fakeredis.FakeRedis) -> None:
+    assert cancel(redis, make_conv()) == ""
+
+
+def claim(redis: fakeredis.FakeRedis, *, older_than: int | None = 1_000) -> int:
+    script_keys, argv = claim_orphan_args(SHA, older_than=older_than)
+    return int(redis.eval(CLAIM_ORPHAN, len(script_keys), *script_keys, *argv))
+
+
+def test_claim_orphan_takes_a_blob_orphaned_before_the_cutoff(redis: fakeredis.FakeRedis) -> None:
+    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
+
+    assert claim(redis) == 1
+
+    assert not redis.exists(keys.blob(SHA))
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+
+
+def test_claim_orphan_waits_for_the_grace(redis: fakeredis.FakeRedis) -> None:
+    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 1_100})
+
+    assert claim(redis) == 0
+
+    assert redis.exists(keys.blob(SHA))
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) == 1_100
+
+
+def test_claim_orphan_leaves_a_blob_in_use(redis: fakeredis.FakeRedis) -> None:
+    redis.hset(keys.blob(SHA), mapping={"refs": 1, "size": 10})
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
+
+    assert claim(redis) == 0
+
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
+
+
+def test_claim_orphan_leaves_a_rescued_blob(redis: fakeredis.FakeRedis) -> None:
+    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
+    take(redis, make_file())
+
+    assert claim(redis) == 0
+
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+
+
+def test_claim_orphan_without_a_cutoff_takes_only_an_unknown_blob(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    assert claim(redis, older_than=None) == 1
+
+    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
+    assert claim(redis, older_than=None) == 0
+    assert redis.exists(keys.blob(SHA))

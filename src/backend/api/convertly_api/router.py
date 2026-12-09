@@ -1,0 +1,25 @@
+"""`api_router`: every domain's router under ``/api/v1``.
+
+`api_router` is the one router `main.py` includes. Every route lives under ``/api/v1``;
+nginx and the Vite dev proxy pass ``/api`` through unchanged, and the first segment after it
+is the API's major version.
+"""
+
+from fastapi import APIRouter
+
+from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.conversions.router import router as conversions
+from convertly_api.files.router import router as files
+from convertly_api.sessions.router import router as sessions
+from convertly_api.system.router import router as system
+
+api_router = APIRouter(
+    prefix="/api/v1",
+    responses={
+        500: {"model": ErrorResponseOut, "description": "Unexpected error"},
+    },
+)
+api_router.include_router(system)
+api_router.include_router(sessions)
+api_router.include_router(files)
+api_router.include_router(conversions)

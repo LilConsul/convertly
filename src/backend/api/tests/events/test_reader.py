@@ -211,6 +211,40 @@ def test_reader_survives_redis_error(caplog):
     assert "Redis went away" in caplog.text
 
 
+class BuggyRedis(fakeredis.FakeAsyncRedis):
+    """Its first XREAD fails with an error that is not a Redis one."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.failed = asyncio.Event()
+
+    @override
+    async def xread(self, *args, **kwargs):
+        if not self.failed.is_set():
+            self.failed.set()
+            raise TypeError("unexpected")
+        return await super().xread(*args, **kwargs)
+
+
+def test_reader_survives_an_unexpected_error(caplog):
+    server = fakeredis.FakeServer()
+    writer = make_redis(server)
+
+    async def scenario(reader: StreamReader) -> list[StreamEntry]:
+        first = reader.subscribe("other:events", after="0-0")
+        await buggy.failed.wait()  # the first XREAD raised the TypeError
+        first.close()
+        sub = reader.subscribe(KEY, after="0-0")
+        await add(writer, KEY, 1)
+        return await take(sub, 1)
+
+    buggy = BuggyRedis(server=server, decode_responses=True)
+    with caplog.at_level(logging.WARNING):
+        entries = asyncio.run(with_reader(buggy, scenario))
+    assert [fields for _, fields in entries] == [{"n": "1"}]
+    assert "unexpected error" in caplog.text
+
+
 def test_app_runs_one_reader_on_its_own_client(client):
     assert isinstance(client.app.state.reader, StreamReader)
 

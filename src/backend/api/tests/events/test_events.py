@@ -392,6 +392,29 @@ def test_disconnect_closes_the_subscription(client, submit, redis):
     assert reader.followed == set()
 
 
+def test_second_client_joins_a_key_the_reader_already_follows(client, submit, redis):
+    conv_id = submit()
+
+    with client.stream("GET", conversion_url(conv_id)) as first_response:
+        first = Events(first_response)
+        first.next()  # the snapshot
+        start(redis, conv_id)
+        progress(redis, conv_id, 20)
+        first.take(2)  # the reader's cursor is now ahead of the snapshot
+        with client.stream("GET", conversion_url(conv_id)) as second_response:
+            second = Events(second_response)
+            snapshot = second.next()
+            progress(redis, conv_id, 40)
+            progress(redis, conv_id, 60)
+            live = second.take(2)
+            first_live = first.take(2)
+
+    assert snapshot is not None
+    assert snapshot["event"] == "snapshot"
+    assert [data(e)["percent"] for e in live] == [40, 60]
+    assert [data(e)["percent"] for e in first_live] == [40, 60]
+
+
 def test_malformed_entries_are_skipped(client, submit, redis):
     conv_id = submit()
     stream = keys.conv_events(conv_id)

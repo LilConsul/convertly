@@ -149,7 +149,11 @@ def test_upload_convert_streams_progress(stack, monkeypatch):
         while events[-1][0] != "done":
             assert len(events) < 50, events
             events.append(next_event())
-        assert not [line for line in lines if line.startswith("event: ")]  # closes after done
+        pings = 0
+        for line in lines:  # the server closes the stream after done; idle pings must not go on
+            assert not line.startswith("event: "), line
+            pings += line.startswith(":")
+            assert pings <= 25, "the stream did not close after done"
 
     assert events[0][0] == "snapshot"
     assert events[-1][1]["status"] == "succeeded"

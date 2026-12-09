@@ -21,7 +21,12 @@ from convertly_cli.common.output import (
     progress,
 )
 from convertly_cli.convert import prompts, suggest
-from convertly_cli.convert.options import converter_options, takes_value, user_set
+from convertly_cli.convert.options import (
+    converter_options,
+    join_dimensions,
+    takes_value,
+    user_set,
+)
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion
 from convertly_core.errors import ConvertlyError
@@ -147,6 +152,7 @@ class ConvertCommand(rich_click.RichCommand):
 
     @override
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        args = join_dimensions(args)
         scan = prescan(args)
         cls = _converter_class(_detect_source(scan.file), scan.target)
         ctx.meta[FILE_KEY] = scan.file
@@ -212,6 +218,30 @@ def _source(path: Path, printer: Printer) -> str:
         return detect_format(path)
     except ConvertlyError as err:
         printer.fail(suggest.failure_from(err, file_name=path.name))
+
+
+def _stray_argument(args: Sequence[str]) -> str | None:
+    """A word the lenient parse kept that no option takes: wrong whatever the converter.
+
+    The value after an unknown option is skipped, so a typo like `--qualty 80` is still
+    reported as an unknown option later, with its "did you mean".
+    """
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if not _is_option_like(arg):
+            return arg
+        if "=" not in arg and takes_value(arg) is not False:
+            i += 1
+    return None
+
+
+def _no_strays(ctx: click.Context, printer: Printer) -> None:
+    """Report a stray word now, before the picker asks a question it would make pointless."""
+    if (stray := _stray_argument(ctx.args)) is not None:
+        hint = f"Try '{ctx.command_path} --help' for help."
+        printer.fail(Failure("usage", f"Got unexpected extra argument ({stray})", [], [], hint))
 
 
 def _converter(
@@ -313,6 +343,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     path = _input(ctx, file, printer)
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json
+    _no_strays(ctx, printer)
     name, cls = _converter(path, target, printer, can_prompt=can_prompt)
     options = _options(ctx, cls, printer)
     if dry_run:

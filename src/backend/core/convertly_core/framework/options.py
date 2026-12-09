@@ -46,10 +46,13 @@ OPTION_CONFIG = ConfigDict(
     field_title_generator=nice_title,
 )
 
-# Two numbers with any of x X * / , ; : or the multiplication sign (U+00D7) between them, or
-# just spaces; one number alone is a square. Shared by the parser and the JSON schema.
-_DIMS_PATTERN = r"^\s*(-?\d+)(?:(?:\s*[xX*/\u00d7,;:]\s*|\s+)(-?\d+))?\s*$"
-_DIMS_RE = re.compile(_DIMS_PATTERN)
+DIMS_SEPARATORS = "xX*/\u00d7,;:"
+"""What may stand between width and height: x X * / , ; : and the multiplication sign (U+00D7)."""
+
+# Two numbers with a separator or just spaces between them; one number alone is a square.
+# Shared by the parser and the JSON schema; the CLI also uses it to find dimension options.
+DIMS_PATTERN = rf"^\s*(-?\d+)(?:(?:\s*[{re.escape(DIMS_SEPARATORS)}]\s*|\s+)(-?\d+))?\s*$"
+_DIMS_RE = re.compile(DIMS_PATTERN)
 
 
 def parse_dims(v: object) -> object:
@@ -89,7 +92,7 @@ Dimensions = Annotated[
     WithJsonSchema(
         {
             "type": "string",
-            "pattern": _DIMS_PATTERN,
+            "pattern": DIMS_PATTERN,
             "examples": ["800x600"],
         }
     ),

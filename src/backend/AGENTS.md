@@ -29,7 +29,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `convert/suggest.py`   | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
 | `formats/command.py`   | `formats`: the conversions table; a QUERY (file, format, extension, MIME, category, converter) or flags; `--json`. |
 | `formats/select.py`    | Which rows and converters `formats` shows, from its QUERY or its flags.                             |
-| `formats/render.py`    | The `formats` table, options tables and missing tools; plain mode never relies on colour.          |
+| `formats/render.py`    | The `formats` output: in a terminal, rounded panels styled from rich-click's theme (like `--help`); plain mode is a borderless table that never relies on colour. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
 | `common/errors.py`     | Renders a core error on stderr and exits with its status.                                           |
 | `common/exit_codes.py` | The exit status for each error code, and the exit-code table in `--help`.                          |

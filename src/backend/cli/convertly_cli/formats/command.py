@@ -94,5 +94,5 @@ def _text(
     out += [render_options(c, mode) for c in sel.converters]
     if show_all:
         shown = Catalog(formats=sel.rows, converters=[]) if sel.rows else cat
-        out.append(render_missing(shown))
+        out.append(render_missing(shown, mode))
     return out

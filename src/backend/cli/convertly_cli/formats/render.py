@@ -1,16 +1,20 @@
 """Rendering for `convertly formats`: the conversions table, options tables and missing tools.
 
-Plain mode never relies on colour: an unavailable target carries a `*`, and a row that cannot
-convert at all ends with its reason in parentheses.
+In a terminal (RICH) everything sits in rounded panels styled from rich-click's theme, so it
+looks like `--help`. PLAIN is a borderless table for scripts and never relies on colour: an
+unavailable target carries a `*`, and a row that cannot convert at all ends with its reason.
 """
 
+import functools
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from rich import box
 from rich.console import Console, Group, RenderableType
+from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+from rich_click.rich_help_configuration import RichHelpConfiguration
 
 from convertly_cli.common.output import Mode
 
@@ -62,31 +66,83 @@ def _cells(*values: str) -> list[Text]:
     return [Text(v) for v in values]
 
 
-def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
-    """The From / To / Group table, with its footnotes."""
-    table = Table(
-        box=box.SIMPLE_HEAD if mode is Mode.RICH else None,
-        show_edge=False,
-        pad_edge=False,
-        header_style="bold" if mode is Mode.RICH else "",
+@functools.cache
+def _help_styles() -> RichHelpConfiguration:
+    """rich-click's resolved theme, the one `--help` is drawn with."""
+    config = RichHelpConfiguration.load_from_globals()
+    config.apply_theme(force_default=True)
+    return config
+
+
+def _style(name: str) -> str:
+    value = getattr(_help_styles(), name, "")
+    return value if isinstance(value, str) else ""
+
+
+def _panel(body: RenderableType, title: str) -> Panel:
+    """A panel like rich-click's option panels: rounded, dim border, title on the left."""
+    box_name = _style("style_options_panel_box") or "ROUNDED"
+    return Panel(
+        body,
+        title=title,
+        title_align="left",
+        box=getattr(box, box_name, box.ROUNDED),
+        border_style=_style("style_options_panel_border"),
+        padding=(0, 1),
     )
+
+
+def _grid() -> Table:
+    return Table(box=None, show_header=False, show_edge=False, pad_edge=False, padding=(0, 1))
+
+
+def _targets_text(row: FormatRow) -> Text:
+    out = Text()
+    for i, name in enumerate(shown_targets(row)):
+        out.append(" " if i else "")
+        out.append(name, style="dim" if name.endswith("*") else "")
+    return out
+
+
+def _rich_rows(rows: Sequence[FormatRow]) -> list[RenderableType]:
+    """One panel per category: format → targets, a dimmed reason when none can run."""
+    panels: list[RenderableType] = []
+    for category in dict.fromkeys(r.category for r in rows):
+        grid = _grid()
+        grid.add_column(no_wrap=True, style=_style("style_option"))
+        grid.add_column(no_wrap=True, style="dim")
+        grid.add_column(overflow="fold", ratio=1)
+        for r in (r for r in rows if r.category == category):
+            targets = _targets_text(r)
+            if note := _note(r):
+                targets.append(f" {note}", style="dim")
+            grid.add_row(Text(r.format), Text("→"), targets)
+        panels.append(_panel(grid, category.capitalize()))
+    return panels
+
+
+def _footnotes(rows: Sequence[FormatRow], mode: Mode) -> list[RenderableType]:
+    notes = [note] if (note := _reencode_note(rows)) is not None else []
+    if any(not t.available for r in rows for t in r.targets if t.format != r.format):
+        notes.append(Text(_FOOTNOTE))
+    if mode is Mode.RICH:
+        for n in notes:
+            n.stylize(_style("style_helptext") or "dim")
+    return list(notes)
+
+
+def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
+    """The conversions: panels per category in RICH, a From / To / Group table otherwise."""
+    if mode is Mode.RICH:
+        return Group(*_rich_rows(rows), *_footnotes(rows, mode))
+    table = Table(box=None, show_edge=False, pad_edge=False)
     table.add_column("From", no_wrap=True)
     table.add_column("To", overflow="fold", ratio=1)
     table.add_column("Group", no_wrap=True)
     table.add_column("", overflow="fold")
-    starred = False
     for r in rows:
-        targets = shown_targets(r)
-        starred = starred or any(t.endswith("*") for t in targets)
-        dim = mode is Mode.RICH and _unavailable_reason(r) is not None
-        table.add_row(
-            *_cells(r.format, " ".join(targets), r.category, _note(r)),
-            style="dim" if dim else None,
-        )
-    notes = [note] if (note := _reencode_note(rows)) is not None else []
-    if starred:
-        notes.append(Text(_FOOTNOTE))
-    return Group(table, *notes)
+        table.add_row(*_cells(r.format, " ".join(shown_targets(r)), r.category, _note(r)))
+    return Group(table, *_footnotes(rows, mode))
 
 
 def _allowed(o: OptionInfo) -> str:
@@ -115,20 +171,56 @@ def _default(o: OptionInfo) -> str:
     return str(o.default)
 
 
+def _click_range(o: OptionInfo) -> str:
+    """A range the way Click's help writes it: `1<=x<=100`, `0<x<1`, `x>=1`."""
+    low = "" if o.minimum is None else f"{_number(o.minimum)}{'<' if o.exclusive_minimum else '<='}"
+    high = (
+        "" if o.maximum is None else f"{'<' if o.exclusive_maximum else '<='}{_number(o.maximum)}"
+    )
+    if low and not high:
+        return f"x{'>' if o.exclusive_minimum else '>='}{_number(o.minimum or 0)}"
+    return f"{low}x{high}" if low or high else ""
+
+
+def _metavar(o: OptionInfo) -> str:
+    """The type column of `--help`: `INTEGER RANGE [1<=x<=100]`, `[a|b]`, nothing for flags."""
+    match o.type:
+        case "boolean":
+            return ""
+        case "choice":
+            return f"[{'|'.join(o.choices or [])}]"
+        case kind if bounds := _click_range(o):
+            return f"{kind.upper()} RANGE [{bounds}]"
+        case kind:
+            return kind.upper()
+
+
+def _rich_help(o: OptionInfo) -> Text:
+    """Description, then `[default: x]` dimmed, the way `--help` shows it."""
+    out = Text(o.description, style=_style("style_option_help"))
+    if (default := _default(o)) != "-":
+        out.append(f" [default: {default}]", style=_style("style_option_default") or "dim")
+    return out
+
+
+def _rich_options(conv: ConverterInfo, title: str) -> Panel:
+    grid = _grid()
+    grid.add_column(no_wrap=True, style=_style("style_option"))
+    grid.add_column(no_wrap=True, style=_style("style_metavar"))
+    grid.add_column(overflow="fold", ratio=1)
+    for o in conv.options:
+        grid.add_row(Text(o.flag), Text(_metavar(o)), _rich_help(o))
+    return _panel(grid, title)
+
+
 def render_options(conv: ConverterInfo, mode: Mode) -> RenderableType:
-    """One converter's options: flag, type, default, allowed values and description."""
+    """One converter's options: a panel like its `--help` panel in RICH, a table otherwise."""
     title = f"{conv.name.capitalize()} options"
     if not conv.options:
         return Text(f"{conv.name.capitalize()} has no options.")
-    table = Table(
-        title=title,
-        title_justify="left",
-        box=box.SIMPLE_HEAD if mode is Mode.RICH else None,
-        show_edge=False,
-        pad_edge=False,
-        header_style="bold" if mode is Mode.RICH else "",
-        title_style="bold" if mode is Mode.RICH else "",
-    )
+    if mode is Mode.RICH:
+        return _rich_options(conv, title)
+    table = Table(title=title, title_justify="left", box=None, show_edge=False, pad_edge=False)
     table.add_column("Option", no_wrap=True)  # a flag is typed whole; never break it
     for name in ("Type", "Default", "Allowed"):
         table.add_column(name, overflow="fold")
@@ -139,7 +231,7 @@ def render_options(conv: ConverterInfo, mode: Mode) -> RenderableType:
     return table
 
 
-def render_missing(cat: Catalog) -> RenderableType:
+def render_missing(cat: Catalog, mode: Mode) -> RenderableType:
     """Each missing requirement once, with the converters that need it."""
     needed_by: dict[str, set[str]] = defaultdict(set)
     for r in cat.formats:
@@ -148,6 +240,13 @@ def render_missing(cat: Catalog) -> RenderableType:
                 needed_by[t.reason].add(t.converter)
     if not needed_by:
         return Text("Missing tools: none, every conversion can run here.")
+    if mode is Mode.RICH:
+        grid = _grid()
+        grid.add_column(overflow="fold", ratio=1)
+        grid.add_column(no_wrap=True, style="dim")
+        for reason, convs in sorted(needed_by.items()):
+            grid.add_row(Text(reason), Text(f"needed by: {', '.join(sorted(convs))}"))
+        return _panel(grid, "Missing tools")
     lines = [Text("Missing tools")]
     lines += [
         Text(f"  {reason}  (needed by: {', '.join(sorted(convs))})")

@@ -216,7 +216,10 @@ convertly formats [QUERY] [--from FMT] [--to FMT] [--group CATEGORY] [--converte
                   [--all] [--json] [--no-color]
 ```
 
-**The table** (rich mode; plain mode is the same text without colour):
+**The table.** In a terminal (rich mode) it looks like `--help`: one rounded panel per category
+(`Image`, `Video`) with `format → targets`, and options panels titled like `convert --help`
+(`Image options`, flags, `INTEGER RANGE [1<=x<=100]`, dimmed `[default: …]`), all styled from
+rich-click's theme. Plain mode (piped, `NO_COLOR`, `--no-color`) is the borderless table below:
 
 ```
  From   To                              Group

@@ -20,7 +20,9 @@ from convertly_core.framework.catalog import (
 
 def text(renderable):
     buf = io.StringIO()
-    Console(file=buf, width=80, no_color=True, highlight=False).print(renderable)
+    Console(file=buf, width=80, no_color=True, highlight=False, legacy_windows=False).print(
+        renderable
+    )
     return buf.getvalue()
 
 
@@ -91,7 +93,7 @@ def test_missing_lists_each_reason_once():
     cat = Catalog(
         formats=[row("png", [("gif", False)]), row("bmp", [("tiff", False)])], converters=[]
     )
-    out = text(render_missing(cat))
+    out = text(render_missing(cat, Mode.PLAIN))
     assert "Missing tools" in out
     assert out.count("Pillow not installed") == 1
 
@@ -121,3 +123,31 @@ def test_bracketed_description_is_printed_as_is():
     out = text(render_options(ConverterInfo(name="c", categories=[], options=[opt]), Mode.PLAIN))
     assert "Use [red] or [b]x[/b] here" in out
     assert "[b]" in out
+
+
+def test_rich_rows_are_panels_per_category():
+    rows = [row("png", [("gif", True)]), row("mp4", [("webm", False)], "video")]
+    out = text(render_rows(rows, Mode.RICH))
+    assert "╭─ Image" in out
+    assert "╭─ Video" in out
+    assert "png  →  gif" in out
+    assert "webm*" in out
+    assert "Group" not in out
+
+
+def test_rich_options_look_like_help():
+    image = next(c for c in catalog().converters if c.name == "image")
+    out = text(render_options(image, Mode.RICH))
+    assert "╭─ Image options" in out
+    assert "INTEGER RANGE [1<=x<=100]" in out
+    assert "[default:" in out
+
+
+def test_rich_missing_is_a_panel():
+    cat = Catalog(formats=[row("png", [("gif", False)])], converters=[])
+    assert "╭─ Missing tools" in text(render_missing(cat, Mode.RICH))
+
+
+def test_plain_has_no_panels():
+    out = text(render_rows([row("png", [("gif", True)])], Mode.PLAIN))
+    assert "╭" not in out

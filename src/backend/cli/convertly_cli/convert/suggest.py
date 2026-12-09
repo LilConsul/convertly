@@ -42,7 +42,7 @@ def similar_files(path: Path, n: int = _SIMILAR) -> list[str]:
 KEEP_FORMAT = "keep format"
 
 
-def _available_targets(source: str) -> list[str]:
+def available_targets(source: str) -> list[str]:
     """Formats `source` converts to on this machine; `source` itself first (keep the format)."""
     targets = [t.format for t in catalog.targets_for(source) if t.available]
     ordered = sorted(dict.fromkeys(targets), key=lambda f: f != source)  # stable: rest keep order
@@ -55,12 +55,12 @@ def _labelled(source: str, targets: list[str]) -> list[str]:
 
 def has_targets(source: str) -> bool:
     """True when `source` has a target available here: the picker and the wizard need one."""
-    return bool(_available_targets(source))
+    return bool(available_targets(source))
 
 
 def can_become(file_name: str, source: str) -> str:
     """`photo.jpg (jpg) can become: jpg (keep format), bmp, gif, png, tiff`, what works here."""
-    listed = ", ".join(_labelled(source, _available_targets(source))) or "no format on this machine"
+    listed = ", ".join(_labelled(source, available_targets(source))) or "no format on this machine"
     return f"{file_name} ({source}) can become: {listed}"
 
 
@@ -76,7 +76,7 @@ def missing_file(shown: str) -> Failure:
 def missing_target(file_name: str, source: str) -> Failure:
     """No target given: list what this file can become."""
     message = f"--to needs a format. {can_become(file_name, source)}"
-    return Failure("usage", message, [], _available_targets(source), None)
+    return Failure("usage", message, [], available_targets(source), None)
 
 
 def _unknown_format(
@@ -91,7 +91,7 @@ def _unknown_format(
         message += f". Did you mean: {', '.join(err.suggestions)}?"
     if source is None:
         return Failure(err.code, message, [], list(err.suggestions), None)
-    suggestions = list(err.suggestions) or _available_targets(source)
+    suggestions = list(err.suggestions) or available_targets(source)
     return Failure(err.code, message, [], suggestions, can_become(file_name or source, source))
 
 
@@ -111,7 +111,7 @@ def failure_from(
             return _unknown_format(err, typed, file_name, source)
         case UnsupportedConversionError(source=str() as source):
             hint = can_become(file_name or source, source)
-            return Failure(err.code, str(err), [], _available_targets(source), hint)
+            return Failure(err.code, str(err), [], available_targets(source), hint)
         case InvalidOptionsError():
             return Failure(err.code, str(err), list(err.errors), [], None)
         case OutputExistsError():

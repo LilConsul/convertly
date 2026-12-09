@@ -108,7 +108,7 @@ def test_json_mode_never_opens_the_picker(png, monkeypatch):
 
 def test_picker_used_when_interactive(png, monkeypatch):
     monkeypatch.setattr(prompts, "is_interactive", lambda: True)
-    monkeypatch.setattr(prompts, "pick_target", lambda name, source: "gif")  # noqa: ARG005
+    monkeypatch.setattr(prompts, "pick_target", lambda *_args, **_kw: "gif")
     r = run(png)
     assert r.exit_code == 0
     assert png.with_suffix(".gif").exists()
@@ -185,7 +185,7 @@ def test_esc_in_picker_exits_130(png, monkeypatch):
 
 def test_picker_options_given_after_it_are_parsed(png, monkeypatch):
     monkeypatch.setattr(prompts, "is_interactive", lambda: True)
-    monkeypatch.setattr(prompts, "pick_target", lambda name, source: "jpg")  # noqa: ARG005
+    monkeypatch.setattr(prompts, "pick_target", lambda *_args, **_kw: "jpg")
     spy = Mock(wraps=convert_mod.core_convert)
     monkeypatch.setattr(convert_mod, "core_convert", spy)
     r = run(png, "--quality", "80")
@@ -299,3 +299,22 @@ def test_typed_option_is_checked_by_the_converter():
     check = prompts._option_check(ImageConverter, "png")
     assert check("resize", "100/100") is None
     assert "WIDTHxHEIGHT" in (check("resize", "abc") or "")
+
+
+def test_browser_steps_are_erased_and_the_answer_shown_once(tmp_path, png, monkeypatch, capsys):
+    tmp_path, old, _ = _tree(tmp_path, png.read_bytes())
+    questions: list[Mock] = []
+    queue = [tmp_path / "sub", prompts._UP, old]
+
+    def select(*_args, **_kwargs):
+        question = Mock(ask=lambda: queue.pop(0))
+        questions.append(question)
+        return question
+
+    monkeypatch.setattr(questionary, "select", select)
+    monkeypatch.chdir(tmp_path)
+    prompts.pick_file(tmp_path)
+    assert all(q.application.erase_when_done is True for q in questions)
+    out = capsys.readouterr().out
+    assert out.count("File to convert:") == 1
+    assert "a.png" in out

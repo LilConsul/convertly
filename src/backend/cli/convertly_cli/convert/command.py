@@ -28,7 +28,7 @@ from convertly_cli.convert.options import (
     user_set,
 )
 from convertly_core.engine.conversion import convert as core_convert
-from convertly_core.engine.conversion import plan_conversion
+from convertly_core.engine.conversion import plan_conversion, validate_conversion
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
@@ -244,15 +244,69 @@ def _no_strays(ctx: click.Context, printer: Printer) -> None:
         printer.fail(Failure("usage", f"Got unexpected extra argument ({stray})", [], [], hint))
 
 
+def _parsed_options(args: Sequence[str], cls: type[Converter]) -> dict[str, object]:
+    """The converter options in `args`, parsed strictly against `cls`; Click errors propagate."""
+    parser = click.Command("convert", params=[*converter_options(cls)])
+    return user_set(parser.make_context("convert", list(args)), cls)
+
+
+def _try_target(
+    args: Sequence[str], file_name: str, source: str, target: str
+) -> tuple[int, Failure] | None:
+    """None when the options in `args` fit `source` -> `target`, else how well and why not.
+
+    The rank orders the failures by how much they say: 0 for a bad value of an option that
+    applies to the target, 1 for an option that does not apply there, 2 for an option the
+    converter does not have.
+    """
+    cls = registry.find(source, target)
+    try:
+        options = _parsed_options(args, cls)
+    except click.NoSuchOption as err:
+        return 2, suggest.unknown_option(cls, err.option_name)
+    except click.UsageError as err:
+        return 2, suggest.from_click(err, cls)
+    try:
+        validate_conversion(source, target, options)
+    except ConvertlyError as err:
+        rank = 0 if all(cls.applies(name, target) for name in options) else 1
+        return rank, suggest.failure_from(err, file_name=file_name, typed=target, source=source)
+    return None
+
+
+def _fitting_targets(
+    args: Sequence[str], file_name: str, source: str, printer: Printer
+) -> list[str]:
+    """Step 2a, with no target: the targets the typed options fit, checked before any question.
+
+    When they fit none, the most telling failure is reported at once, so a bad `--resize` never
+    waits behind the picker.
+    """
+    targets = suggest.available_targets(source)
+    if not args:
+        return targets
+    fitting: list[str] = []
+    failures: list[tuple[int, Failure]] = []
+    for target in targets:
+        if (failure := _try_target(args, file_name, source, target)) is None:
+            fitting.append(target)
+        else:
+            failures.append(failure)
+    if not fitting and failures:
+        printer.fail(min(failures, key=lambda f: f[0])[1])
+    return fitting
+
+
 def _converter(
-    path: Path, target: str | None, printer: Printer, *, can_prompt: bool
+    path: Path, target: str | None, printer: Printer, *, can_prompt: bool, args: Sequence[str]
 ) -> tuple[str, type[Converter]]:
-    """Step 2: a target must be given, and it must name a registered pair."""
+    """Step 2: a target must be given (or picked), and it must name a registered pair."""
     source = _source(path, printer)
     if target is None or target == TARGET_MISSING:
-        if not can_prompt or not suggest.has_targets(source):
+        fitting = _fitting_targets(args, path.name, source, printer)
+        if not can_prompt or not fitting:
             printer.fail(suggest.missing_target(path.name, source))
-        target = prompts.pick_target(path.name, source)
+        target = prompts.pick_target(path.name, source, fitting)
     try:
         cls = registry.find(source, target)
     except ConvertlyError as err:
@@ -265,15 +319,13 @@ def _options(ctx: click.Context, cls: type[Converter], printer: Printer) -> dict
     options = user_set(ctx, cls)
     if not ctx.args:
         return options
-    params: list[click.Parameter] = [*converter_options(cls)]
-    parser = click.Command("convert", params=params)
     try:
-        extra = parser.make_context("convert", list(ctx.args))
+        extra = _parsed_options(ctx.args, cls)
     except click.NoSuchOption as err:
         printer.fail(suggest.unknown_option(cls, err.option_name))
     except click.UsageError as err:
         printer.fail(suggest.from_click(err, cls))
-    return {**options, **user_set(extra, cls)}
+    return {**options, **extra}
 
 
 EXAMPLES = (
@@ -344,7 +396,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json
     _no_strays(ctx, printer)
-    name, cls = _converter(path, target, printer, can_prompt=can_prompt)
+    name, cls = _converter(path, target, printer, can_prompt=can_prompt, args=ctx.args)
     options = _options(ctx, cls, printer)
     if dry_run:
         try:

@@ -39,16 +39,16 @@ def _answer[T](value: T | None) -> T:
     return value
 
 
-def _target_choices(source: str) -> list[questionary.Choice]:
+def _target_choices(source: str, only: Collection[str] | None = None) -> list[questionary.Choice]:
     """Targets of `source`: its own format first ("keep format"), then the rest, available first.
 
-    Unavailable targets are shown disabled with their reason.
+    Unavailable targets are shown disabled with their reason. With `only`, other targets are left out.
     """
     seen: set[str] = set()
     choices: list[questionary.Choice] = []
     targets = sorted(catalog.targets_for(source), key=lambda t: t.format != source)
     for target in targets:
-        if target.format in seen:
+        if target.format in seen or (only is not None and target.format not in only):
             continue
         seen.add(target.format)
         title = (
@@ -58,10 +58,10 @@ def _target_choices(source: str) -> list[questionary.Choice]:
     return choices
 
 
-def pick_target(file_name: str, source: str) -> str:
-    """Ask which format to convert `file_name` (format `source`) to."""
+def pick_target(file_name: str, source: str, only: Collection[str] | None = None) -> str:
+    """Ask which format to convert `file_name` (format `source`) to, out of `only` if given."""
     question = questionary.select(
-        f"Convert {file_name} ({source}) to:", choices=_target_choices(source)
+        f"Convert {file_name} ({source}) to:", choices=_target_choices(source, only)
     )
     return _answer(question.ask())
 
@@ -317,7 +317,18 @@ def _browse(folder: Path) -> object:
         use_jk_keys=False,
         style=_browser_style(),
     )
+    # Each step through the folders would leave its own "File to convert:" line behind: erase
+    # them all, and `pick_file` prints the one answer that counts.
+    question.application.erase_when_done = True
     return _answer(question.ask())
+
+
+def _echo_answer(question: str, answer: str) -> None:
+    """The line questionary leaves after an answer, for a question erased when done."""
+    qmark = click.style("?", fg=(95, 129, 157))  # questionary's default colours
+    click.echo(
+        f"{qmark} {click.style(question, bold=True)} {click.style(answer, fg=(255, 157, 0))}"
+    )
 
 
 def pick_file(start: Path | None = None) -> Path:
@@ -341,6 +352,7 @@ def pick_file(start: Path | None = None) -> Path:
                 typed = questionary.path("Path:", validate=_valid_file).ask()
                 return Path(_answer(typed))
         if (problem := _valid_file(str(path))) is True:
+            _echo_answer("File to convert:", _shown(path))
             return path
         click.echo(str(problem), err=True)
 

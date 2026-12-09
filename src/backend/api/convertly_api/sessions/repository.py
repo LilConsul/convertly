@@ -3,17 +3,13 @@
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
+from convertly_core.infra.scripts import load_lua
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-# Renew a session if it exists: 1 when renewed, 0 when it is gone.
-_TOUCH: Final = """
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], 'last_seen', ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
-return 1
-"""
+# Renew a session if it exists: 1 renewed, 0 gone.
+_TOUCH: Final = load_lua("convertly_api.sessions", "touch.lua")
 
 
 async def create(redis: Redis, owner: str, *, now: int, ttl_ms: int) -> None:

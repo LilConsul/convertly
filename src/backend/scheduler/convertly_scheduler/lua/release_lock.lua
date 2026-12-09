@@ -1,0 +1,5 @@
+-- DEL only if the lock still belongs to the caller (KEYS[1] lock, ARGV[1] holder).
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0

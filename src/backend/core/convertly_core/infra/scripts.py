@@ -39,9 +39,17 @@ if TYPE_CHECKING:
 EVENTS_MAXLEN: Final = 1000
 
 
+def load_lua(package: str, name: str) -> str:
+    """The text of ``lua/{name}`` in `package`: every Lua script lives in a ``.lua`` file.
+
+    Each service keeps its own scripts in a ``lua/`` folder next to the module that runs them
+    and joins the embedded functions (`EMIT_FN`, ...) to them in Python.
+    """
+    return (files(package) / "lua" / name).read_text(encoding="utf-8")
+
+
 def _lua(name: str) -> str:
-    """The text of ``lua/{name}``, shipped with this package."""
-    return (files("convertly_core.infra") / "lua" / name).read_text(encoding="utf-8")
+    return load_lua("convertly_core.infra", name)
 
 
 # Embedded function: create the file record, index it and take a blob reference.

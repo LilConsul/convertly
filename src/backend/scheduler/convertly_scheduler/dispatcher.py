@@ -33,6 +33,7 @@ from convertly_core.infra.scripts import (
     FINISH,
     advance_args,
     finish_args,
+    load_lua,
     session_ttl_ms,
 )
 
@@ -58,24 +59,8 @@ NOT_DISPATCHED: Final = StoredError(
     code="conversion_failed", message="This conversion could not be queued."
 )
 
-# Set the queue position of a conversion that is still waiting; never create a key. A changed
-# position emits a ``progress`` / ``queued`` event carrying it.
-# KEYS: conv:{id}, conv:{id}:events, session:{owner}:events
-# ARGV: position, conversion id, session event stream TTL in ms
-_SET_POSITION: Final = (
-    EMIT_FN
-    + """
-if redis.call('HGET', KEYS[1], 'status') ~= 'not_started' then return 0 end
-local previous = redis.call('HGET', KEYS[1], 'queue_position')
-redis.call('HSET', KEYS[1], 'queue_position', ARGV[1])
-if previous ~= ARGV[1] then
-  emit(KEYS[1], KEYS[2], KEYS[3], ARGV[3],
-       {'event', 'progress', 'conversion_id', ARGV[2], 'stage', 'queued',
-        'queue_position', ARGV[1]})
-end
-return 1
-"""
-)
+# Set a waiting conversion's queue position and emit it when it changed.
+_SET_POSITION: Final = EMIT_FN + load_lua("convertly_scheduler", "set_position.lua")
 
 
 async def _capacity(redis: Redis, queue: str) -> int:

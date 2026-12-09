@@ -2,6 +2,7 @@
 
 import difflib
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Any, Literal
 
 from convertly_core.formats import CATEGORIES, FORMATS, Format
@@ -15,6 +16,7 @@ from convertly_core.framework.catalog_schemas import (
     OptionType,
     TargetInfo,
 )
+from convertly_core.framework.options import TARGETS_KEY
 from convertly_core.framework.requirements import check
 
 if TYPE_CHECKING:
@@ -151,7 +153,7 @@ def catalog(available: Availability = local_availability) -> Catalog:
             )
         categories = sorted({FORMATS[s].category for s in cls.sources}, key=_category_rank)
         converters.append(
-            ConverterInfo(name=cls.name, categories=categories, options=converter_options(cls.name))
+            ConverterInfo(name=cls.name, categories=categories, options=list(_options_of(cls)))
         )
     rows = [_row(s, by_source[s]) for s in sorted(by_source, key=_category_key)]
     return Catalog(formats=rows, converters=converters)
@@ -163,8 +165,17 @@ def converter_options(name: str) -> list[OptionInfo]:
     Raises:
         UnsupportedConversionError: No converter has that name (with suggestions).
     """
-    schema = registry.describe(name)
-    return [_option(field, prop) for field, prop in schema.get("properties", {}).items()]
+    return list(_options_from(registry.describe(name)))
+
+
+@cache
+def _options_of(cls: type[Converter]) -> tuple[OptionInfo, ...]:
+    """The options of `cls`, built once per class: its JSON schema never changes."""
+    return _options_from(cls.model_json_schema(by_alias=False))
+
+
+def _options_from(schema: dict[str, Any]) -> tuple[OptionInfo, ...]:
+    return tuple(_option(field, prop) for field, prop in schema.get("properties", {}).items())
 
 
 def _unwrap(prop: dict[str, Any]) -> dict[str, Any]:
@@ -213,7 +224,14 @@ def _option(field: str, prop: dict[str, Any]) -> OptionInfo:
         exclusive_maximum=high_open,
         choices=[str(c) for c in schema["enum"]] if kind == "choice" else None,
         description=prop.get("description", ""),
+        targets=_targets(prop),
     )
+
+
+def _targets(prop: dict[str, Any]) -> list[str] | None:
+    """The targets an option is limited to (`only_for`), or None when it applies to all."""
+    listed = prop.get(TARGETS_KEY)
+    return [str(t) for t in listed] if isinstance(listed, list) else None
 
 
 # --- resolving what someone typed (`convertly formats QUERY`) ----------------------------

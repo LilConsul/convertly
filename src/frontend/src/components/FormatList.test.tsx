@@ -3,25 +3,61 @@ import { describe, expect, it } from 'vitest'
 import { stubApi } from '@/test/stubApi'
 import { FormatList } from './FormatList'
 
+const target = (format: string, available = true) => ({
+  format,
+  converter: 'image',
+  available,
+  reason: available ? null : 'No running worker can do this conversion.',
+})
+
+const row = (format: string, targets: ReturnType<typeof target>[]) => ({
+  format,
+  category: 'image',
+  aliases: [],
+  extensions: [`.${format}`],
+  mime: `image/${format}`,
+  targets,
+})
+
 describe('FormatList', () => {
-  it('groups targets by source format, both sorted', async () => {
+  it('shows each source with its available targets, in the order the API gives', async () => {
     stubApi({
       '/api/v1/formats': () =>
-        Response.json([
-          { converter: 'image', source: 'png', target: 'webp' },
-          { converter: 'image', source: 'jpg', target: 'png' },
-          { converter: 'image', source: 'png', target: 'jpg' },
-        ]),
+        Response.json({
+          formats: [
+            row('jpg', [target('png')]),
+            row('png', [target('jpg'), target('webp'), target('gif', false)]),
+          ],
+          converters: [],
+        }),
     })
 
     render(<FormatList />)
 
     const rows = await screen.findAllByRole('listitem')
-    expect(rows.map((row) => row.textContent)).toEqual(['jpgpng', 'pngjpgwebp'])
+    expect(rows.map((r) => r.textContent)).toEqual(['jpgpng', 'pngjpgwebp'])
+  })
+
+  it('leaves out a source whose targets are all unavailable', async () => {
+    stubApi({
+      '/api/v1/formats': () =>
+        Response.json({
+          formats: [row('jpg', [target('png', false)]), row('png', [target('jpg')])],
+          converters: [],
+        }),
+    })
+
+    render(<FormatList />)
+
+    const rows = await screen.findAllByRole('listitem')
+    expect(rows.map((r) => r.textContent)).toEqual(['pngjpg'])
   })
 
   it('says so when no conversions are available', async () => {
-    stubApi({ '/api/v1/formats': () => Response.json([]) })
+    stubApi({
+      '/api/v1/formats': () =>
+        Response.json({ formats: [row('png', [target('jpg', false)])], converters: [] }),
+    })
 
     render(<FormatList />)
 

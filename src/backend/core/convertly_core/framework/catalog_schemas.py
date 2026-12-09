@@ -46,6 +46,10 @@ class OptionInfo(BaseModel):
     exclusive_maximum: bool = Field(description="The upper bound itself is not allowed.")
     choices: list[str] | None = Field(description="Allowed values of a choice option.")
     description: str = Field(description="What the option does.")
+    targets: list[str] | None = Field(
+        default=None,
+        description='Targets it applies to, e.g. ["jpg"]; null when it applies to every target.',
+    )
 
 
 class ConverterInfo(BaseModel):

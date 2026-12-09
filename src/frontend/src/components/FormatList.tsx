@@ -5,19 +5,20 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api/client'
 import type { components } from '@/lib/api/schema'
 
-type Format = components['schemas']['FormatOut']
+type FormatRow = components['schemas']['FormatRow']
 
-type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; formats: Format[] }
+type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; rows: Row[] }
 
-/** Target formats keyed by source format, both sorted alphabetically. */
-function groupBySource(formats: Format[]): Array<[string, string[]]> {
-  const groups = new Map<string, string[]>()
-  for (const { source, target } of formats) {
-    groups.set(source, [...(groups.get(source) ?? []), target])
-  }
-  return [...groups]
-    .map(([source, targets]): [string, string[]] => [source, targets.sort()])
-    .sort(([a], [b]) => a.localeCompare(b))
+type Row = { source: string; targets: string[] }
+
+/** Each source with the targets a live worker can run now; sources with none are left out. */
+function availableRows(formats: FormatRow[]): Row[] {
+  return formats
+    .map(({ format, targets }) => ({
+      source: format,
+      targets: targets.filter((t) => t.available).map((t) => t.format),
+    }))
+    .filter((row) => row.targets.length > 0)
 }
 
 /** The conversions the live workers can run right now, from `/api/v1/formats`. */
@@ -27,7 +28,9 @@ export function FormatList() {
   useEffect(() => {
     api
       .GET('/api/v1/formats')
-      .then(({ data }) => setState(data ? { kind: 'ready', formats: data } : { kind: 'error' }))
+      .then(({ data }) =>
+        setState(data ? { kind: 'ready', rows: availableRows(data.formats) } : { kind: 'error' }),
+      )
       .catch(() => setState({ kind: 'error' }))
   }, [])
 
@@ -45,7 +48,7 @@ export function FormatList() {
     return <p className="text-muted-foreground">Couldn’t load the supported formats.</p>
   }
 
-  if (state.formats.length === 0) {
+  if (state.rows.length === 0) {
     return (
       <p className="text-muted-foreground">
         No worker is running right now, so no conversions are available.
@@ -55,7 +58,7 @@ export function FormatList() {
 
   return (
     <ul className="divide-border divide-y">
-      {groupBySource(state.formats).map(([source, targets]) => (
+      {state.rows.map(({ source, targets }) => (
         <li key={source} className="grid grid-cols-[3.5rem_1rem_1fr] items-center gap-x-3 py-3">
           <span className="font-mono text-sm uppercase">{source}</span>
           <ArrowRight aria-label="converts to" className="text-brand size-4" />

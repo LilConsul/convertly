@@ -177,7 +177,9 @@ export interface paths {
         };
         /**
          * Formats
-         * @description Every registered conversion; `available` says whether a live worker can run it now.
+         * @description Every source format with its targets, and every converter's options.
+         *
+         *     A target's `available` says whether a live worker can run it now; `reason` says why not.
          */
         get: operations["formats_api_v1_formats_get"];
         put?: never;
@@ -388,6 +390,27 @@ export interface components {
          */
         ConversionStatus: "not_started" | "in_progress" | "succeeded" | "failed" | "cancelled";
         /**
+         * ConverterInfo
+         * @description A converter and its options.
+         */
+        ConverterInfo: {
+            /**
+             * Categories
+             * @description Categories of the formats it reads.
+             */
+            categories: string[];
+            /**
+             * Name
+             * @description Converter name, e.g. "image".
+             */
+            name: string;
+            /**
+             * Options
+             * @description Its options, in declaration order.
+             */
+            options: components["schemas"]["OptionInfo"][];
+        };
+        /**
          * DoneEventOut
          * @description The conversion ended; nothing follows for it.
          */
@@ -470,6 +493,11 @@ export interface components {
          */
         FileOut: {
             /**
+             * Category
+             * @description What kind of file it is, e.g. "image"; null for a format no longer known.
+             */
+            category: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -503,30 +531,58 @@ export interface components {
             size: number;
         };
         /**
-         * FormatOut
-         * @description One supported conversion.
+         * FormatRow
+         * @description One source format and everything it converts to.
          */
-        FormatOut: {
+        FormatRow: {
             /**
-             * Available
-             * @description Whether a live worker can run it now; false while no worker can.
+             * Aliases
+             * @description Other names accepted for it, e.g. ["jpeg"].
              */
-            available: boolean;
+            aliases: string[];
             /**
-             * Converter
-             * @description Name of the converter that handles it, e.g. "image".
+             * Category
+             * @description What kind of file it is, e.g. "image".
              */
-            converter: string;
+            category: string;
             /**
-             * Source
-             * @description Source format, e.g. "png".
+             * Extensions
+             * @description File extensions, with the dot, e.g. [".jpg"].
              */
-            source: string;
+            extensions: string[];
             /**
-             * Target
-             * @description Target format, e.g. "jpg".
+             * Format
+             * @description Canonical source format, e.g. "jpg".
              */
-            target: string;
+            format: string;
+            /**
+             * Mime
+             * @description MIME type, e.g. "image/jpeg".
+             */
+            mime: string;
+            /**
+             * Targets
+             * @description Formats it converts to (itself included), available first, then by name.
+             */
+            targets: components["schemas"]["TargetInfo"][];
+        };
+        /**
+         * FormatsOut
+         * @description Every registered conversion and every converter's options.
+         *
+         *     `available` on a target says whether a live worker can run it now.
+         */
+        FormatsOut: {
+            /**
+             * Converters
+             * @description Every registered converter.
+             */
+            converters: components["schemas"]["ConverterInfo"][];
+            /**
+             * Formats
+             * @description One row per source format.
+             */
+            formats: components["schemas"]["FormatRow"][];
         };
         /** HealthOut */
         HealthOut: {
@@ -550,6 +606,63 @@ export interface components {
              */
             max_upload_size: number;
         };
+        /**
+         * OptionInfo
+         * @description One converter option: what a form field or a CLI flag needs to know about it.
+         */
+        OptionInfo: {
+            /**
+             * Choices
+             * @description Allowed values of a choice option.
+             */
+            choices: string[] | null;
+            /** @description Default value; null when there is none. */
+            default: components["schemas"]["JsonValue"];
+            /**
+             * Description
+             * @description What the option does.
+             */
+            description: string;
+            /**
+             * Exclusive Maximum
+             * @description The upper bound itself is not allowed.
+             */
+            exclusive_maximum: boolean;
+            /**
+             * Exclusive Minimum
+             * @description The lower bound itself is not allowed.
+             */
+            exclusive_minimum: boolean;
+            /**
+             * Has Default
+             * @description False when leaving the option out means no value.
+             */
+            has_default: boolean;
+            /**
+             * Maximum
+             * @description Upper bound, if any.
+             */
+            maximum: number | null;
+            /**
+             * Minimum
+             * @description Lower bound, if any.
+             */
+            minimum: number | null;
+            /**
+             * Name
+             * @description Field name, the key in a conversion's options: "min_ssim".
+             */
+            name: string;
+            /**
+             * Targets
+             * @description Targets it applies to, e.g. ["jpg"]; null when it applies to every target.
+             */
+            targets?: string[] | null;
+            /** @description Kind of value; text is validated by the converter. */
+            type: components["schemas"]["OptionType"];
+        };
+        /** @enum {string} */
+        OptionType: "integer" | "number" | "boolean" | "choice" | "text";
         /**
          * ProgressEventOut
          * @description The conversion moved: a new stage, step or percent, or a new place in the queue.
@@ -673,6 +786,32 @@ export interface components {
          * @enum {string}
          */
         StageOut: "queued" | "converting" | "packaging" | "succeeded" | "failed" | "cancelled";
+        /**
+         * TargetInfo
+         * @description A format one source converts to.
+         */
+        TargetInfo: {
+            /**
+             * Available
+             * @description Whether the conversion can run now.
+             */
+            available: boolean;
+            /**
+             * Converter
+             * @description Converter that does the conversion, e.g. "image".
+             */
+            converter: string;
+            /**
+             * Format
+             * @description Canonical target format, e.g. "jpg".
+             */
+            format: string;
+            /**
+             * Reason
+             * @description What is missing when it cannot run; null otherwise.
+             */
+            reason: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1323,7 +1462,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FormatOut"][];
+                    "application/json": components["schemas"]["FormatsOut"];
                 };
             };
             /** @description `internal_error`: Something went wrong on our side. */

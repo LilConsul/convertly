@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_api.files import repository
+from convertly_api.files.schemas import FileOut
 from convertly_api.main import app
+from convertly_core.infra.records import FileRecord
 
 
 def upload(client, data, name="cat.png"):
@@ -33,6 +35,7 @@ def test_upload_creates_a_file(client, png, storage):
     assert body["name"] == "cat.png"
     assert body["size"] == len(png)
     assert body["format"] == "png"
+    assert body["category"] == "image"
     assert body["sha256"] == sha
     assert datetime.fromisoformat(body["expires_at"]) > datetime.fromisoformat(body["created_at"])
     assert response.headers["location"] == f"/api/v1/files/{body['id']}"
@@ -261,3 +264,18 @@ def test_upload_whose_reply_is_lost_keeps_the_bytes(client, png, storage, monkey
     assert upload(client, png).status_code == 503
     assert storage.path(sha).read_bytes() == png
     assert _staged_files(storage) == []
+
+
+def test_file_of_a_format_no_longer_known_has_no_category():
+    record = FileRecord(
+        id="f1",
+        owner="o",
+        name="old.xyz",
+        size=1,
+        format="no-such-format",
+        sha256="0" * 64,
+        created_at=0,
+        expires_at=1,
+        kind="upload",
+    )
+    assert FileOut.of(record).category is None

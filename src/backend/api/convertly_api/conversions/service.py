@@ -80,7 +80,7 @@ def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
             source_format, body.targets[0], body.options, check_requirements=False
         )
     except UnsupportedConversionError as exc:
-        raise UnsupportedHttpError(f"{exc}.") from None
+        raise UnsupportedHttpError.of(exc) from None
 
 
 def _valid_key(key: str) -> str:

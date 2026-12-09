@@ -34,5 +34,11 @@ def test_responses_use_named_models():
     schemas = app.openapi()["components"]["schemas"]
 
     assert set(schemas["HealthOut"]["properties"]) == {"status"}
-    assert set(schemas["FormatOut"]["properties"]) == {"source", "target", "converter", "available"}
+    assert set(schemas["FormatsOut"]["properties"]) == {"formats", "converters"}
+    assert set(schemas["TargetInfo"]["properties"]) == {
+        "format",
+        "converter",
+        "available",
+        "reason",
+    }
     assert set(schemas["LimitsOut"]["properties"]) == {"max_upload_size", "file_ttl_seconds"}

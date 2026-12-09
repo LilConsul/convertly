@@ -87,6 +87,20 @@ def test_unsupported_target_is_400(client, uploaded, redis, target):
     _nothing_created(redis)
 
 
+def test_unsupported_target_lists_what_the_source_converts_to(client, uploaded):
+    message = convert(client, uploaded["id"], targets=["mp3"]).json()["errors"][0]["message"]
+
+    assert message.startswith("No conversion from png to mp3.")
+    assert "png converts to:" in message
+    assert "jpg" in message
+
+
+def test_unknown_target_suggests_close_names(client, uploaded):
+    message = convert(client, uploaded["id"], targets=["jgp"]).json()["errors"][0]["message"]
+
+    assert "Did you mean: jpg?" in message
+
+
 def test_several_targets_are_not_supported_yet(client, uploaded, redis):
     response = convert(client, uploaded["id"], targets=["jpg", "gif"])
 

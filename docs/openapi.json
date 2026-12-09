@@ -189,6 +189,39 @@
         "title": "ConversionStatus",
         "type": "string"
       },
+      "ConverterInfo": {
+        "description": "A converter and its options.",
+        "properties": {
+          "categories": {
+            "description": "Categories of the formats it reads.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "name": {
+            "description": "Converter name, e.g. \"image\".",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "description": "Its options, in declaration order.",
+            "items": {
+              "$ref": "#/components/schemas/OptionInfo"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "categories",
+          "options"
+        ],
+        "title": "ConverterInfo",
+        "type": "object"
+      },
       "DoneEventOut": {
         "description": "The conversion ended; nothing follows for it.",
         "properties": {
@@ -359,6 +392,18 @@
       "FileOut": {
         "description": "An uploaded file or a conversion result.",
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of file it is, e.g. \"image\"; null for a format no longer known.",
+            "title": "Category"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -399,6 +444,7 @@
           "name",
           "size",
           "format",
+          "category",
           "sha256",
           "created_at",
           "expires_at"
@@ -406,37 +452,85 @@
         "title": "FileOut",
         "type": "object"
       },
-      "FormatOut": {
-        "description": "One supported conversion.",
+      "FormatRow": {
+        "description": "One source format and everything it converts to.",
         "properties": {
-          "available": {
-            "description": "Whether a live worker can run it now; false while no worker can.",
-            "title": "Available",
-            "type": "boolean"
+          "aliases": {
+            "description": "Other names accepted for it, e.g. [\"jpeg\"].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
           },
-          "converter": {
-            "description": "Name of the converter that handles it, e.g. \"image\".",
-            "title": "Converter",
+          "category": {
+            "description": "What kind of file it is, e.g. \"image\".",
+            "title": "Category",
             "type": "string"
           },
-          "source": {
-            "description": "Source format, e.g. \"png\".",
-            "title": "Source",
+          "extensions": {
+            "description": "File extensions, with the dot, e.g. [\".jpg\"].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "array"
+          },
+          "format": {
+            "description": "Canonical source format, e.g. \"jpg\".",
+            "title": "Format",
             "type": "string"
           },
-          "target": {
-            "description": "Target format, e.g. \"jpg\".",
-            "title": "Target",
+          "mime": {
+            "description": "MIME type, e.g. \"image/jpeg\".",
+            "title": "Mime",
             "type": "string"
+          },
+          "targets": {
+            "description": "Formats it converts to (itself included), available first, then by name.",
+            "items": {
+              "$ref": "#/components/schemas/TargetInfo"
+            },
+            "title": "Targets",
+            "type": "array"
           }
         },
         "required": [
-          "source",
-          "target",
-          "converter",
-          "available"
+          "format",
+          "category",
+          "aliases",
+          "extensions",
+          "mime",
+          "targets"
         ],
-        "title": "FormatOut",
+        "title": "FormatRow",
+        "type": "object"
+      },
+      "FormatsOut": {
+        "description": "Every registered conversion and every converter's options.\n\n`available` on a target says whether a live worker can run it now.",
+        "properties": {
+          "converters": {
+            "description": "Every registered converter.",
+            "items": {
+              "$ref": "#/components/schemas/ConverterInfo"
+            },
+            "title": "Converters",
+            "type": "array"
+          },
+          "formats": {
+            "description": "One row per source format.",
+            "items": {
+              "$ref": "#/components/schemas/FormatRow"
+            },
+            "title": "Formats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "formats",
+          "converters"
+        ],
+        "title": "FormatsOut",
         "type": "object"
       },
       "HealthOut": {
@@ -473,6 +567,122 @@
         ],
         "title": "LimitsOut",
         "type": "object"
+      },
+      "OptionInfo": {
+        "description": "One converter option: what a form field or a CLI flag needs to know about it.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Allowed values of a choice option.",
+            "title": "Choices"
+          },
+          "default": {
+            "$ref": "#/components/schemas/JsonValue",
+            "description": "Default value; null when there is none."
+          },
+          "description": {
+            "description": "What the option does.",
+            "title": "Description",
+            "type": "string"
+          },
+          "exclusive_maximum": {
+            "description": "The upper bound itself is not allowed.",
+            "title": "Exclusive Maximum",
+            "type": "boolean"
+          },
+          "exclusive_minimum": {
+            "description": "The lower bound itself is not allowed.",
+            "title": "Exclusive Minimum",
+            "type": "boolean"
+          },
+          "has_default": {
+            "description": "False when leaving the option out means no value.",
+            "title": "Has Default",
+            "type": "boolean"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upper bound, if any.",
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lower bound, if any.",
+            "title": "Minimum"
+          },
+          "name": {
+            "description": "Field name, the key in a conversion's options: \"min_ssim\".",
+            "title": "Name",
+            "type": "string"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Targets it applies to, e.g. [\"jpg\"]; null when it applies to every target.",
+            "title": "Targets"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OptionType",
+            "description": "Kind of value; text is validated by the converter."
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "default",
+          "has_default",
+          "minimum",
+          "maximum",
+          "exclusive_minimum",
+          "exclusive_maximum",
+          "choices",
+          "description"
+        ],
+        "title": "OptionInfo",
+        "type": "object"
+      },
+      "OptionType": {
+        "enum": [
+          "integer",
+          "number",
+          "boolean",
+          "choice",
+          "text"
+        ],
+        "type": "string"
       },
       "ProgressEventOut": {
         "description": "The conversion moved: a new stage, step or percent, or a new place in the queue.",
@@ -735,6 +945,46 @@
         ],
         "title": "StageOut",
         "type": "string"
+      },
+      "TargetInfo": {
+        "description": "A format one source converts to.",
+        "properties": {
+          "available": {
+            "description": "Whether the conversion can run now.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "converter": {
+            "description": "Converter that does the conversion, e.g. \"image\".",
+            "title": "Converter",
+            "type": "string"
+          },
+          "format": {
+            "description": "Canonical target format, e.g. \"jpg\".",
+            "title": "Format",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is missing when it cannot run; null otherwise.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "format",
+          "converter",
+          "available",
+          "reason"
+        ],
+        "title": "TargetInfo",
+        "type": "object"
       }
     }
   },
@@ -1583,18 +1833,14 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every registered conversion; `available` says whether a live worker can run it now.",
+        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.",
         "operationId": "formats_api_v1_formats_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FormatOut"
-                  },
-                  "title": "Response Formats Api V1 Formats Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/FormatsOut"
                 }
               }
             },

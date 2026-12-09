@@ -14,7 +14,7 @@ routes document theirs with ``responses=error_responses(...)``.
 import logging
 from enum import StrEnum
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -34,7 +34,8 @@ from redis.exceptions import (
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from convertly_api.common.cookies import clear_cookie_header
-from convertly_core import ConvertlyError, InvalidOptionsError
+from convertly_core import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
+from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
 if TYPE_CHECKING:
@@ -201,6 +202,21 @@ class UnsupportedHttpError(BadRequestHttpError):
     code = ErrorCode.UNSUPPORTED
     message = "This conversion is not supported."
     target = ErrorTargetOut(type="field", name="targets.0")
+
+    @classmethod
+    def of(cls, exc: UnsupportedConversionError) -> Self:
+        """The core error plus what to try instead: the source's targets, or close names.
+
+        The targets are every registered one, whatever this API image could run itself: the
+        workers run conversions, and one no live worker can run is answered with ``501``.
+        """
+        hint = ""
+        if exc.source is not None:
+            if found := sorted({t.format for t in targets_for(exc.source)}):
+                hint = f" {exc.source} converts to: {', '.join(found)}."
+        elif exc.suggestions:
+            hint = f" Did you mean: {', '.join(exc.suggestions)}?"
+        return cls(f"{_sentence(str(exc))}{hint}")
 
 
 class BatchNotSupportedHttpError(BadRequestHttpError):
@@ -455,6 +471,8 @@ async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
     error = CORE_ERRORS.get(exc.code, ApiError)
     if isinstance(exc, InvalidOptionsError) and exc.errors:
         return error_response(error.status_code, list(_option_errors(exc)))
+    if isinstance(exc, UnsupportedConversionError):
+        return error_response(error.status_code, UnsupportedHttpError.of(exc).errors)
     if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.error(f"Core error {exc.code} while handling a request")
     return error_response(error.status_code, [error_out(error.code, _sentence(str(exc)))])

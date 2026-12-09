@@ -2,20 +2,18 @@
 
 from pydantic import BaseModel, Field
 
+from convertly_core.framework.catalog_schemas import Catalog
+
 
 class HealthOut(BaseModel):
     status: str = Field(description='"ok" when the API is up.')
 
 
-class FormatOut(BaseModel):
-    """One supported conversion."""
+class FormatsOut(Catalog):
+    """Every registered conversion and every converter's options.
 
-    source: str = Field(description='Source format, e.g. "png".')
-    target: str = Field(description='Target format, e.g. "jpg".')
-    converter: str = Field(description='Name of the converter that handles it, e.g. "image".')
-    available: bool = Field(
-        description="Whether a live worker can run it now; false while no worker can."
-    )
+    `available` on a target says whether a live worker can run it now.
+    """
 
 
 class LimitsOut(BaseModel):

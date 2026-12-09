@@ -63,16 +63,9 @@ class Converter(BaseModel, ABC):
     _progress: ProgressCallback | None = PrivateAttr(default=None)
 
     @classmethod
-    def option_targets(cls, name: str) -> frozenset[str] | None:
-        """The targets option `name` applies to (see `only_for`), or None for every target."""
-        extra = cls.model_fields[name].json_schema_extra
-        listed = extra.get(TARGETS_KEY) if isinstance(extra, dict) else None
-        return frozenset(str(t) for t in listed) if isinstance(listed, list) else None
-
-    @classmethod
     def applies(cls, name: str, target: str) -> bool:
-        """Whether option `name` does anything when converting to `target`."""
-        targets = cls.option_targets(name)
+        """Whether option `name` does anything when converting to `target` (see `only_for`)."""
+        targets = _targets_of(cls, name)
         return targets is None or target in targets
 
     @field_validator("*")
@@ -87,7 +80,7 @@ class Converter(BaseModel, ABC):
         if target is None or name is None or cls.applies(name, target):
             return value
         if value != cls.model_fields[name].default:
-            listed = ", ".join(sorted(cls.option_targets(name) or ()))
+            listed = ", ".join(sorted(_targets_of(cls, name) or ()))
             raise ValueError(f"{name} only applies to {listed} output")
         return value
 
@@ -155,3 +148,10 @@ class Converter(BaseModel, ABC):
         Raise a `ConvertlyError` subclass for expected problems (wrong password, bad
         input). Anything else is wrapped in `ConversionFailedError` by `run`.
         """
+
+
+def _targets_of(cls: type[Converter], name: str) -> frozenset[str] | None:
+    """The targets option `name` is marked for with `only_for`, or None when it has no mark."""
+    extra = cls.model_fields[name].json_schema_extra
+    listed = extra.get(TARGETS_KEY) if isinstance(extra, dict) else None
+    return frozenset(str(t) for t in listed) if isinstance(listed, list) else None

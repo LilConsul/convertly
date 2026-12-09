@@ -122,11 +122,12 @@ def test_duplicate_name_or_alias_rejected(clash):
 
 
 def test_builtin_formats_grouped_by_family():
-    from convertly_core.formats import document, image, media, text
+    from convertly_core.formats import audio, document, image, text, video
 
     assert FORMATS["png"].__module__ == image.__name__
     assert FORMATS["pdf"].__module__ == document.__name__
-    assert FORMATS["mp3"].__module__ == media.__name__
+    assert FORMATS["mp3"].__module__ == audio.__name__
+    assert FORMATS["mp4"].__module__ == video.__name__
     assert FORMATS["json"].__module__ == text.__name__
 
 

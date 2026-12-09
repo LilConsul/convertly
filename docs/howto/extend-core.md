@@ -40,7 +40,7 @@ flowchart TD
 
 A format is one class. Defining it registers it, makes its name and aliases valid
 everywhere, and adds it to detection. Put it in the module for its family:
-`formats/image.py`, `media.py`, `document.py` or `text.py`. A new family module must be
+`formats/image.py`, `audio.py`, `video.py`, `document.py` or `text.py`. A new family module must be
 imported in `formats/__init__.py`.
 
 **Binary format with a signature**

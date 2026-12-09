@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -255,7 +255,7 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
-| `formats/image.py`, `media.py`, `document.py`, `text.py` | Built-in formats by family |
+| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `text.py` | Built-in formats by family |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
 | `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use |

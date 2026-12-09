@@ -27,7 +27,9 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; the values the user typed. |
 | `convert/prompts.py`   | The only module that imports questionary: the file browser, target picker, option questions and the wizard. |
 | `convert/suggest.py`   | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
-| `formats/command.py`   | `formats`: lists the conversions, or one converter's options.                                       |
+| `formats/command.py`   | `formats`: the conversions table; a QUERY (file, format, extension, MIME, category, converter) or flags; `--json`. |
+| `formats/select.py`    | Which rows and converters `formats` shows, from its QUERY or its flags.                             |
+| `formats/render.py`    | The `formats` output: in a terminal, rounded panels styled from rich-click's theme (like `--help`); plain mode is a borderless table that never relies on colour. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
 | `common/errors.py`     | Renders a core error on stderr and exits with its status.                                           |
 | `common/exit_codes.py` | The exit status for each error code, and the exit-code table in `--help`.                          |
@@ -37,7 +39,8 @@ needs it.
 
 The CLI is the only place with terminal code: prints, prompts and colour. Shared lookups (formats, the
 targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and
-`registry`, never from copies in `cli`. Tests that need an interactive terminal switch
+`registry`, never from copies in `cli`. The catalog's Pydantic models (`Catalog`, `FormatRow`, `ConverterInfo`, in `framework/catalog_schemas.py`) are the
+public formats shape: `convertly formats --json` prints them and the API returns them, so change them as an API change. Tests that need an interactive terminal switch
 `prompts.is_interactive` with `monkeypatch`; they never depend on the real terminal of the run.
 
 Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`. Lua always lives in `.lua` files, never in Python strings: shared scripts in `convertly_core/infra/lua/` (exposed as constants by `convertly_core.infra.scripts`), a service's own scripts in a `lua/` folder next to the module that runs them, loaded with `load_lua(package, name)`; embedded functions (`EMIT_FN`, `TAKE_FILE_FN`, ...) are joined to them in Python. Update that file in the same PR when you add or change a key.

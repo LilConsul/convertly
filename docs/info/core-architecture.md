@@ -266,10 +266,11 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
-| `formats/image.py`, `media.py`, `document.py`, `text.py` | Built-in formats by family |
+| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `text.py` | Built-in formats by family |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
-| `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use |
+| `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use; `catalog()` and `resolve()` for `convertly formats` |
+| `framework/catalog_schemas.py` | The Pydantic models of the public catalog shape (`Catalog`, `FormatRow`, `ConverterInfo`, `OptionInfo`), with no logic |
 | `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra) |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

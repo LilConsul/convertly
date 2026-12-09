@@ -40,7 +40,7 @@ class ImageConverter(Converter, Resizable):
     requires = (Module("PIL", extra="image", package="Pillow"),)
 
     quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg"))
-    """JPEG quality (1-100). Only for jpg output."""
+    """JPEG quality. Only for jpg output."""
     strip_metadata: bool = True
     """Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data."""
 

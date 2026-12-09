@@ -3,19 +3,19 @@
 import zipfile
 from typing import TYPE_CHECKING, override
 
-from convertly_core.formats.base import Format
+from convertly_core.formats.base import DocumentFormat
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-class Pdf(Format):
+class Pdf(DocumentFormat):
     extensions = (".pdf",)
     mime = "application/pdf"
     magic = (b"%PDF-",)
 
 
-class ZipFormat(Format, abstract=True):
+class ZipFormat(DocumentFormat, abstract=True):
     """A ZIP container identified by what is inside it. Checked after strict signatures."""
 
     priority = 1

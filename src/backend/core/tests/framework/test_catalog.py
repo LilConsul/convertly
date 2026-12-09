@@ -1,6 +1,11 @@
-import pytest
+from typing import Annotated, Literal
 
+import pytest
+from pydantic import Field
+
+from convertly_core.errors import UnsupportedConversionError
 from convertly_core.framework import catalog, registry
+from convertly_core.framework.catalog_schemas import Catalog
 from convertly_core.framework.requirements import Module
 
 
@@ -58,3 +63,139 @@ def test_suggest_format_nothing_close():
 
 def test_suggest_format_known_name_only_drops_dot_and_case():
     assert catalog.suggest_format(".PNG") == ["png"]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_catalog_rows(make_converter):
+    registry.register(make_converter("img", {"png", "jpg"}, {"png", "jpg", "gif"}))
+    registry.register(
+        make_converter("vid", {"png"}, {"mp4"}, requires=(Module("nope_mod", extra="x"),))
+    )
+    cat = catalog.catalog()
+    assert [r.format for r in cat.formats] == ["jpg", "png"]
+    png = next(r for r in cat.formats if r.format == "png")
+    assert png.category == "image"
+    assert png.mime == "image/png"
+    assert png.extensions == [".png"]
+    assert [t.format for t in png.targets] == ["gif", "jpg", "png", "mp4"]
+    assert png.targets[-1].available is False
+    assert "nope_mod" in (png.targets[-1].reason or "")
+    assert png.targets[0].reason is None
+    jpg = next(r for r in cat.formats if r.format == "jpg")
+    assert jpg.aliases == ["jpeg", "jpe"]
+    assert [c.name for c in cat.converters] == ["img", "vid"]
+    assert cat.converters[0].categories == ["image"]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_catalog_rows_sorted_by_category_then_name(make_converter):
+    registry.register(make_converter("mix", {"mp3", "png", "bmp", "mp4"}, {"wav"}))
+    assert [r.format for r in catalog.catalog().formats] == ["bmp", "png", "mp3", "mp4"]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_catalog_uses_injected_availability(make_converter):
+    registry.register(make_converter("img", {"png"}, {"jpg"}))
+    cat = catalog.catalog(lambda _cls: "No running worker can do this conversion.")
+    target = cat.formats[0].targets[0]
+    assert target.available is False
+    assert target.reason == "No running worker can do this conversion."
+
+
+def test_catalog_round_trips_as_json():
+    cat = catalog.catalog()
+    assert Catalog.model_validate_json(cat.model_dump_json()) == cat
+
+
+def test_converter_options_image():
+    opts = {o.name: o for o in catalog.converter_options("image")}
+    q = opts["quality"]
+    assert (q.type, q.minimum, q.maximum, q.has_default) == (
+        "integer",
+        1,
+        100,
+        False,
+    )
+    s = opts["strip_metadata"]
+    assert (s.type, s.default, s.has_default) == (
+        "boolean",
+        True,
+        True,
+    )
+    assert s.description.startswith("Remove EXIF")
+    assert opts["resize"].type == "text"
+    assert list(opts) == ["resize", "quality", "strip_metadata"]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_converter_options_choice_and_open_bounds(make_converter):
+    fields = {
+        "mode": (Literal["a", "b"], "a"),
+        "ratio": (Annotated[float, Field(gt=0, lt=1)], 0.5),
+    }
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    opts = {o.name: o for o in catalog.converter_options("opt")}
+    assert (opts["mode"].type, opts["mode"].choices, opts["mode"].default) == (
+        "choice",
+        ["a", "b"],
+        "a",
+    )
+    r = opts["ratio"]
+    assert (r.type, r.minimum, r.maximum) == ("number", 0, 1)
+    assert r.exclusive_minimum
+    assert r.exclusive_maximum
+
+
+def test_converter_options_unknown_suggests():
+    with pytest.raises(UnsupportedConversionError) as exc:
+        catalog.converter_options("imgae")
+    assert exc.value.suggestions == ("image",)
+
+
+@pytest.mark.parametrize(
+    ("text", "via", "formats"),
+    [
+        ("jpg", "format", ("jpg",)),
+        (" JPEG ", "format", ("jpg",)),
+        ("tif", "format", ("tiff",)),
+        (".jpe", "extension", ("jpg",)),
+        (".PNG", "extension", ("png",)),
+        ("image/jpeg", "mime", ("jpg",)),
+        ("AUDIO/MPEG", "mime", ("mp3",)),
+    ],
+)
+def test_resolve_formats(text, via, formats):
+    m = catalog.resolve(text)
+    assert (m.via, m.formats) == (via, formats)
+
+
+def test_resolve_category_and_converter_together():
+    m = catalog.resolve("image")
+    assert (m.via, m.categories, m.converters) == ("category", ("image",), ("image",))
+
+
+def test_resolve_category_only():
+    m = catalog.resolve("Video")
+    assert (m.via, m.categories, m.converters) == ("category", ("video",), ())
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_resolve_converter_only(make_converter):
+    registry.register(make_converter("pillow", {"png"}, {"jpg"}))
+    m = catalog.resolve("pillow")
+    assert (m.via, m.converters, m.categories) == ("converter", ("pillow",), ())
+
+
+def test_resolve_typo_suggests():
+    m = catalog.resolve("jpgg")
+    assert m.via == "none"
+    assert m.suggestions[0] == "jpg"
+
+
+def test_resolve_typo_suggests_categories_and_converters():
+    assert "video" in catalog.resolve("vidoe").suggestions
+
+
+@pytest.mark.parametrize("text", ["", "   ", ".nope", "x/y", "photos/x.png"])
+def test_resolve_nothing(text):
+    assert catalog.resolve(text).via == "none"

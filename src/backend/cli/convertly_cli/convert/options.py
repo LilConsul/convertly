@@ -1,5 +1,6 @@
 """Converter options as Click options, generated from each converter's JSON schema (spec 5.5)."""
 
+import re
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -7,9 +8,11 @@ import rich_click
 from click.core import ParameterSource
 
 from convertly_core.framework import registry
-from convertly_core.framework.options import kebab
+from convertly_core.framework.options import DIMS_PATTERN, DIMS_SEPARATORS, kebab
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from convertly_core.framework.converter import Converter
 
 _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
@@ -35,6 +38,60 @@ def takes_value(flag: str) -> bool | None:
             if flag in (*opt.opts, *opt.secondary_opts):
                 return not opt.is_flag
     return None
+
+
+def _dimension_flags() -> frozenset[str]:
+    """The flags of every registered converter's dimension options, e.g. `--resize`."""
+    flags: set[str] = set()
+    for cls in registry.classes():
+        props = cls.model_json_schema(by_alias=False).get("properties", {})
+        for name, prop in props.items():
+            if _resolve(prop).get("pattern") == DIMS_PATTERN:
+                flags.add(f"--{kebab(name)}")
+    return frozenset(flags)
+
+
+_ONE_NUMBER = re.compile(rf"^\s*\d+\s*[{re.escape(DIMS_SEPARATORS)}]?\s*$")
+_REST = re.compile(rf"^[{re.escape(DIMS_SEPARATORS)}]?\d*$")
+
+
+def _joins(value: str, word: str) -> bool:
+    """Whether `word` is the rest of dimensions the shell split off `value` ("800," + "100")."""
+    if not word or not _ONE_NUMBER.match(value) or not _REST.match(word):
+        return False
+    ends_open = value.rstrip()[-1] in DIMS_SEPARATORS
+    return ends_open or word[0] in DIMS_SEPARATORS or word.isdigit()
+
+
+def join_dimensions(args: Sequence[str]) -> list[str]:
+    """Put dimensions the shell split back together: `--resize 800, 100` -> `--resize "800, 100"`.
+
+    Only the value of a dimension option (see `_dimension_flags`) takes the following words, and
+    only while they complete it: one more number, with a separator before it if none ended the value.
+    """
+    flags = _dimension_flags()
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        flag, eq, attached = arg.partition("=")
+        if flag not in flags:
+            out.append(arg)
+            continue
+        if eq:
+            value = attached
+        elif i < len(args):
+            value = args[i]
+            i += 1
+        else:
+            out.append(arg)
+            continue
+        while i < len(args) and _joins(value, args[i]):
+            value = f"{value} {args[i]}"
+            i += 1
+        out += [flag, value]
+    return out
 
 
 def user_set(ctx: click.Context, cls: type[Converter]) -> dict[str, object]:

@@ -679,3 +679,47 @@ def test_finished_conversion_reports_status_as_stage(client, uploaded, redis):
 
     assert body["progress"]["stage"] == "succeeded"
     assert body["progress"]["percent"] == 100
+
+
+def _progress(status, *, stage=None, percent=None):
+    from convertly_api.conversions.schemas import ProgressOut
+    from convertly_core.infra.records import ConversionRecord, ConversionStatus, ProgressStage
+
+    record = ConversionRecord(
+        id="c1",
+        owner="o",
+        source_file="f1",
+        source_format="png",
+        target="jpg",
+        converter="image",
+        queue="fast",
+        created_at=1_000,
+        expires_at=2_000,
+        status=ConversionStatus(status),
+        stage=None if stage is None else ProgressStage(stage),
+        percent=percent,
+    )
+    return ProgressOut.of(record)
+
+
+def test_progress_of_an_unstarted_record_is_queued():
+    progress = _progress("not_started")
+
+    assert progress.model_dump(mode="json") == {"stage": "queued", "step": None, "percent": None}
+
+
+@pytest.mark.parametrize(
+    ("status", "percent"), [("failed", 40), ("cancelled", 40), ("cancelled", None)]
+)
+def test_progress_of_a_failed_or_cancelled_record_keeps_its_last_percent(status, percent):
+    progress = _progress(status, stage="converting", percent=percent)
+
+    assert progress.stage == status
+    assert progress.percent == percent
+
+
+def test_progress_of_a_succeeded_record_is_100():
+    progress = _progress("succeeded", stage="packaging", percent=90)
+
+    assert progress.stage == "succeeded"
+    assert progress.percent == 100

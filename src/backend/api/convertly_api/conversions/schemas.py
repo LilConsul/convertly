@@ -9,7 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from convertly_api.common.errors import ErrorOut, core_error_code, error_out
 from convertly_api.common.ids import from_ms
 from convertly_api.files.schemas import file_href
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, ProgressStage
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    ProgressStage,
+    StoredError,
+)
 
 
 def conversion_href(conv_id: str) -> str:
@@ -79,6 +84,16 @@ class ResultOut(BaseModel):
     href: str = Field(description="The result file; download from `{href}/content`.")
 
 
+def result_out(result_file: str | None) -> ResultOut | None:
+    return (
+        None if result_file is None else ResultOut(file_id=result_file, href=file_href(result_file))
+    )
+
+
+def errors_out(errors: list[StoredError]) -> list[ErrorOut]:
+    return [error_out(core_error_code(e["code"]), e["message"]) for e in errors]
+
+
 def _maybe(ms: int | None) -> datetime | None:
     return None if ms is None else from_ms(ms)
 
@@ -111,11 +126,6 @@ class ConversionOut(BaseModel):
 
     @classmethod
     def of(cls, record: ConversionRecord) -> Self:
-        result = (
-            None
-            if record.result_file is None
-            else ResultOut(file_id=record.result_file, href=file_href(record.result_file))
-        )
         return cls(
             id=record.id,
             href=conversion_href(record.id),
@@ -128,8 +138,8 @@ class ConversionOut(BaseModel):
             target=record.target,
             converter=record.converter,
             options=record.options,
-            result=result,
-            errors=[error_out(core_error_code(e["code"]), e["message"]) for e in record.errors],
+            result=result_out(record.result_file),
+            errors=errors_out(record.errors),
             created_at=from_ms(record.created_at),
             started_at=_maybe(record.started_at),
             finished_at=_maybe(record.finished_at),

@@ -8,7 +8,8 @@ after `CLAIM_ORPHAN` claimed it. Every key a script touches is passed in ``KEYS`
 
 The scheduler hands queued conversions to the broker round-robin across sessions
 (`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH`, `CANCEL`
-and `REQUEUE`. A worker
+and `REQUEUE`; `PROGRESS` reports how far a running one is. Each of them appends an event to
+``conv:{id}:events`` and ``session:{owner}:events`` (`EMIT_FN`). A worker
 holds the lease on a conversion while its status is ``in_progress`` and ``worker`` names it, so
 a worker whose job was taken away (requeued, cancelled) can no longer finish it.
 
@@ -161,23 +162,29 @@ return 1
 
 # Store the result, mark the conversion succeeded, unpin its source and let it expire: 1, or 0
 # when the worker no longer holds the lease (then nothing changes, the result is not stored).
+# Emits a ``done`` / ``succeeded`` event.
 # KEYS: conv:{id}, the TAKE_FILE keys, file:{source}:pins, convs:running,
+#       conv:{id}:events, session:{owner}:events,
 #       and reuse:{owner}:{reuse_key} when the conversion has a reuse key
-# ARGV: conv id, worker, now, expires_at, then the TAKE_FILE arguments of the result.
+# ARGV: conv id, worker, now, expires_at, session TTL (ms), then the TAKE_FILE arguments of
+#       the result.
 SUCCEED: Final = (
-    TAKE_FILE_FN
+    EMIT_FN
+    + TAKE_FILE_FN
     + _HOLDS_FN
     + """
 if not holds(KEYS[1], ARGV[2]) then return 0 end
 take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
-          ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], {unpack(ARGV, 10)})
-redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[5],
+          ARGV[6], ARGV[7], ARGV[8], ARGV[9], ARGV[10], {unpack(ARGV, 11)})
+redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[6],
   'finished_at', ARGV[3], 'percent', 100)
-redis.call('HDEL', KEYS[1], 'queue_position')
+redis.call('HDEL', KEYS[1], 'queue_position', 'step')
 redis.call('SREM', KEYS[7], ARGV[1])
 redis.call('ZREM', KEYS[8], ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], ARGV[4])
-if KEYS[9] then redis.call('SET', KEYS[9], ARGV[1], 'PXAT', ARGV[4]) end
+if KEYS[11] then redis.call('SET', KEYS[11], ARGV[1], 'PXAT', ARGV[4]) end
+emit(KEYS[1], KEYS[9], KEYS[10], ARGV[5],
+     {'event', 'done', 'conversion_id', ARGV[1], 'status', 'succeeded', 'result_file', ARGV[6]})
 return 1
 """
 )
@@ -185,10 +192,13 @@ return 1
 # Fail or cancel a conversion, unpin its source and let it expire: 1, or 0 when it may not.
 # A worker needs the lease; without a worker ('', the API and the scheduler) any conversion
 # that is not finished yet may be finished, a queued one is also taken off its pending list.
-# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner}
-# ARGV: conv id, status, worker or '', errors (JSON), now, expires_at
+# Emits a ``done`` event carrying the status and the errors.
+# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner},
+#       conv:{id}:events, session:{owner}:events
+# ARGV: conv id, status, worker or '', errors (JSON), now, expires_at, session TTL (ms)
 FINISH: Final = (
-    _HOLDS_FN
+    EMIT_FN
+    + _HOLDS_FN
     + """
 if ARGV[3] == '' then
   local status = redis.call('HGET', KEYS[1], 'status')
@@ -202,6 +212,8 @@ redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('ZREM', KEYS[3], ARGV[1])
 redis.call('LREM', KEYS[4], 0, ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], ARGV[6])
+emit(KEYS[1], KEYS[5], KEYS[6], ARGV[7],
+     {'event', 'done', 'conversion_id', ARGV[1], 'status', ARGV[2], 'errors', ARGV[4]})
 return 1
 """
 )
@@ -209,10 +221,14 @@ return 1
 # Cancel a conversion for its owner. Queued (`not_started`): cancelled at once, its source
 # unpinned and it taken off its pending list, as `FINISH` does; returns 'cancelled'. Running:
 # `cancel` is set for its worker to stop it; returns 'requested'. Finished: nothing changes;
-# returns its status ('' when the conversion is gone).
-# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner}
-# ARGV: conv id, now, expires_at
-CANCEL: Final = """
+# returns its status ('' when the conversion is gone). Only the queued branch emits a ``done`` /
+# ``cancelled`` event; a running one is reported by its worker when it stops.
+# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner},
+#       conv:{id}:events, session:{owner}:events
+# ARGV: conv id, now, expires_at, session TTL (ms)
+CANCEL: Final = (
+    EMIT_FN
+    + """
 local status = redis.call('HGET', KEYS[1], 'status')
 if not status then return '' end
 if status == 'in_progress' then
@@ -226,8 +242,11 @@ redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('ZREM', KEYS[3], ARGV[1])
 redis.call('LREM', KEYS[4], 0, ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+emit(KEYS[1], KEYS[5], KEYS[6], ARGV[4],
+     {'event', 'done', 'conversion_id', ARGV[1], 'status', 'cancelled', 'errors', '[]'})
 return 'cancelled'
 """
+)
 
 # Put a running conversion back at the front of its session's pending list, `attempts` kept,
 # its progress cleared (`worker`, `percent`, `step`, `started_at`; the stage is ``queued``) and
@@ -440,10 +459,12 @@ def succeed_args(
         *file_keys,
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
+        *event_keys(conv),
     ]
     if conv.reuse_key is not None:
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
-    return script_keys, [conv.id, worker, str(now), str(conv.expires_at), *file_argv]
+    argv = [conv.id, worker, str(now), str(conv.expires_at), session_ttl_ms(), *file_argv]
+    return script_keys, argv
 
 
 def finish_args(
@@ -473,8 +494,17 @@ def finish_args(
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
+        *event_keys(conv),
     ]
-    argv = [conv.id, status, worker or "", json.dumps(errors), str(now), str(conv.expires_at)]
+    argv = [
+        conv.id,
+        status,
+        worker or "",
+        json.dumps(errors),
+        str(now),
+        str(conv.expires_at),
+        session_ttl_ms(),
+    ]
     return script_keys, argv
 
 
@@ -485,8 +515,9 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[st
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
+        *event_keys(conv),
     ]
-    return script_keys, [conv.id, str(now), str(conv.expires_at)]
+    return script_keys, [conv.id, str(now), str(conv.expires_at), session_ttl_ms()]
 
 
 def drop_stale_running_args(conv_id: str) -> tuple[list[str], list[str]]:

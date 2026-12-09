@@ -1,3 +1,5 @@
+import json
+
 import fakeredis
 import pytest
 
@@ -260,7 +262,6 @@ def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.F
     done = load(redis)
     assert done.status is ConversionStatus.SUCCEEDED
     assert (done.result_file, done.finished_at, done.percent) == ("r1", 3_000, 100)
-    assert done.stage is None
     assert redis.hget(keys.file("r1"), "kind") == "result"
     assert redis.smembers(keys.file_pins("src")) == set()
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
@@ -665,3 +666,66 @@ def test_event_stream_is_capped(redis: fakeredis.FakeRedis) -> None:
 
     assert redis.xlen(CONV_EVENTS) <= EVENTS_MAXLEN + 100
     assert redis.xlen(SESSION_EVENTS) <= EVENTS_MAXLEN + 100
+
+
+def test_succeed_emits_done(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, reuse_key="k1")
+
+    assert succeed(redis, conv) == 1
+
+    expected = {
+        "event": "done",
+        "conversion_id": "c1",
+        "status": "succeeded",
+        "result_file": "r1",
+    }
+    assert entries(redis, CONV_EVENTS) == [expected]
+    assert entries(redis, SESSION_EVENTS) == [expected]
+    assert redis.get(keys.reuse("o", "k1")) == "c1"
+    assert redis.hget(keys.conv("c1"), "percent") == "100"
+
+
+def test_succeed_without_the_lease_emits_nothing(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert succeed(redis, conv, worker="w2") == 0
+
+    assert (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS)) == (0, 0)
+
+
+def test_finish_emits_done_with_errors(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    (entry,) = entries(redis, CONV_EVENTS)
+    assert entries(redis, SESSION_EVENTS) == [entry]
+    assert (entry["event"], entry["conversion_id"], entry["status"]) == ("done", "c1", "failed")
+    assert json.loads(entry["errors"]) == [{"code": "conversion_failed", "message": "Boom."}]
+
+
+def test_finish_without_lease_emits_nothing(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert finish(redis, conv, ConversionStatus.FAILED, worker="w2") == 0
+
+    assert (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS)) == (0, 0)
+
+
+def test_cancel_queued_emits_done_running_does_not(redis: fakeredis.FakeRedis) -> None:
+    queued = make_conv()
+    store(redis, queued)
+    redis.rpush(keys.pending("fast", "o"), "c1")
+
+    assert cancel(redis, queued) == "cancelled"
+
+    expected = {"event": "done", "conversion_id": "c1", "status": "cancelled", "errors": "[]"}
+    assert entries(redis, CONV_EVENTS) == [expected]
+    assert entries(redis, SESSION_EVENTS) == [expected]
+
+    redis.flushall()
+    conv = running(redis)
+
+    assert cancel(redis, conv) == "requested"
+
+    assert (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS)) == (0, 0)

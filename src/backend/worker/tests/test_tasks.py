@@ -251,7 +251,7 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
     async def scheduler_deletes_first(script, *args):
         if script == SUCCEED:
             argv = args[1 + args[0] :]
-            storage.delete(argv[7])  # ARGV[8], the result's sha256: the sweep unlinked it
+            storage.delete(argv[8])  # ARGV[9], the result's sha256: the sweep unlinked it
         return await real_eval(script, *args)
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
@@ -281,7 +281,7 @@ def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monke
         result = await real_eval(script, *args)
         if script == SUCCEED:
             argv = args[1 + args[0] :]
-            storage.delete(argv[7])  # the sweep had unlinked it before SUCCEED took the reference
+            storage.delete(argv[8])  # the sweep had unlinked it before SUCCEED took the reference
             raise RedisConnectionError("connection reset")  # and the reply never came
         return result
 

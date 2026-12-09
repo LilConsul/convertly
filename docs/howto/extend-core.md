@@ -40,13 +40,13 @@ flowchart TD
 
 A format is one class. Defining it registers it, makes its name and aliases valid
 everywhere, and adds it to detection. Put it in the module for its family:
-`formats/image.py`, `media.py`, `document.py` or `text.py`. A new family module must be
+`formats/image.py`, `audio.py`, `video.py`, `document.py` or `text.py`. A new family module must be
 imported in `formats/__init__.py`.
 
 **Binary format with a signature**
 
 ```python
-class Avif(Format):
+class Avif(ImageFormat):
     extensions = (".avif",)
     mime = "image/avif"
     magic = (b"...",)        # byte prefixes every file of this format starts with
@@ -55,14 +55,29 @@ class Avif(Format):
 
 - `name` defaults to the lowercased class name (`"avif"`).
 - Names and aliases must be unique across all formats, or the class statement raises.
+- Subclass the format's family: `ImageFormat`, `AudioFormat`, `VideoFormat`, `DocumentFormat`
+  or `TextFormat`. The family gives the format its `category`, which `convertly formats` and
+  `GET /api/v1/formats` group rows by, and `convertly formats video` searches by. A class that
+  subclasses `Format` directly is rejected.
 - `compressed = False` if zipping should deflate it (default: stored as-is).
+
+**New category.** A category is a family base, declared once in `formats/base.py`:
+
+```python
+class FontFormat(Format, family="font"):
+    """Base for font formats."""
+```
+
+That registers `font` in `CATEGORIES`: `convertly formats` shows it as a group (families are
+listed in the order they are defined), `--group font` and `convertly formats font` find it, and
+formats that subclass `FontFormat` belong to it. Nothing else lists the categories.
 
 **Custom check.** Override `sniff(head, path)` when a prefix isn't enough. `head` is the
 first 4 KB; `path` lets you look inside containers (see `ZipFormat` in `formats/document.py`).
 Lower `priority` (default 10) for a loose check so stricter formats are tried first.
 
 ```python
-class Webp(Format):
+class Webp(ImageFormat):
     extensions = (".webp",)
     mime = "image/webp"
 
@@ -169,7 +184,7 @@ uv run convertly formats markdown
 | Formats are canonical names (`"jpg"`, not `"jpeg"`) | `register` rejects aliases and unknown names. |
 | No pair is already owned by another converter | `register` rejects overlaps, so lookup is never ambiguous. |
 | Every option has a **default** | The CLI and API must work with no options given. |
-| Every option has an **attribute docstring** | It is the help text in `convertly formats NAME` and the web form. |
+| Every option has an **attribute docstring** | It is the help text in `--help`, the options table of `convertly formats NAME` and the web form. Leave out bounds, choices and the default: those are shown from the field itself. |
 | Library imports go **inside `_convert`** | Importing the core stays fast; a missing extra disables only this converter. |
 | Write output **only into `work_dir`** | The engine moves the result into place and deletes `work_dir`. |
 

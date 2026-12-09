@@ -4,8 +4,29 @@ To add a format, define a `Format` (or `TextFormat`) subclass in the family modu
 belongs, or in a new module imported below.
 """
 
-from convertly_core.formats import document, image, media, text  # noqa: F401  (registers)
-from convertly_core.formats.base import FORMATS, Format, TextFormat, normalize_format
+from convertly_core.formats import audio, document, image, text, video  # noqa: F401  (registers)
+from convertly_core.formats.base import (
+    CATEGORIES,
+    FORMATS,
+    AudioFormat,
+    DocumentFormat,
+    Format,
+    ImageFormat,
+    TextFormat,
+    VideoFormat,
+    normalize_format,
+)
 from convertly_core.formats.detection import detect_format
 
-__all__ = ["FORMATS", "Format", "TextFormat", "detect_format", "normalize_format"]
+__all__ = [
+    "CATEGORIES",
+    "FORMATS",
+    "AudioFormat",
+    "DocumentFormat",
+    "Format",
+    "ImageFormat",
+    "TextFormat",
+    "VideoFormat",
+    "detect_format",
+    "normalize_format",
+]

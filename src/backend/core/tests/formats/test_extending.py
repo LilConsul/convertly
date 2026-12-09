@@ -4,7 +4,18 @@ from typing import override
 
 import pytest
 
-from convertly_core.formats import FORMATS, Format, TextFormat, detect_format, normalize_format
+from convertly_core.formats import (
+    CATEGORIES,
+    FORMATS,
+    AudioFormat,
+    DocumentFormat,
+    Format,
+    ImageFormat,
+    TextFormat,
+    VideoFormat,
+    detect_format,
+    normalize_format,
+)
 from convertly_core.formats import base as formats_base
 
 
@@ -13,7 +24,10 @@ def restore_formats():
     """Formats defined in a test are removed afterwards."""
     saved_formats = dict(formats_base.FORMATS)
     saved_lookup = dict(formats_base._lookup)
+    saved_categories = dict(formats_base.CATEGORIES)
     yield
+    formats_base.CATEGORIES.clear()
+    formats_base.CATEGORIES.update(saved_categories)
     formats_base.FORMATS.clear()
     formats_base.FORMATS.update(saved_formats)
     formats_base._lookup.clear()
@@ -21,7 +35,7 @@ def restore_formats():
 
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
-    class Qoi(Format):
+    class Qoi(ImageFormat):
         extensions = (".qoi",)
         mime = "image/qoi"
         aliases = ("quiteok",)
@@ -35,7 +49,7 @@ def test_new_binary_format_is_registered_and_detected(tmp_path):
 
 
 def test_custom_sniff_overrides_magic(tmp_path):
-    class Odd(Format):
+    class Odd(ImageFormat):
         extensions = (".odd",)
         mime = "application/x-odd"
 
@@ -73,13 +87,13 @@ def test_new_text_format_uses_extension_and_check(tmp_path):
 
 
 def test_higher_priority_checked_first(tmp_path):
-    class Loose(Format):
+    class Loose(ImageFormat):
         extensions = (".loose",)
         mime = "x/loose"
         magic = (b"AB",)
         priority = 1
 
-    class Strict(Format):
+    class Strict(ImageFormat):
         extensions = (".strict",)
         mime = "x/strict"
         magic = (b"ABCD",)
@@ -100,13 +114,64 @@ def test_abstract_bases_are_not_registered():
 @pytest.mark.parametrize("clash", ["png", "jpeg"])
 def test_duplicate_name_or_alias_rejected(clash):
     with pytest.raises(ValueError, match="reuses registered names"):
-        type(clash.title(), (Format,), {"extensions": (".x",), "mime": "x/x", "aliases": (clash,)})
+        type(
+            clash.title(),
+            (ImageFormat,),
+            {"extensions": (".x",), "mime": "x/x", "aliases": (clash,)},
+        )
 
 
 def test_builtin_formats_grouped_by_family():
-    from convertly_core.formats import document, image, media, text
+    from convertly_core.formats import audio, document, image, text, video
 
     assert FORMATS["png"].__module__ == image.__name__
     assert FORMATS["pdf"].__module__ == document.__name__
-    assert FORMATS["mp3"].__module__ == media.__name__
+    assert FORMATS["mp3"].__module__ == audio.__name__
+    assert FORMATS["mp4"].__module__ == video.__name__
     assert FORMATS["json"].__module__ == text.__name__
+
+
+@pytest.mark.parametrize(
+    ("base", "category"),
+    [
+        (ImageFormat, "image"),
+        (AudioFormat, "audio"),
+        (VideoFormat, "video"),
+        (DocumentFormat, "document"),
+        (TextFormat, "text"),
+    ],
+)
+def test_category_comes_from_the_family_base(base, category):
+    fmt = type(f"Fam{category.title()}", (base,), {"mime": "x/x"})
+    assert fmt.category == category
+
+
+def test_families_register_their_categories_in_order():
+    assert list(CATEGORIES) == ["image", "audio", "video", "document", "text"]
+
+
+def test_a_new_family_adds_a_category():
+    class FontFormat(Format, family="font"):
+        """Base for font formats."""
+
+    class Woff2(FontFormat):
+        extensions = (".woff2",)
+        mime = "font/woff2"
+
+    assert CATEGORIES["font"] is FontFormat
+    assert Woff2.category == "font"
+    assert "fontformat" not in FORMATS  # a family is not a format
+
+
+def test_a_category_belongs_to_one_family():
+    with pytest.raises(ValueError, match="image"):
+
+        class Pictures(Format, family="image"):
+            pass
+
+
+def test_format_outside_a_family_is_rejected():
+    with pytest.raises(TypeError, match="ImageFormat"):
+
+        class Loner(Format):
+            mime = "font/woff2"

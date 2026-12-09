@@ -56,7 +56,10 @@ uv run convertly photo.png -t jpg                # short form: FILE and -t, no `
 uv run convertly photo.png -t jpg --dry-run      # show what would be written
 uv run convertly photo.png -t jpg --json         # the result as JSON on stdout
 uv run convertly convert photo.png --to jpg --quality 80
-uv run convertly formats     # list conversions (`formats image` shows its options)
+uv run convertly formats                 # what converts to what
+uv run convertly formats video           # look up a category, format, file, .ext or MIME type
+uv run convertly formats image           # a converter's options
+uv run convertly formats --to gif --json # flags and JSON for scripts
 uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .

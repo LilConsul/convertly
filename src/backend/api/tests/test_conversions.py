@@ -165,7 +165,7 @@ def test_succeeded_conversion_links_its_result(client, uploaded, redis):
 
     assert body["status"] == "succeeded"
     assert body["result"] == {"file_id": "r1", "href": "/api/v1/files/r1"}
-    assert body["progress"] == {"stage": "packaging", "percent": 100}
+    assert body["progress"] == {"stage": "succeeded", "step": None, "percent": 100}
 
 
 def test_failed_conversion_carries_errors_in_the_error_model(client, uploaded, redis):
@@ -656,3 +656,26 @@ def test_a_queue_that_lists_the_converter_beats_an_unknown_one(client, uploaded,
     run(redis.hset("worker:old-fast", mapping={"queues": "fast"}))
     add_worker("w2", "slow", ["image"])
     assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_submit_emits_queued_event(client, uploaded, redis):
+    response = convert(client, uploaded["id"])
+    body = response.json()
+
+    entries = run(redis.xrange(f"conv:{body['id']}:events"))
+    assert [fields for _, fields in entries] == [
+        {"event": "progress", "conversion_id": body["id"], "stage": "queued"}
+    ]
+    assert body["progress"] == {"stage": "queued", "step": None, "percent": None}
+    owner = run(redis.hget(f"conv:{body['id']}", "owner"))
+    assert len(run(redis.xrange(f"session:{owner}:events"))) == 1
+
+
+def test_finished_conversion_reports_status_as_stage(client, uploaded, redis):
+    created = convert(client, uploaded["id"]).json()
+    run(redis.hset(f"conv:{created['id']}", mapping={"status": "succeeded", "result_file": "r1"}))
+
+    body = client.get(f"/api/v1/conversions/{created['id']}").json()
+
+    assert body["progress"]["stage"] == "succeeded"
+    assert body["progress"]["percent"] == 100

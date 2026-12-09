@@ -12,7 +12,13 @@ from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
 from convertly_core.infra.logs import request_id
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms, reuse_key
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    ProgressStage,
+    now_ms,
+    reuse_key,
+)
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -181,6 +187,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         converter=checked.converter,
         options=body.options,
         status=ConversionStatus.NOT_STARTED,
+        stage=ProgressStage.QUEUED,
         queue=queue,
         created_at=now,
         expires_at=now + settings.file_ttl_seconds * 1000,

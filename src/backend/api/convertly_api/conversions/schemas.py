@@ -1,6 +1,7 @@
 """Request and response models of the conversion endpoints."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -8,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from convertly_api.common.errors import ErrorOut, core_error_code, error_out
 from convertly_api.common.ids import from_ms
 from convertly_api.files.schemas import file_href
-from convertly_core.infra.records import ConversionRecord, ConversionStatus
+from convertly_core.infra.records import ConversionRecord, ConversionStatus, ProgressStage
 
 
 def conversion_href(conv_id: str) -> str:
@@ -29,9 +30,34 @@ class ConversionIn(BaseModel):
     )
 
 
+class StageOut(StrEnum):
+    """Where a conversion is: a stage while it is unfinished, its status once it ended."""
+
+    QUEUED = "queued"
+    CONVERTING = "converting"
+    PACKAGING = "packaging"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 class ProgressOut(BaseModel):
-    stage: str = Field(description='Current step, e.g. "encode".')
-    percent: int = Field(ge=0, le=100)
+    stage: StageOut = Field(
+        description="`queued`, `converting` or `packaging` while unfinished; the final "
+        "`succeeded`, `failed` or `cancelled` once it ended."
+    )
+    step: str | None = Field(description='What the converter is doing, e.g. "encode", if known.')
+    percent: int | None = Field(
+        description="0-100 once the conversion runs; null while queued.", ge=0, le=100
+    )
+
+    @classmethod
+    def of(cls, record: ConversionRecord) -> Self:
+        if not record.status.finished:
+            stage = ProgressStage.QUEUED if record.stage is None else record.stage
+            return cls(stage=StageOut(stage), step=record.step, percent=record.percent)
+        percent = 100 if record.status is ConversionStatus.SUCCEEDED else record.percent
+        return cls(stage=StageOut(record.status), step=record.step, percent=percent)
 
 
 class QueueOut(BaseModel):
@@ -70,7 +96,7 @@ class ConversionOut(BaseModel):
         description="A cancel was requested while it ran; its worker stops it soon, and then "
         "`status` is `cancelled`."
     )
-    progress: ProgressOut | None
+    progress: ProgressOut
     queue: QueueOut
     source: SourceOut
     target: str
@@ -85,11 +111,6 @@ class ConversionOut(BaseModel):
 
     @classmethod
     def of(cls, record: ConversionRecord) -> Self:
-        progress = (
-            None
-            if record.stage is None
-            else ProgressOut(stage=record.stage, percent=record.percent or 0)
-        )
         result = (
             None
             if record.result_file is None
@@ -101,7 +122,7 @@ class ConversionOut(BaseModel):
             status=record.status,
             attempts=record.attempts,
             cancel_requested=record.cancel,
-            progress=progress,
+            progress=ProgressOut.of(record),
             queue=QueueOut(name=record.queue, position=record.queue_position),
             source=SourceOut(file_id=record.source_file, format=record.source_format),
             target=record.target,

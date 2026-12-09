@@ -210,6 +210,30 @@ def test_positions_follow_the_rotation(redis):
     assert ghost == 0
 
 
+def test_write_positions_emits_only_on_change(redis):
+    async def positions_of(conv_id):
+        entries = await redis.xrange(keys.conv_events(conv_id))
+        return [e.get("queue_position") for _, e in entries]
+
+    async def scenario():
+        for n in range(1, 4):
+            await queue_conv(redis, f"a{n}", "a")
+        await write_positions(redis, queue="fast")
+        await write_positions(redis, queue="fast")
+        first = {c: await positions_of(c) for c in ("a1", "a2", "a3")}
+        await redis.lpop(keys.pending("fast", "a"))
+        await redis.delete(keys.conv("a1"))
+        await write_positions(redis, queue="fast")
+        second = {c: await positions_of(c) for c in ("a2", "a3")}
+        session = await redis.xrange(keys.session_events("a"))
+        return first, second, len(session)
+
+    first, second, session_count = asyncio.run(scenario())
+    assert first == {"a1": ["1"], "a2": ["2"], "a3": ["3"]}
+    assert second == {"a2": ["2", "1"], "a3": ["3", "2"]}
+    assert session_count == 5
+
+
 def test_positions_stop_at_the_limit_and_skip_started_jobs(redis):
     async def scenario():
         for n in range(1, 4):

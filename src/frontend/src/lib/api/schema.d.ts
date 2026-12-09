@@ -326,7 +326,7 @@ export interface components {
             options: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
-            progress: components["schemas"]["ProgressOut"] | null;
+            progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
@@ -480,13 +480,18 @@ export interface components {
         };
         /** ProgressOut */
         ProgressOut: {
-            /** Percent */
-            percent: number;
             /**
-             * Stage
-             * @description Current step, e.g. "encode".
+             * Percent
+             * @description 0-100 once the conversion runs; null while queued.
              */
-            stage: string;
+            percent: number | null;
+            /** @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended. */
+            stage: components["schemas"]["StageOut"];
+            /**
+             * Step
+             * @description What the converter is doing, e.g. "encode", if known.
+             */
+            step: string | null;
         };
         /** QueueOut */
         QueueOut: {
@@ -564,6 +569,12 @@ export interface components {
             /** Format */
             format: string;
         };
+        /**
+         * StageOut
+         * @description Where a conversion is: a stage while it is unfinished, its status once it ended.
+         * @enum {string}
+         */
+        StageOut: "queued" | "converting" | "packaging" | "succeeded" | "failed" | "cancelled";
     };
     responses: never;
     parameters: never;

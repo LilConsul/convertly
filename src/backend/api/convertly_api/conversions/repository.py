@@ -10,7 +10,14 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord
-from convertly_core.infra.scripts import CANCEL, JOIN_ROTATION_FN, cancel_args, flatten
+from convertly_core.infra.scripts import (
+    CANCEL,
+    EMIT_FN,
+    JOIN_ROTATION_FN,
+    cancel_args,
+    flatten,
+    session_ttl_ms,
+)
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -21,17 +28,19 @@ if TYPE_CHECKING:
 # 1 created, 0 when the file is gone, expired or another session's. The owner's index keeps
 # living until the newest conversion expires (GT never sets a TTL on a key without one, so the
 # first conversion sets it plainly) and drops entries older than the file lifetime.
+# Emits a ``progress`` / ``queued`` event.
 # KEYS: file:{id}, file:{id}:pins, conv:{id}, convs:owner, pending:{queue}:{owner},
-#       pending:{queue}:sessions
+#       pending:{queue}:sessions, conv:{id}:events, session:{owner}:events
 # ARGV: owner, now, conversion id, created_at, expires_at, cutoff (now - file lifetime),
-#       then the conversion hash's field/value pairs.
+#       session event stream TTL in ms, then the conversion hash's field/value pairs.
 _CREATE_CONVERSION: Final = (
     JOIN_ROTATION_FN
+    + EMIT_FN
     + """
 local f = redis.call('HMGET', KEYS[1], 'owner', 'expires_at')
 if f[1] ~= ARGV[1] or not f[2] or tonumber(f[2]) <= tonumber(ARGV[2]) then return 0 end
 redis.call('SADD', KEYS[2], ARGV[3])
-redis.call('HSET', KEYS[3], unpack(ARGV, 7))
+redis.call('HSET', KEYS[3], unpack(ARGV, 8))
 redis.call('ZADD', KEYS[4], ARGV[4], ARGV[3])
 if redis.call('PTTL', KEYS[4]) < 0 then
   redis.call('PEXPIREAT', KEYS[4], ARGV[5])
@@ -41,6 +50,8 @@ end
 redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', '(' .. ARGV[6])
 redis.call('RPUSH', KEYS[5], ARGV[3])
 join_rotation(KEYS[6], ARGV[1])
+emit(KEYS[3], KEYS[7], KEYS[8], ARGV[7],
+     {'event', 'progress', 'conversion_id', ARGV[3], 'stage', 'queued'})
 return 1
 """
 )
@@ -107,19 +118,22 @@ async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int)
     """Pin the source file and store `record`; False when the source is gone or expired."""
     created = await redis.eval(
         _CREATE_CONVERSION,
-        6,
+        8,
         keys.file(record.source_file),
         keys.file_pins(record.source_file),
         keys.conv(record.id),
         keys.convs_owner(record.owner),
         keys.pending(record.queue, record.owner),
         keys.pending_sessions(record.queue),
+        keys.conv_events(record.id),
+        keys.session_events(record.owner),
         record.owner,
         str(now),
         record.id,
         str(record.created_at),
         str(record.expires_at),
         str(now - settings.file_ttl_seconds * 1000),
+        session_ttl_ms(),
         *flatten(record.to_hash()),
     )
     return bool(created)

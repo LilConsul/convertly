@@ -117,14 +117,7 @@
             "type": "object"
           },
           "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgressOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ProgressOut"
           },
           "queue": {
             "$ref": "#/components/schemas/QueueOut"
@@ -426,19 +419,39 @@
       "ProgressOut": {
         "properties": {
           "percent": {
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Percent",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-100 once the conversion runs; null while queued.",
+            "title": "Percent"
           },
           "stage": {
-            "description": "Current step, e.g. \"encode\".",
-            "title": "Stage",
-            "type": "string"
+            "$ref": "#/components/schemas/StageOut",
+            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the converter is doing, e.g. \"encode\", if known.",
+            "title": "Step"
           }
         },
         "required": [
           "stage",
+          "step",
           "percent"
         ],
         "title": "ProgressOut",
@@ -576,6 +589,19 @@
         ],
         "title": "SourceOut",
         "type": "object"
+      },
+      "StageOut": {
+        "description": "Where a conversion is: a stage while it is unfinished, its status once it ended.",
+        "enum": [
+          "queued",
+          "converting",
+          "packaging",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "StageOut",
+        "type": "string"
       }
     }
   },

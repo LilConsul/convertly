@@ -81,6 +81,10 @@ def _for_file(cat: Catalog, path: Path) -> Selection | Failure:
         fmt = detect_format(path)
     except ConvertlyError as err:
         return Failure(err.code, str(err), [], [], None)
+    except OSError as err:  # unreadable, locked: an input problem like the ones core reports
+        return Failure(
+            "invalid_input", f"cannot read {path.name}: {err.strerror or err}", [], [], None
+        )
     return _for_format(cat, fmt, [f"{path.name}: {_described(fmt)}"], None)
 
 

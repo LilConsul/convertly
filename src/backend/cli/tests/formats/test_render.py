@@ -94,3 +94,30 @@ def test_missing_lists_each_reason_once():
     out = text(render_missing(cat))
     assert "Missing tools" in out
     assert out.count("Pillow not installed") == 1
+
+
+def test_bracketed_reason_is_printed_as_is():
+    hint = "Pillow not installed (install convertly-core[image])"
+    out = text(render_rows([row("png", [("gif", False)], reason=hint)], Mode.PLAIN))
+    assert "convertly-core[image]" in out
+
+
+def test_bracketed_description_is_printed_as_is():
+    from convertly_core.framework.catalog import OptionInfo
+
+    opt = OptionInfo(
+        name="x",
+        flag="--x",
+        type="text",
+        default="[b]",
+        has_default=True,
+        minimum=None,
+        maximum=None,
+        exclusive_minimum=False,
+        exclusive_maximum=False,
+        choices=None,
+        description="Use [red] or [b]x[/b] here",
+    )
+    out = text(render_options(ConverterInfo(name="c", categories=[], options=[opt]), Mode.PLAIN))
+    assert "Use [red] or [b]x[/b] here" in out
+    assert "[b]" in out

@@ -57,6 +57,11 @@ def _reencode_note(rows: Sequence[FormatRow]) -> Text | None:
     )
 
 
+def _cells(*values: str) -> list[Text]:
+    """Table cells as Text: rich would read a plain str as markup and drop `[image]`."""
+    return [Text(v) for v in values]
+
+
 def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
     """The From / To / Group table, with its footnotes."""
     table = Table(
@@ -75,10 +80,7 @@ def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
         starred = starred or any(t.endswith("*") for t in targets)
         dim = mode is Mode.RICH and _unavailable_reason(r) is not None
         table.add_row(
-            r.format,
-            " ".join(targets),
-            r.category,
-            _note(r),
+            *_cells(r.format, " ".join(targets), r.category, _note(r)),
             style="dim" if dim else None,
         )
     notes = [note] if (note := _reencode_note(rows)) is not None else []
@@ -133,7 +135,7 @@ def render_options(conv: ConverterInfo, mode: Mode) -> RenderableType:
     table.add_column("Description", overflow="fold", ratio=1)
     for o in conv.options:
         kind = "flag" if o.type == "boolean" else o.type
-        table.add_row(o.flag, kind, _default(o), _allowed(o), o.description)
+        table.add_row(*_cells(o.flag, kind, _default(o), _allowed(o), o.description))
     return table
 
 
@@ -157,6 +159,6 @@ def render_missing(cat: Catalog) -> RenderableType:
 def show(renderables: Sequence[RenderableType | str], mode: Mode) -> None:
     """Print to stdout; colour only in RICH mode, nothing interpreted as markup."""
     plain = mode is not Mode.RICH
-    console = Console(no_color=plain, highlight=False, emoji=False, soft_wrap=False)
+    console = Console(no_color=plain, markup=False, highlight=False, emoji=False, soft_wrap=False)
     for item in renderables:
         console.print(Text(item) if isinstance(item, str) else item)

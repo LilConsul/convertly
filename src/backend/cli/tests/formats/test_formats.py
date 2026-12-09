@@ -135,3 +135,16 @@ def test_all_adds_missing_tools(monkeypatch):
 
 def test_plain_output_has_no_escapes():
     assert "\x1b[" not in run("formats", "image").stdout
+
+
+def test_unreadable_file_is_input_error(png, monkeypatch):
+    from convertly_cli.formats import select
+
+    def locked(_path):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(select, "detect_format", locked)
+    r = run_main("formats", png)
+    assert r.exit_code == 3
+    assert "Traceback" not in r.stderr
+    assert "photo.png" in r.stderr

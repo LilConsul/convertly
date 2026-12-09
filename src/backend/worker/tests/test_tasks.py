@@ -436,3 +436,17 @@ def test_a_cancelled_error_is_never_a_failure_or_a_retry(seed, redis, storage, m
     conv = conversion(redis)
     assert (conv.status, conv.errors) == (ConversionStatus.CANCELLED, [])
     assert not run(redis.exists(keys.pending("fast", "owner1")))
+
+
+def test_conversion_reports_packaging_then_done(seed, redis, storage):
+    job = seed()
+
+    process(job, redis, storage)
+
+    entries = [fields for _, fields in run(redis.xrange(keys.conv_events("conv1")))]
+    stages = [e["stage"] for e in entries if e.get("event") == "progress"]
+    assert "converting" in stages
+    assert "packaging" in stages
+    assert stages.index("converting") < stages.index("packaging")
+    assert entries[-1]["event"] == "done"
+    assert entries[-1]["status"] == "succeeded"

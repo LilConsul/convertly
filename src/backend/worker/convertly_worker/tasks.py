@@ -54,6 +54,7 @@ from convertly_core.infra.scripts import (
 from convertly_core.infra.storage import sha256_file
 from convertly_core.settings import settings
 from convertly_worker import heartbeat
+from convertly_worker.progress import ProgressReporter
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -173,7 +174,9 @@ async def _convert(
     # Storing the result is inside the try too: a disk or Redis error there must not leave the
     # conversion in progress with its source pinned.
     try:
-        result = await _run_cancellable(job, redis)
+        reporter = ProgressReporter(redis, conv, worker_id, asyncio.get_running_loop())
+        result = await _run_cancellable(job, redis, reporter)
+        await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
     except ConversionCancelledError:
         logger.info(f"Conversion {conv.id} was cancelled while it ran")
@@ -187,12 +190,17 @@ async def _convert(
         await _crashed(redis, conv, worker_id)
 
 
-async def _run_cancellable(job: Job, redis: Redis) -> ConversionResult:
+async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -> ConversionResult:
     """Run `job` in a thread while a poller watches its cancel flag; the core polls the event."""
     cancelled = threading.Event()
     poller = asyncio.create_task(_watch_cancel(redis, job.conversion_id, cancelled))
     try:
-        return await asyncio.to_thread(run_job, job, cancelled=cancelled.is_set)
+        try:
+            return await asyncio.to_thread(
+                run_job, job, cancelled=cancelled.is_set, progress=reporter
+            )
+        finally:
+            await reporter.flush()  # writes queued by the thread land before what follows
     finally:
         poller.cancel()
         # Waits for the poller to end without swallowing a cancellation of this task.
@@ -239,7 +247,11 @@ async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -
 
 
 async def _succeed(
-    redis: Redis, storage: Storage, conv: ConversionRecord, result: ConversionResult, worker_id: str
+    redis: Redis,
+    storage: Storage,
+    conv: ConversionRecord,
+    result: ConversionResult,
+    worker_id: str,
 ) -> None:
     output = result.output
     sha = await asyncio.to_thread(sha256_file, output)

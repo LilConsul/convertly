@@ -13,13 +13,28 @@ if TYPE_CHECKING:
 
 
 class Category(StrEnum):
-    """What kind of file a format holds. `convertly formats` groups rows by it."""
+    """What kind of file a format holds. `convertly formats` groups rows by it.
+
+    A format's category comes from its MIME type (see `_MIME_CATEGORIES`); the enum fixes the
+    names and the order of the groups, which the table, `--group` and the API share.
+    """
 
     IMAGE = "image"
     AUDIO = "audio"
     VIDEO = "video"
     DOCUMENT = "document"
     TEXT = "text"
+
+
+# The MIME top-level type -> category. "application" holds the documents (pdf, docx, odt);
+# the rare application/* type that is plain text (json) is a `TextFormat`, which sets TEXT.
+_MIME_CATEGORIES = {
+    "image": Category.IMAGE,
+    "audio": Category.AUDIO,
+    "video": Category.VIDEO,
+    "text": Category.TEXT,
+    "application": Category.DOCUMENT,
+}
 
 
 FORMATS: dict[str, type[Format]] = {}
@@ -37,7 +52,8 @@ class Format:
         extensions: File extensions, with the leading dot.
         mime: MIME type.
         aliases: Other names users may type (``jpeg`` for ``jpg``).
-        category: What kind of file it is (image, audio, ...). Every concrete format sets it.
+        category: What kind of file it is (image, audio, ...). Taken from the MIME type
+            (`image/png` is an image, `application/pdf` a document) unless the class sets it.
         compressed: True if the data is already compressed, so zipping stores it as-is.
         magic: File prefixes that identify the format; used by the default `sniff`.
         priority: Detection order, highest first. Lower it for loose checks.
@@ -56,14 +72,13 @@ class Format:
         """Register the subclass unless it is abstract.
 
         Raises:
-            TypeError: If the category is not set.
+            TypeError: If the category is neither set nor clear from the MIME type.
             ValueError: If the name or an alias is already registered.
         """
         super().__init_subclass__(**kwargs)
         if abstract:
             return
-        if not isinstance(getattr(cls, "category", None), Category):
-            raise TypeError(f"Format {cls.__name__} must set category")
+        cls.category = _category_of(cls)
         cls.name = cls.__dict__.get("name", cls.__name__.lower())
         keys = (cls.name, *cls.aliases)
         taken = [k for k in keys if k in _lookup]
@@ -84,6 +99,19 @@ class Format:
             True if the file is in this format. The default checks `magic` prefixes.
         """
         return any(head.startswith(m) for m in cls.magic)
+
+
+def _category_of(cls: type[Format]) -> Category:
+    """The category the class sets, or the one its MIME type's top-level type names."""
+    if isinstance(category := getattr(cls, "category", None), Category):
+        return category
+    major = cls.mime.partition("/")[0]
+    if major not in _MIME_CATEGORIES:
+        known = ", ".join(_MIME_CATEGORIES)
+        raise TypeError(
+            f"Format {cls.__name__}: {cls.mime} is not one of {known}/*, so set category"
+        )
+    return _MIME_CATEGORIES[major]
 
 
 class TextFormat(Format, abstract=True):

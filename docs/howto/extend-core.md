@@ -47,7 +47,6 @@ imported in `formats/__init__.py`.
 
 ```python
 class Avif(Format):
-    category = Category.IMAGE  # required: image, audio, video, document or text
     extensions = (".avif",)
     mime = "image/avif"
     magic = (b"...",)        # byte prefixes every file of this format starts with
@@ -56,7 +55,10 @@ class Avif(Format):
 
 - `name` defaults to the lowercased class name (`"avif"`).
 - Names and aliases must be unique across all formats, or the class statement raises.
-- `category` is required (`TextFormat` sets `text` for you). `convertly formats` and
+- `category` comes from the MIME type: `image/*`, `audio/*`, `video/*` and `text/*` give their
+  own name, `application/*` gives `document`. Set `category = Category.X` only to override it
+  (`TextFormat` sets `text`, which keeps `application/json` out of documents); another top-level
+  type (`font/*`) must set it, or the class statement raises. `convertly formats` and
   `GET /api/v1/formats` group rows by it, and `convertly formats video` searches by it.
 - `compressed = False` if zipping should deflate it (default: stored as-is).
 
@@ -66,7 +68,6 @@ Lower `priority` (default 10) for a loose check so stricter formats are tried fi
 
 ```python
 class Webp(Format):
-    category = Category.IMAGE
     extensions = (".webp",)
     mime = "image/webp"
 

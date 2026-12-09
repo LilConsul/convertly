@@ -2,21 +2,19 @@
 
 from typing import TYPE_CHECKING, override
 
-from convertly_core.formats.base import Category, Format
+from convertly_core.formats.base import Format
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 class Png(Format):
-    category = Category.IMAGE
     extensions = (".png",)
     mime = "image/png"
     magic = (b"\x89PNG\r\n\x1a\n",)
 
 
 class Jpg(Format):
-    category = Category.IMAGE
     extensions = (".jpg", ".jpeg", ".jpe")
     mime = "image/jpeg"
     aliases = ("jpeg", "jpe")
@@ -24,14 +22,12 @@ class Jpg(Format):
 
 
 class Gif(Format):
-    category = Category.IMAGE
     extensions = (".gif",)
     mime = "image/gif"
     magic = (b"GIF87a", b"GIF89a")
 
 
 class Bmp(Format):
-    category = Category.IMAGE
     extensions = (".bmp",)
     mime = "image/bmp"
 
@@ -43,7 +39,6 @@ class Bmp(Format):
 
 
 class Tiff(Format):
-    category = Category.IMAGE
     extensions = (".tiff", ".tif")
     mime = "image/tiff"
     aliases = ("tif",)
@@ -51,7 +46,6 @@ class Tiff(Format):
 
 
 class Webp(Format):
-    category = Category.IMAGE
     extensions = (".webp",)
     mime = "image/webp"
 

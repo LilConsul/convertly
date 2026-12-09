@@ -29,7 +29,6 @@ def restore_formats():
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
     class Qoi(Format):
-        category = Category.IMAGE
         extensions = (".qoi",)
         mime = "image/qoi"
         aliases = ("quiteok",)
@@ -127,8 +126,31 @@ def test_builtin_formats_grouped_by_family():
     assert FORMATS["json"].__module__ == text.__name__
 
 
-def test_format_without_category_is_rejected():
-    with pytest.raises(TypeError, match="category"):
+@pytest.mark.parametrize(
+    ("mime", "category"),
+    [
+        ("image/qoi", Category.IMAGE),
+        ("audio/x-opus", Category.AUDIO),
+        ("video/x-flv", Category.VIDEO),
+        ("text/x-rst", Category.TEXT),
+        ("application/epub+zip", Category.DOCUMENT),
+    ],
+)
+def test_category_comes_from_the_mime_type(mime, category):
+    fmt = type(f"From{category.title()}{mime.count('-')}", (Format,), {"mime": mime})
+    assert fmt.category is category
 
-        class Nocat(Format):
-            extensions = (".nc",)
+
+def test_set_category_wins_over_the_mime_type():
+    class Lines(Format):
+        mime = "application/x-lines"
+        category = Category.TEXT
+
+    assert Lines.category is Category.TEXT
+
+
+def test_unknown_mime_type_needs_a_category():
+    with pytest.raises(TypeError, match="set category"):
+
+        class Glyphs(Format):
+            mime = "font/woff2"

@@ -67,7 +67,15 @@
         "noFloatingPromises": "error",
         "noMisusedPromises": "error",
         "useExhaustiveSwitchCases": "error",
-        "useTailwindSortedClasses": { "level": "error", "fix": "safe" }
+        "useTailwindSortedClasses": { "level": "error", "fix": "safe" },
+        "noTanstackQueryRestDestructuring": "error",
+        "noTanstackQueryUnstableDeps": "error",
+        "noTanstackQueryVoidQueryFn": "error",
+        "useTanstackQueryExhaustiveDependencies": "error",
+        "useTanstackQueryInfiniteQueryPropertyOrder": "error",
+        "useTanstackQueryMutationPropertyOrder": "error",
+        "useTanstackQueryQueryOptions": "error",
+        "useTanstackQueryStableQueryClient": "error"
       }
     }
   },

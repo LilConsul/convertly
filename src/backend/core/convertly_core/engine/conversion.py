@@ -271,9 +271,11 @@ def _plan_validated(
     cls = registry.find(request.source, request.target)
     _check_requirements(cls)
     converter = _build(cls, options, request, strings=False)
-    output = (out_dir or src.parent) / _output_name(src, target)
+    output = _destination(
+        src, out_dir or src.parent, _output_name(src, target), overwrite=overwrite
+    )
     if output.exists() and not overwrite:
-        raise OutputExistsError(f"{output} already exists (pass overwrite to replace it)")
+        raise OutputExistsError(f"{output} already exists")
     return ConversionPlan(
         source_format=request.source,
         target_format=target,
@@ -286,6 +288,21 @@ def _plan_validated(
 def _output_name(src: Path, target: str, *, several: bool = False) -> str:
     """The result's file name: `<stem>.<target>`, or `<stem>.zip` for several files."""
     return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
+
+
+def _destination(src: Path, folder: Path, name: str, *, overwrite: bool) -> Path:
+    """Where the result goes: `folder / name`.
+
+    A result that would land on its own input (same format, same folder) gets the first free
+    `<stem>-N` name instead, so the original is kept; with `overwrite` it replaces the input.
+    """
+    dest = folder / name
+    if overwrite or not (dest.exists() and dest.samefile(src)):
+        return dest
+    n = 1
+    while (candidate := dest.with_name(f"{dest.stem}-{n}{dest.suffix}")).exists():
+        n += 1
+    return candidate
 
 
 def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
@@ -342,9 +359,9 @@ def _execute(
             package = work / "_package"
             package.mkdir()
             produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
-        dest = out_dir / dest_name
+        dest = _destination(src, out_dir, dest_name, overwrite=overwrite)
         if dest.exists() and not overwrite:
-            raise OutputExistsError(f"{dest} already exists (pass overwrite to replace it)")
+            raise OutputExistsError(f"{dest} already exists")
         raise_if_cancelled()
         _place(produced, dest)
     finally:

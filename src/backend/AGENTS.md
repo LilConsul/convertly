@@ -25,7 +25,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `main.py`              | Re-exports `cli` and `main` for the console script.                                                |
 | `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
 | `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; the values the user typed. |
-| `convert/prompts.py`   | The only module that imports questionary: the target picker, option questions and the wizard.     |
+| `convert/prompts.py`   | The only module that imports questionary: the file browser, target picker, option questions and the wizard. |
 | `convert/suggest.py`   | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
 | `formats/command.py`   | `formats`: lists the conversions, or one converter's options.                                       |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |

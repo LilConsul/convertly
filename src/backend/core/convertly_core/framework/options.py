@@ -13,6 +13,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    JsonValue,
     PlainSerializer,
     PositiveInt,
     WithJsonSchema,
@@ -45,17 +46,41 @@ OPTION_CONFIG = ConfigDict(
     field_title_generator=nice_title,
 )
 
-_DIMS_RE = re.compile(r"^\s*(-?\d+)\s*[xX]\s*(-?\d+)\s*$")
+DIMS_SEPARATORS = "xX*/\u00d7,;:"
+"""What may stand between width and height: x X * / , ; : and the multiplication sign (U+00D7)."""
+
+# Two numbers with a separator or just spaces between them; one number alone is a square.
+# Shared by the parser and the JSON schema; the CLI also uses it to find dimension options.
+DIMS_PATTERN = rf"^\s*(-?\d+)(?:(?:\s*[{re.escape(DIMS_SEPARATORS)}]\s*|\s+)(-?\d+))?\s*$"
+_DIMS_RE = re.compile(DIMS_PATTERN)
 
 
 def parse_dims(v: object) -> object:
-    """'800x600' -> (800, 600). Non-strings pass through for normal validation."""
+    """Read typed dimensions: '800x600', '800*600', '800 600', '800,600' -> (800, 600).
+
+    One number is a square: '80' -> (80, 80). Non-strings pass through to normal validation.
+    """
     if not isinstance(v, str):
         return v
     m = _DIMS_RE.match(v)
     if not m:
-        raise ValueError("expected WIDTHxHEIGHT, e.g. 800x600")
-    return int(m[1]), int(m[2])
+        raise ValueError("expected WIDTHxHEIGHT (800x600, 800*600 or 800 600), or one number")
+    width = int(m[1])
+    return width, int(m[2]) if m[2] is not None else width
+
+
+TARGETS_KEY = "targets"
+
+
+def only_for(*targets: str) -> dict[str, JsonValue]:
+    """Field metadata for an option that applies only to some targets.
+
+    Use as `Field(..., json_schema_extra=only_for("jpg"))`. The schema then lists the targets,
+    so forms and prompts can leave the option out, and a value given for another target is
+    rejected when the converter is built for a conversion.
+    """
+    listed: list[JsonValue] = [*sorted(targets)]
+    return {TARGETS_KEY: listed}
 
 
 Quality = Annotated[int, Field(ge=1, le=100)]
@@ -64,7 +89,13 @@ Dimensions = Annotated[
     tuple[PositiveInt, PositiveInt],
     BeforeValidator(parse_dims),
     PlainSerializer(lambda v: f"{v[0]}x{v[1]}", return_type=str),
-    WithJsonSchema({"type": "string", "pattern": r"^\d+[xX]\d+$", "examples": ["800x600"]}),
+    WithJsonSchema(
+        {
+            "type": "string",
+            "pattern": DIMS_PATTERN,
+            "examples": ["800x600"],
+        }
+    ),
 ]
 
 FormatName = Annotated[str, AfterValidator(normalize_format)]

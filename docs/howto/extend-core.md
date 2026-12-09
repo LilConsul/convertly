@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-08 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -185,26 +185,23 @@ uv run convertly formats markdown
 
 ### Options that depend on the target
 
-Options are validated with `context={"source": ..., "target": ...}`. Use the `MISSING`
-sentinel for "not given", and reject options that don't apply:
+Mark an option that only works for some targets with `only_for`. The schema then lists its
+targets, the wizard skips it for other targets, and a value given for another target is
+rejected (`quality only applies to jpg output`). Use the `MISSING` sentinel for "not given":
 
 ```python
-from pydantic import MISSING, ValidationInfo, field_validator
+from pydantic import MISSING, Field
 
-from convertly_core.framework.options import Quality
+from convertly_core.framework.options import Quality, only_for
 
     # inside the converter class:
-    quality: Quality | MISSING = MISSING
-    """JPEG quality (1-100). Only for jpg output."""
-
-    @field_validator("quality")
-    @classmethod
-    def _quality_only_for_jpg(cls, v, info: ValidationInfo):
-        target = (info.context or {}).get("target")
-        if v is not MISSING and target is not None and target != "jpg":
-            raise ValueError("quality only applies to jpg output")
-        return v
+    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg"))
+    """JPEG quality. Only for jpg output."""
 ```
+
+`Converter.applies(name, target)` answers whether an option does anything for a target.
+Options are validated with `context={"source": ..., "target": ...}`, so a `field_validator`
+can still check rules that depend on the conversion in other ways.
 
 ---
 

@@ -56,6 +56,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversions/{conversion_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conversion Events
+         * @description Live progress of one conversion, up to its `done`.
+         *
+         *     A finished conversion gets its snapshot and then `done` at once, even after its events expired.
+         */
+        get: operations["conversion_events_api_v1_conversions__conversion_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Events
+         * @description Live progress of every conversion of this session; creates a session when there is none.
+         *
+         *     The snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones
+         *     included); each `progress` and `done` names its `conversion_id`.
+         */
+        get: operations["session_events_api_v1_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files": {
         parameters: {
             query?: never;
@@ -343,6 +388,18 @@ export interface components {
          */
         ConversionStatus: "not_started" | "in_progress" | "succeeded" | "failed" | "cancelled";
         /**
+         * DoneEventOut
+         * @description The conversion ended; nothing follows for it.
+         */
+        DoneEventOut: {
+            /** Conversion Id */
+            conversion_id: string;
+            /** Errors */
+            errors: components["schemas"]["ErrorOut"][];
+            result: components["schemas"]["ResultOut"] | null;
+            status: components["schemas"]["ConversionStatus"];
+        };
+        /**
          * ErrorCode
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
@@ -478,6 +535,24 @@ export interface components {
              */
             max_upload_size: number;
         };
+        /**
+         * ProgressEventOut
+         * @description The conversion moved: a new stage, step or percent, or a new place in the queue.
+         */
+        ProgressEventOut: {
+            /** Conversion Id */
+            conversion_id: string;
+            /** Percent */
+            percent: number | null;
+            /**
+             * Queue Position
+             * @description Place in the queue (1 starts next) while waiting; null otherwise.
+             */
+            queue_position: number | null;
+            stage: components["schemas"]["StageOut"];
+            /** Step */
+            step: string | null;
+        };
         /** ProgressOut */
         ProgressOut: {
             /**
@@ -561,6 +636,14 @@ export interface components {
              * @description Send as `Authorization: Bearer <token>`. Shown only once.
              */
             token: string;
+        };
+        /**
+         * SnapshotOut
+         * @description Where the session's conversions stand when a stream starts.
+         */
+        SnapshotOut: {
+            /** Items */
+            items: components["schemas"]["ConversionOut"][];
         };
         /** SourceOut */
         SourceOut: {
@@ -819,6 +902,117 @@ export interface operations {
             };
             /** @description No such conversion in this session */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    conversion_events_api_v1_conversions__conversion_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`. */
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                conversion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ends after `done`. Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a `Last-Event-ID` the stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload progress is not here: the browser measures it while it sends the file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description No such conversion in this session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    session_events_api_v1_events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`. */
+                "Last-Event-ID"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stays open. Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a `Last-Event-ID` the stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload progress is not here: the browser measures it while it sends the file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description Session expired or invalid */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -9,6 +9,7 @@ from fastapi import APIRouter
 
 from convertly_api.common.errors import ErrorResponseOut
 from convertly_api.conversions.router import router as conversions
+from convertly_api.events.router import router as events
 from convertly_api.files.router import router as files
 from convertly_api.sessions.router import router as sessions
 from convertly_api.system.router import router as system
@@ -23,3 +24,4 @@ api_router.include_router(system)
 api_router.include_router(sessions)
 api_router.include_router(files)
 api_router.include_router(conversions)
+api_router.include_router(events)

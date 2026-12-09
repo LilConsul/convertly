@@ -189,6 +189,43 @@
         "title": "ConversionStatus",
         "type": "string"
       },
+      "DoneEventOut": {
+        "description": "The conversion ended; nothing follows for it.",
+        "properties": {
+          "conversion_id": {
+            "title": "Conversion Id",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorOut"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConversionStatus"
+          }
+        },
+        "required": [
+          "conversion_id",
+          "status",
+          "result",
+          "errors"
+        ],
+        "title": "DoneEventOut",
+        "type": "object"
+      },
       "ErrorCode": {
         "description": "Stable machine-readable reasons. Adding one is a breaking change to the contract.",
         "enum": [
@@ -416,6 +453,64 @@
         "title": "LimitsOut",
         "type": "object"
       },
+      "ProgressEventOut": {
+        "description": "The conversion moved: a new stage, step or percent, or a new place in the queue.",
+        "properties": {
+          "conversion_id": {
+            "title": "Conversion Id",
+            "type": "string"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place in the queue (1 starts next) while waiting; null otherwise.",
+            "title": "Queue Position"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "conversion_id",
+          "stage",
+          "step",
+          "percent",
+          "queue_position"
+        ],
+        "title": "ProgressEventOut",
+        "type": "object"
+      },
       "ProgressOut": {
         "properties": {
           "percent": {
@@ -570,6 +665,23 @@
           "expires_at"
         ],
         "title": "SessionTokenOut",
+        "type": "object"
+      },
+      "SnapshotOut": {
+        "description": "Where the session's conversions stand when a stream starts.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SnapshotOut",
         "type": "object"
       },
       "SourceOut": {
@@ -924,6 +1036,227 @@
         "summary": "Get Conversion",
         "tags": [
           "conversions"
+        ]
+      }
+    },
+    "/api/v1/conversions/{conversion_id}/events": {
+      "get": {
+        "description": "Live progress of one conversion, up to its `done`.\n\nA finished conversion gets its snapshot and then `done` at once, even after its events expired.",
+        "operationId": "conversion_events_api_v1_conversions__conversion_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversion Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SnapshotOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProgressEventOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DoneEventOut"
+                    }
+                  ],
+                  "title": "Response 200 Conversion Events Api V1 Conversions  Conversion Id  Events Get"
+                }
+              }
+            },
+            "description": "Ends after `done`. Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a `Last-Event-ID` the stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload progress is not here: the browser measures it while it sends the file."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "No such conversion in this session"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Conversion Events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "description": "Live progress of every conversion of this session; creates a session when there is none.\n\nThe snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones\nincluded); each `progress` and `done` names its `conversion_id`.",
+        "operationId": "session_events_api_v1_events_get",
+        "parameters": [
+          {
+            "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SnapshotOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProgressEventOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DoneEventOut"
+                    }
+                  ],
+                  "title": "Response 200 Session Events Api V1 Events Get"
+                }
+              }
+            },
+            "description": "Stays open. Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a `Last-Event-ID` the stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload progress is not here: the browser measures it while it sends the file."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Session expired or invalid"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Session Events",
+        "tags": [
+          "events"
         ]
       }
     },

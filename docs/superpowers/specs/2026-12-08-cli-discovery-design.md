@@ -281,7 +281,7 @@ rich-click's theme. Plain mode (piped, `NO_COLOR`, `--no-color`) is the borderle
 ```
  Image options
  Option                               Type     Default  Allowed  Description
- --quality                            integer  —        1–100    JPEG quality (1-100). Only for jpg output.
+ --quality                            integer  —        1–100    JPEG quality. Only for jpg output.
  --strip-metadata/--no-strip-metadata flag     on       —        Remove EXIF metadata (camera, GPS). …
  --resize                             text     —        —        …
 ```

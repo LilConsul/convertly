@@ -173,7 +173,7 @@ uv run convertly formats markdown
 | Formats are canonical names (`"jpg"`, not `"jpeg"`) | `register` rejects aliases and unknown names. |
 | No pair is already owned by another converter | `register` rejects overlaps, so lookup is never ambiguous. |
 | Every option has a **default** | The CLI and API must work with no options given. |
-| Every option has an **attribute docstring** | It is the help text in `--help`, the options table of `convertly formats NAME` and the web form. |
+| Every option has an **attribute docstring** | It is the help text in `--help`, the options table of `convertly formats NAME` and the web form. Leave out bounds, choices and the default: those are shown from the field itself. |
 | Library imports go **inside `_convert`** | Importing the core stays fast; a missing extra disables only this converter. |
 | Write output **only into `work_dir`** | The engine moves the result into place and deletes `work_dir`. |
 

@@ -75,6 +75,8 @@ class ProgressReporter:
         self._loop = loop
         self._clock = clock
         self._throttle = Throttle()
+        # START already wrote (converting, 0 %): the core's own "start" report would only repeat it.
+        self._throttle.admit(ProgressStage.CONVERTING, None, 0, clock())
         self._pending: list[Future[None]] = []
 
     def __call__(self, report: Progress) -> None:

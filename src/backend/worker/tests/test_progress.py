@@ -58,7 +58,8 @@ def test_reporter_writes_through_progress_script(seed, redis):
     assert fields["stage"] == "converting"
     assert fields["step"] == "encode"
     assert fields["percent"] == "40"
-    assert len(entries) == 2
+    # The core's "start" (converting, 0 %) repeats what START already wrote, so only "encode" is sent.
+    assert [entry["step"] for _, entry in entries] == ["encode"]
 
 
 def test_reporter_swallows_redis_errors(seed, redis, monkeypatch):

@@ -1,22 +1,19 @@
 import { RotateCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { api } from '@/lib/api/client'
+import { $api } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 
-/** Health of the API, polled on mount and on demand. */
+/** Health of the API, checked on mount, on window focus and on demand. */
 export function ApiStatus() {
-  const [status, setStatus] = useState('checking…')
-
-  const checkApi = () => {
-    setStatus('checking…')
-    api
-      .GET('/api/v1/health')
-      .then(({ data }) => setStatus(data?.status ?? 'unreachable'))
-      .catch(() => setStatus('unreachable'))
-  }
-
-  useEffect(checkApi, [])
+  const { isFetching, isSuccess, refetch, data } = $api.useQuery(
+    'get',
+    '/api/v1/health',
+    undefined,
+    {
+      // "Check again" is the retry; automatic retries would show "checking…" for seconds.
+      retry: false,
+    },
+  )
 
   return (
     <div className="flex items-center gap-2 text-sm">
@@ -24,15 +21,18 @@ export function ApiStatus() {
         aria-hidden="true"
         className={cn(
           'size-2 rounded-full',
-          status === 'ok' && 'bg-brand',
-          status === 'unreachable' && 'bg-destructive',
-          status === 'checking…' && 'bg-muted-foreground animate-pulse',
+          isFetching && 'bg-muted-foreground animate-pulse',
+          !isFetching && isSuccess && 'bg-brand',
+          !isFetching && !isSuccess && 'bg-destructive',
         )}
       />
       <span className="text-muted-foreground">
-        API <span className="text-foreground font-mono">{status}</span>
+        API{' '}
+        <span className="text-foreground font-mono">
+          {isFetching ? 'checking…' : isSuccess ? data.status : 'unreachable'}
+        </span>
       </span>
-      <Button variant="ghost" size="sm" onClick={checkApi}>
+      <Button variant="ghost" size="sm" onClick={() => void refetch()}>
         <RotateCw data-icon="inline-start" />
         Check again
       </Button>

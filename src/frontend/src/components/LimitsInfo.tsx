@@ -1,34 +1,26 @@
-import { useEffect, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api } from '@/lib/api/client'
-import type { components } from '@/lib/api/schema'
+import { $api } from '@/lib/api/client'
 import { formatBytes, formatDuration } from '@/lib/format'
-
-type Limits = components['schemas']['LimitsOut']
 
 /** Upload size limit and file retention, from `/api/v1/limits`. Renders nothing if unavailable. */
 export function LimitsInfo() {
-  const [limits, setLimits] = useState<Limits | 'loading' | 'error'>('loading')
+  const { data: limits, isLoadingError } = $api.useQuery('get', '/api/v1/limits', undefined, {
+    // Limits change only when the server is redeployed.
+    staleTime: Number.POSITIVE_INFINITY,
+  })
 
-  useEffect(() => {
-    api
-      .GET('/api/v1/limits')
-      .then(({ data }) => setLimits(data ?? 'error'))
-      .catch(() => setLimits('error'))
-  }, [])
-
-  if (limits === 'error') {
+  if (isLoadingError) {
     return null
   }
 
   const facts = [
     {
       label: 'Largest upload',
-      value: limits === 'loading' ? null : formatBytes(limits.max_upload_size),
+      value: limits && formatBytes(limits.max_upload_size),
     },
     {
       label: 'Files deleted after',
-      value: limits === 'loading' ? null : formatDuration(limits.file_ttl_seconds),
+      value: limits && formatDuration(limits.file_ttl_seconds),
     },
   ]
 

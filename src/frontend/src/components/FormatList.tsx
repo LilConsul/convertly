@@ -1,13 +1,10 @@
 import { ArrowRight } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api } from '@/lib/api/client'
+import { $api } from '@/lib/api/client'
 import type { components } from '@/lib/api/schema'
 
 type Format = components['schemas']['FormatOut']
-
-type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; formats: Format[] }
 
 /** Target formats keyed by source format, both sorted alphabetically. */
 function groupBySource(formats: Format[]): Array<[string, string[]]> {
@@ -22,16 +19,12 @@ function groupBySource(formats: Format[]): Array<[string, string[]]> {
 
 /** Every conversion the API supports, from `/api/v1/formats`. */
 export function FormatList() {
-  const [state, setState] = useState<State>({ kind: 'loading' })
+  const { data, isPending, isLoadingError } = $api.useQuery('get', '/api/v1/formats', undefined, {
+    // Formats change only when the server is redeployed.
+    staleTime: Number.POSITIVE_INFINITY,
+  })
 
-  useEffect(() => {
-    api
-      .GET('/api/v1/formats')
-      .then(({ data }) => setState(data ? { kind: 'ready', formats: data } : { kind: 'error' }))
-      .catch(() => setState({ kind: 'error' }))
-  }, [])
-
-  if (state.kind === 'loading') {
+  if (isPending) {
     return (
       <div className="grid gap-3" aria-busy="true">
         <Skeleton className="h-7 w-2/3" />
@@ -41,17 +34,17 @@ export function FormatList() {
     )
   }
 
-  if (state.kind === 'error') {
+  if (isLoadingError) {
     return <p className="text-muted-foreground">Couldn’t load the supported formats.</p>
   }
 
-  if (state.formats.length === 0) {
+  if (data.length === 0) {
     return <p className="text-muted-foreground">No conversions are available yet.</p>
   }
 
   return (
     <ul className="divide-border divide-y">
-      {groupBySource(state.formats).map(([source, targets]) => (
+      {groupBySource(data).map(([source, targets]) => (
         <li key={source} className="grid grid-cols-[3.5rem_1rem_1fr] items-center gap-x-3 py-3">
           <span className="font-mono text-sm uppercase">{source}</span>
           <ArrowRight aria-label="converts to" className="text-brand size-4" />

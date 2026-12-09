@@ -74,9 +74,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         yield
     finally:
-        await _stop(reading)
-        await reader_redis.aclose()
-        await app.state.redis.aclose()
+        try:
+            await _stop(reading)
+        finally:
+            try:
+                await reader_redis.aclose()
+            finally:
+                await app.state.redis.aclose()
 
 
 def create_app() -> FastAPI:

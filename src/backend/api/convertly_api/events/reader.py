@@ -162,6 +162,10 @@ class StreamReader:
                     )
                     await asyncio.sleep(delay)
                     delay = min(delay * 2, BACKOFF_MAX_SECONDS)
+                except Exception:  # process boundary: a crash would silence every stream
+                    logger.exception(f"Stream reader: unexpected error, retrying in {delay:g} s")
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, BACKOFF_MAX_SECONDS)
                 else:
                     delay = BACKOFF_START_SECONDS
         finally:

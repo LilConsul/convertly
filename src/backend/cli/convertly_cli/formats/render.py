@@ -40,20 +40,21 @@ def _unavailable_reason(row: FormatRow) -> str | None:
     return row.targets[0].reason
 
 
-def _categories_that_all_reencode(rows: Sequence[FormatRow]) -> list[str]:
-    by_category: dict[str, list[FormatRow]] = defaultdict(list)
-    for r in rows:
-        by_category[r.category].append(r)
-    return [c for c, rs in by_category.items() if all(_reencodes(r) for r in rs)]
+def _note(row: FormatRow) -> str:
+    reason = _unavailable_reason(row)
+    return "" if reason is None else f"({reason})"
 
 
-def _note(row: FormatRow, footnoted: list[str]) -> str:
-    parts: list[str] = []
-    if _reencodes(row) and row.category not in footnoted:
-        parts.append(f"also re-encodes {row.format}")
-    if (reason := _unavailable_reason(row)) is not None:
-        parts.append(reason)
-    return f"({'; '.join(parts)})" if parts else ""
+def _reencode_note(rows: Sequence[FormatRow]) -> Text | None:
+    """One line naming the formats that can also be converted to themselves."""
+    names = [r.format for r in rows if _reencodes(r)]
+    if not names:
+        return None
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return Text(
+        f"{listed} can also be re-encoded to {'itself' if len(names) == 1 else 'themselves'}"
+        " (same format, new options)."
+    )
 
 
 def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
@@ -68,7 +69,6 @@ def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
     table.add_column("To", overflow="fold", ratio=1)
     table.add_column("Group", no_wrap=True)
     table.add_column("", overflow="fold")
-    footnoted = _categories_that_all_reencode(rows)
     starred = False
     for r in rows:
         targets = shown_targets(r)
@@ -78,10 +78,10 @@ def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
             r.format,
             " ".join(targets),
             r.category,
-            _note(r, footnoted),
+            _note(r),
             style="dim" if dim else None,
         )
-    notes = [Text(f"Each {c} format can also be re-encoded to itself.") for c in footnoted]
+    notes = [note] if (note := _reencode_note(rows)) is not None else []
     if starred:
         notes.append(Text(_FOOTNOTE))
     return Group(table, *notes)

@@ -6,14 +6,14 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import (
-    BatchNotSupportedError,
+    BatchNotSupportedHttpError,
     ErrorTargetOut,
-    IdempotencyKeyReusedError,
-    InvalidFieldError,
-    MissingToolError,
-    NotFoundError,
-    RequestInProgressError,
-    UnsupportedError,
+    IdempotencyKeyReusedHttpError,
+    InvalidFieldHttpError,
+    MissingToolHttpError,
+    NotFoundHttpError,
+    RequestInProgressHttpError,
+    UnsupportedHttpError,
 )
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
@@ -55,7 +55,7 @@ def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
     first, so a deploy never turns a submit into an error.
 
     Raises:
-        MissingToolError: ``501 missing_tool`` when every queue has live workers that list their
+        MissingToolHttpError: ``501 missing_tool`` when every queue has live workers that list their
             converters and none lists this one.
     """
     slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
@@ -67,25 +67,25 @@ def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
     for queue in order:
         if capable.get(queue) is None:
             return queue
-    raise MissingToolError(checked.converter)
+    raise MissingToolHttpError(checked.converter)
 
 
 def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
     """Validate target and options against the converter, before anything is stored."""
     if len(body.targets) > 1:
-        raise BatchNotSupportedError
+        raise BatchNotSupportedHttpError
     try:
         # Workers, not the API image, have the tools: `_queue` asks them who can run it.
         return validate_conversion(
             source_format, body.targets[0], body.options, check_requirements=False
         )
     except UnsupportedConversionError as exc:
-        raise UnsupportedError(f"{exc}.") from None
+        raise UnsupportedHttpError(f"{exc}.") from None
 
 
 def _valid_key(key: str) -> str:
     if not _KEY_PATTERN.fullmatch(key):
-        raise InvalidFieldError(
+        raise InvalidFieldHttpError(
             "Idempotency-Key must be 1 to 255 printable ASCII characters.",
             target=ErrorTargetOut(type="header", name="Idempotency-Key"),
         )
@@ -115,9 +115,9 @@ async def submit(
         )
         match outcome:
             case "reused":
-                raise IdempotencyKeyReusedError
+                raise IdempotencyKeyReusedHttpError
             case "in_progress":
-                raise RequestInProgressError
+                raise RequestInProgressHttpError
             case "done":
                 original = await repository.get_conversion(redis, conv_id or "", owner=owner)
                 if original is not None:
@@ -147,7 +147,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     now = now_ms()
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
-        raise NotFoundError("File")
+        raise NotFoundHttpError("File")
     checked = _check(body, source.format)
     key = reuse_key(
         sha256=source.sha256,
@@ -177,7 +177,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         reuse_key=key,
     )
     if not await repository.create_conversion(redis, record, now=now):
-        raise NotFoundError("File")
+        raise NotFoundHttpError("File")
     return record
 
 
@@ -200,10 +200,10 @@ async def owned_conversion(
 ) -> ConversionRecord:
     """The session's conversion; ``404`` for anything else, another session's included."""
     if session is None:
-        raise NotFoundError("Conversion")
+        raise NotFoundHttpError("Conversion")
     record = await repository.get_conversion(redis, conversion_id, owner=session.owner)
     if record is None:
-        raise NotFoundError("Conversion")
+        raise NotFoundHttpError("Conversion")
     return record
 
 
@@ -226,6 +226,6 @@ async def cancel(
     record = await owned_conversion(redis, conversion_id, session)
     outcome = await repository.cancel_conversion(redis, record, now=now_ms())
     if outcome == "":
-        raise NotFoundError("Conversion")  # it expired in the meantime
+        raise NotFoundHttpError("Conversion")  # it expired in the meantime
     current = await owned_conversion(redis, conversion_id, session)
     return current, outcome == "requested"

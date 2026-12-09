@@ -13,6 +13,9 @@ class FormatOut(BaseModel):
     source: str = Field(description='Source format, e.g. "png".')
     target: str = Field(description='Target format, e.g. "jpg".')
     converter: str = Field(description='Name of the converter that handles it, e.g. "image".')
+    available: bool = Field(
+        description="Whether a live worker can run it now; false while no worker can."
+    )
 
 
 class LimitsOut(BaseModel):

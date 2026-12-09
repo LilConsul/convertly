@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from convertly_api.common.errors import ServiceUnavailableError
+from convertly_api.common.errors import ServiceUnavailableHttpError
 from convertly_api.system import repository
 from convertly_api.system.schemas import FormatOut, LimitsOut, ReadyOut
 from convertly_core.framework import registry
@@ -44,17 +44,28 @@ async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
     ]
     if problems:
         logger.warning(f"Not ready: {' '.join(problems)}")
-        raise ServiceUnavailableError(*problems)
+        raise ServiceUnavailableHttpError(*problems)
     return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
 
 
 async def supported_formats(redis: Redis) -> list[FormatOut]:
-    """The conversions some live worker says it can run; the API's own image is not asked."""
+    """Every registered conversion, `available` when some live worker can run it.
+
+    A queue whose workers are unknown (an older worker without ``converters``) may run
+    anything, so it makes every conversion available. The API's own image is not asked.
+    """
     capable = await repository.worker_converters(redis)
+    unknown = any(known is None for known in capable.values())
     names = set().union(*(known for known in capable.values() if known is not None))
+    every = registry.conversions_for(cls.name for cls in registry.classes())
     return [
-        FormatOut(source=c.source, target=c.target, converter=c.converter)
-        for c in registry.conversions_for(names)
+        FormatOut(
+            source=c.source,
+            target=c.target,
+            converter=c.converter,
+            available=unknown or c.converter in names,
+        )
+        for c in every
     ]
 
 

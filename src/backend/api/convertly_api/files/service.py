@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from convertly_api.common.errors import FileInUseError, NotFoundError
+from convertly_api.common.errors import FileInUseHttpError, NotFoundHttpError
 from convertly_api.common.ids import new_id
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
@@ -74,16 +74,16 @@ async def store_upload(
 async def owned_file(redis: Redis, file_id: str, session: Session | None) -> FileRecord:
     """The session's unexpired file; ``404`` for anything else, another session's included."""
     if session is None:
-        raise NotFoundError("File")
+        raise NotFoundHttpError("File")
     record = await repository.get_file(redis, file_id, owner=session.owner, now=now_ms())
     if record is None:
-        raise NotFoundError("File")
+        raise NotFoundHttpError("File")
     return record
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:
     if not await asyncio.to_thread(storage.exists, record.sha256):
-        raise NotFoundError("File")
+        raise NotFoundHttpError("File")
     fmt = FORMATS.get(record.format)
     return Download(
         path=storage.path(record.sha256),
@@ -96,8 +96,8 @@ async def delete(redis: Redis, record: FileRecord) -> None:
     """Delete a file; ``409`` while a conversion still uses it."""
     match await repository.delete_file(redis, record, now=now_ms()):
         case -1:
-            raise FileInUseError
+            raise FileInUseHttpError
         case 0:
-            raise NotFoundError("File")
+            raise NotFoundHttpError("File")
         case _:
             return

@@ -6,7 +6,7 @@ errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is 
 ``Retry-After``.
 
 Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
-status, code and default message. Endpoint code raises them (``raise NotFoundError("File")``),
+status, code and default message. Endpoint code raises them (``raise NotFoundHttpError("File")``),
 a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
 routes document theirs with ``responses=error_responses(...)``.
 """
@@ -33,8 +33,7 @@ from redis.exceptions import (
 )
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from convertly_core import ConvertlyError
-from convertly_core import InvalidOptionsError as CoreInvalidOptionsError
+from convertly_core import ConvertlyError, InvalidOptionsError
 from convertly_core.infra.logs import request_id
 
 if TYPE_CHECKING:
@@ -46,7 +45,6 @@ logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 ERROR_DOCS_URL: Final = "/api/docs#errors"
-ERROR_RESPONSE_REF: Final = {"$ref": "#/components/schemas/ErrorResponseOut"}
 
 # Redis errors that mean "unavailable right now", not "our bug": answered with 503.
 REDIS_UNAVAILABLE: Final = (
@@ -83,14 +81,12 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
+# Our own errors are `ApiError`s and carry their code. Starlette's (an unknown route, a wrong
+# method) are plain HTTPExceptions: this gives them the `code` the error body needs, which
+# `HTTPStatus` cannot. Any other status falls back to invalid_request / internal_error.
 _STATUS_CODE: Final[Mapping[int, ErrorCode]] = {
-    HTTPStatus.BAD_REQUEST: ErrorCode.INVALID_REQUEST,
-    HTTPStatus.UNAUTHORIZED: ErrorCode.SESSION_EXPIRED,
     HTTPStatus.NOT_FOUND: ErrorCode.NOT_FOUND,
     HTTPStatus.METHOD_NOT_ALLOWED: ErrorCode.METHOD_NOT_ALLOWED,
-    HTTPStatus.CONTENT_TOO_LARGE: ErrorCode.INPUT_TOO_LARGE,
-    HTTPStatus.UNSUPPORTED_MEDIA_TYPE: ErrorCode.INVALID_INPUT,
-    HTTPStatus.SERVICE_UNAVAILABLE: ErrorCode.SERVICE_UNAVAILABLE,
 }
 
 
@@ -123,6 +119,9 @@ class ErrorResponseOut(BaseModel):
     errors: list[ErrorOut]
 
 
+ERROR_RESPONSE_REF: Final = {"$ref": f"#/components/schemas/{ErrorResponseOut.__name__}"}
+
+
 def error_out(code: ErrorCode, message: str, target: ErrorTargetOut | None = None) -> ErrorOut:
     """An `ErrorOut` with its documentation link."""
     return ErrorOut(code=code, message=message, more_info=more_info(code), target=target)
@@ -153,7 +152,7 @@ class ApiError(HTTPException):
         self.errors = [error_out(self.code, self.message, self.target)]
 
 
-class BadRequestError(ApiError):
+class BadRequestHttpError(ApiError):
     """``400``: the request is malformed."""
 
     status_code = HTTPStatus.BAD_REQUEST
@@ -161,28 +160,41 @@ class BadRequestError(ApiError):
     message = "The request is not valid."
 
 
-class MissingFieldError(BadRequestError):
+class MissingFieldHttpError(BadRequestHttpError):
     """``400``: a required field is missing."""
 
     code = ErrorCode.MISSING_FIELD
     message = "A required field is missing."
 
 
-class InvalidFieldError(BadRequestError):
+class MalformedBodyHttpError(BadRequestHttpError):
+    """``400``: the upload body is not a well-formed ``multipart/form-data`` body."""
+
+    message = "The multipart body is malformed."
+
+
+class MissingFilePartHttpError(MissingFieldHttpError):
+    """``400``: the multipart body has no ``file`` part."""
+
+    message = "The `file` part is missing."
+    target = ErrorTargetOut(type="field", name="file")
+
+
+class InvalidFieldHttpError(BadRequestHttpError):
     """``400``: a field, parameter or header has an invalid value."""
 
     code = ErrorCode.INVALID_FIELD
     message = "A field has an invalid value."
 
 
-class InvalidOptionsError(BadRequestError):
+class InvalidOptionsHttpError(BadRequestHttpError):
     """``400``: the converter's options are not valid."""
 
     code = ErrorCode.INVALID_OPTIONS
     message = "The options are not valid for this converter."
 
 
-class UnsupportedError(BadRequestError):
+class UnsupportedHttpError(BadRequestHttpError):
     """``400``: no converter turns the source into the target."""
 
     code = ErrorCode.UNSUPPORTED
@@ -190,7 +202,7 @@ class UnsupportedError(BadRequestError):
     target = ErrorTargetOut(type="field", name="targets.0")
 
 
-class BatchNotSupportedError(BadRequestError):
+class BatchNotSupportedHttpError(BadRequestHttpError):
     """``400``: more than one target in one conversion."""
 
     code = ErrorCode.BATCH_NOT_SUPPORTED
@@ -198,7 +210,7 @@ class BatchNotSupportedError(BadRequestError):
     target = ErrorTargetOut(type="field", name="targets")
 
 
-class SessionExpiredError(ApiError):
+class SessionExpiredHttpError(ApiError):
     """``401``: the credential is forged or its session expired."""
 
     status_code = HTTPStatus.UNAUTHORIZED
@@ -206,7 +218,7 @@ class SessionExpiredError(ApiError):
     message = "The session expired or is not valid. Get a new one from `GET /api/v1/session`."
 
 
-class NotFoundError(ApiError):
+class NotFoundHttpError(ApiError):
     """``404``: unknown id, or another session's resource (never revealed as such)."""
 
     status_code = HTTPStatus.NOT_FOUND
@@ -217,7 +229,7 @@ class NotFoundError(ApiError):
         super().__init__(f"{what} not found." if what is not None else None)
 
 
-class FileInUseError(ApiError):
+class FileInUseHttpError(ApiError):
     """``409``: a conversion still uses the file."""
 
     status_code = HTTPStatus.CONFLICT
@@ -225,7 +237,7 @@ class FileInUseError(ApiError):
     message = "A conversion still uses this file; retry later."
 
 
-class IdempotencyKeyReusedError(ApiError):
+class IdempotencyKeyReusedHttpError(ApiError):
     """``409``: the Idempotency-Key was used with another request body."""
 
     status_code = HTTPStatus.CONFLICT
@@ -234,7 +246,7 @@ class IdempotencyKeyReusedError(ApiError):
     target = ErrorTargetOut(type="header", name="Idempotency-Key")
 
 
-class RequestInProgressError(ApiError):
+class RequestInProgressHttpError(ApiError):
     """``409``: the first request with this Idempotency-Key still runs."""
 
     status_code = HTTPStatus.CONFLICT
@@ -243,7 +255,7 @@ class RequestInProgressError(ApiError):
     target = ErrorTargetOut(type="header", name="Idempotency-Key")
 
 
-class OutputExistsError(ApiError):
+class OutputExistsHttpError(ApiError):
     """``409``: the output exists and overwrite is off (the API and worker never turn it off)."""
 
     status_code = HTTPStatus.CONFLICT
@@ -251,7 +263,7 @@ class OutputExistsError(ApiError):
     message = "The output already exists."
 
 
-class InputTooLargeError(ApiError):
+class InputTooLargeHttpError(ApiError):
     """``413``: the upload is over the size limit."""
 
     status_code = HTTPStatus.CONTENT_TOO_LARGE
@@ -266,7 +278,7 @@ class InputTooLargeError(ApiError):
         )
 
 
-class InvalidInputError(ApiError):
+class InvalidInputHttpError(ApiError):
     """``415``: the file is not one Convertly can read."""
 
     status_code = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
@@ -274,14 +286,14 @@ class InvalidInputError(ApiError):
     message = "The file is not in a format Convertly can read."
 
 
-class ConversionFailedError(ApiError):
+class ConversionFailedHttpError(ApiError):
     """``500``: the converter crashed; our side, not the client's."""
 
     code = ErrorCode.CONVERSION_FAILED
     message = "The conversion failed."
 
 
-class MissingToolError(ApiError):
+class MissingToolHttpError(ApiError):
     """``501``: every queue has live workers and none can run the converter."""
 
     status_code = HTTPStatus.NOT_IMPLEMENTED
@@ -295,7 +307,7 @@ class MissingToolError(ApiError):
         )
 
 
-class ServiceUnavailableError(ApiError):
+class ServiceUnavailableHttpError(ApiError):
     """``503`` with ``Retry-After``; one error per message."""
 
     status_code = HTTPStatus.SERVICE_UNAVAILABLE
@@ -308,7 +320,7 @@ class ServiceUnavailableError(ApiError):
         self.errors += [error_out(self.code, m) for m in more if m]
 
 
-class ToolTimeoutError(ApiError):
+class ToolTimeoutHttpError(ApiError):
     """``504``: a tool ran too long (the API never runs tools)."""
 
     status_code = HTTPStatus.GATEWAY_TIMEOUT
@@ -320,23 +332,23 @@ class ToolTimeoutError(ApiError):
 CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
     error.code: error
     for error in (
-        InvalidOptionsError,
-        UnsupportedError,
-        InvalidInputError,
-        InputTooLargeError,
-        MissingToolError,
-        ToolTimeoutError,
-        OutputExistsError,
-        ConversionFailedError,
+        InvalidOptionsHttpError,
+        UnsupportedHttpError,
+        InvalidInputHttpError,
+        InputTooLargeHttpError,
+        MissingToolHttpError,
+        ToolTimeoutHttpError,
+        OutputExistsHttpError,
+        ConversionFailedHttpError,
     )
 }
 
 
-def error_responses(*errors: type[ApiError] | ApiError) -> dict[int | str, dict[str, Any]]:
+def error_responses(*errors: type[ApiError]) -> dict[int | str, dict[str, Any]]:
     """The OpenAPI `responses` for the errors a route can answer with, each as the error body.
 
-    Pass a class for its default message or an instance for a precise one
-    (``NotFoundError("File")``); errors that share a status share one entry.
+    Each error is documented with its default message; errors that share a status share one
+    entry.
     """
     lines: dict[int, list[str]] = {}
     for error in errors:
@@ -389,7 +401,7 @@ def _validation_error(error: Mapping[str, object]) -> ErrorOut:
     return error_out(code, _sentence(f"`{name or 'body'}`: {message}"), target)
 
 
-def _option_errors(exc: CoreInvalidOptionsError) -> Iterable[ErrorOut]:
+def _option_errors(exc: InvalidOptionsError) -> Iterable[ErrorOut]:
     for detail in exc.errors:
         name = ".".join(["options", *(str(part) for part in detail["loc"])])
         yield error_out(
@@ -436,7 +448,7 @@ async def _on_http_error(_request: Request, exc: Exception) -> JSONResponse:
 async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ConvertlyError)  # noqa: S101 - registered for it only
     error = CORE_ERRORS.get(exc.code, ApiError)
-    if isinstance(exc, CoreInvalidOptionsError) and exc.errors:
+    if isinstance(exc, InvalidOptionsError) and exc.errors:
         return error_response(error.status_code, list(_option_errors(exc)))
     if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.error(f"Core error {exc.code} while handling a request")
@@ -445,7 +457,7 @@ async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
 
 async def _on_redis_unavailable(_request: Request, exc: Exception) -> JSONResponse:
     logger.warning(f"Redis unavailable: {type(exc).__name__}")
-    error = ServiceUnavailableError()
+    error = ServiceUnavailableHttpError()
     return error_response(error.status_code, error.errors, error.headers)
 
 

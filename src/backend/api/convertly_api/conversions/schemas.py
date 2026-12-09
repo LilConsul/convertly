@@ -51,9 +51,16 @@ class ProgressOut(BaseModel):
         description="`queued`, `converting` or `packaging` while unfinished; the final "
         "`succeeded`, `failed` or `cancelled` once it ended."
     )
-    step: str | None = Field(description='What the converter is doing, e.g. "encode", if known.')
+    step: str | None = Field(
+        description='What the converter is doing, e.g. "encode", if known. A `failed` or '
+        "`cancelled` conversion keeps the last step it reported."
+    )
     percent: int | None = Field(
-        description="0-100 once the conversion runs; null while queued.", ge=0, le=100
+        description="0-100 once the conversion runs; null while queued. 100 once `succeeded`; "
+        "a `failed` or `cancelled` conversion keeps the last percent it reported (null if it "
+        "never ran).",
+        ge=0,
+        le=100,
     )
 
     @classmethod

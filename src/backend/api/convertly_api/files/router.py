@@ -8,13 +8,13 @@ from fastapi.responses import FileResponse
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import (
-    BadRequestError,
-    FileInUseError,
-    InputTooLargeError,
-    InvalidInputError,
-    MissingFieldError,
-    NotFoundError,
-    SessionExpiredError,
+    FileInUseHttpError,
+    InputTooLargeHttpError,
+    InvalidInputHttpError,
+    MalformedBodyHttpError,
+    MissingFilePartHttpError,
+    NotFoundHttpError,
+    SessionExpiredHttpError,
     error_responses,
 )
 from convertly_api.files import service
@@ -25,7 +25,7 @@ from convertly_core.settings import settings
 
 router = APIRouter(prefix="/files", tags=["files"])
 
-_ERRORS: Final = (SessionExpiredError, NotFoundError("File"))
+_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
 
 _UPLOAD_BODY: Final = {
     "requestBody": {
@@ -50,11 +50,11 @@ _UPLOAD_BODY: Final = {
     responses={
         HTTPStatus.OK: {"model": FileOut, "description": "This session already has this content"},
         **error_responses(
-            BadRequestError("The body is not a valid multipart/form-data request."),
-            MissingFieldError("The request has no `file` part."),
-            SessionExpiredError,
-            InputTooLargeError,
-            InvalidInputError,
+            MalformedBodyHttpError,
+            MissingFilePartHttpError,
+            SessionExpiredHttpError,
+            InputTooLargeHttpError,
+            InvalidInputHttpError,
         ),
     },
 )
@@ -106,7 +106,7 @@ async def download_file(
 @router.delete(
     "/{file_id}",
     status_code=HTTPStatus.NO_CONTENT,
-    responses=error_responses(*_ERRORS, FileInUseError),
+    responses=error_responses(*_ERRORS, FileInUseHttpError),
 )
 async def delete_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -> None:
     """Delete a file. A file a queued or running conversion uses cannot be deleted yet."""

@@ -40,7 +40,8 @@ def test_limits_report_settings(client, settings):
     }
 
 
-PNG_TO_JPG = {"source": "png", "target": "jpg", "converter": "image"}
+PNG_TO_JPG = {"source": "png", "target": "jpg", "converter": "image", "available": True}
+PNG_TO_JPG_UNAVAILABLE = {**PNG_TO_JPG, "available": False}
 
 
 def test_formats_come_from_live_workers(client, add_worker):
@@ -48,8 +49,17 @@ def test_formats_come_from_live_workers(client, add_worker):
     assert PNG_TO_JPG in client.get("/api/v1/formats").json()
 
 
-def test_formats_are_empty_without_live_workers(client):
-    assert client.get("/api/v1/formats").json() == []
+def test_formats_are_all_unavailable_without_live_workers(client):
+    formats = client.get("/api/v1/formats").json()
+    assert PNG_TO_JPG_UNAVAILABLE in formats
+    assert not any(f["available"] for f in formats)
+
+
+def test_formats_a_queue_of_unknown_workers_makes_everything_available(client, redis):
+    asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
+    formats = client.get("/api/v1/formats").json()
+    assert formats
+    assert all(f["available"] for f in formats)
 
 
 def test_formats_list_a_converter_the_api_cannot_run_itself(client, add_worker, monkeypatch):
@@ -60,10 +70,11 @@ def test_formats_list_a_converter_the_api_cannot_run_itself(client, add_worker, 
     assert PNG_TO_JPG in client.get("/api/v1/formats").json()
 
 
-def test_formats_ignore_unknown_names_and_workers_without_the_field(client, redis, add_worker):
+def test_formats_ignore_unknown_converter_names(client, add_worker):
     add_worker("w1", "fast", ["no-such-converter"])
-    asyncio.run(redis.hset("worker:w2", mapping={"queues": "fast"}))
-    assert client.get("/api/v1/formats").json() == []
+    formats = client.get("/api/v1/formats").json()
+    assert PNG_TO_JPG_UNAVAILABLE in formats
+    assert not any(f["available"] for f in formats)
 
 
 def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
@@ -78,13 +89,13 @@ def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
 
 def test_worker_converters_mark_a_queue_with_an_older_worker_unknown(redis, add_worker):
     add_worker("w1", "fast", ["image"])
-    asyncio.run(redis.hset("worker:old", mapping={"queues": "fast"}))
+    asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
     add_worker("w2", "slow", ["image"])
     assert asyncio.run(repository.worker_converters(redis)) == {"fast": None, "slow": {"image"}}
 
 
 def test_worker_converters_treat_an_unreadable_field_as_unknown(redis):
-    asyncio.run(redis.hset("worker:w1", mapping={"queues": "fast", "converters": "not json"}))
+    asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": "not json"}))
     assert asyncio.run(repository.worker_converters(redis)) == {"fast": None}
 
 
@@ -223,7 +234,7 @@ def test_openapi_has_no_422_and_lists_error_codes(client):
 
 
 def test_ready_needs_redis_storage_and_a_worker(client, redis):
-    asyncio.run(redis.hset("worker:w1", mapping={"queues": "fast"}))
+    asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast"}))
 
     response = client.get("/api/v1/ready")
 

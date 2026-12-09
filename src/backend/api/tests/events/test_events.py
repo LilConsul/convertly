@@ -443,4 +443,5 @@ def test_openapi_documents_the_event_models(client):
         assert name in schema["components"]["schemas"]
     ok = schema["paths"]["/api/v1/events"]["get"]["responses"]["200"]
     assert "text/event-stream" in ok["content"]
-    assert "browser" in ok["description"]
+    assert ok["content"]["text/event-stream"]["schema"] == {"$ref": "#/components/schemas/EventOut"}
+    assert "browser" in schema["components"]["schemas"]["EventOut"]["description"]

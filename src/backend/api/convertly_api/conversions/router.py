@@ -7,16 +7,16 @@ from fastapi import APIRouter, Header, Response
 
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import (
-    BatchNotSupportedError,
-    IdempotencyKeyReusedError,
-    InvalidFieldError,
-    InvalidOptionsError,
-    MissingToolError,
-    NotFoundError,
-    RequestInProgressError,
-    ServiceUnavailableError,
-    SessionExpiredError,
-    UnsupportedError,
+    BatchNotSupportedHttpError,
+    IdempotencyKeyReusedHttpError,
+    InvalidFieldHttpError,
+    InvalidOptionsHttpError,
+    MissingToolHttpError,
+    NotFoundHttpError,
+    RequestInProgressHttpError,
+    ServiceUnavailableHttpError,
+    SessionExpiredHttpError,
+    UnsupportedHttpError,
     error_responses,
 )
 from convertly_api.conversions import service
@@ -32,23 +32,23 @@ router = APIRouter(prefix="/conversions", tags=["conversions"])
 
 POLL_AFTER_SECONDS: Final = 1
 
-_ERRORS: Final = (SessionExpiredError, NotFoundError("Conversion"))
+_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
 
 
 @router.post(
     "",
     status_code=HTTPStatus.ACCEPTED,
     responses=error_responses(
-        BatchNotSupportedError,
-        UnsupportedError,
-        InvalidOptionsError,
-        InvalidFieldError("Idempotency-Key must be 1 to 255 printable ASCII characters."),
-        SessionExpiredError,
-        NotFoundError("File"),
-        IdempotencyKeyReusedError,
-        RequestInProgressError,
-        MissingToolError,
-        ServiceUnavailableError,
+        BatchNotSupportedHttpError,
+        UnsupportedHttpError,
+        InvalidOptionsHttpError,
+        InvalidFieldHttpError,
+        SessionExpiredHttpError,
+        NotFoundHttpError,
+        IdempotencyKeyReusedHttpError,
+        RequestInProgressHttpError,
+        MissingToolHttpError,
+        ServiceUnavailableHttpError,
     ),
 )
 async def create_conversion(
@@ -76,7 +76,7 @@ async def create_conversion(
     return ConversionOut.of(record)
 
 
-@router.get("", responses=error_responses(SessionExpiredError))
+@router.get("", responses=error_responses(SessionExpiredHttpError))
 async def list_conversions(session: OptionalSessionDep, redis: RedisDep) -> ConversionListOut:
     """This session's conversions, newest first (at most 100). Empty without a session."""
     records = await service.list_owned(redis, session)

@@ -3,7 +3,7 @@
 import json
 from typing import TYPE_CHECKING, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, RootModel
 
 from convertly_api.common.errors import ErrorOut
 from convertly_api.conversions.schemas import (
@@ -47,6 +47,16 @@ class SnapshotOut(BaseModel):
     """Where the session's conversions stand when a stream starts."""
 
     items: list[ConversionOut]
+
+
+class EventOut(RootModel[SnapshotOut | ProgressEventOut | DoneEventOut]):
+    """The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.
+
+    `snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the
+    stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)
+    and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
+    progress is not here: the browser measures it while it sends the file.
+    """
 
 
 def _int(value: str | None) -> int | None:

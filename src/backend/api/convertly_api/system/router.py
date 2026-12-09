@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
-from convertly_api.common.errors import ServiceUnavailableError, error_responses
+from convertly_api.common.errors import ServiceUnavailableHttpError, error_responses
 from convertly_api.system import service
 from convertly_api.system.schemas import FormatOut, HealthOut, LimitsOut, ReadyOut
 
@@ -18,9 +18,7 @@ async def health() -> HealthOut:
 
 @router.get(
     "/ready",
-    responses=error_responses(
-        ServiceUnavailableError("Not ready: Redis, storage or a live worker is missing.")
-    ),
+    responses=error_responses(ServiceUnavailableHttpError),
 )
 async def ready(redis: RedisDep, storage: StorageDep) -> ReadyOut:
     """Ready to take work: Redis answers, storage is writable and a worker is live."""
@@ -29,10 +27,10 @@ async def ready(redis: RedisDep, storage: StorageDep) -> ReadyOut:
 
 @router.get(
     "/formats",
-    responses=error_responses(ServiceUnavailableError),
+    responses=error_responses(ServiceUnavailableHttpError),
 )
 async def formats(redis: RedisDep) -> list[FormatOut]:
-    """Every conversion a live worker can run now; empty while no worker is live."""
+    """Every registered conversion; `available` says whether a live worker can run it now."""
     return await service.supported_formats(redis)
 
 

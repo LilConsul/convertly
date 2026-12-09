@@ -5,12 +5,12 @@ from http import HTTPStatus
 from fastapi import APIRouter
 
 from convertly_api.common.dependencies import RedisDep
-from convertly_api.common.errors import SessionExpiredError, error_responses
+from convertly_api.common.errors import SessionExpiredHttpError, error_responses
 from convertly_api.sessions.dependencies import SessionDep
 from convertly_api.sessions.schemas import SessionOut, SessionTokenOut
 from convertly_api.sessions.service import create_session
 
-router = APIRouter(tags=["sessions"], responses=error_responses(SessionExpiredError))
+router = APIRouter(tags=["sessions"], responses=error_responses(SessionExpiredHttpError))
 
 
 @router.get("/session")

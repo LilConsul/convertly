@@ -5,27 +5,23 @@ FastAPI's `EventSourceResponse` pings idle streams every 15 s and turns off prox
 
 from collections.abc import AsyncIterator  # noqa: TC003 - FastAPI reads endpoint annotations
 from http import HTTPStatus
-from typing import Annotated, Any, Final
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from convertly_api.common.dependencies import ReaderDep, RedisDep
-from convertly_api.common.errors import NotFoundError, SessionExpiredError, error_responses
+from convertly_api.common.errors import NotFoundHttpError, SessionExpiredHttpError, error_responses
 from convertly_api.conversions.service import owned_conversion
 from convertly_api.events import service
-from convertly_api.events.schemas import DoneEventOut, ProgressEventOut, SnapshotOut
+from convertly_api.events.schemas import EventOut
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
 from convertly_core.infra.records import ConversionRecord  # noqa: TC001 - read by FastAPI
 
 router = APIRouter(tags=["events"])
 
-_EVENTS: Final = (
-    "Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a "
-    "`Last-Event-ID` the stream still holds resumes it right after that event; then `progress` "
-    "(`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to "
-    "resume from. Upload progress is not here: the browser measures it while it sends the file."
-)
+# FastAPI documents no schema for a stream of `ServerSentEvent`s; this names the `data` model.
+_EVENTS: Final = {HTTPStatus.OK: {"model": EventOut}}
 
 
 type LastEventIdHeader = Annotated[
@@ -40,16 +36,6 @@ type LastEventIdHeader = Annotated[
 ]
 
 
-def _responses(description: str) -> dict[int | str, dict[str, Any]]:
-    return {
-        HTTPStatus.OK: {
-            "model": SnapshotOut | ProgressEventOut | DoneEventOut,
-            "description": f"{description} {_EVENTS}",
-        },
-        **error_responses(SessionExpiredError),
-    }
-
-
 async def _owned(
     conversion_id: str, session: OptionalSessionDep, redis: RedisDep
 ) -> ConversionRecord:
@@ -57,7 +43,12 @@ async def _owned(
     return await owned_conversion(redis, conversion_id, session)
 
 
-@router.get("/events", response_class=EventSourceResponse, responses=_responses("Stays open."))
+@router.get(
+    "/events",
+    response_class=EventSourceResponse,
+    response_description="Server-Sent Events; the stream stays open.",
+    responses={**_EVENTS, **error_responses(SessionExpiredHttpError)},
+)
 async def session_events(
     session: SessionDep,
     redis: RedisDep,
@@ -76,10 +67,8 @@ async def session_events(
 @router.get(
     "/conversions/{conversion_id}/events",
     response_class=EventSourceResponse,
-    responses={
-        **_responses("Ends after `done`."),
-        **error_responses(NotFoundError("Conversion")),
-    },
+    response_description="Server-Sent Events; the stream ends after `done`.",
+    responses={**_EVENTS, **error_responses(SessionExpiredHttpError, NotFoundHttpError)},
 )
 async def conversion_events(
     record: Annotated[ConversionRecord, Depends(_owned)],

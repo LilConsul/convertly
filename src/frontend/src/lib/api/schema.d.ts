@@ -177,7 +177,7 @@ export interface paths {
         };
         /**
          * Formats
-         * @description Every conversion a live worker can run now; empty while no worker is live.
+         * @description Every registered conversion; `available` says whether a live worker can run it now.
          */
         get: operations["formats_api_v1_formats_get"];
         put?: never;
@@ -455,6 +455,16 @@ export interface components {
             type: "field" | "parameter" | "header";
         };
         /**
+         * EventOut
+         * @description The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.
+         *
+         *     `snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the
+         *     stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)
+         *     and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
+         *     progress is not here: the browser measures it while it sends the file.
+         */
+        EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+        /**
          * FileOut
          * @description An uploaded file or a conversion result.
          */
@@ -497,6 +507,11 @@ export interface components {
          * @description One supported conversion.
          */
         FormatOut: {
+            /**
+             * Available
+             * @description Whether a live worker can run it now; false while no worker can.
+             */
+            available: boolean;
             /**
              * Converter
              * @description Name of the converter that handles it, e.g. "image".
@@ -557,14 +572,14 @@ export interface components {
         ProgressOut: {
             /**
              * Percent
-             * @description 0-100 once the conversion runs; null while queued.
+             * @description 0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).
              */
             percent: number | null;
             /** @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended. */
             stage: components["schemas"]["StageOut"];
             /**
              * Step
-             * @description What the converter is doing, e.g. "encode", if known.
+             * @description What the converter is doing, e.g. "encode", if known. A `failed` or `cancelled` conversion keeps the last step it reported.
              */
             step: string | null;
         };
@@ -730,7 +745,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: Idempotency-Key must be 1 to 255 printable ASCII characters. */
+            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -748,7 +763,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: File not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -833,7 +848,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: Conversion not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -900,7 +915,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: Conversion not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -934,13 +949,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Ends after `done`. Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a `Last-Event-ID` the stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload progress is not here: the browser measures it while it sends the file. */
+            /** @description Server-Sent Events; the stream ends after `done`. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+                    "text/event-stream": components["schemas"]["EventOut"];
                 };
             };
             /** @description Invalid request */
@@ -961,7 +976,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: Conversion not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -993,13 +1008,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Stays open. Server-Sent Events. `snapshot` (`SnapshotOut`, with `retry: 3000`) first, unless a `Last-Event-ID` the stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`) and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload progress is not here: the browser measures it while it sends the file. */
+            /** @description Server-Sent Events; the stream stays open. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+                    "text/event-stream": components["schemas"]["EventOut"];
                 };
             };
             /** @description Invalid request */
@@ -1065,7 +1080,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileOut"];
                 };
             };
-            /** @description `invalid_request`: The body is not a valid multipart/form-data request.<br>`missing_field`: The request has no `file` part. */
+            /** @description `invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1150,7 +1165,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: File not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1206,7 +1221,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: File not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1273,7 +1288,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `not_found`: File not found. */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1416,7 +1431,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `service_unavailable`: Not ready: Redis, storage or a live worker is missing. */
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;

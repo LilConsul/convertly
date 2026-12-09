@@ -1,0 +1,96 @@
+import io
+
+from rich.console import Console
+
+from convertly_cli.common.output import Mode
+from convertly_cli.formats.render import (
+    render_missing,
+    render_options,
+    render_rows,
+    shown_targets,
+)
+from convertly_core.framework.catalog import (
+    Catalog,
+    ConverterInfo,
+    FormatRow,
+    TargetInfo,
+    catalog,
+)
+
+
+def text(renderable):
+    buf = io.StringIO()
+    Console(file=buf, width=80, no_color=True, highlight=False).print(renderable)
+    return buf.getvalue()
+
+
+def row(fmt, targets, category="image", reason="Pillow not installed"):
+    return FormatRow(
+        format=fmt,
+        category=category,
+        aliases=[],
+        extensions=[f".{fmt}"],
+        mime="x/y",
+        targets=[
+            TargetInfo(format=t, converter="c", available=a, reason=None if a else reason)
+            for t, a in targets
+        ],
+    )
+
+
+def test_table_hides_same_format_and_notes_it():
+    r = row("jpg", [("png", True), ("jpg", True)])
+    assert shown_targets(r) == ["png"]
+    assert "re-encode" in text(render_rows([r], Mode.PLAIN))
+
+
+def test_unavailable_target_is_starred_with_footnote():
+    out = text(render_rows([row("png", [("gif", True), ("mp4", False)])], Mode.PLAIN))
+    assert "mp4*" in out
+    assert "run `convertly formats --all` for install hints" in out
+
+
+def test_fully_unavailable_row_shows_reason():
+    out = text(render_rows([row("mp4", [("webm", False)], "video")], Mode.PLAIN))
+    assert "(Pillow not installed)" in out
+
+
+def test_no_footnote_when_all_available():
+    assert "*" not in text(render_rows([row("png", [("gif", True)])], Mode.PLAIN))
+
+
+def test_table_has_headers_and_group():
+    out = text(render_rows([row("png", [("gif", True)])], Mode.PLAIN))
+    assert "From" in out
+    assert "To" in out
+    assert "Group" in out
+    assert "image" in out
+
+
+def test_table_never_truncates_targets():
+    many = [(f"t{i:02d}", True) for i in range(40)]
+    out = text(render_rows([row("png", many)], Mode.PLAIN))
+    assert all(f"t{i:02d}" in out for i in range(40))
+    assert "…" not in out
+
+
+def test_options_table_columns():
+    image = next(c for c in catalog().converters if c.name == "image")
+    out = text(render_options(image, Mode.PLAIN))
+    for s in ("Image options", "--quality", "integer", "1-100", "Remove EXIF"):
+        assert s in out
+    assert "--strip-metadata/--no-strip-metadata" in out
+
+
+def test_options_table_without_options():
+    plain = ConverterInfo(name="plain", categories=[], options=[])
+    assert "Plain has no options." in text(render_options(plain, Mode.PLAIN))
+
+
+def test_missing_lists_each_reason_once():
+    cat = Catalog(
+        formats=[row("png", [("gif", False)]), row("bmp", [("tiff", False)])], converters=[]
+    )
+    out = text(render_missing(cat))
+    assert "Missing tools" in out
+    assert out.count("Pillow not installed") == 1

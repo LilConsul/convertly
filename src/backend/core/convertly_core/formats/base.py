@@ -5,10 +5,22 @@ prefixes or a custom `sniff()`. Text formats subclass `TextFormat` and are recog
 extension, confirmed by `check_text()`.
 """
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+class Category(StrEnum):
+    """What kind of file a format holds. `convertly formats` groups rows by it."""
+
+    IMAGE = "image"
+    AUDIO = "audio"
+    VIDEO = "video"
+    DOCUMENT = "document"
+    TEXT = "text"
+
 
 FORMATS: dict[str, type[Format]] = {}
 _lookup: dict[str, str] = {}  # name or alias -> canonical name
@@ -25,6 +37,7 @@ class Format:
         extensions: File extensions, with the leading dot.
         mime: MIME type.
         aliases: Other names users may type (``jpeg`` for ``jpg``).
+        category: What kind of file it is (image, audio, ...). Every concrete format sets it.
         compressed: True if the data is already compressed, so zipping stores it as-is.
         magic: File prefixes that identify the format; used by the default `sniff`.
         priority: Detection order, highest first. Lower it for loose checks.
@@ -34,6 +47,7 @@ class Format:
     extensions: ClassVar[tuple[str, ...]] = ()
     mime: ClassVar[str] = "application/octet-stream"
     aliases: ClassVar[tuple[str, ...]] = ()
+    category: ClassVar[Category]
     compressed: ClassVar[bool] = True
     magic: ClassVar[tuple[bytes, ...]] = ()
     priority: ClassVar[int] = 10
@@ -42,11 +56,14 @@ class Format:
         """Register the subclass unless it is abstract.
 
         Raises:
+            TypeError: If the category is not set.
             ValueError: If the name or an alias is already registered.
         """
         super().__init_subclass__(**kwargs)
         if abstract:
             return
+        if not isinstance(getattr(cls, "category", None), Category):
+            raise TypeError(f"Format {cls.__name__} must set category")
         cls.name = cls.__dict__.get("name", cls.__name__.lower())
         keys = (cls.name, *cls.aliases)
         taken = [k for k in keys if k in _lookup]
@@ -73,6 +90,7 @@ class TextFormat(Format, abstract=True):
     """A text format: chosen by extension, then confirmed by content."""
 
     compressed = False
+    category = Category.TEXT
 
     @override
     @classmethod

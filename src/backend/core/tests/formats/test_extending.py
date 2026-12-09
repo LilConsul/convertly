@@ -4,7 +4,14 @@ from typing import override
 
 import pytest
 
-from convertly_core.formats import FORMATS, Format, TextFormat, detect_format, normalize_format
+from convertly_core.formats import (
+    FORMATS,
+    Category,
+    Format,
+    TextFormat,
+    detect_format,
+    normalize_format,
+)
 from convertly_core.formats import base as formats_base
 
 
@@ -22,6 +29,7 @@ def restore_formats():
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
     class Qoi(Format):
+        category = Category.IMAGE
         extensions = (".qoi",)
         mime = "image/qoi"
         aliases = ("quiteok",)
@@ -36,6 +44,7 @@ def test_new_binary_format_is_registered_and_detected(tmp_path):
 
 def test_custom_sniff_overrides_magic(tmp_path):
     class Odd(Format):
+        category = Category.IMAGE
         extensions = (".odd",)
         mime = "application/x-odd"
 
@@ -74,12 +83,14 @@ def test_new_text_format_uses_extension_and_check(tmp_path):
 
 def test_higher_priority_checked_first(tmp_path):
     class Loose(Format):
+        category = Category.IMAGE
         extensions = (".loose",)
         mime = "x/loose"
         magic = (b"AB",)
         priority = 1
 
     class Strict(Format):
+        category = Category.IMAGE
         extensions = (".strict",)
         mime = "x/strict"
         magic = (b"ABCD",)
@@ -100,7 +111,11 @@ def test_abstract_bases_are_not_registered():
 @pytest.mark.parametrize("clash", ["png", "jpeg"])
 def test_duplicate_name_or_alias_rejected(clash):
     with pytest.raises(ValueError, match="reuses registered names"):
-        type(clash.title(), (Format,), {"extensions": (".x",), "mime": "x/x", "aliases": (clash,)})
+        type(
+            clash.title(),
+            (Format,),
+            {"extensions": (".x",), "mime": "x/x", "aliases": (clash,), "category": Category.IMAGE},
+        )
 
 
 def test_builtin_formats_grouped_by_family():
@@ -110,3 +125,10 @@ def test_builtin_formats_grouped_by_family():
     assert FORMATS["pdf"].__module__ == document.__name__
     assert FORMATS["mp3"].__module__ == media.__name__
     assert FORMATS["json"].__module__ == text.__name__
+
+
+def test_format_without_category_is_rejected():
+    with pytest.raises(TypeError, match="category"):
+
+        class Nocat(Format):
+            extensions = (".nc",)

@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, override
 
-from convertly_core.formats.base import Format
+from convertly_core.formats.base import Category, Format
 
 _FTYP_HEADER_SIZE = 12  # box size (4) + "ftyp" (4) + major brand (4)
 _MP3_SYNC_BYTE = 0xFF  # an MPEG audio frame starts with 11 set bits: 0xFF then 0b111xxxxx
@@ -41,6 +41,7 @@ def ftyp_brands(head: bytes) -> list[bytes]:
 
 # --- video -------------------------------------------------------------------------------
 class Mp4(Format):
+    category = Category.VIDEO
     extensions = (".mp4",)
     mime = "video/mp4"
 
@@ -54,6 +55,7 @@ class Mp4(Format):
 
 
 class Webm(Format):
+    category = Category.VIDEO
     extensions = (".webm",)
     mime = "video/webm"
     priority = 20  # before Mkv: both are EBML, WebM declares its doctype
@@ -65,6 +67,7 @@ class Webm(Format):
 
 
 class Mkv(Format):
+    category = Category.VIDEO
     extensions = (".mkv",)
     mime = "video/x-matroska"
     magic = (_EBML,)
@@ -72,6 +75,7 @@ class Mkv(Format):
 
 # --- audio -------------------------------------------------------------------------------
 class Mp3(Format):
+    category = Category.AUDIO
     extensions = (".mp3",)
     mime = "audio/mpeg"
     priority = 1  # the frame-sync check is loose; run it after strict signatures
@@ -89,6 +93,7 @@ class Mp3(Format):
 
 
 class Wav(Format):
+    category = Category.AUDIO
     extensions = (".wav",)
     mime = "audio/wav"
     compressed = False
@@ -100,12 +105,14 @@ class Wav(Format):
 
 
 class Ogg(Format):
+    category = Category.AUDIO
     extensions = (".ogg",)
     mime = "audio/ogg"
     magic = (b"OggS",)
 
 
 class Flac(Format):
+    category = Category.AUDIO
     extensions = (".flac",)
     mime = "audio/flac"
     magic = (b"fLaC",)

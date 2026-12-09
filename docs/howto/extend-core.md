@@ -47,6 +47,7 @@ imported in `formats/__init__.py`.
 
 ```python
 class Avif(Format):
+    category = Category.IMAGE  # required: image, audio, video, document or text
     extensions = (".avif",)
     mime = "image/avif"
     magic = (b"...",)        # byte prefixes every file of this format starts with
@@ -55,6 +56,8 @@ class Avif(Format):
 
 - `name` defaults to the lowercased class name (`"avif"`).
 - Names and aliases must be unique across all formats, or the class statement raises.
+- `category` is required (`TextFormat` sets `text` for you). `convertly formats` and
+  `GET /api/v1/formats` group rows by it, and `convertly formats video` searches by it.
 - `compressed = False` if zipping should deflate it (default: stored as-is).
 
 **Custom check.** Override `sniff(head, path)` when a prefix isn't enough. `head` is the
@@ -63,6 +66,7 @@ Lower `priority` (default 10) for a loose check so stricter formats are tried fi
 
 ```python
 class Webp(Format):
+    category = Category.IMAGE
     extensions = (".webp",)
     mime = "image/webp"
 
@@ -169,7 +173,7 @@ uv run convertly formats markdown
 | Formats are canonical names (`"jpg"`, not `"jpeg"`) | `register` rejects aliases and unknown names. |
 | No pair is already owned by another converter | `register` rejects overlaps, so lookup is never ambiguous. |
 | Every option has a **default** | The CLI and API must work with no options given. |
-| Every option has an **attribute docstring** | It is the help text in `convertly formats NAME` and the web form. |
+| Every option has an **attribute docstring** | It is the help text in `--help`, the options table of `convertly formats NAME` and the web form. |
 | Library imports go **inside `_convert`** | Importing the core stays fast; a missing extra disables only this converter. |
 | Write output **only into `work_dir`** | The engine moves the result into place and deletes `work_dir`. |
 

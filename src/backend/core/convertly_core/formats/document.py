@@ -3,13 +3,14 @@
 import zipfile
 from typing import TYPE_CHECKING, override
 
-from convertly_core.formats.base import Format
+from convertly_core.formats.base import Category, Format
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 class Pdf(Format):
+    category = Category.DOCUMENT
     extensions = (".pdf",)
     mime = "application/pdf"
     magic = (b"%PDF-",)
@@ -45,6 +46,7 @@ class ZipFormat(Format, abstract=True):
 
 
 class Docx(ZipFormat):
+    category = Category.DOCUMENT
     extensions = (".docx",)
     mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -55,6 +57,7 @@ class Docx(ZipFormat):
 
 
 class Xlsx(ZipFormat):
+    category = Category.DOCUMENT
     extensions = (".xlsx",)
     mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -65,6 +68,7 @@ class Xlsx(ZipFormat):
 
 
 class Odt(ZipFormat):
+    category = Category.DOCUMENT
     extensions = (".odt",)
     mime = "application/vnd.oasis.opendocument.text"
 

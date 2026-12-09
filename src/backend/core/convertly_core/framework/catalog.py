@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, JsonValue
 
-from convertly_core.formats import FORMATS, Category, Format
+from convertly_core.formats import CATEGORIES, FORMATS, Format
 from convertly_core.formats import normalize_format as _normalize
 from convertly_core.framework import registry
 from convertly_core.framework.options import kebab
@@ -20,7 +20,10 @@ if TYPE_CHECKING:
 type Availability = Callable[[type[Converter]], str | None]
 """Why a converter cannot run (one line, how to fix it), or None if it can."""
 
-_CATEGORY_ORDER = {c: i for i, c in enumerate(Category)}
+
+def _category_rank(category: str) -> int:
+    """Where a category's group goes: the order its family was defined in."""
+    return list(CATEGORIES).index(category)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +122,7 @@ class FormatRow(BaseModel):
     """One source format and everything it converts to."""
 
     format: str = Field(description='Canonical source format, e.g. "jpg".')
-    category: Category = Field(description='What kind of file it is, e.g. "image".')
+    category: str = Field(description='What kind of file it is, e.g. "image".')
     aliases: list[str] = Field(description='Other names accepted for it, e.g. ["jpeg"].')
     extensions: list[str] = Field(description='File extensions, with the dot, e.g. [".jpg"].')
     mime: str = Field(description='MIME type, e.g. "image/jpeg".')
@@ -151,7 +154,7 @@ class ConverterInfo(BaseModel):
     """A converter and its options."""
 
     name: str = Field(description='Converter name, e.g. "image".')
-    categories: list[Category] = Field(description="Categories of the formats it reads.")
+    categories: list[str] = Field(description="Categories of the formats it reads.")
     options: list[OptionInfo] = Field(description="Its options, in declaration order.")
 
 
@@ -171,7 +174,7 @@ def local_availability(cls: type[Converter]) -> str | None:
 
 
 def _category_key(fmt: str) -> tuple[int, str]:
-    return _CATEGORY_ORDER[FORMATS[fmt].category], fmt
+    return _category_rank(FORMATS[fmt].category), fmt
 
 
 def _row(source: str, targets: list[TargetInfo]) -> FormatRow:
@@ -200,9 +203,7 @@ def catalog(available: Availability = local_availability) -> Catalog:
                 TargetInfo(format=t, converter=cls.name, available=reason is None, reason=reason)
                 for t in cls.targets
             )
-        categories = sorted(
-            {FORMATS[s].category for s in cls.sources}, key=_CATEGORY_ORDER.__getitem__
-        )
+        categories = sorted({FORMATS[s].category for s in cls.sources}, key=_category_rank)
         converters.append(
             ConverterInfo(name=cls.name, categories=categories, options=converter_options(cls.name))
         )
@@ -292,7 +293,7 @@ class Match:
     query: str
     via: Via
     formats: tuple[str, ...] = ()
-    categories: tuple[Category, ...] = ()
+    categories: tuple[str, ...] = ()
     converters: tuple[str, ...] = ()
     suggestions: tuple[str, ...] = ()
 
@@ -305,7 +306,7 @@ def resolve(text: str) -> Match:
     typed = text.strip().lower()
     if (fmt := _canonical(typed)) is not None:
         return Match(text, "format", formats=(fmt,))
-    categories = tuple(c for c in Category if c == typed)
+    categories = tuple(c for c in CATEGORIES if c == typed)
     converters = tuple(c.name for c in registry.classes() if c.name == typed)
     if categories or converters:
         via: Via = "category" if categories else "converter"
@@ -324,7 +325,7 @@ def _formats_where(test: Callable[[type[Format]], bool]) -> tuple[str, ...]:
 def _suggest_any(typed: str, n: int = 3) -> list[str]:
     """Close names over formats (as canonical), categories and converters, best first."""
     names = format_names()
-    names.update({c.value: c.value for c in Category})
+    names.update({c: c for c in CATEGORIES})
     names.update({c.name: c.name for c in registry.classes()})
     out: list[str] = []
     for name in difflib.get_close_matches(typed, names, n=n * 2, cutoff=0.6):

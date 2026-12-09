@@ -5,10 +5,14 @@ from typing import override
 import pytest
 
 from convertly_core.formats import (
+    CATEGORIES,
     FORMATS,
-    Category,
+    AudioFormat,
+    DocumentFormat,
     Format,
+    ImageFormat,
     TextFormat,
+    VideoFormat,
     detect_format,
     normalize_format,
 )
@@ -20,7 +24,10 @@ def restore_formats():
     """Formats defined in a test are removed afterwards."""
     saved_formats = dict(formats_base.FORMATS)
     saved_lookup = dict(formats_base._lookup)
+    saved_categories = dict(formats_base.CATEGORIES)
     yield
+    formats_base.CATEGORIES.clear()
+    formats_base.CATEGORIES.update(saved_categories)
     formats_base.FORMATS.clear()
     formats_base.FORMATS.update(saved_formats)
     formats_base._lookup.clear()
@@ -28,7 +35,7 @@ def restore_formats():
 
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
-    class Qoi(Format):
+    class Qoi(ImageFormat):
         extensions = (".qoi",)
         mime = "image/qoi"
         aliases = ("quiteok",)
@@ -42,8 +49,7 @@ def test_new_binary_format_is_registered_and_detected(tmp_path):
 
 
 def test_custom_sniff_overrides_magic(tmp_path):
-    class Odd(Format):
-        category = Category.IMAGE
+    class Odd(ImageFormat):
         extensions = (".odd",)
         mime = "application/x-odd"
 
@@ -81,15 +87,13 @@ def test_new_text_format_uses_extension_and_check(tmp_path):
 
 
 def test_higher_priority_checked_first(tmp_path):
-    class Loose(Format):
-        category = Category.IMAGE
+    class Loose(ImageFormat):
         extensions = (".loose",)
         mime = "x/loose"
         magic = (b"AB",)
         priority = 1
 
-    class Strict(Format):
-        category = Category.IMAGE
+    class Strict(ImageFormat):
         extensions = (".strict",)
         mime = "x/strict"
         magic = (b"ABCD",)
@@ -112,8 +116,8 @@ def test_duplicate_name_or_alias_rejected(clash):
     with pytest.raises(ValueError, match="reuses registered names"):
         type(
             clash.title(),
-            (Format,),
-            {"extensions": (".x",), "mime": "x/x", "aliases": (clash,), "category": Category.IMAGE},
+            (ImageFormat,),
+            {"extensions": (".x",), "mime": "x/x", "aliases": (clash,)},
         )
 
 
@@ -127,30 +131,46 @@ def test_builtin_formats_grouped_by_family():
 
 
 @pytest.mark.parametrize(
-    ("mime", "category"),
+    ("base", "category"),
     [
-        ("image/qoi", Category.IMAGE),
-        ("audio/x-opus", Category.AUDIO),
-        ("video/x-flv", Category.VIDEO),
-        ("text/x-rst", Category.TEXT),
-        ("application/epub+zip", Category.DOCUMENT),
+        (ImageFormat, "image"),
+        (AudioFormat, "audio"),
+        (VideoFormat, "video"),
+        (DocumentFormat, "document"),
+        (TextFormat, "text"),
     ],
 )
-def test_category_comes_from_the_mime_type(mime, category):
-    fmt = type(f"From{category.title()}{mime.count('-')}", (Format,), {"mime": mime})
-    assert fmt.category is category
+def test_category_comes_from_the_family_base(base, category):
+    fmt = type(f"Fam{category.title()}", (base,), {"mime": "x/x"})
+    assert fmt.category == category
 
 
-def test_set_category_wins_over_the_mime_type():
-    class Lines(Format):
-        mime = "application/x-lines"
-        category = Category.TEXT
-
-    assert Lines.category is Category.TEXT
+def test_families_register_their_categories_in_order():
+    assert list(CATEGORIES) == ["image", "audio", "video", "document", "text"]
 
 
-def test_unknown_mime_type_needs_a_category():
-    with pytest.raises(TypeError, match="set category"):
+def test_a_new_family_adds_a_category():
+    class FontFormat(Format, family="font"):
+        """Base for font formats."""
 
-        class Glyphs(Format):
+    class Woff2(FontFormat):
+        extensions = (".woff2",)
+        mime = "font/woff2"
+
+    assert CATEGORIES["font"] is FontFormat
+    assert Woff2.category == "font"
+    assert "fontformat" not in FORMATS  # a family is not a format
+
+
+def test_a_category_belongs_to_one_family():
+    with pytest.raises(ValueError, match="image"):
+
+        class Pictures(Format, family="image"):
+            pass
+
+
+def test_format_outside_a_family_is_rejected():
+    with pytest.raises(TypeError, match="ImageFormat"):
+
+        class Loner(Format):
             mime = "font/woff2"

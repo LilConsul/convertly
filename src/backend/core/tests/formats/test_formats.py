@@ -3,7 +3,7 @@ import zipfile
 import pytest
 
 from convertly_core.errors import InvalidInputError
-from convertly_core.formats import FORMATS, Category, detect_format, normalize_format
+from convertly_core.formats import CATEGORIES, FORMATS, detect_format, normalize_format
 from convertly_core.framework.catalog import format_names
 
 
@@ -180,7 +180,7 @@ def test_other_iso_media_is_not_mp4(tmp_path, head):
 
 
 def test_every_format_has_a_category():
-    assert all(isinstance(cls.category, Category) for cls in FORMATS.values())
+    assert all(cls.category in CATEGORIES for cls in FORMATS.values())
 
 
 @pytest.mark.parametrize(
@@ -204,4 +204,4 @@ def test_category_of(fmt, category):
 
 
 def test_no_category_is_a_format_name():
-    assert not set(Category) & format_names().keys()
+    assert not CATEGORIES.keys() & format_names().keys()

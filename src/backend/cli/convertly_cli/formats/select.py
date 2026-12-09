@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from convertly_cli.common.output import Failure
 from convertly_core.errors import ConvertlyError
-from convertly_core.formats import FORMATS, Category, detect_format
+from convertly_core.formats import CATEGORIES, FORMATS, detect_format
 from convertly_core.framework.catalog import resolve, suggest_format
 
 if TYPE_CHECKING:
@@ -133,12 +133,11 @@ def _format_flag(flag: str, value: str) -> str | Failure:
     return m.formats[0]
 
 
-def _group_flag(value: str) -> Category | Failure:
+def _group_flag(value: str) -> str | Failure:
     typed = value.strip().lower()
-    for c in Category:
-        if c == typed:
-            return c
-    close = difflib.get_close_matches(typed, [c.value for c in Category], n=3, cutoff=0.6)
+    if typed in CATEGORIES:
+        return typed
+    close = difflib.get_close_matches(typed, list(CATEGORIES), n=3, cutoff=0.6)
     return _usage(f"--group: unknown category '{value}'.", close)
 
 

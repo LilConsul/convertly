@@ -1,5 +1,6 @@
 """HTTP API for convertly."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
@@ -10,6 +11,7 @@ from redis.asyncio import Redis
 
 from convertly_api.common import errors, openapi
 from convertly_api.common.middleware import RequestIdMiddleware
+from convertly_api.events.reader import StreamReader
 from convertly_api.router import api_router
 from convertly_core import __version__
 from convertly_core.infra.logs import configure_logging
@@ -40,14 +42,40 @@ def redis_client(config: Settings) -> Redis:
     )
 
 
+def reader_client(config: Settings) -> Redis:
+    """The stream reader's own client: its socket timeout stays above the reader's 1 s `XREAD BLOCK`."""
+    return Redis.from_url(
+        config.redis_url,
+        decode_responses=True,
+        socket_timeout=config.redis_timeout_seconds + 2,
+        socket_connect_timeout=config.redis_timeout_seconds,
+    )
+
+
+async def _stop(task: asyncio.Task[None]) -> None:
+    """Cancel `task` and wait for it; a cancellation of the caller itself still propagates."""
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Create the Redis client; close it on shutdown."""
+    """Create the Redis clients and start the stream reader; stop and close them on shutdown."""
     warn_about_insecure_settings(settings)
     app.state.redis = redis_client(settings)
+    reader_redis = reader_client(settings)
+    app.state.reader = StreamReader(reader_redis)
+    reading = asyncio.create_task(app.state.reader.run(), name="stream-reader")
     try:
         yield
     finally:
+        await _stop(reading)
+        await reader_redis.aclose()
         await app.state.redis.aclose()
 
 

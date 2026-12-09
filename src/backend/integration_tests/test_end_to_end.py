@@ -12,6 +12,7 @@ from PIL import Image
 from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
 from taskiq import InMemoryBroker
 
+from convertly_api import main
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.engine.jobs import CONVERT_TASK
@@ -22,7 +23,7 @@ from convertly_worker import heartbeat, tasks
 
 
 @pytest.fixture
-def stack(tmp_path, use_settings):
+def stack(tmp_path, use_settings, monkeypatch):
     settings = Settings(_env_file=None, storage_dir=tmp_path / "storage", cookie_secure=False)
     server = fakeredis.FakeServer()
     storage = LocalStorage(settings.storage_dir)
@@ -31,6 +32,7 @@ def stack(tmp_path, use_settings):
         return fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
 
     use_settings(settings)
+    monkeypatch.setattr(main, "reader_client", lambda _config: redis())
     app.dependency_overrides[deps.get_redis] = redis
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:

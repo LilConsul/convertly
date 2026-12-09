@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from convertly_api import main
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.infra.storage import LocalStorage
@@ -40,8 +41,9 @@ def make_redis(server):
 
 
 @pytest.fixture
-def client(settings, use_settings, redis_server, storage) -> Iterator[TestClient]:
+def client(settings, use_settings, redis_server, storage, monkeypatch) -> Iterator[TestClient]:
     use_settings(settings)
+    monkeypatch.setattr(main, "reader_client", lambda _config: make_redis(redis_server))
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:

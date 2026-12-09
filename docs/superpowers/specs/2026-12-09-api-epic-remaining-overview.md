@@ -132,6 +132,12 @@ Small fixes to issue text, no code:
 - #46 comment omits that the 24 h TTL default is done; the interface method is `save_file`, not `save_stream`.
 - #52 lists `/v1/converters` and `/v1/queue` as public reads; neither exists yet (stream E).
 - #72 can close once decision 10 is made.
+- #45–#53 have no assignees.
+
+Repo docs, carried over from the old phased epic plan:
+
+- `docs/info/initial-project-design.md` §8 still describes RabbitMQ, polling and "deleted after the response";
+  mark it `Outdated` or update it to the Redis Streams, SSE and expiry design that was built.
 
 ## Proposed split: specs and iterations
 

@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, override
@@ -219,7 +220,10 @@ class _Listener:
         arrow = "->" if ascii_only else "→"
         dropped: dict[str, list[str]] = {}
         renamed: list[str] = []
-        for item in self.plan.items:
+        for index, item in enumerate(self.plan.items):
+            result = self.results.get(index)
+            if result is None or result.status != "converted":
+                continue
             for option in item.dropped:
                 dropped.setdefault(option, []).append(self.name(item.src, ascii_only=ascii_only))
             if item.renamed_from is not None and item.output is not None:
@@ -356,6 +360,9 @@ class RichOutput(_Listener):
         self._out = out or (console if console is not None else Console())
         self._delay = delay
         self._live: Live | None = None
+        self._timer: threading.Timer | None = None
+        self._lock = threading.Lock()
+        self._closed = False
         self._rows: dict[int, TaskID] = {}
         self._fractions: dict[int, float] = {}
         self._done_bytes = 0
@@ -406,16 +413,29 @@ class RichOutput(_Listener):
     def _line_name(self, path: Path) -> str:
         return self.name(path, ascii_only=False, width=self._pad or _ROW_NAME_WIDTH)
 
-    def _maybe_show(self) -> None:
-        if self._live is not None or time.perf_counter() - self._started < self._delay:
+    def _arm(self) -> None:
+        """Show the bars `delay` seconds after the first item starts, whatever events follow."""
+        if self._timer is not None:
             return
-        self._live = Live(
-            Group(self._overall, self._row_bars),
-            console=self._console,
-            transient=True,
-            refresh_per_second=10,
-        )
-        self._live.start()
+        if self._delay <= 0:
+            self._show()
+            self._timer = threading.Timer(0, lambda: None)
+            return
+        self._timer = threading.Timer(self._delay, self._show)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _show(self) -> None:
+        with self._lock:
+            if self._live is not None or self._closed:
+                return
+            self._live = Live(
+                Group(self._overall, self._row_bars),
+                console=self._console,
+                transient=True,
+                refresh_per_second=10,
+            )
+            self._live.start(refresh=True)
 
     def _refresh(self) -> None:
         running = sum((self.plan.items[i].input_size or 0) * f for i, f in self._fractions.items())
@@ -434,7 +454,7 @@ class RichOutput(_Listener):
         self._rows[event.index] = task
         self._fractions[event.index] = 0.0
         self._refresh()
-        self._maybe_show()
+        self._arm()
 
     @override
     def on_progress(self, event: ItemProgress) -> None:
@@ -443,7 +463,6 @@ class RichOutput(_Listener):
         self._row_bars.update(task, completed=event.fraction, stage=event.stage)
         self._fractions[event.index] = event.fraction
         self._refresh()
-        self._maybe_show()
 
     @override
     def on_item(self, event: ItemFinished) -> None:
@@ -469,7 +488,13 @@ class RichOutput(_Listener):
                 (f"{_STATUS_GLYPH[event.status]} ", style), f"{path:<{self._pad}}  {message}"
             )
         pct = _percent(event.input_size, event.output_size)
-        colour = "green" if pct is not None and pct < 0 else "yellow"
+        colour = (
+            "green"
+            if pct is not None and pct < 0
+            else "yellow"
+            if pct is not None and pct > 0
+            else ""
+        )
         output = event.output.name if event.output else ""
         return Text.assemble(
             ("✓ ", "green"),
@@ -479,9 +504,13 @@ class RichOutput(_Listener):
 
     @override
     def close(self, command: Sequence[str]) -> None:
-        if self._live is not None:
-            self._live.stop()
-            self._live = None
+        if self._timer is not None:
+            self._timer.cancel()
+        with self._lock:
+            self._closed = True
+            if self._live is not None:
+                self._live.stop()
+                self._live = None
         self._out.print(Text(self.summary_text(ascii_only=False)))
         for status, line in self.problem_lines(ascii_only=False):
             self._out.print(Text(line, style=_STATUS_STYLE[status]))

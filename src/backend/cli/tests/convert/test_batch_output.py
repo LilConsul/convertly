@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+import time
 from pathlib import Path
 
 from rich.console import Console
@@ -352,3 +353,73 @@ def test_factory_returns_one_class_per_mode():
         Mode.QUIET: "QuietOutput",
     }
     assert bo.LINES_UP_TO == 200
+
+
+def test_rich_bars_appear_for_a_slow_item_without_progress_events():
+    screen = io.StringIO()
+    console = Console(file=screen, force_terminal=True, width=100)
+    plan = _plan([_item("slow.png")])
+    out = RichOutput(plan, verbose=False, console=console, delay=0.05)
+    out(ItemStarted(index=0, src=plan.items[0].src))
+    time.sleep(0.15)
+    assert "Converting to webp" in screen.getvalue()
+    assert "slow.png" in screen.getvalue()
+    out(_converted(0, plan))
+    out(BatchFinished(converted=1, skipped=0, failed=0, not_started=0, interrupted=False))
+    out.close(COMMAND)
+
+
+def test_rich_fast_batch_never_flashes_bars():
+    screen = io.StringIO()
+    console = Console(file=screen, force_terminal=True, width=100)
+    plan = _plan([_item("a.png")])
+    out = RichOutput(plan, verbose=False, console=console, delay=0.05)
+    out(ItemStarted(index=0, src=plan.items[0].src))
+    out(_converted(0, plan))
+    out(BatchFinished(converted=1, skipped=0, failed=0, not_started=0, interrupted=False))
+    out.close(COMMAND)
+    time.sleep(0.15)
+    assert "Converting to webp" not in screen.getvalue()
+
+
+def test_plain_fail_fast_stop_hint(capsys):
+    plan = _plan([_item("a.png"), _item("b.png"), _item("c.png")])
+    events = [
+        _finished(0, "failed", code="x", message="boom"),
+        _finished(1, "not_started", input_size=None),
+        _finished(2, "not_started", input_size=None),
+        BatchFinished(converted=0, skipped=0, failed=1, not_started=2, interrupted=False),
+    ]
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events)
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("Stopped at 1/3. Rerun to continue: ")
+
+
+def test_notes_only_for_converted_items(capsys):
+    items = [
+        _item("a.png", dropped=("lossless",), renamed_from=ROOT / "a.webp"),
+        _item("b.png", dropped=("lossless",), renamed_from=ROOT / "b.webp"),
+    ]
+    plan = _plan(items)
+    events = [
+        _converted(0, plan),
+        _finished(1, "failed", code="x", message="boom"),
+        BatchFinished(converted=1, skipped=0, failed=1, not_started=0, interrupted=False),
+    ]
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events)
+    out = capsys.readouterr().out
+    assert "  --lossless not used for: a.png" in out.splitlines()
+    assert "b.webp is taken" not in out
+
+
+def test_rich_zero_change_is_not_coloured():
+    console = Console(record=True, force_terminal=True, width=100)
+    plan = _plan([_item("a.png")])
+    events = [
+        _converted(0, plan, out=1000),
+        BatchFinished(converted=1, skipped=0, failed=0, not_started=0, interrupted=False),
+    ]
+    _feed(_rich(plan, console), events)
+    styled = console.export_text(styles=True, clear=False)
+    assert "\x1b[33m0%" not in styled
+    assert "\x1b[32m0%" not in styled

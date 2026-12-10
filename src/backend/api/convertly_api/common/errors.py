@@ -60,6 +60,7 @@ class ErrorCode(StrEnum):
     FILE_IN_USE = "file_in_use"
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
+    RATE_LIMITED = "rate_limited"
     SERVICE_UNAVAILABLE = "service_unavailable"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
@@ -319,6 +320,17 @@ class InvalidInputHttpError(ApiError):
     status_code = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
     code = ErrorCode.INVALID_INPUT
     message = "The file is not in a format Convertly can read."
+
+
+class RateLimitedHttpError(ApiError):
+    """``429``: too many requests in this minute; ``Retry-After`` says when the window ends."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.RATE_LIMITED
+    message = "Too many requests; slow down."
+
+    def __init__(self, retry_after: int, headers: Mapping[str, str] | None = None) -> None:
+        super().__init__(headers={**(headers or {}), "Retry-After": str(retry_after)})
 
 
 class ConversionFailedHttpError(ApiError):

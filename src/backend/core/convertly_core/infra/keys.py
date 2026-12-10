@@ -5,7 +5,7 @@ holds, who writes it and how long it lives is in ``docs/info/redis-keys.md``; ch
 together. ``owner`` is always the hash of a session token, never the token.
 """
 
-from typing import Final
+from typing import Final, Literal
 
 FILES_EXPIRY: Final = "files:expiry"
 BLOBS_ORPHAN: Final = "blobs:orphan"
@@ -20,6 +20,11 @@ SCHEDULER_LOCK: Final = "scheduler:lock"
 
 def session(owner: str) -> str:
     return f"session:{owner}"
+
+
+def ratelimit(scope: Literal["ip", "session"], ident: str, bucket: str, window: int) -> str:
+    """A request counter: `ident` is the IP (IPv6 as its /64) or the owner, `window` the epoch minute."""
+    return f"ratelimit:{scope}:{ident}:{bucket}:{window}"
 
 
 def file(file_id: str) -> str:

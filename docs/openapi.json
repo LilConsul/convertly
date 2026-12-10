@@ -432,6 +432,7 @@
           "file_in_use",
           "idempotency_key_reused",
           "request_in_progress",
+          "rate_limited",
           "service_unavailable",
           "storage_unavailable",
           "internal_error"

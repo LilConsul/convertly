@@ -171,8 +171,9 @@ class _Body(BaseModel):
 
 
 @pytest.fixture
-def mini():
+def mini(settings, use_settings):
     """A fresh app with the API's error handling and a few routes that fail on purpose."""
+    use_settings(settings)  # rate limits off: this app runs no lifespan, so it has no Redis
     test_app = create_app()
 
     @test_app.post("/api/v1/echo")

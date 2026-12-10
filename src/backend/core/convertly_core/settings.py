@@ -69,6 +69,13 @@ class Settings(BaseSettings):
     # Send the session cookie with `Secure`. Turn off only for local testing over plain HTTP.
     cookie_secure: bool = True
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
+    # Requests per minute and bucket; a session gets each number, an IP twice it (a NAT or an
+    # office shares one IP). `session` (creating sessions) is counted per IP only, at its number.
+    rate_limits_enabled: bool = True
+    rate_limit_session_per_minute: int = Field(default=10, gt=0)
+    rate_limit_upload_per_minute: int = Field(default=30, gt=0)
+    rate_limit_write_per_minute: int = Field(default=60, gt=0)
+    rate_limit_read_per_minute: int = Field(default=600, gt=0)
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to

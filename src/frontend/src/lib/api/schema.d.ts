@@ -80,6 +80,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversions/{conversion_id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share Conversion
+         * @description Make a link anyone can download this conversion's result from, until it expires.
+         *
+         *     Only a `succeeded` conversion has a result to share (else ``409``). The link lives
+         *     `ttl_seconds`, never longer than the result; it cannot be revoked, but deleting the result
+         *     ends it. Without a body the link lives `SHARE_LINK_TTL_SECONDS`.
+         */
+        post: operations["share_conversion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -306,6 +330,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Shared
+         * @description Download a shared result. No session: never reads or sets the session cookie.
+         *
+         *     Like `GET /files/{file_id}/content` (attachment, `ETag`, ``304``, Range), but never cached
+         *     and never sent as a referrer. A forged, expired or dead link is ``404``.
+         */
+        get: operations["download_shared"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -525,7 +572,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -978,6 +1025,37 @@ export interface components {
              * @example q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI
              */
             token: string;
+        };
+        /**
+         * ShareIn
+         * @description How long a share link lives; the body is optional.
+         */
+        ShareIn: {
+            /**
+             * Ttl Seconds
+             * @description Seconds the link lives, 60 to 86400; `SHARE_LINK_TTL_SECONDS` (600 by default) when left out. Never longer than the result itself.
+             * @example 600
+             */
+            ttl_seconds?: number;
+        };
+        /**
+         * ShareOut
+         * @description A link anyone can download the result from, without a session, until it expires.
+         */
+        ShareOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the link stops working: the requested ttl, or the result's own expiry when that comes first. Deleting the result ends it at once.
+             * @example 2026-12-10T10:10:00Z
+             */
+            expires_at: string;
+            /**
+             * Url
+             * @description The download path; `GET` it from any client, no session needed.
+             * @example /api/v1/shared/YzBmZmVlLjE4MDAwMDAwMDAwMDA.q7Vd2d0m1Yx9fQ
+             */
+            url: string;
         };
         /**
          * SnapshotOut
@@ -1445,6 +1523,103 @@ export interface operations {
             };
             /** @description `not_found`: Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    share_conversion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ShareIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `result_not_ready`: The conversion has no result yet. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2309,6 +2484,141 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    download_shared: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string | null;
+                /** @description A single byte range, e.g. `bytes=0-99`; answered with `206`. */
+                Range?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's bytes, as an attachment */
+            200: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges"?: string;
+                    /** @description `private, no-store`: never kept by a cache. */
+                    "Cache-Control"?: string;
+                    /** @description `attachment; filename=...`: never rendered by the browser. */
+                    "Content-Disposition"?: string;
+                    /** @description The content hash, quoted: `"<sha256>"`. It never changes for a file. */
+                    ETag?: string;
+                    /** @description `no-referrer`: the link never leaks to another site. */
+                    "Referrer-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The part of the file `Range` asked for */
+            206: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges"?: string;
+                    /** @description `private, no-store`: never kept by a cache. */
+                    "Cache-Control"?: string;
+                    /** @description `attachment; filename=...`: never rendered by the browser. */
+                    "Content-Disposition"?: string;
+                    /** @description `bytes <first>-<last>/<size>`. */
+                    "Content-Range"?: string;
+                    /** @description The content hash, quoted: `"<sha256>"`. It never changes for a file. */
+                    ETag?: string;
+                    /** @description `no-referrer`: the link never leaks to another site. */
+                    "Referrer-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description `If-None-Match` matches the file's `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description `private, no-store`: never kept by a cache. */
+                    "Cache-Control"?: string;
+                    /** @description The content hash, quoted: `"<sha256>"`. It never changes for a file. */
+                    ETag?: string;
+                    /** @description `no-referrer`: the link never leaks to another site. */
+                    "Referrer-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `Range` lies outside the file; no body */
+            416: {
+                headers: {
+                    /** @description `bytes *\/<size>`. */
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

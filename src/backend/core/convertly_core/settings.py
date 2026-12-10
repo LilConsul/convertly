@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     max_active_conversions: int = Field(default=10, gt=0)
     # Free disk bytes that must remain after an upload; below it an upload is refused (503).
     min_free_space: int = Field(default=1_000_000_000, ge=0)
+    # Seconds a share link of a result lives unless its request asks otherwise (60 to 86400).
+    share_link_ttl_seconds: int = Field(default=600, ge=60, le=86_400)
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to

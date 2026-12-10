@@ -61,6 +61,7 @@ class ErrorCode(StrEnum):
     FILE_IN_USE = "file_in_use"
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
+    RESULT_NOT_READY = "result_not_ready"
     RATE_LIMITED = "rate_limited"
     ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
@@ -292,6 +293,14 @@ class RequestInProgressHttpError(ApiError):
     code = ErrorCode.REQUEST_IN_PROGRESS
     message = "A request with this Idempotency-Key is still being processed."
     target = ErrorTargetOut(type="header", name="Idempotency-Key")
+
+
+class ResultNotReadyHttpError(ApiError):
+    """``409``: the conversion has not succeeded, so there is no result to share."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.RESULT_NOT_READY
+    message = "The conversion has no result yet."
 
 
 class OutputExistsHttpError(ApiError):

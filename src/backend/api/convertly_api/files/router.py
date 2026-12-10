@@ -12,7 +12,6 @@ from convertly_api.common.errors import (
     StorageUnavailableHttpError,
     error_responses,
 )
-from convertly_api.common.http import etag_matches
 from convertly_api.files import service
 from convertly_api.files.openapi import (
     DOWNLOAD_PARAMETERS,
@@ -24,6 +23,7 @@ from convertly_api.files.openapi import (
     ContentDigestHeader,
     IfNoneMatchHeader,
 )
+from convertly_api.files.responses import file_response
 from convertly_api.files.schemas import FileListOut, FileListQuery, FileOut, file_href
 from convertly_api.files.uploads import receive_checked_upload
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
@@ -112,16 +112,7 @@ async def download_file(
     """
     record = await service.owned_file(redis, file_id, session)
     found = await service.download(storage, record)
-    headers = {"ETag": found.etag, "Cache-Control": "private, no-cache"}
-    if etag_matches(if_none_match, found.etag):
-        return Response(status_code=HTTPStatus.NOT_MODIFIED, headers=headers)
-    return FileResponse(
-        found.path,
-        media_type=found.media_type,
-        filename=found.filename,
-        content_disposition_type="attachment",
-        headers={**headers, "X-Content-Type-Options": "nosniff"},
-    )
+    return file_response(found, if_none_match=if_none_match, extra={})
 
 
 @router.delete(

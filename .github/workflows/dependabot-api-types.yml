@@ -1,0 +1,125 @@
+# Keeps the API contract in step on Dependabot PRs.
+#
+# Dependabot does not run the pre-commit hooks, so a PR that bumps FastAPI, Pydantic or
+# openapi-typescript can leave docs/openapi.json and src/frontend/src/lib/api/schema.d.ts stale,
+# and "[Shared] OpenAPI schema up to date" fails. This workflow regenerates both files (the same
+# commands as `make api-types`) and pushes them to the PR branch when they changed.
+#
+# Two jobs, so third-party code never runs next to a write token:
+#   - generate: installs the updated dependencies and runs the generators with a read-only token,
+#     then uploads the two files as an artifact.
+#   - push: runs nothing from the PR. It copies exactly those two files onto the branch and pushes.
+#
+# The commit message carries "[dependabot skip]": Dependabot ignores such commits, so it keeps
+# rebasing and updating the PR (this workflow then runs again on the new head).
+#
+# A push with GITHUB_TOKEN starts no workflows, so CI would not run on the new commit. Add a
+# Dependabot secret API_TYPES_PUSH_TOKEN (Settings > Secrets and variables > Dependabot): a
+# fine-grained token or GitHub App token for this repository with "Contents: read and write".
+# Without it the job pushes with GITHUB_TOKEN and asks for CI to be started by hand (close and
+# reopen the PR).
+name: Dependabot API types
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  generate:
+    name: Regenerate API types
+    # Only Dependabot's own PRs, from this repository.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/backend/uv.lock
+      - run: uv sync --locked --all-extras
+        working-directory: src/backend
+      - uses: ./.github/actions/setup-bun
+      - name: Regenerate schema and types
+        run: |
+          (cd src/backend && uv run python -m convertly_api.export_openapi)
+          (cd src/frontend && bun run api:types)
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet -- docs/openapi.json src/frontend/src/lib/api/schema.d.ts; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "API types are up to date."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat -- docs/openapi.json src/frontend/src/lib/api/schema.d.ts
+          fi
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-types
+          path: |
+            docs/openapi.json
+            src/frontend/src/lib/api/schema.d.ts
+          if-no-files-found: error
+          retention-days: 1
+
+  push:
+    name: Push API types
+    needs: generate
+    if: needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HAS_PUSH_TOKEN: ${{ secrets.API_TYPES_PUSH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ secrets.API_TYPES_PUSH_TOKEN || github.token }}
+      - name: Stop if the branch moved on
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "The branch has a newer commit than $HEAD_SHA; its own run will handle it."
+            echo "STALE=true" >> "$GITHUB_ENV"
+          fi
+      - if: env.STALE != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-types
+          path: ${{ runner.temp }}/api-types
+      # Copy exactly the two contract files; anything else in the artifact is ignored.
+      - name: Commit and push
+        if: env.STALE != 'true'
+        run: |
+          for f in docs/openapi.json src/frontend/src/lib/api/schema.d.ts; do
+            cp "$RUNNER_TEMP/api-types/$f" "$f"
+          done
+          if git diff --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -am "build(shared): regenerate api types [dependabot skip]" \
+            -m "The dependency update changed the generated API contract (make api-types)."
+          git push origin "HEAD:$GITHUB_HEAD_REF"
+          if [ "$HAS_PUSH_TOKEN" != "true" ]; then
+            echo "::warning::Pushed with GITHUB_TOKEN, so CI does not run on the new commit. Close and reopen the PR to start it, or add the API_TYPES_PUSH_TOKEN Dependabot secret."
+          fi

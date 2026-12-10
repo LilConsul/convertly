@@ -434,6 +434,7 @@
           "idempotency_key_reused",
           "request_in_progress",
           "rate_limited",
+          "active_conversions_limit",
           "service_unavailable",
           "storage_unavailable",
           "internal_error"
@@ -1951,6 +1952,19 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "active_conversions_limit": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "active_conversions_limit",
+                          "message": "Too many conversions are queued or running; wait for one to finish.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "rate_limited": {
                     "value": {
                       "errors": [
@@ -1971,7 +1985,7 @@
                 }
               }
             },
-            "description": "`rate_limited`: Too many requests; slow down.",
+            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",

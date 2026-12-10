@@ -7,6 +7,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import (
+    ActiveConversionsLimitHttpError,
     BatchNotSupportedHttpError,
     ErrorTargetOut,
     IdempotencyKeyReusedHttpError,
@@ -182,9 +183,15 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         request_id=request_id.get(),
         reuse_key=key,
     )
-    if not await repository.create_conversion(redis, record, now=now):
-        raise NotFoundHttpError("File")
-    return record
+    match await repository.create_conversion(
+        redis, record, now=now, limit=settings.max_active_conversions
+    ):
+        case 1:
+            return record
+        case -2:
+            raise ActiveConversionsLimitHttpError
+        case _:
+            raise NotFoundHttpError("File")
 
 
 async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> ConversionRecord | None:

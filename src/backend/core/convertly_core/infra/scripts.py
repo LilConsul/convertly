@@ -230,6 +230,7 @@ def succeed_args(
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         *event_keys(conv),
+        keys.convs_active(conv.owner),
     ]
     if conv.reuse_key is not None:
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
@@ -269,6 +270,7 @@ def finish_args(
         keys.pending(conv.queue, conv.owner),
         *event_keys(conv),
         keys.convs_owner(conv.owner),
+        keys.convs_active(conv.owner),
     ]
     argv = [
         conv.id,
@@ -294,6 +296,7 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[st
         keys.pending(conv.queue, conv.owner),
         *event_keys(conv),
         keys.convs_owner(conv.owner),
+        keys.convs_active(conv.owner),
     ]
     return script_keys, [conv.id, str(now), str(finished_expiry(now)), session_ttl_ms()]
 

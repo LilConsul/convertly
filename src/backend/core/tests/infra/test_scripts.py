@@ -928,3 +928,65 @@ def test_cancel_of_a_running_conversion_leaves_an_expired_index_alone(
     assert cancel(redis, conv) == "requested"
 
     assert not redis.exists(OWNER_INDEX)
+
+
+ACTIVE = keys.convs_active("o")
+
+
+def active(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> ConversionRecord:
+    """Count `conv` (and another conversion) as the session's active conversions."""
+    redis.sadd(ACTIVE, conv.id, "other")
+    return conv
+
+
+@pytest.mark.parametrize("reuse_key", [None, "k1"])
+def test_succeed_frees_the_active_slot(redis: fakeredis.FakeRedis, reuse_key: str | None) -> None:
+    conv = active(redis, running(redis, reuse_key=reuse_key))
+
+    assert succeed(redis, conv) == 1
+
+    assert redis.smembers(ACTIVE) == {"other"}
+    assert redis.zscore(OWNER_INDEX, "c1") is not None
+    assert (redis.get(keys.reuse("o", "k1")) == "c1") is (reuse_key is not None)
+
+
+def test_succeed_without_the_lease_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
+    conv = active(redis, running(redis))
+
+    assert succeed(redis, conv, worker="w2") == 0
+
+    assert redis.smembers(ACTIVE) == {"c1", "other"}
+
+
+def test_finish_frees_the_active_slot(redis: fakeredis.FakeRedis) -> None:
+    conv = active(redis, running(redis))
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    assert redis.smembers(ACTIVE) == {"other"}
+
+
+def test_cancel_of_a_queued_conversion_frees_the_active_slot(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv()
+    store(redis, conv)
+    active(redis, conv)
+
+    assert cancel(redis, conv) == "cancelled"
+
+    assert redis.smembers(ACTIVE) == {"other"}
+
+
+def test_cancel_of_a_running_conversion_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
+    conv = active(redis, running(redis))
+
+    assert cancel(redis, conv) == "requested"
+
+    assert redis.smembers(ACTIVE) == {"c1", "other"}
+
+
+def test_requeue_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
+    conv = active(redis, running(redis))
+
+    assert requeue(redis, conv) == 1
+
+    assert redis.smembers(ACTIVE) == {"c1", "other"}

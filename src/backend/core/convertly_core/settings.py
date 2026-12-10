@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     # Bytes one session's unexpired files (uploads and results) may take; an upload over it is
     # refused, a result never is.
     session_storage_quota: int = Field(default=2_000_000_000, gt=0)
+    # Conversions one session may have queued or running at once; a submit over it is refused.
+    max_active_conversions: int = Field(default=10, gt=0)
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to

@@ -8,6 +8,7 @@ from typing import Annotated, Final
 from fastapi import Header
 
 from convertly_api.common.errors import (
+    ActiveConversionsLimitHttpError,
     BatchNotSupportedHttpError,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
@@ -37,6 +38,7 @@ SUBMIT_ERRORS: Final = (
     NotFoundHttpError,
     IdempotencyKeyReusedHttpError,
     RequestInProgressHttpError,
+    ActiveConversionsLimitHttpError,
     MissingToolHttpError,
     ServiceUnavailableHttpError,
 )

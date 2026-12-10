@@ -62,6 +62,7 @@ class ErrorCode(StrEnum):
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
     RATE_LIMITED = "rate_limited"
+    ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
@@ -340,6 +341,17 @@ class RateLimitedHttpError(ApiError):
 
     def __init__(self, retry_after: int, headers: Mapping[str, str] | None = None) -> None:
         super().__init__(headers={**(headers or {}), "Retry-After": str(retry_after)})
+
+
+class ActiveConversionsLimitHttpError(ApiError):
+    """``429``: the session already has its limit of queued and running conversions."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.ACTIVE_CONVERSIONS_LIMIT
+    message = "Too many conversions are queued or running; wait for one to finish."
+
+    def __init__(self) -> None:
+        super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
 
 
 class ConversionFailedHttpError(ApiError):

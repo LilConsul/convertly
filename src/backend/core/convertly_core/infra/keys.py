@@ -68,6 +68,11 @@ def convs_owner(owner: str) -> str:
     return f"convs:owner:{owner}"
 
 
+def convs_active(owner: str) -> str:
+    """A session's queued and running conversions (a SET of ids), for the active-conversions limit."""
+    return f"convs:active:{owner}"
+
+
 def reuse(owner: str, reuse_key: str) -> str:
     return f"reuse:{owner}:{reuse_key}"
 

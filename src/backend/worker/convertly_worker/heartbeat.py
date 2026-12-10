@@ -1,7 +1,8 @@
 """The worker registry: each worker keeps ``worker:{id}`` alive while it runs.
 
 The key expires three heartbeats after the last one, so a dead worker drops out of the
-registry on its own. The API's ``/v1/ready`` counts live workers from these keys.
+registry on its own. The API's ``/v1/ready`` counts live workers from these keys, and
+``/v1/formats`` and submit read the ``converters`` each worker can run.
 """
 
 import asyncio
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from redis.exceptions import RedisError
 
+from convertly_core.framework import registry
 from convertly_core.infra import keys
 from convertly_core.infra.records import now_ms
 
@@ -33,13 +35,16 @@ async def beat(redis: Redis, worker_id: str, *, settings: Settings, started_at: 
         pipe.hset(
             key,
             mapping={
-                "queues": settings.served_queue,
+                "queue": settings.served_queue,
                 "concurrency": settings.worker_concurrency,
                 "current_jobs": json.dumps(sorted(CURRENT_JOBS)),
                 "started_at": started_at,
                 # When this list was taken: the scheduler trusts a missing job only from a
                 # beat after the job started.
                 "beat_at": now_ms(),
+                # What this worker can convert; the API lists formats and picks queues from it.
+                # Requirement checks are cached per process, so this costs nothing per beat.
+                "converters": json.dumps(registry.available_names()),
             },
         )
         pipe.expire(key, 3 * settings.worker_heartbeat_seconds)

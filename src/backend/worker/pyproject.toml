@@ -1,7 +1,7 @@
 [project]
 name = "convertly-worker"
 version = "0.1.0"
-description = "Background worker that runs slow conversions from the queue."
+description = "Background worker that runs conversions from the fast or slow queue."
 requires-python = "==3.14.*"
 dependencies = [
     "convertly-core",

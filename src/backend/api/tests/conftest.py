@@ -1,6 +1,8 @@
 """Fixtures for API tests: fake Redis (with Lua) and a temporary storage dir."""
 
+import asyncio
 import io
+import json
 from typing import TYPE_CHECKING
 
 import fakeredis
@@ -8,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from convertly_api import main
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.infra.storage import LocalStorage
@@ -38,8 +41,9 @@ def make_redis(server):
 
 
 @pytest.fixture
-def client(settings, use_settings, redis_server, storage) -> Iterator[TestClient]:
+def client(settings, use_settings, redis_server, storage, monkeypatch) -> Iterator[TestClient]:
     use_settings(settings)
+    monkeypatch.setattr(main, "reader_client", lambda _config: make_redis(redis_server))
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:
@@ -59,6 +63,17 @@ def redis_down(redis_server):
 def redis(redis_server):
     """A client on the same fake server the app uses, for arranging and checking state."""
     return make_redis(redis_server)
+
+
+@pytest.fixture
+def add_worker(redis):
+    """Register a live worker: ``add(worker_id, queue, converter_names)``."""
+
+    def add(worker_id: str, queue: str, names: list[str]) -> None:
+        mapping = {"queue": queue, "converters": json.dumps(names)}
+        asyncio.run(redis.hset(f"worker:{worker_id}", mapping=mapping))
+
+    return add
 
 
 @pytest.fixture

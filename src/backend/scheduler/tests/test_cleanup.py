@@ -314,7 +314,7 @@ def test_dead_work_dir_is_removed(redis, storage):
 def test_live_work_dir_is_kept(redis, storage):
     async def scenario():
         await add_conv(redis, "live", status=ConversionStatus.IN_PROGRESS, worker="w1")
-        await redis.hset(keys.worker("w1"), mapping={"queues": "fast", "concurrency": 1})
+        await redis.hset(keys.worker("w1"), mapping={"queue": "fast", "concurrency": 1})
         live = storage.work_dir("live")
         fresh = storage.work_dir("fresh")
         age(live, ms_before_now=GRACE_MS + 1)

@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationInfo, field_validator
 
 from convertly_core import errors
+from convertly_core.core_settings import CoreSettings
 from convertly_core.engine import conversion as engine
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConverterOutput
@@ -138,8 +139,8 @@ def test_argument_errors(src, make_converter, args, error):
         engine.convert(src.parent / args[0], args[1])
 
 
-def test_input_too_large(src, monkeypatch, make_converter):
-    monkeypatch.setenv("CONVERTLY_MAX_INPUT_SIZE", "10")
+def test_input_too_large(src, use_core_settings, make_converter):
+    use_core_settings(CoreSettings(max_input_size=10))
     registry.register(make_converter("dummy", {"png"}, {"jpg"}))
     with pytest.raises(errors.InputTooLargeError):
         engine.convert(src, "jpg")
@@ -220,9 +221,9 @@ def test_failure_wrapped(src, make_converter):
 
 
 @pytest.mark.parametrize("body", [write(b"ok"), boom])
-def test_work_dir_removed_on_failure(src, tmp_path, monkeypatch, make_converter, body):
+def test_work_dir_removed_on_failure(src, tmp_path, use_core_settings, make_converter, body):
     work = tmp_path / "work"
-    monkeypatch.setenv("CONVERTLY_TEMP_DIR", str(work))
+    use_core_settings(CoreSettings(temp_dir=work))
     registry.register(make_converter("w", {"png"}, {"jpg"}, body=body))
     with contextlib.suppress(errors.ConversionFailedError):
         engine.convert(src, "jpg")

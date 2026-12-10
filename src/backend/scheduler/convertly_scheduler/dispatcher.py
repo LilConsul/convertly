@@ -27,7 +27,15 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import ADVANCE, FINISH, advance_args, finish_args
+from convertly_core.infra.scripts import (
+    ADVANCE,
+    EMIT_FN,
+    FINISH,
+    advance_args,
+    finish_args,
+    load_lua,
+    session_ttl_ms,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -51,21 +59,16 @@ NOT_DISPATCHED: Final = StoredError(
     code="conversion_failed", message="This conversion could not be queued."
 )
 
-# Set the queue position of a conversion that is still waiting; never create a key.
-# KEYS: conv:{id}   ARGV: position
-_SET_POSITION: Final = """
-if redis.call('HGET', KEYS[1], 'status') ~= 'not_started' then return 0 end
-redis.call('HSET', KEYS[1], 'queue_position', ARGV[1])
-return 1
-"""
+# Set a waiting conversion's queue position and emit it when it changed.
+_SET_POSITION: Final = EMIT_FN + load_lua("convertly_scheduler", "set_position.lua")
 
 
 async def _capacity(redis: Redis, queue: str) -> int:
     """The summed ``concurrency`` of the live workers serving `queue`."""
     total = 0
     async for key in redis.scan_iter(match=keys.WORKER_PATTERN):
-        queues, concurrency = await redis.hmget(key, ["queues", "concurrency"])
-        if queues == queue and concurrency is not None:
+        served, concurrency = await redis.hmget(key, ["queue", "concurrency"])
+        if served == queue and concurrency is not None:
             total += int(concurrency)
     return total
 
@@ -109,6 +112,7 @@ async def _job(redis: Redis, storage: Storage, conv: ConversionRecord) -> Job | 
     return Job(
         conversion_id=conv.id,
         source=storage.path(str(sha256)),
+        source_format=conv.source_format,  # a blob has no extension to detect text formats by
         target=conv.target,
         options=conv.options,
         out_dir=await asyncio.to_thread(storage.work_dir, conv.id),
@@ -210,6 +214,7 @@ async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> Non
     """
     sessions = [str(owner) for owner in await redis.lrange(keys.pending_sessions(queue), 0, -1)]
     n = len(sessions)
+    ttl = session_ttl_ms()
     async with redis.pipeline(transaction=False) as pipe:
         for r, owner in enumerate(sessions[:limit]):
             pipe.lrange(keys.pending(queue, owner), 0, (limit - r - 1) // n)
@@ -217,5 +222,14 @@ async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> Non
     async with redis.pipeline(transaction=False) as pipe:
         for r, conv_ids in enumerate(heads):
             for i, conv_id in enumerate(conv_ids):
-                pipe.eval(_SET_POSITION, 1, keys.conv(str(conv_id)), i * n + r + 1)
+                pipe.eval(
+                    _SET_POSITION,
+                    3,
+                    keys.conv(str(conv_id)),
+                    keys.conv_events(str(conv_id)),
+                    keys.session_events(sessions[r]),
+                    i * n + r + 1,
+                    str(conv_id),
+                    ttl,
+                )
         await pipe.execute()

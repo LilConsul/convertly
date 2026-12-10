@@ -111,32 +111,32 @@ def reconcile_job(redis: Redis, storage: Storage) -> loop.Periodic:
 async def _main() -> None:
     stop = asyncio.Event()
     _stop_on_signals(stop)
-    redis = redis_client(settings)
-    # The scheduler only kicks jobs into the streams, it never consumes them.
-    brokers = {
-        queue: RedisStreamBroker(
-            settings.redis_url, queue_name=keys.queue_stream(queue), maxlen=settings.queue_maxlen
-        )
-        for queue in ("fast", "slow")
-    }
-    for broker in brokers.values():
-        await broker.startup()
-    storage = LocalStorage(settings.storage_dir)
-    jobs = [
-        dispatch_job(redis, storage, brokers),
-        recover_job(redis),
-        cleanup_job(redis, storage),
-        reconcile_job(redis, storage),
-    ]
-    holder = holder_id()
-    logger.info(f"Scheduler {holder} started")
-    try:
-        await loop.run(redis, jobs=jobs, holder=holder, stop=stop, settings=settings)
-    finally:
+    # Undone in reverse order on exit, each step even if an earlier one raised.
+    async with contextlib.AsyncExitStack() as stack:
+        stack.callback(logger.info, "Scheduler stopped")
+        redis = await stack.enter_async_context(redis_client(settings))
+        # The scheduler only kicks jobs into the streams, it never consumes them.
+        brokers = {
+            queue: RedisStreamBroker(
+                settings.redis_url,
+                queue_name=keys.queue_stream(queue),
+                maxlen=settings.queue_maxlen,
+            )
+            for queue in ("fast", "slow")
+        }
         for broker in brokers.values():
-            await broker.shutdown()
-        await redis.aclose()
-        logger.info("Scheduler stopped")
+            await broker.startup()
+            stack.push_async_callback(broker.shutdown)
+        storage = LocalStorage(settings.storage_dir)
+        jobs = [
+            dispatch_job(redis, storage, brokers),
+            recover_job(redis),
+            cleanup_job(redis, storage),
+            reconcile_job(redis, storage),
+        ]
+        holder = holder_id()
+        logger.info(f"Scheduler {holder} started")
+        await loop.run(redis, jobs=jobs, holder=holder, stop=stop, settings=settings)
 
 
 def run() -> None:

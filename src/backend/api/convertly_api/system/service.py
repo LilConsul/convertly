@@ -2,20 +2,23 @@
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from convertly_api.common.errors import unavailable
+from convertly_api.common.errors import ServiceUnavailableHttpError
 from convertly_api.system import repository
-from convertly_api.system.schemas import FormatOut, LimitsOut, ReadyOut
-from convertly_core.framework import registry
+from convertly_api.system.schemas import FormatsOut, LimitsOut, ReadyOut
+from convertly_core.framework.catalog import catalog
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
+    from convertly_core.framework.converter import Converter
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
+
+NO_WORKER_REASON: Final = "No running worker can do this conversion."
 
 
 def _storage_writable(storage: Storage) -> bool:
@@ -44,15 +47,25 @@ async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
     ]
     if problems:
         logger.warning(f"Not ready: {' '.join(problems)}")
-        raise unavailable(*problems)
+        raise ServiceUnavailableHttpError(*problems)
     return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
 
 
-def supported_formats() -> list[FormatOut]:
-    return [
-        FormatOut(source=c.source, target=c.target, converter=c.converter)
-        for c in registry.supported()
-    ]
+async def supported_formats(redis: Redis) -> FormatsOut:
+    """The core catalog, a converter `available` when some live worker can run it.
+
+    A queue whose workers are unknown (an older worker without ``converters``) may run
+    anything, so it makes every conversion available. The API's own image is not asked.
+    """
+    capable = await repository.worker_converters(redis)
+    unknown = any(known is None for known in capable.values())
+    names = set().union(*(known for known in capable.values() if known is not None))
+
+    def by_workers(cls: type[Converter]) -> str | None:
+        return None if unknown or cls.name in names else NO_WORKER_REASON
+
+    found = catalog(by_workers)
+    return FormatsOut(formats=found.formats, converters=found.converters)
 
 
 def limits() -> LimitsOut:

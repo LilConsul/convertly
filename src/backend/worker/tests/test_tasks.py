@@ -66,7 +66,7 @@ def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, stor
     assert conv.status is ConversionStatus.SUCCEEDED
     assert conv.started_at is not None
     assert conv.finished_at is not None
-    assert (conv.stage, conv.percent) == ("done", 100)
+    assert conv.percent == 100
     assert conv.result_file is not None
     result = FileRecord.from_hash(conv.result_file, run(redis.hgetall(keys.file(conv.result_file))))
     assert result.kind == "result"
@@ -251,7 +251,7 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
     async def scheduler_deletes_first(script, *args):
         if script == SUCCEED:
             argv = args[1 + args[0] :]
-            storage.delete(argv[7])  # ARGV[8], the result's sha256: the sweep unlinked it
+            storage.delete(argv[8])  # ARGV[9], the result's sha256: the sweep unlinked it
         return await real_eval(script, *args)
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
@@ -281,7 +281,7 @@ def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monke
         result = await real_eval(script, *args)
         if script == SUCCEED:
             argv = args[1 + args[0] :]
-            storage.delete(argv[7])  # the sweep had unlinked it before SUCCEED took the reference
+            storage.delete(argv[8])  # the sweep had unlinked it before SUCCEED took the reference
             raise RedisConnectionError("connection reset")  # and the reply never came
         return result
 
@@ -436,3 +436,17 @@ def test_a_cancelled_error_is_never_a_failure_or_a_retry(seed, redis, storage, m
     conv = conversion(redis)
     assert (conv.status, conv.errors) == (ConversionStatus.CANCELLED, [])
     assert not run(redis.exists(keys.pending("fast", "owner1")))
+
+
+def test_conversion_reports_packaging_then_done(seed, redis, storage):
+    job = seed()
+
+    process(job, redis, storage)
+
+    entries = [fields for _, fields in run(redis.xrange(keys.conv_events("conv1")))]
+    stages = [e["stage"] for e in entries if e.get("event") == "progress"]
+    assert "converting" in stages
+    assert "packaging" in stages
+    assert stages.index("converting") < stages.index("packaging")
+    assert entries[-1]["event"] == "done"
+    assert entries[-1]["status"] == "succeeded"

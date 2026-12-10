@@ -61,7 +61,7 @@ async def seed(redis, storage) -> None:
     await redis.sadd(keys.file_pins("src1"), "c1")
     await redis.rpush(keys.pending("fast", "o"), "c1")
     await redis.rpush(keys.pending_sessions("fast"), "o")
-    await redis.hset(keys.worker("w1"), mapping={"queues": "fast", "concurrency": 1})
+    await redis.hset(keys.worker("w1"), mapping={"queue": "fast", "concurrency": 1})
 
 
 def test_kick_without_advance_runs_the_job_once(tmp_path, monkeypatch):

@@ -42,7 +42,7 @@ def recorder():
 
 
 async def add_worker(redis, worker_id, *, queue="fast", concurrency=1):
-    await redis.hset(keys.worker(worker_id), mapping={"queues": queue, "concurrency": concurrency})
+    await redis.hset(keys.worker(worker_id), mapping={"queue": queue, "concurrency": concurrency})
     await redis.expire(keys.worker(worker_id), 30)
 
 
@@ -160,6 +160,7 @@ def test_kicked_job_is_the_next_attempt(redis, storage, recorder):
     assert job.out_dir == storage.work_dir("a1")
     assert job.out_dir.is_dir()
     assert (job.target, job.options, job.request_id) == ("jpg", {"quality": 70}, "req-a1")
+    assert job.source_format == "png"  # the API's detection; a blob has no extension
 
 
 def test_a_cancelled_queued_job_is_skipped(redis, storage, recorder):
@@ -207,6 +208,30 @@ def test_positions_follow_the_rotation(redis):
     # Rotation a, b: a1 b1 a2 ghost a3.
     assert positions == {"a1": "1", "b1": "2", "a2": "3", "a3": "5"}
     assert ghost == 0
+
+
+def test_write_positions_emits_only_on_change(redis):
+    async def positions_of(conv_id):
+        entries = await redis.xrange(keys.conv_events(conv_id))
+        return [e.get("queue_position") for _, e in entries]
+
+    async def scenario():
+        for n in range(1, 4):
+            await queue_conv(redis, f"a{n}", "a")
+        await write_positions(redis, queue="fast")
+        await write_positions(redis, queue="fast")
+        first = {c: await positions_of(c) for c in ("a1", "a2", "a3")}
+        await redis.lpop(keys.pending("fast", "a"))
+        await redis.delete(keys.conv("a1"))
+        await write_positions(redis, queue="fast")
+        second = {c: await positions_of(c) for c in ("a2", "a3")}
+        session = await redis.xrange(keys.session_events("a"))
+        return first, second, len(session)
+
+    first, second, session_count = asyncio.run(scenario())
+    assert first == {"a1": ["1"], "a2": ["2"], "a3": ["3"]}
+    assert second == {"a2": ["2", "1"], "a3": ["3", "2"]}
+    assert session_count == 5
 
 
 def test_positions_stop_at_the_limit_and_skip_started_jobs(redis):

@@ -2,10 +2,13 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Outdated | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What Convertly is, what it will and will not do, and how we plan to build it. Written for the Python in the Enterprise course project.
 For how the conversion engine looks in code today, see [Core architecture](core-architecture.md).
+
+> [!WARNING]
+> This is the original plan, kept for its reasoning. The built system differs: the queue is Redis with taskiq, not RabbitMQ, and uploads are kept until `FILE_TTL_SECONDS`, not deleted after the response. For what runs today, see [Redis keys](redis-keys.md) and the API and worker epic (#44).
 
 ## Contents
 

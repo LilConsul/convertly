@@ -64,3 +64,16 @@ def test_checked_options_include_defaults():
 
 def test_checked_options_leave_out_unset_fields():
     assert "quality" not in validate_conversion("png", "jpg", {}).options
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_validate_can_skip_the_requirement_check(make_converter):
+    register(
+        make_converter(
+            "ghost", {"png"}, {"jpg"}, requires=[Module("no_such_module_xyz", extra="ghost")]
+        )
+    )
+
+    with pytest.raises(MissingToolError):
+        validate_conversion("png", "jpg")
+    assert validate_conversion("png", "jpg", check_requirements=False).converter == "ghost"

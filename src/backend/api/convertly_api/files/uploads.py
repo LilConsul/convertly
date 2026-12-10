@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING, Final
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
-from convertly_api.common.errors import ApiError, ErrorCode, ErrorTargetOut
+from convertly_api.common.errors import (
+    InputTooLargeHttpError,
+    MalformedBodyHttpError,
+    MissingFilePartHttpError,
+)
 
 if TYPE_CHECKING:
     from hashlib import _Hash as Hash
@@ -57,14 +61,6 @@ def sanitize_filename(raw: str) -> str:
     return name
 
 
-def _invalid(message: str, field: str | None = None) -> ApiError:
-    if field is None:
-        return ApiError(400, ErrorCode.INVALID_REQUEST, message)
-    target = ErrorTargetOut(type="field", name=field)
-    code = ErrorCode.MISSING_FIELD
-    return ApiError(400, code, message, target=target)
-
-
 class MultipartFileReader:
     """Push parser for a ``multipart/form-data`` body that keeps only the ``file`` part.
 
@@ -76,7 +72,9 @@ class MultipartFileReader:
         kind, params = parse_options_header(content_type)
         boundary = params.get(b"boundary")
         if kind != b"multipart/form-data" or boundary is None:
-            raise _invalid("The body must be `multipart/form-data` with a `file` part.")
+            raise MalformedBodyHttpError(
+                "The body must be `multipart/form-data` with a `file` part."
+            )
         self.filename: str | None = None
         self.found = False
         self._in_file = False
@@ -130,7 +128,7 @@ class MultipartFileReader:
         try:
             self._parser.write(chunk)
         except MultipartParseError:
-            raise _invalid("The multipart body is malformed.") from None
+            raise MalformedBodyHttpError from None
         pieces, self._pieces = self._pieces, []
         return pieces
 
@@ -138,7 +136,7 @@ class MultipartFileReader:
         """End of body: complain if there was no file part."""
         self._parser.finalize()
         if not self.found:
-            raise _invalid("The `file` part is missing.", FILE_FIELD)
+            raise MissingFilePartHttpError
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,19 +149,11 @@ class Upload:
     sha256: str
 
 
-def too_large(limit: int) -> ApiError:
-    return ApiError(
-        413,
-        ErrorCode.INPUT_TOO_LARGE,
-        f"The file is larger than the upload limit of {limit} bytes.",
-    )
-
-
 def check_declared_size(request: Request, limit: int) -> None:
     """Refuse a body whose ``Content-Length`` is already over the limit, before reading it."""
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limit + MULTIPART_OVERHEAD:
-        raise too_large(limit)
+        raise InputTooLargeHttpError(limit)
 
 
 async def _stream_file_part(
@@ -178,7 +168,7 @@ async def _stream_file_part(
             for piece in reader.feed(chunk):
                 size += len(piece)
                 if size > limit:
-                    raise too_large(limit)
+                    raise InputTooLargeHttpError(limit)
                 digest.update(piece)
                 await out.write(piece)
         reader.finish()
@@ -189,7 +179,8 @@ async def receive_upload(request: Request, storage: Storage, limit: int) -> Uplo
     """Stream the ``file`` part to a staged file, hashing and counting as it goes.
 
     Raises:
-        ApiError: ``400`` for a malformed body or no file part, ``413`` over `limit`.
+        BadRequestHttpError: ``400`` for a malformed body or no file part.
+        InputTooLargeHttpError: ``413`` over `limit`.
             The staged file is removed on any error.
     """
     import anyio

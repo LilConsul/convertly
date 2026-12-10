@@ -8,8 +8,10 @@ Recipes for growing `convertly_core`. Read [Core architecture](../info/core-arch
 first for how the parts fit together.
 
 **Adding a conversion never needs a change in the CLI or the API.** Formats and converters
-register themselves, the CLI turns unknown `--flags` into options, and both list
-`registry.supported()`.
+register themselves and the CLI turns unknown `--flags` into options. The CLI lists
+`registry.supported()`; the API lists what the live workers report in their heartbeats
+(`registry.available_names()` on each worker), so a converter whose tools exist only in the
+worker image still shows up in `GET /api/v1/formats`.
 
 **Keep the core to what the CLI and API reuse.** Add a setting, option type, requirement kind
 or error only when the converter you are writing needs it, not ahead of time.
@@ -252,8 +254,9 @@ are listed in their own panel, titled after the converter (`Image options`).
   `framework/requirements.py` and implement `missing_reason()`, returning `None` when
   available or a one-line reason that says how to fix it.
 - **A setting** (a limit, a program path): add a typed field with a default to
-  `CoreSettings` in `settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
-  `convertly.toml`. Read it inside `_convert` with `get_settings()`, never at import time.
+  `CoreSettings` in `core_settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
+  `convertly.toml`. Read it through the singleton, `from convertly_core.core_settings import core_settings`;
+  in tests, swap it with the `use_core_settings` fixture.
 - **Running a program**: call `run_tool([...])` from `convertly_core.framework`, never
   `subprocess` directly. It takes an argument list (no shell), applies
   `tool_timeout_seconds` (or `timeout=`), kills the whole process tree on timeout

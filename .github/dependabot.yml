@@ -74,6 +74,11 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build"
+    # The backend workspace requires Python ==3.14.*: a new minor (3.15) comes with that bump,
+    # not as a base-image update.
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-minor]
     groups:
       docker-major:
         patterns: ["*"]

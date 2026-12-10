@@ -3,9 +3,9 @@
 from fastapi import APIRouter
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
-from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.common.errors import ServiceUnavailableHttpError, error_responses
 from convertly_api.system import service
-from convertly_api.system.schemas import FormatOut, HealthOut, LimitsOut, ReadyOut
+from convertly_api.system.schemas import FormatsOut, HealthOut, LimitsOut, ReadyOut
 
 router = APIRouter(tags=["system"])
 
@@ -18,17 +18,23 @@ async def health() -> HealthOut:
 
 @router.get(
     "/ready",
-    responses={503: {"model": ErrorResponseOut, "description": "Not ready; see Retry-After"}},
+    responses=error_responses(ServiceUnavailableHttpError),
 )
 async def ready(redis: RedisDep, storage: StorageDep) -> ReadyOut:
     """Ready to take work: Redis answers, storage is writable and a worker is live."""
     return await service.readiness(redis, storage)
 
 
-@router.get("/formats")
-async def formats() -> list[FormatOut]:
-    """Every conversion this server supports."""
-    return service.supported_formats()
+@router.get(
+    "/formats",
+    responses=error_responses(ServiceUnavailableHttpError),
+)
+async def formats(redis: RedisDep) -> FormatsOut:
+    """Every source format with its targets, and every converter's options.
+
+    A target's `available` says whether a live worker can run it now; `reason` says why not.
+    """
+    return await service.supported_formats(redis)
 
 
 @router.get("/limits")

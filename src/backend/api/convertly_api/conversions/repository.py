@@ -10,67 +10,31 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord
-from convertly_core.infra.scripts import CANCEL, JOIN_ROTATION_FN, cancel_args, flatten
+from convertly_core.infra.scripts import (
+    CANCEL,
+    EMIT_FN,
+    JOIN_ROTATION_FN,
+    cancel_args,
+    flatten,
+    load_lua,
+    session_ttl_ms,
+)
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-# Pin an unexpired file of this owner to a new conversion, create the conversion and queue it
-# at the back of the owner's pending list (the owner joins the round-robin list once):
-# 1 created, 0 when the file is gone, expired or another session's. The owner's index keeps
-# living until the newest conversion expires (GT never sets a TTL on a key without one, so the
-# first conversion sets it plainly) and drops entries older than the file lifetime.
-# KEYS: file:{id}, file:{id}:pins, conv:{id}, convs:owner, pending:{queue}:{owner},
-#       pending:{queue}:sessions
-# ARGV: owner, now, conversion id, created_at, expires_at, cutoff (now - file lifetime),
-#       then the conversion hash's field/value pairs.
+# Pin the file, create the conversion and queue it; 1 created, 0 file gone.
 _CREATE_CONVERSION: Final = (
-    JOIN_ROTATION_FN
-    + """
-local f = redis.call('HMGET', KEYS[1], 'owner', 'expires_at')
-if f[1] ~= ARGV[1] or not f[2] or tonumber(f[2]) <= tonumber(ARGV[2]) then return 0 end
-redis.call('SADD', KEYS[2], ARGV[3])
-redis.call('HSET', KEYS[3], unpack(ARGV, 7))
-redis.call('ZADD', KEYS[4], ARGV[4], ARGV[3])
-if redis.call('PTTL', KEYS[4]) < 0 then
-  redis.call('PEXPIREAT', KEYS[4], ARGV[5])
-else
-  redis.call('PEXPIREAT', KEYS[4], ARGV[5], 'GT')
-end
-redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', '(' .. ARGV[6])
-redis.call('RPUSH', KEYS[5], ARGV[3])
-join_rotation(KEYS[6], ARGV[1])
-return 1
-"""
+    JOIN_ROTATION_FN + EMIT_FN + load_lua("convertly_api.conversions", "create_conversion.lua")
 )
 
 
-# Claim an idempotency key: absent -> start it as ``processing`` with a short TTL, so a request
-# killed before it completes blocks retries only briefly.
-# Returns {outcome, conv_id}: ``new``, ``reused`` (same key, another body), ``in_progress`` or
-# ``done`` (with the conversion id).
-# KEYS: idem:{owner}:{key}   ARGV: body hash, ttl in ms
-_CLAIM_IDEMPOTENCY: Final = """
-local f = redis.call('HMGET', KEYS[1], 'body_hash', 'state', 'conv_id')
-if not f[2] then
-  redis.call('HSET', KEYS[1], 'state', 'processing', 'body_hash', ARGV[1])
-  redis.call('PEXPIRE', KEYS[1], ARGV[2])
-  return {'new', ''}
-end
-if f[1] ~= ARGV[1] then return {'reused', ''} end
-if f[2] == 'processing' then return {'in_progress', ''} end
-return {'done', f[3] or ''}
-"""
+# Claim an idempotency key: {outcome, conv_id}.
+_CLAIM_IDEMPOTENCY: Final = load_lua("convertly_api.conversions", "claim_idempotency.lua")
 
-# Mark a claimed key ``done`` with its conversion and give it its full TTL; a key that already
-# expired stays gone. KEYS: idem:{owner}:{key}   ARGV: conversion id, ttl in ms
-_COMPLETE_IDEMPOTENCY: Final = """
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], 'state', 'done', 'conv_id', ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
-return 1
-"""
+# Mark a claimed idempotency key done with its conversion.
+_COMPLETE_IDEMPOTENCY: Final = load_lua("convertly_api.conversions", "complete_idempotency.lua")
 
 type IdempotencyOutcome = Literal["new", "reused", "in_progress", "done"]
 
@@ -107,19 +71,22 @@ async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int)
     """Pin the source file and store `record`; False when the source is gone or expired."""
     created = await redis.eval(
         _CREATE_CONVERSION,
-        6,
+        8,
         keys.file(record.source_file),
         keys.file_pins(record.source_file),
         keys.conv(record.id),
         keys.convs_owner(record.owner),
         keys.pending(record.queue, record.owner),
         keys.pending_sessions(record.queue),
+        keys.conv_events(record.id),
+        keys.session_events(record.owner),
         record.owner,
         str(now),
         record.id,
         str(record.created_at),
         str(record.expires_at),
         str(now - settings.file_ttl_seconds * 1000),
+        session_ttl_ms(),
         *flatten(record.to_hash()),
     )
     return bool(created)

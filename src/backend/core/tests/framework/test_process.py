@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from convertly_core.core_settings import CoreSettings
 from convertly_core.errors import (
     ConversionCancelledError,
     ConversionFailedError,
@@ -58,8 +59,8 @@ def test_timeout_raises_timeout_error():
     assert time.monotonic() - start < 10
 
 
-def test_default_timeout_comes_from_settings(monkeypatch):
-    monkeypatch.setenv("CONVERTLY_TOOL_TIMEOUT_SECONDS", "0.5")
+def test_default_timeout_comes_from_settings(use_core_settings):
+    use_core_settings(CoreSettings(tool_timeout_seconds=0.5))
     with pytest.raises(ToolTimeoutError):
         run_tool([PY, "-c", "import time; time.sleep(30)"])
 

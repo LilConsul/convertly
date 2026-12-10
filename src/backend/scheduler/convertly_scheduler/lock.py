@@ -6,25 +6,16 @@ The value is the holder id, so only the holder can renew or release the lock.
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
+from convertly_core.infra.scripts import load_lua
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-# PEXPIRE only if the lock still belongs to the caller (KEYS[1] lock, ARGV[1] holder, ARGV[2] ttl).
-_RENEW: Final = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-    return redis.call('PEXPIRE', KEYS[1], ARGV[2])
-end
-return 0
-"""
+# PEXPIRE the lock only if the caller still holds it.
+_RENEW: Final = load_lua("convertly_scheduler", "renew_lock.lua")
 
-# DEL only if the lock still belongs to the caller (KEYS[1] lock, ARGV[1] holder).
-_RELEASE: Final = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-    return redis.call('DEL', KEYS[1])
-end
-return 0
-"""
+# DEL the lock only if the caller still holds it.
+_RELEASE: Final = load_lua("convertly_scheduler", "release_lock.lua")
 
 
 async def acquire(redis: Redis, holder: str, *, ttl_ms: int) -> bool:

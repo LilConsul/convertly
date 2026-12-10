@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, ClassVar, override
 
 from click.shell_completion import ShellComplete, add_completion_class
 
-from convertly_cli.completion.words import Item, format_item, read_args, split_powershell
+from convertly_cli.completion.words import Item, format_item, read_args
 
 if TYPE_CHECKING:
     from click.shell_completion import CompletionItem
@@ -17,6 +17,7 @@ Register-ArgumentCompleter -Native -CommandName %(prog_name)s -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     # A word that can only be a path (and is not an option's value) is completed by PowerShell
     # itself: starting convertly for it costs a Python start-up on every Tab.
+    # '[\\\\/]' is the PowerShell regex [\\/]: a backslash or a slash.
     if ($wordToComplete -match '[\\\\/]' -or $wordToComplete -match '^[.~]') {
         $start = $cursorPosition - $wordToComplete.Length
         $before = @($commandAst.CommandElements | Where-Object { $_.Extent.EndOffset -lt $start })
@@ -62,4 +63,4 @@ class PowerShellComplete(ShellComplete):
 
 add_completion_class(PowerShellComplete)
 
-__all__ = ["PowerShellComplete", "split_powershell"]
+__all__ = ["PowerShellComplete"]

@@ -6,7 +6,7 @@ import pytest
 import rich_click.rich_click
 from click.testing import CliRunner
 
-from convertly_cli.main import cli
+from convertly_cli.app import cli
 
 
 @pytest.fixture(autouse=True)

@@ -4,7 +4,7 @@ import time
 from click.testing import CliRunner
 
 from cli.tests.conftest import complete
-from convertly_cli.main import cli
+from convertly_cli.app import cli
 from convertly_core.formats import CATEGORIES
 from convertly_core.framework import registry
 from convertly_core.framework.catalog import format_names, targets_for

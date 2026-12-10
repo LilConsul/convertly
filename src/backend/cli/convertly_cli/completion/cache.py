@@ -46,6 +46,7 @@ def cache_dir(env: Mapping[str, str] = os.environ) -> Path:
 
 def cache_path(env: Mapping[str, str] = os.environ) -> Path:
     """The catalog of this Python environment: each venv or tool install can offer other converters."""
+    # 12 hex digits keep the name short; a clash between a user's few environments is not a risk.
     digest = hashlib.sha256(sys.prefix.encode()).hexdigest()[:12]
     return cache_dir(env) / f"completion-{SCHEMA}-{digest}.json"
 

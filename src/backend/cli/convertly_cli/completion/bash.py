@@ -16,6 +16,7 @@ _SOURCE = """\
 
     # A word that can only be a path (and is not an option's value) is completed by bash itself:
     # starting convertly for it costs a Python start-up on every Tab.
+    # '~'* is quoted so bash compares a literal ~ instead of expanding it to $HOME.
     local cur="${COMP_WORDS[COMP_CWORD]}" prev="${COMP_WORDS[COMP_CWORD-1]}"
     if [[ ( $cur == */* || $cur == .* || $cur == '~'* ) && $prev != -* ]]; then
         compopt -o filenames

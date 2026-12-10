@@ -8,14 +8,9 @@ standard library and `convertly_core.formats`): they run on every Tab.
 
 import os
 import sys
-from typing import TYPE_CHECKING
 
 from convertly_cli.completion import fast
-
-if TYPE_CHECKING:
-    from convertly_cli.app import cli
-
-COMPLETE_VAR = "_CONVERTLY_COMPLETE"
+from convertly_cli.completion.words import COMPLETE_VAR
 
 
 def main(args: list[str] | None = None) -> None:
@@ -27,7 +22,7 @@ def main(args: list[str] | None = None) -> None:
         if data is not None:
             sys.stdout.buffer.write(data)
             sys.stdout.flush()
-            sys.exit(0)
+            return
     from convertly_cli import app
 
     app.main(args)
@@ -44,14 +39,4 @@ def _encoded(text: str) -> bytes | None:
         return None
 
 
-def __getattr__(name: str) -> object:
-    """`cli` loads the app on first use, so `from convertly_cli.main import cli` still works."""
-    if name == "cli":
-        from convertly_cli.app import cli
-
-        return cli
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
-
-
-__all__ = ["cli", "main"]
+__all__ = ["main"]

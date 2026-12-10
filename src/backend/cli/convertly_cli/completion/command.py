@@ -12,9 +12,9 @@ from click.shell_completion import get_completion_class
 from convertly_cli.common.output import Failure, Printer, choose_mode
 
 # Importing bash and powershell registers them with Click (bash replaces Click's own).
-from convertly_cli.completion import bash, powershell  # noqa: F401 - registers them
+from convertly_cli.completion import bash, cache, powershell  # noqa: F401 - registers them
 from convertly_cli.completion import install as install_mod
-from convertly_cli.completion.words import SHELLS
+from convertly_cli.completion.words import COMPLETE_VAR, SHELLS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 # The shells `show` and `install` accept. Each must have a Click completion class: bash, zsh
 # and fish are Click's (bash replaced in `bash.py`), powershell is ours (`powershell.py`).
 PROG_NAME = "convertly"
-COMPLETE_VAR = "_CONVERTLY_COMPLETE"
 # Click's zsh script calls `compdef`, which only exists once compinit has run.
 _ZSH_PREAMBLE = "(( $+functions[compdef] )) || { autoload -Uz compinit && compinit }\n"
 
@@ -104,9 +103,8 @@ def show(ctx: click.Context, shell: str | None) -> None:
 
 def _warm_cache(ctx: click.Context) -> None:
     """Write Tab's catalog now, so the first Tab after setting completion up is already fast."""
-    from convertly_cli.completion import (
-        catalog,  # catalog imports the converters; only these need it
-    )
+    # Imported here: catalog imports the converters, and only show and install need them.
+    from convertly_cli.completion import catalog
 
     root = ctx.find_root().command
     if isinstance(root, click.Group):
@@ -170,8 +168,6 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
 def uninstall(shell: str | None, *, as_json: bool) -> None:
     """Remove the completion script for SHELL (every shell when left out), its start-up line and Tab's cache."""
-    from convertly_cli.completion import cache  # standard library only, imported on use
-
     printer = printer_for(as_json=as_json)
     removed: list[str] = []
     unhooked: list[str] = []

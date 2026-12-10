@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 SHELLS: tuple[str, ...] = ("bash", "zsh", "fish", "powershell")
+# The environment variable the shell scripts set to ask `convertly` for completions.
+COMPLETE_VAR = "_CONVERTLY_COMPLETE"
 
 
 class Item(NamedTuple):

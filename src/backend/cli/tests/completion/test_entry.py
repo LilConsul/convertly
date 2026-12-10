@@ -168,9 +168,3 @@ def test_fast_completion_is_faster(tmp_path):
 def test_refresh_cost_is_small():
     catalog.refresh(cli)  # writes once; the timed calls only rebuild and compare
     assert _median_seconds(lambda: catalog.refresh(cli), 5) < 0.05
-
-
-def test_main_still_exports_cli():
-    from convertly_cli import main as entry
-
-    assert entry.cli is cli

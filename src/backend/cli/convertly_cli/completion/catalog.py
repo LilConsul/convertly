@@ -42,6 +42,9 @@ def _complete_kind(param: click.Parameter) -> str:
         return "choices" if plain else "unknown"
     if isinstance(kind, click.Path):
         return "dir" if kind.dir_okay and not kind.file_okay else "file"
+    # A custom type that completes its own values: the fast path cannot copy it. This looks for a
+    # `shell_complete` defined below ParamType; comparing the methods directly would be simpler,
+    # but strict ty calls that comparison always false.
     own = [
         c for c in type(kind).__mro__ if issubclass(c, click.ParamType) and c is not click.ParamType
     ]

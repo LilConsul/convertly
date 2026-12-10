@@ -3,7 +3,7 @@ import shutil
 from click.testing import CliRunner
 
 from cli.tests.conftest import complete
-from convertly_cli.main import cli
+from convertly_cli.app import cli
 from convertly_core.framework.catalog import targets_for
 
 
@@ -64,13 +64,6 @@ def test_powershell_source_names_the_var():
     assert "_CONVERTLY_COMPLETE" in src
     assert "Register-ArgumentCompleter" in src
     assert "%(" not in src
-
-
-def test_split_powershell_keeps_backslashes():
-    from convertly_cli.completion.powershell import split_powershell
-
-    words = split_powershell(r"convertly C:\pics\my` photo.png 'a b' -t ")
-    assert words == ["convertly", r"C:\pics\my photo.png", "a b", "-t"]
 
 
 def test_powershell_unclosed_quote_is_the_incomplete_word():

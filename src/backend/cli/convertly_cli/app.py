@@ -12,13 +12,16 @@ import rich_click
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_cli.completion import catalog, values
-from convertly_cli.completion.command import COMPLETE_VAR, completion
+from convertly_cli.completion.command import completion
+from convertly_cli.completion.words import COMPLETE_VAR
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
 from convertly_cli.formats.command import formats
 from convertly_core import __version__
 
-# Imported by the registry the first time a run needs the converters, and by nothing else.
+# The registry imports this module the first time a run needs the converters, and nothing else
+# does: finding it in sys.modules means this run already paid for them, so rebuilding Tab's
+# catalog costs ~3 ms. Runs that never needed them (`version`, `--help`) skip it and stay fast.
 _CONVERTERS = "convertly_core.converters"
 
 if TYPE_CHECKING:

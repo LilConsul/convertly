@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 
 type Param = dict[str, Any]  # one entry of the catalog's `params` lists (`catalog._param`)
 
-DEFAULT_COMMAND = "convert"  # what `DefaultGroup` runs for a bare FILE
+# What `DefaultGroup` runs for a bare FILE; repeated here because the app is too heavy to import
+# on a Tab, and a test keeps the two equal.
+DEFAULT_COMMAND = "convert"
 
 
 class Unsure(Exception):  # noqa: N818 - a signal to fall back, not an error
@@ -66,8 +68,10 @@ def _answer(instruction: str, env: Mapping[str, str]) -> str | None:
 
 
 def _complete(data: cache.Catalog, args: list[str], incomplete: str) -> list[Item]:
+    # bash splits `--opt=value` at "=" (COMP_WORDBREAKS), so "=" can arrive as a word of its
+    # own; other shells pass `--opt=val` whole and Click splits it. Both cases fall back.
     if incomplete == "=" or (incomplete.startswith("-") and "=" in incomplete):
-        raise Unsure  # Click splits "--opt=value" itself
+        raise Unsure
     scope = _resolve(data, args)
     if scope.subcommands is not None:
         return _group_items(scope, incomplete)
@@ -196,7 +200,7 @@ def _value_param(scope: Scope, args: list[str]) -> Param | None:
     """The option whose value is being typed, else the first argument still missing (Click's order)."""
     last = args[-1] if args else ""
     for p in scope.params:
-        if not p["argument"] and p["value"] and last.startswith("-") and last in p["opts"]:
+        if not p["argument"] and p["value"] and last in p["opts"]:
             return p
     for p in scope.params:
         if p["argument"] and (p["nargs"] == -1 or p["name"] not in scope.given):
@@ -219,7 +223,7 @@ _NAMES: dict[str, Callable[[cache.Catalog], list[str]]] = {
     "categories": lambda data: data["categories"],
     "converters": lambda data: data["converter_names"],
     "query": lambda data: [*data["format_names"], *data["categories"], *data["converter_names"]],
-    "none": lambda _data: [],
+    "none": lambda _data: [],  # a value with Click's default completion: nothing to offer
 }
 
 
@@ -243,14 +247,14 @@ def _targets(data: cache.Catalog, scope: Scope, incomplete: str) -> list[Item]:
     source = detect_source(scope.values.get("file"))
     if source is None:
         return _matching(data["all_targets"], incomplete)
-    found = cast("dict[str, str]", data["targets"].get(source, {}))
+    found = cast("dict[str, str]", data["targets"].get(source, {}))  # narrows Any for strict ty
     return _matching(found, incomplete, found)
 
 
 def _option_names(scope: Scope, incomplete: str) -> list[Item]:
     """Click's `Command.shell_complete`: option names, except ones already given."""
     if not incomplete or incomplete[0].isalnum():
-        return []
+        return []  # Click offers option names only once the word starts with "-"
     return [
         Item(name, help=p["help"])
         for p in scope.params

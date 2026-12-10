@@ -169,3 +169,11 @@ def test_fast_module_imports_nothing_heavy():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=Path.cwd()
     )
     assert run.stdout.strip() == "[]"
+
+
+def test_default_command_matches_the_app():
+    """fast.py cannot import the app, so it repeats `DefaultGroup.default_command`."""
+    from convertly_cli.app import cli
+    from convertly_cli.completion import fast
+
+    assert cli.default_command == fast.DEFAULT_COMMAND

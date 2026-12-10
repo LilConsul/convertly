@@ -13,8 +13,9 @@ from pathlib import Path
 import click
 
 MARKER = "# convertly completion"
-# The line after MARKER is ours when it loads one of our scripts (any version, any folder).
-_LOADS_SCRIPT = re.compile(r"completion\.(bash|zsh|ps1)\b")
+# The line after MARKER is ours when it loads one of our scripts. Loose on purpose: it must also
+# match older unguarded `source ...` lines and scripts in another folder.
+_LOADS_SCRIPT = re.compile(r"completion\.(?:bash|zsh|ps1)\b")
 _EXTENSIONS = {"bash": "bash", "zsh": "zsh", "powershell": "ps1"}
 _BOMS = (
     (codecs.BOM_UTF16_LE, "utf-16"),
@@ -200,9 +201,10 @@ def append_hook(file: Path, line: str) -> bool:
         raise HookError(f"cannot add to {file}: it is not saved as UTF-8")
     text = raw.decode(encoding)
     if (old := _without_hook(text)) is not None:
-        if old[1] == line:
+        rest, loaded = old
+        if loaded == line:
             return False
-        text = old[0]
+        text = rest
     nl = "\r\n" if "\r\n" in text else "\n"
     if text and not text.endswith("\n"):
         text += nl

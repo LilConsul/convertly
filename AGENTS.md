@@ -14,7 +14,7 @@ src/backend/    uv workspace: core (conversion engine), cli, api (FastAPI), work
 src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
 docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
-                info/: design and architecture (incl. redis-keys.md), howto/: guides
+                info/: design and architecture (incl. redis-keys.md, completion-cache.md), howto/: guides
 .github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-config.yaml, .gitmessage

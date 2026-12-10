@@ -1,11 +1,15 @@
-"""Document formats: PDF and ZIP-based office documents."""
+"""Document formats: PDF and ZIP-based office documents.
 
-import zipfile
+`zipfile` is imported only when a ZIP is checked: it costs ~60 ms on Windows, and tab completion
+imports this module on every Tab.
+"""
+
 from typing import TYPE_CHECKING, override
 
 from convertly_core.formats.base import DocumentFormat
 
 if TYPE_CHECKING:
+    import zipfile
     from pathlib import Path
 
 
@@ -25,6 +29,8 @@ class ZipFormat(DocumentFormat, abstract=True):
     def sniff(cls, head: bytes, path: Path) -> bool:
         if not head.startswith(b"PK\x03\x04"):
             return False
+        import zipfile  # see the module docstring
+
         try:
             with zipfile.ZipFile(path) as z:
                 return cls.contains(z)

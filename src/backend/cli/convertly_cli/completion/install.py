@@ -1,7 +1,9 @@
-"""Write a shell's completion script and hook it into the shell's start-up file, once."""
+"""Write a shell's completion script and hook it into the shell's start-up file, once; or undo both."""
 
 import codecs
+import contextlib
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -11,6 +13,9 @@ from pathlib import Path
 import click
 
 MARKER = "# convertly completion"
+# The line after MARKER is ours when it loads one of our scripts. Loose on purpose: it must also
+# match older unguarded `source ...` lines and scripts in another folder.
+_LOADS_SCRIPT = re.compile(r"completion\.(?:bash|zsh|ps1)\b")
 _EXTENSIONS = {"bash": "bash", "zsh": "zsh", "powershell": "ps1"}
 _BOMS = (
     (codecs.BOM_UTF16_LE, "utf-16"),
@@ -32,6 +37,15 @@ class Installed:
     hook_file: Path | None
     hook_line: str | None
     hook_added: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Removed:
+    """What `uninstall` took away: deleted scripts, and start-up files the hook line left."""
+
+    shell: str
+    files: tuple[Path, ...]
+    unhooked: tuple[Path, ...]
 
 
 def data_dir() -> Path:
@@ -64,10 +78,20 @@ def powershell_eval(exe: str, expression: str) -> str | None:
 
 def powershell_profile() -> Path | None:
     """The current user's all-hosts PowerShell profile; PowerShell 7 first, then 5.1."""
+    profiles = powershell_profiles(first_only=True)
+    return profiles[0] if profiles else None
+
+
+def powershell_profiles(*, first_only: bool = False) -> list[Path]:
+    """The all-hosts profiles of PowerShell 7 and 5.1 that can be found, without repeats."""
+    found: list[Path] = []
     for exe in ("pwsh", "powershell"):
-        if (found := powershell_eval(exe, "$PROFILE.CurrentUserAllHosts")) is not None:
-            return Path(found)
-    return None
+        out = powershell_eval(exe, "$PROFILE.CurrentUserAllHosts")
+        if out is not None and Path(out) not in found:
+            found.append(Path(out))
+            if first_only:
+                break
+    return found
 
 
 def config_home() -> Path:
@@ -96,9 +120,28 @@ def hook(shell: str, script: Path) -> tuple[Path, str] | None:
             profile = powershell_profile()
             if profile is None:
                 raise HookError("cannot find your PowerShell profile")
-            return profile, ". '{}'".format(str(script).replace("'", "''"))
+            quoted = "'{}'".format(str(script).replace("'", "''"))
+            # Guarded, so a leftover line stays quiet once the script is deleted.
+            return profile, f"if (Test-Path -LiteralPath {quoted}) {{ . {quoted} }}"
         case _:
-            return Path.home() / f".{shell}rc", f"source {shlex.quote(str(script))}"
+            quoted = shlex.quote(str(script))
+            return rc_file(shell), f"if [ -f {quoted} ]; then source {quoted}; fi"
+
+
+def rc_file(shell: str) -> Path:
+    """Bash's or zsh's start-up file."""
+    return Path.home() / f".{shell}rc"
+
+
+def hook_files(shell: str) -> list[Path]:
+    """Every start-up file that may hold the hook for `shell`: both PowerShell profiles."""
+    match shell:
+        case "fish":
+            return []
+        case "powershell":
+            return powershell_profiles()
+        case _:
+            return [rc_file(shell)]
 
 
 def _encoding(file: Path, raw: bytes) -> str:
@@ -120,8 +163,33 @@ def _encoding(file: Path, raw: bytes) -> str:
     return "utf-8"
 
 
+def _without_hook(text: str) -> tuple[str, str | None] | None:
+    """`text` without the MARKER line and the line after it when that one loads our script.
+
+    Returns the rest of the text and the removed hook line (None if the next line is someone
+    else's), or None when `text` has no MARKER line.
+    """
+    lines = text.splitlines(keepends=True)
+    for i, current in enumerate(lines):
+        if current.strip() == MARKER:
+            end, loaded = i + 1, None
+            if end < len(lines) and _LOADS_SCRIPT.search(lines[end]):
+                loaded = lines[end].rstrip("\r\n")
+                end += 1
+            return "".join(lines[:i] + lines[end:]), loaded
+    return None
+
+
+def _write(file: Path, text: str, encoding: str) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with file.open("w", encoding=encoding, newline="") as f:
+        f.write(text)
+
+
 def append_hook(file: Path, line: str) -> bool:
     """Add MARKER and `line` to `file`, keeping its encoding and line endings; False if there.
+
+    An older hook line (another script path, or one written before the guard) is replaced.
 
     Raises:
         HookError: `file` is not UTF-8 and `line` is not plain ASCII, so it cannot be written in
@@ -132,14 +200,28 @@ def append_hook(file: Path, line: str) -> bool:
     if encoding == "latin-1" and not line.isascii():
         raise HookError(f"cannot add to {file}: it is not saved as UTF-8")
     text = raw.decode(encoding)
-    if MARKER in text:
-        return False
+    if (old := _without_hook(text)) is not None:
+        rest, loaded = old
+        if loaded == line:
+            return False
+        text = rest
     nl = "\r\n" if "\r\n" in text else "\n"
     if text and not text.endswith("\n"):
         text += nl
-    file.parent.mkdir(parents=True, exist_ok=True)
-    with file.open("w", encoding=encoding, newline="") as f:
-        f.write(f"{text}{MARKER}{nl}{line}{nl}")
+    _write(file, f"{text}{MARKER}{nl}{line}{nl}", encoding)
+    return True
+
+
+def remove_hook(file: Path) -> bool:
+    """Take MARKER and the hook line out of `file`, keeping everything else byte for byte."""
+    if not file.is_file():
+        return False
+    raw = file.read_bytes()
+    encoding = _encoding(file, raw)
+    found = _without_hook(raw.decode(encoding))
+    if found is None:
+        return False
+    _write(file, found[0], encoding)
     return True
 
 
@@ -153,3 +235,20 @@ def install(shell: str, source: str) -> Installed:
         return Installed(shell, script, None, None, hook_added=False)
     hook_file, line = found
     return Installed(shell, script, hook_file, line, hook_added=append_hook(hook_file, line))
+
+
+def uninstall(shell: str) -> Removed:
+    """Delete the script for `shell` and take its hook out of every start-up file that has it."""
+    script = script_path(shell)
+    files: tuple[Path, ...] = ()
+    if script.is_file():
+        script.unlink()
+        files = (script,)
+    unhooked = tuple(file for file in hook_files(shell) if remove_hook(file))
+    return Removed(shell, files, unhooked)
+
+
+def remove_data_dir() -> None:
+    """Remove convertly's data folder if nothing else is left in it."""
+    with contextlib.suppress(OSError):
+        data_dir().rmdir()

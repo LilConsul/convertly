@@ -5,9 +5,9 @@ description = "The one process that dispatches jobs fairly, requeues lost ones a
 requires-python = "==3.14.*"
 dependencies = [
     "convertly-core",
-    "redis>=8.2.0",
-    "taskiq>=0.13.0",
-    "taskiq-redis>=1.2.4",
+    "redis==8.2.0",
+    "taskiq==0.13.0",
+    "taskiq-redis==1.2.4",
 ]
 
 [project.scripts]

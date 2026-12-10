@@ -70,6 +70,8 @@ uv run ruff check --fix . && uv run ruff format .
 uv run ty check                       # strict: every rule is an error
 ```
 
+Dependencies are pinned exactly with `==` to the locked version (never `>=`); after `uv add`, change the `>=` it writes to `==`. Dependabot bumps the pins.
+
 ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The pre-commit hooks run all three.
 
 ## Python 3.14 style

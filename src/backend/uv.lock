@@ -291,13 +291,13 @@ provides-extras = ["cli", "api", "worker", "scheduler", "all"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "fakeredis", extras = ["lua"], specifier = ">=2.41.0" },
-    { name = "pre-commit", specifier = ">=4.5" },
-    { name = "pytest", specifier = ">=8.4" },
-    { name = "pytest-cov", specifier = ">=7.0" },
-    { name = "pytest-xdist", specifier = ">=3.8" },
-    { name = "ruff", specifier = ">=0.14" },
-    { name = "ty", specifier = ">=1.2.0" },
+    { name = "fakeredis", extras = ["lua"], specifier = "==2.41.0" },
+    { name = "pre-commit", specifier = "==4.7.0" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "pytest-cov", specifier = "==7.1.0" },
+    { name = "pytest-xdist", specifier = "==3.8.0" },
+    { name = "ruff", specifier = "==0.17.6" },
+    { name = "ty", specifier = "==1.2.0" },
 ]
 
 [[package]]
@@ -316,11 +316,11 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "convertly-core", editable = "core" },
-    { name = "fastapi", extras = ["standard"], specifier = ">=0.165.2" },
-    { name = "prometheus-client", specifier = ">=0.26.0" },
-    { name = "redis", specifier = ">=8.2.0" },
-    { name = "taskiq", specifier = ">=0.13.0" },
-    { name = "taskiq-redis", specifier = ">=1.2.4" },
+    { name = "fastapi", extras = ["standard"], specifier = "==0.165.2" },
+    { name = "prometheus-client", specifier = "==0.26.0" },
+    { name = "redis", specifier = "==8.2.0" },
+    { name = "taskiq", specifier = "==0.13.0" },
+    { name = "taskiq-redis", specifier = "==1.2.4" },
 ]
 
 [[package]]
@@ -337,11 +337,11 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "click", specifier = ">=8.5.1" },
+    { name = "click", specifier = "==8.5.1" },
     { name = "convertly-core", editable = "core" },
-    { name = "questionary", specifier = ">=2.1.1" },
-    { name = "rich", specifier = ">=15.0.0" },
-    { name = "rich-click", specifier = ">=1.9.9" },
+    { name = "questionary", specifier = "==2.1.1" },
+    { name = "rich", specifier = "==15.0.0" },
+    { name = "rich-click", specifier = "==1.9.9" },
 ]
 
 [[package]]
@@ -364,9 +364,9 @@ image = [
 [package.metadata]
 requires-dist = [
     { name = "convertly-core", extras = ["image"], marker = "extra == 'all'", editable = "core" },
-    { name = "pillow", marker = "extra == 'image'", specifier = ">=13.0.0" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pydantic-settings", specifier = ">=2.16.4" },
+    { name = "pillow", marker = "extra == 'image'", specifier = "==13.0.0" },
+    { name = "pydantic", specifier = "==2.14.4" },
+    { name = "pydantic-settings", specifier = "==2.16.4" },
 ]
 provides-extras = ["image", "all"]
 
@@ -384,9 +384,9 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "convertly-core", editable = "core" },
-    { name = "redis", specifier = ">=8.2.0" },
-    { name = "taskiq", specifier = ">=0.13.0" },
-    { name = "taskiq-redis", specifier = ">=1.2.4" },
+    { name = "redis", specifier = "==8.2.0" },
+    { name = "taskiq", specifier = "==0.13.0" },
+    { name = "taskiq-redis", specifier = "==1.2.4" },
 ]
 
 [[package]]
@@ -403,9 +403,9 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "convertly-core", editable = "core" },
-    { name = "redis", specifier = ">=8.2.0" },
-    { name = "taskiq", specifier = ">=0.13.0" },
-    { name = "taskiq-redis", specifier = ">=1.2.4" },
+    { name = "redis", specifier = "==8.2.0" },
+    { name = "taskiq", specifier = "==0.13.0" },
+    { name = "taskiq-redis", specifier = "==1.2.4" },
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 import { ArrowUpRight } from 'lucide-react'
 import { ApiStatus } from '@/components/ApiStatus'
+import { ConverterWorkspace } from '@/components/ConverterWorkspace'
 import { FormatList } from '@/components/FormatList'
 import { LimitsInfo } from '@/components/LimitsInfo'
 import { Logo, LogoMark } from '@/components/Logo'
@@ -11,7 +12,7 @@ const REPO_URL = 'https://github.com/LilConsul/convertly'
 
 const STEPS = [
   { title: 'Upload a file', text: 'Choose the file you want to convert.' },
-  { title: 'Pick a format', text: 'Select what it should become from the formats below.' },
+  { title: 'Pick a format', text: 'Select what it should become.' },
   { title: 'Download it', text: 'Save the result. Both files expire after a while.' },
 ] as const
 
@@ -92,6 +93,8 @@ export default function App() {
               </CardContent>
             </Card>
           </section>
+
+          <ConverterWorkspace />
         </main>
 
         <footer className="border-border text-muted-foreground flex flex-col justify-between gap-3 border-t py-6 text-sm sm:flex-row sm:items-center">

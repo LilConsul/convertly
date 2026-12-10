@@ -12,7 +12,7 @@ from convertly_api.common.errors import (
     StorageUnavailableHttpError,
 )
 from convertly_api.common.ids import new_id
-from convertly_api.common.pagination import PageStart, Window, walk_index
+from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.infra import keys
@@ -124,28 +124,69 @@ async def list_owned(
     """A page of the session's unexpired files (uploads and results) and where its neighbours start.
 
     Only ever this session's files. Without a session the list is empty. A query that picks
-    files by ``id`` or ``sha256`` and finds none of them (first page) is ``404``, so another
+    files by ``id`` or ``sha256`` and finds none of them is ``404`` on any page, so another
     session's file looks exactly like a missing one.
+
+    ``id`` loads the named files directly; ``sha256`` walks the session's index, because
+    ``files:hash`` knows only uploads, not results.
 
     Raises:
         NotFoundHttpError: ``id`` or ``sha256`` matches none of the session's files.
     """
     start = None if query.start is None else PageStart.decode(query.start)
-    window: Window[FileRecord] = Window(items=[], next=None, prev=None)
-    if session is not None:
-        now = now_ms()
-        window = await walk_index(
-            redis,
-            keys.files_owner(session.owner),
-            start=start,
-            limit=query.limit,
-            load=partial(repository.load_files, redis),
-            # An expired file stays indexed until the scheduler's sweep releases it.
-            keep=lambda record: not record.expired(now=now) and query.matches(record),
+    if session is None:
+        if query.picks_files:
+            raise NotFoundHttpError("File")
+        return Window(items=[], next=None, prev=None)
+    now = now_ms()
+
+    def keep(record: FileRecord) -> bool:
+        # An expired file stays indexed until the scheduler's sweep releases it.
+        return (
+            record.owner == session.owner and not record.expired(now=now) and query.matches(record)
         )
-    if not window.items and start is None and query.picks_files:
+
+    if query.id is not None:
+        return await _picked_by_id(redis, query.id, start=start, limit=query.limit, keep=keep)
+    walk = partial(
+        walk_index,
+        redis,
+        keys.files_owner(session.owner),
+        load=partial(repository.load_files, redis),
+        keep=keep,
+    )
+    window = await walk(start=start, limit=query.limit)
+    if (
+        not window.items
+        and query.picks_files
+        and (start is None or not (await walk(start=None, limit=1)).items)
+    ):
         raise NotFoundHttpError("File")
     return window
+
+
+async def _picked_by_id(
+    redis: Redis,
+    file_ids: list[str],
+    *,
+    start: PageStart | None,
+    limit: int,
+    keep: Callable[[FileRecord], bool],
+) -> Window[FileRecord]:
+    """A page of the files named by `file_ids` that `keep` accepts; ``404`` when none is."""
+    loaded = await repository.load_files(redis, list(dict.fromkeys(file_ids)))
+    kept = sorted(
+        (
+            (Cursor(score=record.created_at, id=record.id), record)
+            for record in loaded
+            if record is not None and keep(record)
+        ),
+        key=lambda entry: (entry[0].score, entry[0].id),
+        reverse=True,
+    )
+    if not kept:
+        raise NotFoundHttpError("File")
+    return window_of(kept, start=start, limit=limit)
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:

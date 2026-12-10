@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from convertly_api.common.pagination import Cursor, PageStart
 from convertly_api.files import repository
 from convertly_api.files.schemas import FileOut
 from convertly_core.infra.records import FileRecord
@@ -518,6 +519,45 @@ def test_list_files_id_and_hash_filters_combine(client, make_png):
 
     assert _ids(both) == [second["id"], first["id"]]
     assert mismatch.status_code == 404
+
+
+def test_list_files_by_id_reads_the_files_without_walking_the_index(client, make_png, monkeypatch):
+    first = upload(client, make_png((255, 0, 0))).json()
+    upload(client, make_png((0, 255, 0)))
+
+    async def no_walk(*_args, **_kwargs):
+        raise AssertionError("walked the index")
+
+    monkeypatch.setattr("convertly_api.files.service.walk_index", no_walk)
+    response = client.get("/api/v1/files", params={"id": first["id"]})
+
+    assert _ids(response) == [first["id"]]
+
+
+def test_list_files_by_id_pages_like_the_list(client, make_png):
+    ids = [upload(client, make_png((n, 0, 0))).json()["id"] for n in range(3)]
+
+    listed = _ids(client.get("/api/v1/files"))
+    p1 = client.get("/api/v1/files", params={"id": ids, "limit": 2}).json()
+    p2 = client.get(p1["next"]).json()
+    back = client.get(p2["prev"]).json()
+
+    assert sorted(listed) == sorted(ids)
+    assert [f["id"] for f in p1["items"]] == listed[:2]
+    assert [f["id"] for f in p2["items"]] == listed[2:]
+    assert p2["next"] is None
+    assert [f["id"] for f in back["items"]] == listed[:2]
+
+
+@pytest.mark.parametrize("param", ["id", "sha256"])
+def test_list_files_picking_a_missing_file_is_404_on_any_page(client, png, param):
+    upload(client, png)
+    value = "nope" if param == "id" else "a" * 64
+    start = PageStart(Cursor(score=1, id="x")).encode()
+
+    response = client.get("/api/v1/files", params={param: value, "start": start})
+
+    assert response.status_code == 404
 
 
 def test_list_files_without_a_session_picking_a_file_is_404(client):

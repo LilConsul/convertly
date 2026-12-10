@@ -7,7 +7,14 @@ from starlette.datastructures import URL
 
 from convertly_api.common import pagination
 from convertly_api.common.errors import InvalidPageTokenHttpError
-from convertly_api.common.pagination import Cursor, Page, PageStart, Window, walk_index
+from convertly_api.common.pagination import (
+    Cursor,
+    Page,
+    PageStart,
+    Window,
+    walk_index,
+    window_of,
+)
 
 KEY = "index"
 
@@ -265,7 +272,7 @@ def test_prev_returns_the_page_before(redis):
     assert back.prev is not None
 
 
-def test_prev_that_reaches_the_top_is_the_first_page(redis):
+def test_prev_that_reaches_the_top_is_a_short_page_without_prev(redis):
     records = store(redis, {n: 10 - i for i, n in enumerate("abcde")})
     load = loader(records)
     # A page that starts one item down: going back finds only "a" before it.
@@ -275,8 +282,76 @@ def test_prev_that_reaches_the_top_is_the_first_page(redis):
 
     back = run(walk_index(redis, KEY, start=later.prev, limit=2, load=load))
 
+    assert ids_of(back.items) == ["a"]
+    assert back.prev is None
+    assert back.next == PageStart(Cursor(score=10, id="a"))
+
+
+def test_prev_after_new_items_arrive_repeats_nothing(redis):
+    records = store(redis, {n: 10 - i for i, n in enumerate("abcdef")})
+    load = loader(records)
+    p1 = run(walk_index(redis, KEY, start=None, limit=3, load=load))
+    p2 = run(walk_index(redis, KEY, start=p1.next, limit=3, load=load))
+    records |= store(redis, {"n1": 11, "n2": 12})
+
+    back = run(walk_index(redis, KEY, start=p2.prev, limit=3, load=load))
+    top = run(walk_index(redis, KEY, start=back.prev, limit=3, load=load))
+
+    assert ids_of(back.items) == ["a", "b", "c"]
+    assert ids_of(top.items) == ["n2", "n1"]
+    assert top.prev is None
+
+
+def test_prev_that_finds_nothing_is_the_first_page(redis):
+    records = store(redis, {n: 10 - i for i, n in enumerate("abc")})
+
+    back = run(
+        walk_index(
+            redis,
+            KEY,
+            start=PageStart(Cursor(score=10, id="a"), before=True),
+            limit=2,
+            load=loader(records),
+        )
+    )
+
     assert ids_of(back.items) == ["a", "b"]
     assert back.prev is None
+
+
+def test_empty_page_after_its_items_are_gone_links_back(redis):
+    records = store(redis, {n: 10 - i for i, n in enumerate("abcd")})
+    load = loader(records)
+    p1 = run(walk_index(redis, KEY, start=None, limit=2, load=load))
+    run(redis.zrem(KEY, "c", "d"))
+
+    p2 = run(walk_index(redis, KEY, start=p1.next, limit=2, load=load))
+    back = run(walk_index(redis, KEY, start=p2.prev, limit=2, load=load))
+
+    assert p2.items == []
+    assert p2.next is None
+    assert p2.prev == PageStart(Cursor(score=9, id="b"), before=True)
+    assert ids_of(back.items) == ["a"]
+
+
+def test_window_of_pages_a_list_in_memory_like_walk_index(redis):
+    entries = {n: 10 - i for i, n in enumerate("abcde")}
+    records = store(redis, entries)
+    in_memory = [(Cursor(score=score, id=i), records[i]) for i, score in entries.items()]
+
+    def both(start):
+        walked = run(walk_index(redis, KEY, start=start, limit=2, load=loader(records)))
+        return walked, window_of(in_memory, start=start, limit=2)
+
+    start = None
+    while True:
+        walked, listed = both(start)
+        assert listed == walked
+        back_walked, back_listed = both(walked.prev) if walked.prev else (None, None)
+        assert back_listed == back_walked
+        if walked.next is None:
+            break
+        start = walked.next
 
 
 @pytest.mark.parametrize("chunk", [1, 2, 100])

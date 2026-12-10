@@ -100,7 +100,8 @@ class Page[T](BaseModel):
     )
     prev: str | None = Field(
         description=(
-            "The page before this one, with the same filters and `limit`; null on the first."
+            "The page before this one, with the same filters and `limit`; null at the top of "
+            "the list. A page reached through `prev` may be short when it is the top."
         ),
         examples=[None],
     )
@@ -201,6 +202,58 @@ async def _collect[T](  # noqa: PLR0913 - the walk's bound and how to read recor
     return found
 
 
+def _window[T](
+    found: list[tuple[Cursor, T]], start: PageStart | None, limit: int
+) -> Window[T] | None:
+    """The page of up to ``limit + 1`` records `found` in walking order from `start`.
+
+    None for a page before a cursor that finds nothing: nothing is newer than the cursor, so
+    the page before it is the first page.
+    """
+    more = len(found) > limit
+    page = found[:limit]
+    if start is not None and start.before:
+        if not page:
+            return None
+        page.reverse()
+        return Window(
+            items=[record for _, record in page],
+            next=PageStart(page[-1][0]),
+            prev=PageStart(page[0][0], before=True) if more else None,
+        )
+    if start is None:
+        prev = None
+    elif page:
+        prev = PageStart(page[0][0], before=True)
+    else:
+        # Everything after the cursor is gone: go back from the cursor itself.
+        prev = PageStart(start.cursor, before=True)
+    return Window(
+        items=[record for _, record in page],
+        next=PageStart(page[-1][0]) if more else None,
+        prev=prev,
+    )
+
+
+def window_of[T](
+    entries: list[tuple[Cursor, T]], *, start: PageStart | None, limit: int
+) -> Window[T]:
+    """One page of `entries` (newest first) from `start`, like `walk_index` over a ZSET.
+
+    For a list already in memory, e.g. records looked up by id rather than walked.
+    """
+    if start is None:
+        found = entries[: limit + 1]
+    elif start.before:
+        bound = (start.cursor.score, start.cursor.id)
+        found = [e for e in reversed(entries) if (e[0].score, e[0].id) > bound][: limit + 1]
+    else:
+        bound = (start.cursor.score, start.cursor.id)
+        found = [e for e in entries if (e[0].score, e[0].id) < bound][: limit + 1]
+    window = _window(found, start, limit)
+    return window if window is not None else window_of(entries, start=None, limit=limit)
+
+
 async def walk_index[T](  # noqa: PLR0913 - keyword-only: the page and how to read records
     redis: Redis,
     key: str,
@@ -214,25 +267,20 @@ async def walk_index[T](  # noqa: PLR0913 - keyword-only: the page and how to re
 
     Reads the index in chunks; `load` turns a chunk's ids into records (None for one that is
     gone), and those `keep` accepts (all, without it) are collected until one more than
-    `limit` is found or the index ends. Ids whose record is gone are dropped from the index.
+    `limit` is found or the index ends.
 
-    A page before a cursor that reaches the top of the list is the first page instead, so
-    going back never ends on a short page.
+    A read that writes: ids whose record is gone are dropped from the index (``ZREM``), so
+    later pages skip them. The scheduler's sweep releases expired files anyway; this only
+    tidies ids whose hash vanished between the two.
+
+    A page before a cursor that reaches the top of the list may be short, and has no `prev`:
+    it is the top. Filling it from the first page instead would repeat items when the list
+    changed meanwhile. One that finds nothing at all is the first page. A page after a
+    cursor whose items are all gone is empty, with a `prev` from the cursor, so the client is
+    never stuck on it.
     """
     found = await _collect(redis, key, start=start, limit=limit, load=load, keep=keep)
-    more = len(found) > limit
-    page = found[:limit]
-    if start is not None and start.before:
-        if not more:
-            return await walk_index(redis, key, start=None, limit=limit, load=load, keep=keep)
-        page.reverse()
-        return Window(
-            items=[record for _, record in page],
-            next=PageStart(page[-1][0]),
-            prev=PageStart(page[0][0], before=True),
-        )
-    return Window(
-        items=[record for _, record in page],
-        next=PageStart(page[-1][0]) if more else None,
-        prev=PageStart(page[0][0], before=True) if start is not None and page else None,
-    )
+    window = _window(found, start, limit)
+    if window is None:
+        return await walk_index(redis, key, start=None, limit=limit, load=load, keep=keep)
+    return window

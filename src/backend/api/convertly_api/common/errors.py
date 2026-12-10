@@ -12,6 +12,7 @@ routes document theirs with ``responses=error_responses(...)``. The exception ha
 turn every error into this body are in `common.handlers`.
 """
 
+import logging
 from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
     from convertly_core import UnsupportedConversionError
 
+logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
@@ -442,8 +444,9 @@ def sentence(text: str) -> str:
 
 
 def core_error_code(code: str) -> ErrorCode:
-    """The `ErrorCode` for a core error code; unknown ones are internal errors."""
+    """The `ErrorCode` for a core error code; unknown ones are internal errors, logged."""
     try:
         return ErrorCode(code)
     except ValueError:
+        logger.error("Unknown core error code %r answered as internal_error", code)  # noqa: TRY400 - no traceback wanted
         return ErrorCode.INTERNAL_ERROR

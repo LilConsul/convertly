@@ -374,7 +374,7 @@ export interface components {
             next: string | null;
             /**
              * Prev
-             * @description The page before this one, with the same filters and `limit`; null on the first.
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
              * @example null
              */
             prev: string | null;
@@ -634,7 +634,7 @@ export interface components {
             next: string | null;
             /**
              * Prev
-             * @description The page before this one, with the same filters and `limit`; null on the first.
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
              * @example null
              */
             prev: string | null;

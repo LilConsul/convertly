@@ -10,16 +10,18 @@ import rich_click
 from click.shell_completion import get_completion_class
 
 from convertly_cli.common.output import Failure, Printer, choose_mode
+
+# Importing bash and powershell registers them with Click (bash replaces Click's own).
+from convertly_cli.completion import bash, cache, powershell  # noqa: F401 - registers them
 from convertly_cli.completion import install as install_mod
+from convertly_cli.completion.words import COMPLETE_VAR, SHELLS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 # The shells `show` and `install` accept. Each must have a Click completion class: bash, zsh
 # and fish are Click's (bash replaced in `bash.py`), powershell is ours (`powershell.py`).
-SHELLS: tuple[str, ...] = ("bash", "zsh", "fish", "powershell")
 PROG_NAME = "convertly"
-COMPLETE_VAR = "_CONVERTLY_COMPLETE"
 # Click's zsh script calls `compdef`, which only exists once compinit has run.
 _ZSH_PREAMBLE = "(( $+functions[compdef] )) || { autoload -Uz compinit && compinit }\n"
 
@@ -96,6 +98,17 @@ def show(ctx: click.Context, shell: str | None) -> None:
     """Print the completion script for SHELL (detected when left out)."""
     name = resolve_shell(shell, printer_for(as_json=False))
     click.echo(script(name, ctx.find_root().command), nl=False)
+    _warm_cache(ctx)
+
+
+def _warm_cache(ctx: click.Context) -> None:
+    """Write Tab's catalog now, so the first Tab after setting completion up is already fast."""
+    # Imported here: catalog imports the converters, and only show and install need them.
+    from convertly_cli.completion import catalog
+
+    root = ctx.find_root().command
+    if isinstance(root, click.Group):
+        catalog.refresh(root)
 
 
 def _report(done: install_mod.Installed) -> None:
@@ -105,7 +118,7 @@ def _report(done: install_mod.Installed) -> None:
             click.echo(f"Added to {done.hook_file}: {done.hook_line}")
         else:
             click.echo(f"{done.hook_file} already loads it")
-    reload = done.hook_line or f"source {done.script}"
+    reload = f". '{done.script}'" if done.shell == "powershell" else f"source {done.script}"
     click.echo(f"Restart your shell or run: {reload}")
 
 
@@ -134,6 +147,7 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
         printer.fail(
             Failure("invalid_input", f"cannot write {where}: {err.strerror}", [], [], None)
         )
+    _warm_cache(ctx)
     if as_json:
         click.echo(
             json.dumps(
@@ -147,3 +161,36 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
         )
         return
     _report(done)
+
+
+@completion.command()
+@shell_argument
+@click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
+def uninstall(shell: str | None, *, as_json: bool) -> None:
+    """Remove the completion script for SHELL (every shell when left out), its start-up line and Tab's cache."""
+    printer = printer_for(as_json=as_json)
+    removed: list[str] = []
+    unhooked: list[str] = []
+    for name in SHELLS if shell is None else [shell]:
+        try:
+            done = install_mod.uninstall(name)
+        except OSError as err:
+            where = err.filename or "a completion file"
+            printer.fail(
+                Failure("invalid_input", f"cannot change {where}: {err.strerror}", [], [], None)
+            )
+        removed += map(str, done.files)
+        unhooked += map(str, done.unhooked)
+    install_mod.remove_data_dir()
+    cleared = [str(path) for path in cache.clear()]
+    if as_json:
+        click.echo(json.dumps({"removed": removed, "unhooked": unhooked, "cache": cleared}))
+        return
+    for path in removed:
+        click.echo(f"Removed {path}")
+    for path in unhooked:
+        click.echo(f"Removed the convertly lines from {path}")
+    if cleared:
+        click.echo(f"Removed Tab's cache in {cache.cache_dir()}")
+    if not (removed or unhooked or cleared):
+        click.echo("Nothing to remove.")

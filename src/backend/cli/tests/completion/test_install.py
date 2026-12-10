@@ -86,12 +86,23 @@ def test_hook_line_quotes_awkward_paths(monkeypatch, tmp_path):
     found = install.hook("bash", script)
     assert found is not None
     _file, line = found
-    assert shlex.split(line) == ["source", str(script)]
+    assert shlex.split(line) == [
+        "if",
+        "[",
+        "-f",
+        str(script),
+        "];",
+        "then",
+        "source",
+        str(script) + ";",
+        "fi",
+    ]
     monkeypatch.setattr(install, "powershell_profile", lambda: tmp_path / "p.ps1")
     found = install.hook("powershell", Path("C:/Users/O'Brien/c.ps1"))
     assert found is not None
     _file, line = found
-    assert line == f". '{Path("C:/Users/O'Brien/c.ps1")}'".replace("O'B", "O''B")
+    quoted = f"'{Path("C:/Users/O'Brien/c.ps1")}'".replace("O'B", "O''B")
+    assert line == f"if (Test-Path -LiteralPath {quoted}) {{ . {quoted} }}"
 
 
 def test_append_keeps_utf16_and_crlf(tmp_path):

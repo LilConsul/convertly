@@ -1,5 +1,8 @@
 """Tab completion: the values offered, and the `completion` command.
 
+This package imports nothing, so the fast path (`fast.py`) loads without Click. `command.py`
+imports `bash` and `powershell`, which registers them with Click.
+
 Each shell needs a `ShellComplete` class (the script it sources, and how it reads the line and
 prints the values). Click ships one for bash, zsh and fish; this package only adds what Click
 lacks or gets wrong:
@@ -12,8 +15,3 @@ lacks or gets wrong:
 The values themselves (`values.py`) are shell-agnostic: Click calls the same `shell_complete`
 callbacks for every shell, so a new converter or option shows up in all four at once.
 """
-
-# Importing these registers their shells with Click (bash overrides Click's own).
-from convertly_cli.completion import bash, powershell
-
-__all__ = ["bash", "powershell"]

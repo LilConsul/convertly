@@ -43,7 +43,7 @@ Setup
   install-dev    Install all dependencies, git hooks and the commit template
   api-types      Regenerate docs/openapi.json and the frontend API types from it
   install-cli    Install the `convertly` CLI globally (uv tool)
-  uninstall-cli  Remove the globally installed `convertly` CLI
+  uninstall-cli  Remove the globally installed `convertly` CLI and its tab completion
 
 Docker
   up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
@@ -102,6 +102,7 @@ install-cli: check-uv
 
 .PHONY: uninstall-cli
 uninstall-cli: check-uv
+	-convertly completion uninstall
 	uv tool uninstall convertly-cli
 
 # --- Docker -----------------------------------------------------------------------------------

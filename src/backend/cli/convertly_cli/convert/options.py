@@ -40,7 +40,7 @@ def takes_value(flag: str) -> bool | None:
     return None
 
 
-def _dimension_flags() -> frozenset[str]:
+def dimension_flags() -> frozenset[str]:
     """The flags of every registered converter's dimension options, e.g. `--resize`."""
     flags: set[str] = set()
     for cls in registry.classes():
@@ -66,10 +66,10 @@ def _joins(value: str, word: str) -> bool:
 def join_dimensions(args: Sequence[str]) -> list[str]:
     """Put dimensions the shell split back together: `--resize 800, 100` -> `--resize "800, 100"`.
 
-    Only the value of a dimension option (see `_dimension_flags`) takes the following words, and
+    Only the value of a dimension option (see `dimension_flags`) takes the following words, and
     only while they complete it: one more number, with a separator before it if none ended the value.
     """
-    flags = _dimension_flags()
+    flags = dimension_flags()
     out: list[str] = []
     i = 0
     while i < len(args):

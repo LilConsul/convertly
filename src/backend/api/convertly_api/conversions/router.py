@@ -5,18 +5,17 @@ from typing import Annotated, Final
 
 from fastapi import APIRouter, Query, Request, Response
 
-from convertly_api.common.dependencies import RedisDep, StorageDep
+from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import error_responses
-from convertly_api.conversions import body, service
+from convertly_api.conversions import service
 from convertly_api.conversions.openapi import (
     CONVERSION_ERRORS,
     LIST_ERRORS,
-    SUBMIT_BODY,
     SUBMIT_ERRORS,
-    ContentDigestHeader,
     IdempotencyKeyHeader,
 )
 from convertly_api.conversions.schemas import (
+    ConversionIn,
     ConversionListOut,
     ConversionListQuery,
     ConversionOut,
@@ -29,43 +28,18 @@ router = APIRouter(prefix="/conversions", tags=["conversions"])
 POLL_AFTER_SECONDS: Final = 1
 
 
-@router.post(
-    "",
-    status_code=HTTPStatus.ACCEPTED,
-    openapi_extra=SUBMIT_BODY,
-    responses=error_responses(*SUBMIT_ERRORS),
-)
-async def create_conversion(  # noqa: PLR0913 - the dependencies plus the optional headers
-    *,
-    request: Request,
+@router.post("", status_code=HTTPStatus.ACCEPTED, responses=error_responses(*SUBMIT_ERRORS))
+async def create_conversion(
+    submitted: ConversionIn,
     response: Response,
     session: SessionDep,
     redis: RedisDep,
-    storage: StorageDep,
     idempotency_key: IdempotencyKeyHeader = None,
-    content_digest: ContentDigestHeader = None,
 ) -> ConversionOut:
-    """Queue a conversion. Poll ``Location`` for its status.
-
-    Send JSON (`ConversionIn`) to convert a file uploaded before, or ``multipart/form-data``
-    with the file itself (part ``file``) plus ``targets`` and ``options``: the file is stored
-    as by ``POST /files`` (or matched to this session's file with the same content), then
-    submitted. The file stays when the submit fails; ``GET /files?sha256=`` finds it again.
-    """
-    kind = body.media_type(request)
-    if kind == body.MULTIPART:
-        # The headers are checked before the body is read, so a bad one stores nothing.
-        if idempotency_key is not None:
-            service.check_idempotency_key(idempotency_key)
-        upload = await body.receive_one_shot(request, storage, content_digest=content_digest)
-        record = await service.submit_upload(
-            redis, storage, upload, owner=session.owner, idempotency_key=idempotency_key
-        )
-    else:
-        submitted = await body.json_body(request, kind)
-        record = await service.submit(
-            redis, submitted, owner=session.owner, idempotency_key=idempotency_key
-        )
+    """Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``."""
+    record = await service.submit(
+        redis, submitted, owner=session.owner, idempotency_key=idempotency_key
+    )
     response.headers["Location"] = conversion_href(record.id)
     response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)

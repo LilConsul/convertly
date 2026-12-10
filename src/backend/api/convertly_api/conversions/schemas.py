@@ -11,6 +11,7 @@ from convertly_api.common.errors import ErrorOut, core_error_code, error_out
 from convertly_api.common.filtering import FilterQuery
 from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, PageQuery
+from convertly_api.common.urls import API_V1
 from convertly_api.files.schemas import file_href
 from convertly_core.formats import normalize_format
 from convertly_core.infra.records import (
@@ -20,7 +21,7 @@ from convertly_core.infra.records import (
     StoredError,
 )
 
-CONVERSIONS_HREF: Final = "/api/v1/conversions"
+CONVERSIONS_HREF: Final = f"{API_V1}/conversions"
 
 
 def conversion_href(conv_id: str) -> str:
@@ -108,7 +109,7 @@ class ResultOut(BaseModel):
     file_id: str = Field(examples=["b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"])
     href: str = Field(
         description="The result file; download from `{href}/content`.",
-        examples=["/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"],
+        examples=[file_href("b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b")],
     )
 
 
@@ -130,7 +131,7 @@ class ConversionOut(BaseModel):
     """A conversion and where it is."""
 
     id: str = Field(examples=["c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
-    href: str = Field(examples=["/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    href: str = Field(examples=[f"{CONVERSIONS_HREF}/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
     status: ConversionStatus = Field(examples=["in_progress"])
     attempts: int = Field(
         description="How often the conversion has started; above 1 after a retry.",

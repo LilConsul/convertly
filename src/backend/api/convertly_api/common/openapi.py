@@ -18,8 +18,6 @@ from convertly_api.common.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from fastapi import FastAPI
     from pydantic import BaseModel
 
@@ -84,12 +82,10 @@ def _add_schema(
     schemas.setdefault(model.__name__, model_schema)
 
 
-def install(app: FastAPI, *, request_models: Iterable[type[BaseModel]] = ()) -> None:
+def install(app: FastAPI) -> None:
     """Build the schema once, with the ``400`` and ``403`` error bodies documented.
 
-    `request_models` are request bodies a route refers to by ``$ref`` rather than by an
-    annotation (it reads its body itself); `ErrorResponseOut`, which `error_responses` refers
-    to, is always registered.
+    `ErrorResponseOut`, which `error_responses` refers to by ``$ref``, is registered here.
     """
 
     def openapi() -> dict[str, Any]:
@@ -102,8 +98,6 @@ def install(app: FastAPI, *, request_models: Iterable[type[BaseModel]] = ()) -> 
                 routes=app.routes,
             )
             _add_schema(schema, ErrorResponseOut, "serialization")
-            for model in request_models:
-                _add_schema(schema, model, "validation")
             _document_errors(schema)
             app.openapi_schema = schema
         return app.openapi_schema

@@ -19,10 +19,7 @@ from convertly_api.common.errors import (
 from convertly_api.common.ids import new_id
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
-from convertly_api.conversions.body import conversion_fields
-from convertly_api.conversions.schemas import ConversionIn
 from convertly_api.files import repository as files
-from convertly_api.files.service import store_upload
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
 from convertly_core.infra import keys
@@ -39,12 +36,10 @@ from convertly_core.settings import settings
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-    from convertly_api.conversions.schemas import ConversionListQuery
-    from convertly_api.files.uploads import Upload
+    from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
-    from convertly_core.infra.storage import Storage
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -90,15 +85,6 @@ def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
         raise UnsupportedHttpError.of(exc) from None
 
 
-def check_idempotency_key(key: str) -> None:
-    """Check an ``Idempotency-Key`` before anything is stored.
-
-    Raises:
-        InvalidFieldHttpError: It is not 1 to 255 printable ASCII characters.
-    """
-    _valid_key(key)
-
-
 def _valid_key(key: str) -> str:
     if not _KEY_PATTERN.fullmatch(key):
         raise InvalidFieldHttpError(
@@ -113,43 +99,22 @@ def _hash_of(value: object) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-async def submit_upload(
-    redis: Redis, storage: Storage, upload: Upload, *, owner: str, idempotency_key: str | None
-) -> ConversionRecord:
-    """Store (or dedup to) the session's file, then submit a conversion of it.
-
-    The file stays a normal file of the session when the submit fails. For `idempotency_key`
-    the request is the file's hash plus its targets and options, so a retry of the same file
-    and fields returns the same conversion.
-    """
-    record, _ = await store_upload(redis, storage, upload, owner=owner)
-    targets, options = conversion_fields(upload.fields)
-    body = ConversionIn(file_id=record.id, targets=targets, options=options)
-    body_hash = _hash_of({"sha256": record.sha256, "targets": targets, "options": options})
-    return await submit(
-        redis, body, owner=owner, idempotency_key=idempotency_key, body_hash=body_hash
-    )
-
-
 async def submit(
     redis: Redis,
     body: ConversionIn,
     *,
     owner: str,
     idempotency_key: str | None = None,
-    body_hash: str | None = None,
 ) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it for the scheduler.
 
     With an `idempotency_key`, a retry of the same request returns the original conversion;
     the same key with another body is ``409``, and so is the key while its first request runs.
-    `body_hash` identifies the request for the key; by default it is the hash of `body`.
     """
     if idempotency_key is None:
         return await _create(redis, body, owner=owner)
     key = _valid_key(idempotency_key)
-    if body_hash is None:
-        body_hash = _hash_of(body.model_dump(mode="json"))
+    body_hash = _hash_of(body.model_dump(mode="json"))
     while True:
         outcome, conv_id = await repository.claim_idempotency(
             redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000

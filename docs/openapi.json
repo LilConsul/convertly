@@ -457,9 +457,9 @@
             "type": "string"
           },
           "more_info": {
-            "description": "Link to the documentation of `code`.",
+            "description": "Link to the `ErrorCode` schema, which lists every `code`.",
             "examples": [
-              "/api/docs#errors-invalid_field"
+              "/api/openapi.json#/components/schemas/ErrorCode"
             ],
             "title": "More Info",
             "type": "string"
@@ -1518,7 +1518,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -1531,7 +1531,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -1545,7 +1545,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -1571,7 +1571,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -1596,7 +1596,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -1626,11 +1626,11 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion. Poll ``Location`` for its status.\n\nSend JSON (`ConversionIn`) to convert a file uploaded before, or ``multipart/form-data``\nwith the file itself (part ``file``) plus ``targets`` and ``options``: the file is stored\nas by ``POST /files`` (or matched to this session's file with the same content), then\nsubmitted. The file stays when the submit fails; ``GET /files?sha256=`` finds it again.",
+        "description": "Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.",
         "operationId": "create_conversion",
         "parameters": [
           {
-            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. For a multipart body the file's hash, `targets` and `options` make the body.",
+            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -1643,26 +1643,8 @@
                   "type": "null"
                 }
               ],
-              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. For a multipart body the file's hash, `targets` and `options` make the body.",
+              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
               "title": "Idempotency-Key"
-            }
-          },
-          {
-            "description": "Multipart only. Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
-            "in": "header",
-            "name": "Content-Digest",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Multipart only. Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
-              "title": "Content-Digest"
             }
           }
         ],
@@ -1671,37 +1653,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConversionIn"
-              }
-            },
-            "multipart/form-data": {
-              "example": {
-                "options": "{\"quality\": 80}",
-                "targets": "webp"
-              },
-              "schema": {
-                "description": "Text parts may come before or after `file`; together they are at most 64 KiB. Other parts are ignored.",
-                "properties": {
-                  "file": {
-                    "description": "The file to convert, stored as by `POST /files`.",
-                    "format": "binary",
-                    "type": "string"
-                  },
-                  "options": {
-                    "description": "Converter options as a JSON object, e.g. `{\"quality\": 80}`.",
-                    "maxLength": 65536,
-                    "type": "string"
-                  },
-                  "targets": {
-                    "description": "One target format, e.g. `webp`, or a JSON array of one, e.g. `[\"webp\"]`.",
-                    "maxLength": 65536,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "file",
-                  "targets"
-                ],
-                "type": "object"
               }
             }
           },
@@ -1728,24 +1679,11 @@
                         {
                           "code": "batch_not_supported",
                           "message": "Only one target per conversion is supported for now.",
-                          "more_info": "/api/docs#errors-batch_not_supported",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "targets",
                             "type": "field"
                           }
-                        }
-                      ],
-                      "status_code": 400,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  },
-                  "digest_mismatch": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "digest_mismatch",
-                          "message": "The file does not match its `Content-Digest`.",
-                          "more_info": "/api/docs#errors-digest_mismatch"
                         }
                       ],
                       "status_code": 400,
@@ -1758,7 +1696,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -1771,7 +1709,7 @@
                         {
                           "code": "invalid_options",
                           "message": "The options are not valid for this converter.",
-                          "more_info": "/api/docs#errors-invalid_options"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -1783,12 +1721,9 @@
                       "errors": [
                         {
                           "code": "invalid_request",
-                          "message": "The body must be `application/json` or `multipart/form-data`.",
-                          "more_info": "/api/docs#errors-invalid_request",
-                          "target": {
-                            "name": "Content-Type",
-                            "type": "header"
-                          }
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
                         }
                       ],
                       "status_code": 400,
@@ -1801,7 +1736,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -1814,7 +1749,7 @@
                         {
                           "code": "unsupported",
                           "message": "This conversion is not supported.",
-                          "more_info": "/api/docs#errors-unsupported",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "targets.0",
                             "type": "field"
@@ -1831,7 +1766,7 @@
                 }
               }
             },
-            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The body must be `application/json` or `multipart/form-data`.<br>`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`.<br>`invalid_request`: The request is not valid."
+            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {
@@ -1843,7 +1778,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -1868,7 +1803,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/docs#errors-csrf_header_missing",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -1897,7 +1832,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -1922,7 +1857,7 @@
                         {
                           "code": "idempotency_key_reused",
                           "message": "This Idempotency-Key was already used with a different request body.",
-                          "more_info": "/api/docs#errors-idempotency_key_reused",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "Idempotency-Key",
                             "type": "header"
@@ -1939,7 +1874,7 @@
                         {
                           "code": "request_in_progress",
                           "message": "A request with this Idempotency-Key is still being processed.",
-                          "more_info": "/api/docs#errors-request_in_progress",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "Idempotency-Key",
                             "type": "header"
@@ -1958,56 +1893,6 @@
             },
             "description": "`idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed."
           },
-          "413": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "input_too_large": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "input_too_large",
-                          "message": "The file is larger than the upload limit.",
-                          "more_info": "/api/docs#errors-input_too_large"
-                        }
-                      ],
-                      "status_code": 413,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`input_too_large`: The file is larger than the upload limit."
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "invalid_input": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "invalid_input",
-                          "message": "The file is not in a format Convertly can read.",
-                          "more_info": "/api/docs#errors-invalid_input"
-                        }
-                      ],
-                      "status_code": 415,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`invalid_input`: The file is not in a format Convertly can read."
-          },
           "500": {
             "content": {
               "application/json": {
@@ -2018,7 +1903,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -2043,7 +1928,7 @@
                         {
                           "code": "missing_tool",
                           "message": "No worker can run this conversion right now.",
-                          "more_info": "/api/docs#errors-missing_tool",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "targets.0",
                             "type": "field"
@@ -2072,20 +1957,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/docs#errors-service_unavailable"
-                        }
-                      ],
-                      "status_code": 503,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  },
-                  "storage_unavailable": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "storage_unavailable",
-                          "message": "File storage is temporarily unavailable. Retry later.",
-                          "more_info": "/api/docs#errors-storage_unavailable"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 503,
@@ -2098,7 +1970,7 @@
                 }
               }
             },
-            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later."
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -2161,7 +2033,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2175,7 +2047,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -2188,7 +2060,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2214,7 +2086,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -2239,7 +2111,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/docs#errors-csrf_header_missing",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -2268,7 +2140,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -2293,7 +2165,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -2357,7 +2229,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2371,7 +2243,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -2384,7 +2256,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2410,7 +2282,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -2435,7 +2307,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -2460,7 +2332,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -2562,7 +2434,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2576,7 +2448,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -2589,7 +2461,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2615,7 +2487,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -2640,7 +2512,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -2665,7 +2537,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -2758,7 +2630,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2772,7 +2644,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -2785,7 +2657,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2811,7 +2683,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -2836,7 +2708,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -2967,7 +2839,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -2980,7 +2852,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -2994,7 +2866,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -3020,7 +2892,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -3045,7 +2917,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -3070,7 +2942,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -3172,7 +3044,7 @@
                         {
                           "code": "digest_mismatch",
                           "message": "The file does not match its `Content-Digest`.",
-                          "more_info": "/api/docs#errors-digest_mismatch"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -3185,7 +3057,7 @@
                         {
                           "code": "invalid_field",
                           "message": "The `Content-Digest` header is not a valid `sha-256` digest.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "Content-Digest",
                             "type": "header"
@@ -3202,7 +3074,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The multipart body is malformed.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -3215,7 +3087,7 @@
                         {
                           "code": "missing_field",
                           "message": "The `file` part is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "file",
                             "type": "field"
@@ -3244,7 +3116,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -3269,7 +3141,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/docs#errors-csrf_header_missing",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -3298,7 +3170,7 @@
                         {
                           "code": "input_too_large",
                           "message": "The file is larger than the upload limit.",
-                          "more_info": "/api/docs#errors-input_too_large"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 413,
@@ -3323,7 +3195,7 @@
                         {
                           "code": "invalid_input",
                           "message": "The file is not in a format Convertly can read.",
-                          "more_info": "/api/docs#errors-invalid_input"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 415,
@@ -3348,7 +3220,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -3373,7 +3245,7 @@
                         {
                           "code": "storage_unavailable",
                           "message": "File storage is temporarily unavailable. Retry later.",
-                          "more_info": "/api/docs#errors-storage_unavailable"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 503,
@@ -3432,7 +3304,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -3446,7 +3318,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -3459,7 +3331,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -3485,7 +3357,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -3510,7 +3382,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/docs#errors-csrf_header_missing",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -3539,7 +3411,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -3564,7 +3436,7 @@
                         {
                           "code": "file_in_use",
                           "message": "A conversion still uses this file; retry later.",
-                          "more_info": "/api/docs#errors-file_in_use"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 409,
@@ -3589,7 +3461,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -3769,7 +3641,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -3783,7 +3655,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -3796,7 +3668,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": null
                         }
                       ],
@@ -3822,7 +3694,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -3847,7 +3719,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 404,
@@ -3891,7 +3763,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -3916,7 +3788,7 @@
                         {
                           "code": "storage_unavailable",
                           "message": "File storage is temporarily unavailable. Retry later.",
-                          "more_info": "/api/docs#errors-storage_unavailable"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 503,
@@ -3971,7 +3843,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -3996,7 +3868,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -4021,7 +3893,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/docs#errors-service_unavailable"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 503,
@@ -4068,7 +3940,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -4093,7 +3965,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -4140,7 +4012,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -4165,7 +4037,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -4212,7 +4084,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -4237,7 +4109,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -4262,7 +4134,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/docs#errors-service_unavailable"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 503,
@@ -4309,7 +4181,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -4334,7 +4206,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -4359,7 +4231,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,
@@ -4414,7 +4286,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 400,
@@ -4439,7 +4311,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 401,
@@ -4464,7 +4336,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/docs#errors-csrf_header_missing",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -4493,7 +4365,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
                       "status_code": 500,

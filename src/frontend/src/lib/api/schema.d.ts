@@ -21,12 +21,7 @@ export interface paths {
         put?: never;
         /**
          * Create Conversion
-         * @description Queue a conversion. Poll ``Location`` for its status.
-         *
-         *     Send JSON (`ConversionIn`) to convert a file uploaded before, or ``multipart/form-data``
-         *     with the file itself (part ``file``) plus ``targets`` and ``options``: the file is stored
-         *     as by ``POST /files`` (or matched to this session's file with the same content), then
-         *     submitted. The file stays when the submit fails; ``GET /files?sha256=`` finds it again.
+         * @description Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.
          */
         post: operations["create_conversion"];
         delete?: never;
@@ -545,8 +540,8 @@ export interface components {
             message: string;
             /**
              * More Info
-             * @description Link to the documentation of `code`.
-             * @example /api/docs#errors-invalid_field
+             * @description Link to the `ErrorCode` schema, which lists every `code`.
+             * @example /api/openapi.json#/components/schemas/ErrorCode
              */
             more_info: string;
             /**
@@ -1109,10 +1104,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. For a multipart body the file's hash, `targets` and `options` make the body. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
                 "Idempotency-Key"?: string | null;
-                /** @description Multipart only. Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`. */
-                "Content-Digest"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -1120,23 +1113,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ConversionIn"];
-                /**
-                 * @example {
-                 *       "options": "{\"quality\": 80}",
-                 *       "targets": "webp"
-                 *     }
-                 */
-                "multipart/form-data": {
-                    /**
-                     * Format: binary
-                     * @description The file to convert, stored as by `POST /files`.
-                     */
-                    file: string;
-                    /** @description Converter options as a JSON object, e.g. `{"quality": 80}`. */
-                    options?: string;
-                    /** @description One target format, e.g. `webp`, or a JSON array of one, e.g. `["webp"]`. */
-                    targets: string;
-                };
             };
         };
         responses: {
@@ -1149,7 +1125,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The body must be `application/json` or `multipart/form-data`.<br>`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`.<br>`invalid_request`: The request is not valid. */
+            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1194,24 +1170,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `input_too_large`: The file is larger than the upload limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `invalid_input`: The file is not in a format Convertly can read. */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1230,7 +1188,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;

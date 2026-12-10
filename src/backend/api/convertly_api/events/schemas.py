@@ -13,6 +13,7 @@ from convertly_api.conversions.schemas import (
     errors_out,
     result_out,
 )
+from convertly_api.files.schemas import file_href
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, StoredError
 
 if TYPE_CHECKING:
@@ -45,7 +46,7 @@ class DoneEventOut(BaseModel):
         examples=[
             {
                 "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-                "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                "href": file_href("b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"),
             }
         ]
     )

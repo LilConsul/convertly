@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from starlette.datastructures import QueryParams
 
 from convertly_api.common.errors import InvalidPageTokenHttpError
+from convertly_api.common.urls import API_V1
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -92,11 +93,11 @@ class Page[T](BaseModel):
     limit: int = Field(description="The most items a page holds.", ge=1, le=100, examples=[20])
     first: str = Field(
         description="The first page, with the same filters and `limit`.",
-        examples=["/api/v1/files?limit=20"],
+        examples=[f"{API_V1}/files?limit=20"],
     )
     next: str | None = Field(
         description="The page after this one, with the same filters and `limit`; null on the last.",
-        examples=["/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"],
+        examples=[f"{API_V1}/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"],
     )
     prev: str | None = Field(
         description=(

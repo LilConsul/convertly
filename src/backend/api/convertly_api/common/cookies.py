@@ -2,10 +2,11 @@
 
 from typing import Final
 
+from convertly_api.common.urls import API_ROOT
 from convertly_core.settings import settings
 
 COOKIE_NAME: Final = "convertly_session"
-COOKIE_PATH: Final = "/api"
+COOKIE_PATH: Final = API_ROOT
 # The `request.state` attribute holding the session cookie a request sends (its Set-Cookie
 # value), so an error response sends it too.
 SESSION_COOKIE_STATE: Final = "session_cookie"

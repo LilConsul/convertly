@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
+from convertly_api.common.urls import API_V1, OPENAPI_URL
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
@@ -34,7 +35,6 @@ logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-ERROR_DOCS_URL: Final = "/api/docs#errors"
 
 
 class ErrorCode(StrEnum):
@@ -65,9 +65,8 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
-def more_info(code: ErrorCode) -> str:
-    """Where `code` is documented."""
-    return f"{ERROR_DOCS_URL}-{code.value}"
+ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"
+"""Where every `ErrorCode` is documented: its schema in the OpenAPI document."""
 
 
 class ErrorTargetOut(BaseModel):
@@ -88,8 +87,8 @@ class ErrorOut(BaseModel):
         examples=["`options.quality`: Input should be less than or equal to 100."],
     )
     more_info: str = Field(
-        description="Link to the documentation of `code`.",
-        examples=["/api/docs#errors-invalid_field"],
+        description="Link to the `ErrorCode` schema, which lists every `code`.",
+        examples=[ERROR_CODE_SCHEMA_URL],
     )
     target: ErrorTargetOut | None = Field(
         None, examples=[{"type": "field", "name": "options.quality"}]
@@ -111,7 +110,7 @@ ERROR_RESPONSE_REF: Final = {"$ref": f"#/components/schemas/{ErrorResponseOut.__
 
 def error_out(code: ErrorCode, message: str, target: ErrorTargetOut | None = None) -> ErrorOut:
     """An `ErrorOut` with its documentation link."""
-    return ErrorOut(code=code, message=message, more_info=more_info(code), target=target)
+    return ErrorOut(code=code, message=message, more_info=ERROR_CODE_SCHEMA_URL, target=target)
 
 
 class ApiError(HTTPException):
@@ -158,13 +157,6 @@ class MalformedBodyHttpError(BadRequestHttpError):
     """``400``: the upload body is not a well-formed ``multipart/form-data`` body."""
 
     message = "The multipart body is malformed."
-
-
-class UnsupportedContentTypeHttpError(BadRequestHttpError):
-    """``400``: the body is neither JSON nor ``multipart/form-data``."""
-
-    message = "The body must be `application/json` or `multipart/form-data`."
-    target = ErrorTargetOut(type="header", name="Content-Type")
 
 
 class MissingFilePartHttpError(MissingFieldHttpError):
@@ -245,7 +237,7 @@ class SessionExpiredHttpError(ApiError):
 
     status_code = HTTPStatus.UNAUTHORIZED
     code = ErrorCode.SESSION_EXPIRED
-    message = "The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+    message = f"The session expired or is not valid. Get a new one from `GET {API_V1}/session`."
 
     def __init__(self, *, clear_cookie: bool = False) -> None:
         """`clear_cookie` removes the session cookie, for a credential that came from it."""

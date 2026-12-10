@@ -10,6 +10,7 @@ from pydantic_core import PydanticCustomError
 from convertly_api.common.filtering import FilterQuery
 from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, PageQuery
+from convertly_api.common.urls import API_V1
 from convertly_core.formats import FORMATS
 
 if TYPE_CHECKING:
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def file_href(file_id: str) -> str:
-    return f"/api/v1/files/{file_id}"
+    return f"{API_V1}/files/{file_id}"
 
 
 class FileOut(BaseModel):

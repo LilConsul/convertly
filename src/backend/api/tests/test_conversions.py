@@ -745,3 +745,13 @@ def test_progress_of_a_succeeded_record_is_100():
 
     assert progress.stage == "succeeded"
     assert progress.percent == 100
+
+
+def test_submit_refuses_a_multipart_body(client):
+    response = client.post(
+        "/api/v1/conversions",
+        files={"file": ("cat.png", b"PNGDATA", "image/png")},
+        data={"targets": "jpg"},
+    )
+
+    assert response.status_code == 400

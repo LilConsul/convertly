@@ -12,11 +12,10 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
 from convertly_api.common.csrf import CSRF_HEADER
+from convertly_api.common.urls import DOCS_URL
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-DOCS_URL: Final = "/api/docs"
 
 # Swagger UI's config takes JSON values, but an interceptor is a function: it goes in before
 # the `presets`, which FastAPI's page always writes.

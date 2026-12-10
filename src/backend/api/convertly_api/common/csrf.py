@@ -7,6 +7,7 @@ from starlette.requests import cookie_parser
 
 from convertly_api.common.cookies import COOKIE_NAME, bearer_token
 from convertly_api.common.errors import CsrfHeaderMissingHttpError, error_response
+from convertly_api.common.urls import API_ROOT
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
@@ -35,7 +36,7 @@ class CsrfMiddleware:
 
     @staticmethod
     def _refuses(scope: Scope) -> bool:
-        if scope["method"] in _SAFE_METHODS or not scope["path"].startswith("/api/"):
+        if scope["method"] in _SAFE_METHODS or not scope["path"].startswith(f"{API_ROOT}/"):
             return False
         headers = Headers(scope=scope)
         if COOKIE_NAME not in cookie_parser(headers.get("cookie", "")):

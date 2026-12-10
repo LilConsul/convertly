@@ -55,8 +55,7 @@ def set_cookie(request: Request, response: Response, credential: str) -> None:
 
     Sent again on every request that uses it, so its Max-Age slides like the session's TTL.
     The value is also kept on `request.state`: the error handlers send it on an error response,
-    so a session this request created is never lost (a one-shot submit may have stored a file
-    in it before failing).
+    so a session this request created is never lost.
     """
     response.set_cookie(
         COOKIE_NAME,

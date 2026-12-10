@@ -18,5 +18,7 @@ limit_req_zone $binary_remote_addr zone=api_req:10m rate=${NGINX_API_RATE};
 # Event streams only reconnect, so a fixed low rate is enough.
 limit_req_zone $binary_remote_addr zone=events_req:10m rate=10r/s;
 limit_conn_zone $binary_remote_addr zone=api_conn:10m;
+limit_req_log_level warn;
+limit_conn_log_level warn;
 limit_req_status 429;
 limit_conn_status 429;

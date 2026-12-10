@@ -1,6 +1,7 @@
 #!/bin/sh
 # Smoke test for the edge nginx against a running stack: sh src/nginx/smoke.sh [base-url]
-# Checks the per-IP rate-limit backstop (429 with the API error body) and that health stays open.
+# Checks the per-IP rate-limit backstop (429 with the API error body), that health stays open and
+# that share tokens never reach the access log (needs docker compose in the current directory).
 # That a client-sent X-Forwarded-For does not reach the API is checked by hand (see the howto).
 set -eu
 
@@ -35,12 +36,13 @@ echo "ok: /api/v1/health"
 
 # Share tokens are capabilities: they must never reach the access log. The API route may not exist
 # yet (404), only the log line matters.
-curl -s -o /dev/null "$base/api/v1/shared/abc.def?x=1"
+token="tok.$$.$(date +%s)"
+curl -s -o /dev/null "$base/api/v1/shared/$token?x=1"
 sleep 1
 logs="$(docker compose logs --no-log-prefix nginx 2>&1)"
 echo "$logs" | grep -F '/api/v1/shared/***' >/dev/null \
     || { echo "FAIL: masked share path missing from the access log" >&2; exit 1; }
-if echo "$logs" | grep -F 'abc.def' >/dev/null; then
+if echo "$logs" | grep -F "$token" >/dev/null; then
     echo "FAIL: share token leaked into the access log" >&2
     exit 1
 fi

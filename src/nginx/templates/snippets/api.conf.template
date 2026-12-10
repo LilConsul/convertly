@@ -43,4 +43,17 @@ location /api/ {
     proxy_send_timeout 300s;
     proxy_read_timeout 300s;
     client_body_timeout 300s;
+
+    # Share links carry their token in the path. The access log masks it (00-log.conf), but nginx
+    # cannot mask the error log, so refusals under /shared/ are logged at info, below the stock
+    # `notice` threshold. Upstream errors (connect() failed, upstream timed out) still write the
+    # raw URI to the error log and cannot be masked. The limits, error_page and timeouts are
+    # inherited from /api/; proxy_pass is not.
+    location /api/v1/shared/ {
+        limit_req_log_level info;
+        limit_conn_log_level info;
+
+        proxy_pass http://api;
+        include /etc/nginx/snippets/proxy-headers.conf;
+    }
 }

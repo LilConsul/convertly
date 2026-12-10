@@ -99,6 +99,18 @@ def show(ctx: click.Context, shell: str | None) -> None:
     """Print the completion script for SHELL (detected when left out)."""
     name = resolve_shell(shell, printer_for(as_json=False))
     click.echo(script(name, ctx.find_root().command), nl=False)
+    _warm_cache(ctx)
+
+
+def _warm_cache(ctx: click.Context) -> None:
+    """Write Tab's catalog now, so the first Tab after setting completion up is already fast."""
+    from convertly_cli.completion import (
+        catalog,  # catalog imports the converters; only these need it
+    )
+
+    root = ctx.find_root().command
+    if isinstance(root, click.Group):
+        catalog.refresh(root)
 
 
 def _report(done: install_mod.Installed) -> None:
@@ -137,6 +149,7 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
         printer.fail(
             Failure("invalid_input", f"cannot write {where}: {err.strerror}", [], [], None)
         )
+    _warm_cache(ctx)
     if as_json:
         click.echo(
             json.dumps(

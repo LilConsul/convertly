@@ -141,7 +141,7 @@ def _parse(params: list[Param], words: list[str], *, lenient: bool = False) -> S
     while i < len(words):
         word = words[i]
         i += 1
-        if len(word) > 1 and word.startswith("-"):
+        if _is_option_like(word):
             i = _take_option(flags, scope, words, i, lenient=lenient)
         elif arguments:
             argument = arguments.pop(0)
@@ -167,18 +167,28 @@ def _take_option(
         if lenient:
             return i
         raise Unsure  # an unknown option, or a short cluster like -tjpg
-    scope.given.add(param["name"])
     if eq:
         if not param["value"]:
             raise Unsure
+        scope.given.add(param["name"])
         scope.values[param["name"]] = attached
         return i
     if not param["value"]:
+        scope.given.add(param["name"])
         return i
-    if i < len(words) and not (param["optional"] and words[i].startswith("-")):
+    if i < len(words) and not (param["optional"] and _is_option_like(words[i])):
+        scope.given.add(param["name"])
         scope.values[param["name"]] = words[i]
         return i + 1
+    if param["optional"]:
+        scope.given.add(param["name"])  # `-t` alone: Click gives it its flag value
+    # A required value is missing: Click's resilient parse drops the option, so it is not given.
     return i
+
+
+def _is_option_like(word: str) -> bool:
+    """Click's test: a prefix character and more; a bare "-" is a value."""
+    return len(word) > 1 and word.startswith("-")
 
 
 # --- What the word under the cursor completes to ----------------------------------------------

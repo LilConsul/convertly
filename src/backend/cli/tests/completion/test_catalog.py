@@ -135,3 +135,17 @@ def test_refresh_ignores_an_unwritable_folder(monkeypatch, tmp_path):
     monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(tmp_path / "f"))
     assert catalog.refresh(cli) is False
     assert os.environ["CONVERTLY_CACHE_DIR"].endswith("f")
+
+
+@pytest.mark.parametrize(
+    "command", [["completion", "show", "bash"], ["completion", "install", "--json", "fish"]]
+)
+def test_completion_commands_write_the_cache(command, tmp_path, monkeypatch):
+    """Right after `completion install`, the first Tab must already be fast (spec 5.2)."""
+    from cli.tests.conftest import run
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    assert run(*command).exit_code == 0
+    assert cache.read() is not None

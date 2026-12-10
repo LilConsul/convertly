@@ -66,6 +66,14 @@ CASES = [
     "convertly completion install --",
     "convertly version ",
     "convertly version -",
+    # A value option typed last has no value yet: Click does not count it as given.
+    "convertly photo.png -o --",
+    "convertly photo.png -t jpg --quality --",
+    "convertly formats --from --",
+    "convertly --log-file -",
+    # A bare "-" is a value, not an option: `-t -` takes it as the target.
+    "convertly -t - ",
+    "convertly --to - c",
 ]
 
 # Cases the fast path hands to Click: it must answer None, never a different text.

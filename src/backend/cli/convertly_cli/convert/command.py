@@ -55,12 +55,14 @@ _TARGET_OPTIONS = frozenset({"-t", "--to"})
 class Scan:
     """What the raw arguments say before Click parses them.
 
-    `target_given` is True for a bare `-t` (no value).
+    `target_given` is True for a bare `-t` (no value). `unknown_option` is True when an option
+    neither `convert` nor any converter has was typed (a typo, whose value may look like a FILE).
     """
 
     files: tuple[str, ...]
     target: str | None
     target_given: bool
+    unknown_option: bool = False
 
 
 def _is_option_like(arg: str) -> bool:
@@ -84,18 +86,21 @@ def _takes_value(name: str) -> bool | None:
     return own if own is not None else takes_value(name)
 
 
-def _takes_next(arg: str, args: Sequence[str], i: int) -> bool:
-    """Whether option `arg` takes `args[i]` as its value.
+def _is_unknown(arg: str) -> bool:
+    """Whether option `arg` names a flag neither `convert` nor any converter has.
 
-    An unknown long option (`--qualty 80`) is taken to have a value unless an option follows,
-    as Click's lenient parse would leave it, so its value is never counted as a FILE.
+    In a short cluster the flags are read up to the first one that takes a value (the rest is
+    its value): `-vx` is unknown, `-ox` is `-o` with the value `x`.
     """
-    if "=" in arg or i >= len(args):
-        return False
-    known = _takes_value(arg)
-    if known is not None:
-        return known
-    return arg.startswith("--") and not _is_option_like(args[i])
+    if arg.startswith("--"):
+        return _takes_value(arg.partition("=")[0]) is None
+    for char in arg[1:]:
+        known = _takes_value(f"-{char}")
+        if known is None:
+            return True
+        if known:
+            return False
+    return False
 
 
 def _value_option(arg: str) -> tuple[str, str | None] | None:
@@ -128,6 +133,7 @@ def prescan(args: Sequence[str]) -> Scan:
     files: list[str] = []
     target: str | None = None
     target_given = False
+    unknown = False
     i = 0
     positional_only = False
     while i < len(args):
@@ -138,12 +144,14 @@ def prescan(args: Sequence[str]) -> Scan:
         elif arg == "--":
             positional_only = True
         elif (spec := _value_option(arg)) is None:
-            i += _takes_next(arg, args, i)
+            unknown = unknown or _is_unknown(arg)
         elif spec[0] in _TARGET_OPTIONS:
             target, target_given, i = _target(args, i, spec[1])
         elif spec[1] is None:
             i += 1
-    return Scan(files=tuple(files), target=target, target_given=target_given)
+    return Scan(
+        files=tuple(files), target=target, target_given=target_given, unknown_option=unknown
+    )
 
 
 def _split(words: Sequence[str]) -> tuple[list[str], list[str]]:
@@ -158,7 +166,7 @@ def _split(words: Sequence[str]) -> tuple[list[str], list[str]]:
             files.append(word)
             continue
         options.append(word)
-        if _takes_next(word, words, i):
+        if "=" not in word and i < len(words) and _takes_value(word) is True:
             options.append(words[i])
             i += 1
     return files, options
@@ -190,14 +198,16 @@ class ConvertCommand(rich_click.RichCommand):
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         """One plain FILE gets its converter's options; anything else parses leniently.
 
+        An unknown option (a typo) keeps the one-FILE path whatever else was typed: its value
+        may look like a FILE, and that path reports the typo with its "did you mean".
         In a lenient parse Click gives FILE... every word it does not know, so they are split
         again: a batch keeps every file, one FILE keeps the first word (as before FILE...).
         Converter options (and anything unknown) are left in `ctx.args`.
         """
         args = join_dimensions(args)
         scan = prescan(args)
-        batch = is_batch(scan.files, recursive=self._recursive(args))
-        one = None if batch or len(scan.files) != 1 else scan.files[0]
+        batch = not scan.unknown_option and is_batch(scan.files, recursive=self._recursive(args))
+        one = None if batch or not scan.files else scan.files[0]
         cls = _converter_class(detect_source(one), scan.target)
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch

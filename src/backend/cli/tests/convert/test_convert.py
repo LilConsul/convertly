@@ -73,11 +73,45 @@ def test_prescan_collects_every_file():
         ["a.png", "-j", "2", "--name", "{stem}-x.{ext}", "b.jpg"],
         ["a.png", "--overwrite", "-r", "--skip-existing", "b.jpg"],
         ["a.png", "--quality", "80", "b.jpg"],
-        ["a.png", "--qualty", "80", "b.jpg"],  # an unknown option is taken to have a value
     ],
 )
 def test_prescan_skips_option_values(args):
     assert prescan(args).files == ("a.png", "b.jpg")
+
+
+@pytest.mark.parametrize(
+    ("args", "unknown"),
+    [
+        (["a.png", "--qualty", "80"], True),
+        (["-Q", "80", "a.png"], True),
+        (["-vx", "a.png"], True),
+        (["-ox", "a.png", "--quality=80", "--no-strip-metadata", "-rv"], False),
+    ],
+)
+def test_prescan_notes_an_unknown_option(args, unknown):
+    assert prescan(args).unknown_option is unknown
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (
+            ["--overwritee", "{png}", "-t", "jpg"],
+            "No such option '--overwritee'. Did you mean '--overwrite'?",
+        ),
+        (["{png}", "-t", "jpg", "-Q", "80"], "No such option '-Q'."),
+        (
+            ["--qualty", "80", "{png}", "-t", "jpg"],
+            "No such option '--qualty'. Did you mean '--quality'?",
+        ),
+    ],
+)
+def test_unknown_option_with_one_file_keeps_its_error(png, args, expected):
+    """A typo whose value (or the file after it) looks like a second FILE is still one file."""
+    r = run_main(*(str(png) if a == "{png}" else a for a in args))
+    assert r.exit_code == 2
+    assert expected in r.stderr
+    assert "several files" not in r.stderr
 
 
 def _parsed(*args):

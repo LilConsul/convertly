@@ -331,3 +331,80 @@ def test_oversized_upload_with_digest_is_413_and_leaves_nothing(client, png, red
     assert response.status_code == 413
     assert run(redis.keys("file:*")) == []
     assert list((storage.root / "tmp").iterdir()) == []
+
+
+def test_find_by_hash_returns_this_sessions_upload(client, png):
+    created = upload(client, png).json()
+
+    for query in (created["sha256"], created["sha256"].upper()):
+        response = client.get("/api/v1/files", params={"sha256": query})
+
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()["items"]] == [created["id"]]
+
+
+def test_find_by_hash_ignores_another_sessions_file(client, png):
+    sha = upload(TestClient(app), png).json()["sha256"]
+    client.get("/api/v1/session")
+
+    response = client.get("/api/v1/files", params={"sha256": sha})
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+
+
+def test_find_by_hash_without_a_session_is_empty_and_sets_no_cookie(client):
+    response = client.get("/api/v1/files", params={"sha256": "a" * 64})
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+    assert "set-cookie" not in response.headers
+
+
+def test_find_by_hash_never_finds_a_result_file(client, png, redis):
+    created = upload(client, png).json()
+    owner = run(redis.hget(f"file:{created['id']}", "owner"))
+    sha = "b" * 64
+    now = 1_000_000_000_000_000
+    result = FileRecord(
+        id=uuid.uuid4().hex,
+        owner=owner,
+        name="out.png",
+        size=1,
+        format="png",
+        sha256=sha,
+        created_at=now,
+        expires_at=now + 1000,
+        kind="result",
+    )
+    run(redis.hset(f"file:{result.id}", mapping=result.to_hash()))
+
+    response = client.get("/api/v1/files", params={"sha256": sha})
+
+    assert response.json() == {"items": []}
+
+
+@pytest.mark.parametrize("value", ["abc", "g" * 64])
+def test_find_by_hash_needs_a_valid_hash(client, value):
+    response = client.get("/api/v1/files", params={"sha256": value})
+
+    assert response.status_code == 400
+    error = response.json()["errors"][0]
+    assert error["code"] == "invalid_field"
+    assert error["target"] == {"type": "parameter", "name": "sha256"}
+
+
+def test_find_by_hash_without_the_parameter_is_400(client):
+    response = client.get("/api/v1/files")
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "missing_field"
+
+
+def test_find_by_hash_skips_an_expired_file(client, png, redis):
+    created = upload(client, png).json()
+    run(redis.hset(f"file:{created['id']}", "expires_at", "1"))
+
+    response = client.get("/api/v1/files", params={"sha256": created["sha256"]})
+
+    assert response.json() == {"items": []}

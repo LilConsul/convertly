@@ -390,6 +390,23 @@
         "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the\nstream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)\nand `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload\nprogress is not here: the browser measures it while it sends the file.",
         "title": "EventOut"
       },
+      "FileListOut": {
+        "description": "Files matching a lookup.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FileOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FileListOut",
+        "type": "object"
+      },
       "FileOut": {
         "description": "An uploaded file or a conversion result.",
         "properties": {
@@ -1511,6 +1528,70 @@
       }
     },
     "/api/v1/files": {
+      "get": {
+        "description": "This session's uploaded files with the given content hash (empty when there are none).",
+        "operationId": "find_files_api_v1_files_get",
+        "parameters": [
+          {
+            "description": "Hex SHA-256 of the content; matched case-insensitively.",
+            "in": "query",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "description": "Hex SHA-256 of the content; matched case-insensitively.",
+              "pattern": "^[0-9A-Fa-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          }
+        },
+        "summary": "Find Files",
+        "tags": [
+          "files"
+        ]
+      },
       "post": {
         "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``.",
         "operationId": "upload_file_api_v1_files_post",

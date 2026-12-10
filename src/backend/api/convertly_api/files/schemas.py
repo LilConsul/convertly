@@ -42,3 +42,9 @@ class FileOut(BaseModel):
             created_at=from_ms(record.created_at),
             expires_at=from_ms(record.expires_at),
         )
+
+
+class FileListOut(BaseModel):
+    """Files matching a lookup."""
+
+    items: list[FileOut]

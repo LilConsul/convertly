@@ -56,6 +56,14 @@ async def get_file(redis: Redis, file_id: str, *, owner: str, now: int) -> FileR
     return record
 
 
+async def find_upload(redis: Redis, *, owner: str, sha256: str, now: int) -> FileRecord | None:
+    """The owner's unexpired upload with this content hash, or None."""
+    file_id = await redis.get(keys.files_hash(owner, sha256))
+    if file_id is None:
+        return None
+    return await get_file(redis, str(file_id), owner=owner, now=now)
+
+
 async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:
     """Delete `record`: 1 deleted, 0 already gone, -1 pinned by a conversion."""
     release_keys, argv = release_file_args(

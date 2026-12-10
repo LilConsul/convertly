@@ -84,6 +84,16 @@ async def owned_file(redis: Redis, file_id: str, session: Session | None) -> Fil
     return record
 
 
+async def find_files(redis: Redis, session: Session | None, sha256: str) -> list[FileRecord]:
+    """The session's unexpired uploads with this content hash (at most one)."""
+    if session is None:
+        return []
+    record = await repository.find_upload(
+        redis, owner=session.owner, sha256=sha256.lower(), now=now_ms()
+    )
+    return [record] if record else []
+
+
 async def download(storage: Storage, record: FileRecord) -> Download:
     if not await asyncio.to_thread(storage.exists, record.sha256):
         raise NotFoundHttpError("File")

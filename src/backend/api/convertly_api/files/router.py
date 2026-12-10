@@ -3,7 +3,7 @@
 from http import HTTPStatus
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import FileResponse
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
@@ -21,7 +21,7 @@ from convertly_api.common.errors import (
 )
 from convertly_api.files import service
 from convertly_api.files.digest import parse_content_digest
-from convertly_api.files.schemas import FileOut, file_href
+from convertly_api.files.schemas import FileListOut, FileOut, file_href
 from convertly_api.files.uploads import check_declared_size, receive_upload
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
 from convertly_core.settings import settings
@@ -102,6 +102,23 @@ async def upload_file(  # noqa: PLR0913 - the dependencies plus the optional hea
     response.status_code = HTTPStatus.CREATED if created else HTTPStatus.OK
     response.headers["Location"] = file_href(record.id)
     return FileOut.of(record)
+
+
+@router.get("", responses=error_responses(SessionExpiredHttpError))
+async def find_files(
+    session: OptionalSessionDep,
+    redis: RedisDep,
+    sha256: Annotated[
+        str,
+        Query(
+            pattern="^[0-9A-Fa-f]{64}$",
+            description="Hex SHA-256 of the content; matched case-insensitively.",
+        ),
+    ],
+) -> FileListOut:
+    """This session's uploaded files with the given content hash (empty when there are none)."""
+    records = await service.find_files(redis, session, sha256)
+    return FileListOut(items=[FileOut.of(record) for record in records])
 
 
 @router.get("/{file_id}", responses=error_responses(*_ERRORS))

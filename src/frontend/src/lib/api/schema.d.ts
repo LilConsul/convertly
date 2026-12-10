@@ -108,7 +108,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Find Files
+         * @description This session's uploaded files with the given content hash (empty when there are none).
+         */
+        get: operations["find_files_api_v1_files_get"];
         put?: never;
         /**
          * Upload File
@@ -487,6 +491,14 @@ export interface components {
          *     progress is not here: the browser measures it while it sends the file.
          */
         EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+        /**
+         * FileListOut
+         * @description Files matching a lookup.
+         */
+        FileListOut: {
+            /** Items */
+            items: components["schemas"]["FileOut"][];
+        };
         /**
          * FileOut
          * @description An uploaded file or a conversion result.
@@ -1154,6 +1166,56 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    find_files_api_v1_files_get: {
+        parameters: {
+            query: {
+                /** @description Hex SHA-256 of the content; matched case-insensitively. */
+                sha256: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileListOut"];
                 };
             };
             /** @description Invalid request */

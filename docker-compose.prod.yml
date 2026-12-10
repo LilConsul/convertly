@@ -2,8 +2,10 @@
 # The edge nginx builds the frontend and serves the static files itself, so there is no frontend
 # container; nothing reloads. The dev stack with hot reload is docker-compose.yml.
 #
-# Only `nginx` is published on the host: the app is at http://localhost/ and the API at
-# http://localhost/api/. The other services are reachable only inside the compose network.
+# Only `nginx` is published on the host: the app is at https://localhost/ and the API at
+# https://localhost/api/ (port 80 only redirects to HTTPS).
+# TLS_CERT_FILE and TLS_KEY_FILE are required. The other services are reachable only inside the
+# compose network.
 services:
   nginx:
     build:
@@ -20,6 +22,13 @@ services:
       NGINX_API_CONN: ${NGINX_API_CONN:-50}
     ports:
       - "80:80"
+      - "443:443"
+    volumes:
+      # Certificate and key on the host (see docs/howto/deploy-tls.md); never baked into the image.
+      - ${TLS_CERT_FILE:?Set TLS_CERT_FILE to the certificate (full chain) path on the host}:/etc/nginx/tls/cert.pem:ro
+      - ${TLS_KEY_FILE:?Set TLS_KEY_FILE to the private key path on the host}:/etc/nginx/tls/key.pem:ro
+      # certbot writes HTTP-01 challenge files here; port 80 serves them.
+      - acme-webroot:/var/www/acme
     depends_on:
       api:
         condition: service_healthy
@@ -133,6 +142,7 @@ services:
 
 volumes:
   storage:
+  acme-webroot: # ACME HTTP-01 challenge files served by nginx on port 80
   redis-data: # Redis' own /data (append-only file); not the app storage volume
 
 networks:

@@ -47,7 +47,7 @@ Setup
 
 Docker
   up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
-  up-prod        Production stack on http://localhost/ (docker-compose.prod.yml)
+  up-prod        Production stack on https://localhost/ (docker-compose.prod.yml)
   down           Stop all services (dev or prod)
   logs           Follow logs of all services (dev or prod)
 
@@ -122,7 +122,7 @@ up: check-docker env-file
 	docker compose watch --no-up
 
 up-prod: check-docker env-file
-	$(info Starting the prod stack: app on http://localhost/, API on http://localhost/api/)
+	$(info Starting the prod stack (needs TLS_CERT_FILE and TLS_KEY_FILE, see docs/howto/deploy-tls.md): app on https://localhost/, API on https://localhost/api/)
 	docker compose -f docker-compose.prod.yml up --build
 
 down: check-docker

@@ -2,6 +2,7 @@
 #   /api/ -> api (FastAPI), in both stacks
 #   /     -> dev stage:  proxied to the Vite dev server (docker-compose.yml)
 #            prod stage: the frontend's static build, served directly (docker-compose.prod.yml)
+# The prod stage also terminates TLS (https.conf.template); its port 80 only redirects.
 # The prod stage builds the frontend from the `frontend` build context (src/frontend), which
 # docker-compose.prod.yml and CI pass as an additional context.
 
@@ -32,5 +33,10 @@ RUN bun run build
 
 # Last stage, so it is the default target (prod and CI).
 FROM base AS prod
+# TLS: port 80 only redirects (and serves ACME + health); 443 serves the app.
+RUN rm /etc/nginx/templates/http.conf.template
+COPY https.conf.template /etc/nginx/templates/https.conf.template
+COPY hsts.conf /etc/nginx/snippets/hsts.conf
+EXPOSE 443
 COPY frontend-static.conf /etc/nginx/snippets/frontend.conf
 COPY --from=frontend-build /app/dist /usr/share/nginx/html

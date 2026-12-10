@@ -30,7 +30,7 @@ browser ──► nginx ──/────► frontend (Vite in dev, static bui
                               └────── shared storage volume ────┘
 ```
 
-- **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/`). `/api/` goes to the API unchanged. `/` is the frontend: in dev it is proxied to Vite, in prod nginx builds the frontend and serves the static files itself (the Dockerfile's `dev` and `prod` stages pick `frontend-dev.conf` or `frontend-static.conf`). Its upload limit follows `MAX_UPLOAD_SIZE`.
+- **nginx** (`src/nginx/`): the edge reverse proxy and the only service published in Docker (`http://localhost/` in dev, `https://localhost/` in prod). `/api/` goes to the API unchanged. `/` is the frontend: in dev it is proxied to Vite, in prod nginx builds the frontend and serves the static files itself (the Dockerfile's `dev` and `prod` stages pick `frontend-dev.conf` or `frontend-static.conf`). Prod serves HTTPS with HTTP/2 on 443 (`https.conf.template`; certificate and key come from `TLS_CERT_FILE`/`TLS_KEY_FILE`, see `docs/howto/deploy-tls.md`) and port 80 only redirects, serves `/nginx-health` and the ACME challenge. Its upload limit follows `MAX_UPLOAD_SIZE`.
 - **frontend**: in the dev stack (`docker-compose.yml`), the Vite dev server with HMR; in prod (`docker-compose.prod.yml`) there is no frontend container, the edge nginx serves the static build. Not published. Run outside Docker, Vite (`:5173`) proxies `/api` to the API.
 - **api** (`:8000`, not published in Docker): every route lives under `/api/v1` (docs at `/api/docs`). Validates uploads, stores files, queues jobs, reports status, serves results. It never converts inline.
 - **Redis**: the job queue between the API and the worker.
@@ -47,7 +47,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | ------------------ | --------------------------------------------------------------- |
 | `make install-dev` | deps for both sides, pre-commit hooks, commit template           |
 | `make up`          | dev stack in Docker on http://localhost/, started detached and recreated, then hot reload (Compose Watch) until Ctrl+C |
-| `make up-prod`     | production stack (`docker-compose.prod.yml`) on http://localhost/ |
+| `make up-prod`     | production stack (`docker-compose.prod.yml`) on https://localhost/ (needs `TLS_CERT_FILE`/`TLS_KEY_FILE`) |
 | `make down` / `logs` | stop / follow logs of either stack                            |
 | `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |

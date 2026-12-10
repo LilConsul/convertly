@@ -47,6 +47,8 @@ The streams cut across issues; each item links where it is tracked.
 
 ### B. Browser-flow contract (unblocks #61–#63)
 
+Built on branch `yehor/browser-flow-contract`.
+
 - `GET /v1/files?sha256=` and `Content-Digest` + `400 digest_mismatch`. #46, S+S
 - CSRF: require a custom header on POST/DELETE; frontend sends it. #52, S
 - OpenAPI polish **before** the frontend builds on generated names: operationIds, examples, 400/404 on every
@@ -143,7 +145,7 @@ months apart. This overview plays the "global" role; each stream gets its own sp
 |---|---|---|---|
 | 0 | none | merge `yehor/fixes-backend`; close #72; fix issue text | clean base |
 | 1 | **Live progress over SSE** | stream A | the frontend's critical path; biggest single piece |
-| 1 | **Browser-flow contract** | stream B | unblocks #61–#63; ids must settle before the frontend generates code against them. Runs in parallel with the SSE spec (different files) |
+| 1 | **Browser-flow contract** (built on branch `yehor/browser-flow-contract`) | stream B | unblocks #61–#63; ids must settle before the frontend generates code against them. Runs in parallel with the SSE spec (different files) |
 | 2 | **Abuse protection and sandboxing** | stream C | needed before anything is public; two plans: API side (#52, #46 quota) and container side (#49) |
 | 3 | **Batches** | stream D | needs SSE from iteration 1 |
 | 4 | **Discovery and operations** | stream E | `/limits` and `/queue` need C and D; `/converters` could move earlier if the frontend option forms need it |

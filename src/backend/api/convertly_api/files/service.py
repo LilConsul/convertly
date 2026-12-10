@@ -123,22 +123,30 @@ async def list_owned(
 ) -> tuple[list[FileRecord], Cursor | None]:
     """A page of the session's unexpired files (uploads and results) and the next page's cursor.
 
-    Empty without a session. The ``start`` token is checked either way (the filters were when
-    the query was parsed).
+    Only ever this session's files. Without a session the list is empty. A query that picks
+    files by ``id`` or ``sha256`` and finds none of them (first page) is ``404``, so another
+    session's file looks exactly like a missing one.
+
+    Raises:
+        NotFoundHttpError: ``id`` or ``sha256`` matches none of the session's files.
     """
     after = None if query.start is None else Cursor.decode(query.start)
-    if session is None:
-        return [], None
-    now = now_ms()
-    return await walk_index(
-        redis,
-        keys.files_owner(session.owner),
-        after=after,
-        limit=query.limit,
-        load=partial(repository.load_files, redis),
-        # An expired file stays indexed until the scheduler's sweep releases it.
-        keep=lambda record: not record.expired(now=now) and query.matches(record),
-    )
+    records: list[FileRecord] = []
+    following: Cursor | None = None
+    if session is not None:
+        now = now_ms()
+        records, following = await walk_index(
+            redis,
+            keys.files_owner(session.owner),
+            after=after,
+            limit=query.limit,
+            load=partial(repository.load_files, redis),
+            # An expired file stays indexed until the scheduler's sweep releases it.
+            keep=lambda record: not record.expired(now=now) and query.matches(record),
+        )
+    if not records and after is None and query.picks_files:
+        raise NotFoundHttpError("File")
+    return records, following
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:

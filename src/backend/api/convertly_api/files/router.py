@@ -68,21 +68,17 @@ async def list_files(
     redis: RedisDep,
     query: Annotated[FileListQuery, Query()],
 ) -> FileListOut:
-    """A page of this session's files, uploads and results, newest first. Empty without a session.
+    """This session's files, uploads and results, newest first; never another session's.
 
-    Follow `next` for the following page; it keeps the filters and `limit`. With ``sha256`` it
-    answers whether the session already has some content, so a client can skip the upload.
+    Without filters: the whole list, a page at a time (empty without a session); follow `next`
+    for the following page, it keeps the filters and `limit`. ``id`` gets one file's metadata,
+    ``sha256`` whether the session already has some content (so a client can skip the upload);
+    either one that matches none of the session's files is ``404``.
     """
     records, after = await service.list_owned(redis, session, query)
     return FileListOut.of(
         [FileOut.of(r) for r in records], url=request.url, limit=query.limit, after=after
     )
-
-
-@router.get("/{file_id}", responses=error_responses(*FILE_ERRORS))
-async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -> FileOut:
-    """A file's metadata."""
-    return FileOut.of(await service.owned_file(redis, file_id, session))
 
 
 @router.get(

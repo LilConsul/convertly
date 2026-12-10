@@ -60,7 +60,9 @@ def test_one_shot_queues_the_conversion(client, png, redis):
     assert int(response.headers["retry-after"]) >= 1
     assert body["target"] == "jpg"
     assert body["options"] == {"quality": 80}
-    source = client.get(f"/api/v1/files/{body['source']['file_id']}").json()
+    (source,) = client.get("/api/v1/files", params={"id": body["source"]["file_id"]}).json()[
+        "items"
+    ]
     assert source["name"] == "cat.png"
     assert source["sha256"] == hashlib.sha256(png).hexdigest()
     assert run(redis.smembers(f"file:{source['id']}:pins")) == {body["id"]}

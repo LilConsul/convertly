@@ -130,10 +130,10 @@ def test_non_multipart_body_is_400(client):
 def test_get_file_metadata(client, png):
     created = upload(client, png).json()
 
-    response = client.get(f"/api/v1/files/{created['id']}")
+    response = client.get("/api/v1/files", params={"id": created["id"]})
 
     assert response.status_code == 200
-    assert response.json() == created
+    assert response.json()["items"] == [created]
 
 
 def test_download_is_an_attachment_that_never_sniffs(client, png):
@@ -233,11 +233,13 @@ def test_if_range_with_another_tag_gives_200(client, png):
     assert response.content == png
 
 
-@pytest.mark.parametrize("suffix", ["", "/content"])
-def test_other_sessions_get_404(client, png, suffix):
+@pytest.mark.parametrize(
+    "url", ["/api/v1/files?id={id}", "/api/v1/files?sha256={sha}", "/api/v1/files/{id}/content"]
+)
+def test_other_sessions_get_404(client, png, url):
     created = upload(client, png).json()
 
-    response = browser_client().get(f"/api/v1/files/{created['id']}{suffix}")
+    response = browser_client().get(url.format(id=created["id"], sha=created["sha256"]))
 
     assert response.status_code == 404
     assert "set-cookie" not in response.headers
@@ -245,14 +247,17 @@ def test_other_sessions_get_404(client, png, suffix):
 
 def test_unknown_id_is_404(client):
     client.get("/api/v1/session")
-    assert client.get(f"/api/v1/files/{uuid.uuid4().hex}").status_code == 404
+    response = client.get("/api/v1/files", params={"id": uuid.uuid4().hex})
+
+    assert response.status_code == 404
+    assert response.json()["errors"][0]["code"] == "not_found"
 
 
 def test_expired_file_is_404(client, png, redis):
     created = upload(client, png).json()
     run(redis.hset(f"file:{created['id']}", "expires_at", "1"))
 
-    assert client.get(f"/api/v1/files/{created['id']}").status_code == 404
+    assert client.get("/api/v1/files", params={"id": created["id"]}).status_code == 404
 
 
 def test_delete_removes_the_record_and_releases_the_blob(client, png, redis):
@@ -261,7 +266,7 @@ def test_delete_removes_the_record_and_releases_the_blob(client, png, redis):
     response = client.delete(f"/api/v1/files/{created['id']}")
 
     assert response.status_code == 204
-    assert client.get(f"/api/v1/files/{created['id']}").status_code == 404
+    assert client.get("/api/v1/files", params={"id": created["id"]}).status_code == 404
     assert run(redis.hget(f"blob:{created['sha256']}", "refs")) == "0"
     assert run(redis.zscore("blobs:orphan", created["sha256"])) is not None
     assert run(redis.zscore("files:expiry", created["id"])) is None
@@ -493,11 +498,29 @@ def test_list_files_filters_by_hash_in_any_case(client, make_png):
         assert response.json()["first"] == f"/api/v1/files?limit=20&sha256={query}"
 
 
-def test_list_files_hash_filter_finds_nothing_in_another_session(client, png):
+def test_list_files_hash_of_another_sessions_file_is_404(client, png):
     sha = upload(browser_client(), png).json()["sha256"]
     client.get("/api/v1/session")
 
-    assert _ids(client.get("/api/v1/files", params={"sha256": sha})) == []
+    assert client.get("/api/v1/files", params={"sha256": sha}).status_code == 404
+
+
+def test_list_files_id_and_hash_filters_combine(client, make_png):
+    first = upload(client, make_png((255, 0, 0))).json()
+    second = upload(client, make_png((0, 255, 0))).json()
+
+    both = client.get("/api/v1/files", params={"id": [first["id"], second["id"]]})
+    mismatch = client.get("/api/v1/files", params={"id": first["id"], "sha256": second["sha256"]})
+
+    assert _ids(both) == [second["id"], first["id"]]
+    assert mismatch.status_code == 404
+
+
+def test_list_files_without_a_session_picking_a_file_is_404(client):
+    response = client.get("/api/v1/files", params={"sha256": "a" * 64})
+
+    assert response.status_code == 404
+    assert "set-cookie" not in response.headers
 
 
 @pytest.mark.parametrize("value", ["abc", "g" * 64])

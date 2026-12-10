@@ -66,8 +66,15 @@ _SHA256: Final = re.compile(r"[0-9a-f]{64}")
 
 
 class FileFilters(FilterQuery):
-    """Which of the session's files a list holds."""
+    """Which of the session's files a list holds; only ever this session's files.
 
+    `id` and `sha256` pick files out: a request with either that matches none of the
+    session's files is ``404``, like a single resource that does not exist.
+    """
+
+    id: list[str] | None = Field(
+        None, description="Only the files with these ids; may repeat. One file's metadata."
+    )
     sha256: list[str] | None = Field(
         None,
         description=(
@@ -75,6 +82,11 @@ class FileFilters(FilterQuery):
             "Lets a client skip uploading content the session already has."
         ),
     )
+
+    @property
+    def picks_files(self) -> bool:
+        """Whether the query asks for particular files (by id or content) rather than a list."""
+        return self.id is not None or self.sha256 is not None
 
     @field_validator("sha256")
     @classmethod

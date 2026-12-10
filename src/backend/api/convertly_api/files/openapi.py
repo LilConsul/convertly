@@ -28,7 +28,12 @@ from convertly_api.common.openapi import BINARY, header
 # What every route on one file can answer with.
 FILE_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
 
-LIST_ERRORS: Final = (InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError)
+LIST_ERRORS: Final = (
+    InvalidFieldHttpError,
+    InvalidPageTokenHttpError,
+    SessionExpiredHttpError,
+    NotFoundHttpError,
+)
 
 UPLOAD_ERRORS: Final = (
     MalformedBodyHttpError,

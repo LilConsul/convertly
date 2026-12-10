@@ -117,10 +117,12 @@ export interface paths {
         };
         /**
          * List Files
-         * @description A page of this session's files, uploads and results, newest first. Empty without a session.
+         * @description This session's files, uploads and results, newest first; never another session's.
          *
-         *     Follow `next` for the following page; it keeps the filters and `limit`. With ``sha256`` it
-         *     answers whether the session already has some content, so a client can skip the upload.
+         *     Without filters: the whole list, a page at a time (empty without a session); follow `next`
+         *     for the following page, it keeps the filters and `limit`. ``id`` gets one file's metadata,
+         *     ``sha256`` whether the session already has some content (so a client can skip the upload);
+         *     either one that matches none of the session's files is ``404``.
          */
         get: operations["list_files"];
         put?: never;
@@ -145,11 +147,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get File
-         * @description A file's metadata.
-         */
-        get: operations["get_file"];
+        get?: never;
         put?: never;
         post?: never;
         /**
@@ -1609,6 +1607,8 @@ export interface operations {
     list_files: {
         parameters: {
             query?: {
+                /** @description Only the files with these ids; may repeat. One file's metadata. */
+                id?: string[] | null;
                 /** @description Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has. */
                 sha256?: string[] | null;
                 /** @description The most items per page. */
@@ -1642,6 +1642,15 @@ export interface operations {
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1753,64 +1762,6 @@ export interface operations {
             };
             /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-        };
-    };
-    get_file: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FileOut"];
-                };
-            };
-            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `not_found`: Not found. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `internal_error`: Something went wrong on our side. */
-            500: {
                 headers: {
                     [name: string]: unknown;
                 };

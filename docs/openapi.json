@@ -2856,9 +2856,30 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "A page of this session's files, uploads and results, newest first. Empty without a session.\n\nFollow `next` for the following page; it keeps the filters and `limit`. With ``sha256`` it\nanswers whether the session already has some content, so a client can skip the upload.",
+        "description": "This session's files, uploads and results, newest first; never another session's.\n\nWithout filters: the whole list, a page at a time (empty without a session); follow `next`\nfor the following page, it keeps the filters and `limit`. ``id`` gets one file's metadata,\n``sha256`` whether the session already has some content (so a client can skip the upload);\neither one that matches none of the session's files is ``404``.",
         "operationId": "list_files",
         "parameters": [
+          {
+            "description": "Only the files with these ids; may repeat. One file's metadata.",
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the files with these ids; may repeat. One file's metadata.",
+              "title": "Id"
+            }
+          },
           {
             "description": "Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has.",
             "in": "query",
@@ -3001,6 +3022,31 @@
               }
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/docs#errors-not_found"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
           },
           "500": {
             "content": {
@@ -3556,173 +3602,6 @@
           }
         ],
         "summary": "Delete File",
-        "tags": [
-          "files"
-        ]
-      },
-      "get": {
-        "description": "A file's metadata.",
-        "operationId": "get_file",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "file_id",
-            "required": true,
-            "schema": {
-              "title": "File Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "invalid_field": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "invalid_field",
-                          "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
-                          "target": null
-                        }
-                      ],
-                      "status_code": 400,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  },
-                  "invalid_request": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "invalid_request",
-                          "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
-                        }
-                      ],
-                      "status_code": 400,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  },
-                  "missing_field": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "missing_field",
-                          "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
-                          "target": null
-                        }
-                      ],
-                      "status_code": 400,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "session_expired": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "session_expired",
-                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/docs#errors-session_expired"
-                        }
-                      ],
-                      "status_code": 401,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "not_found": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "not_found",
-                          "message": "Not found.",
-                          "more_info": "/api/docs#errors-not_found"
-                        }
-                      ],
-                      "status_code": 404,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`not_found`: Not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "internal_error": {
-                    "value": {
-                      "errors": [
-                        {
-                          "code": "internal_error",
-                          "message": "Something went wrong on our side.",
-                          "more_info": "/api/docs#errors-internal_error"
-                        }
-                      ],
-                      "status_code": 500,
-                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`internal_error`: Something went wrong on our side."
-          }
-        },
-        "security": [
-          {
-            "SessionToken": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "summary": "Get File",
         "tags": [
           "files"
         ]

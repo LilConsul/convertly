@@ -14,7 +14,6 @@ OPERATION_IDS = {
     "create_token_session",
     "upload_file",
     "list_files",
-    "get_file",
     "download_file",
     "delete_file",
     "create_conversion",

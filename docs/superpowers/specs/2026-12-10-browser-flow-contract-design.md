@@ -19,7 +19,7 @@ one-shot submit).
 
 ## Goals
 
-- The frontend can list the session's files and ask whether it already has some content (by hash) to skip the upload.
+- The frontend can list the session's files, get one by id, and ask whether it already has some content (by hash) to skip the upload.
 - A client can send `Content-Digest`, and a corrupted upload is refused instead of stored.
 - No state-changing request authenticated by the session cookie works without a custom header (CSRF).
 - `docs/openapi.json` has short, stable `operationId`s, examples, every error status each route can return, and the
@@ -71,23 +71,28 @@ Hand-written ids drift. Chosen: `generate_unique_id_function` returning `route.n
 
 ## Design
 
-### 1. `GET /v1/files`: the session's files, filterable by hash (#46)
+### 1. `GET /v1/files`: the session's files, by id, by hash or all (#46)
 
-Revised on 2026-12-10 at the user's request: the route was first a hash lookup with a required `sha256`; it is now
-the session's file list, and the hash is an optional filter.
+Revised on 2026-12-10 at the user's request. The route was first a hash lookup with a required `sha256`, next to
+`GET /v1/files/{file_id}`. Both are now one route: `GET /v1/files` with optional filters, always in the list format.
+`GET /v1/files/{file_id}` is gone; `{file_id}/content` and `DELETE /v1/files/{file_id}` stay.
 
-- A page of this session's unexpired files, uploads and results, newest first, with the same pagination as
-  `GET /conversions` (§9, `common/pagination.py`): `limit` (1–100, default 20), `start`, response
-  `FileListOut {items, limit, first, next}`.
-- Filter `sha256`: hex SHA-256, any case (normalised to lower case), may repeat. Anything else is
-  `400 invalid_field` with target `{parameter, sha256}`. It answers "does this session already have this content",
-  so the frontend can skip an upload; it matches results too.
+- Only ever this session's unexpired files, uploads and results; another session's are never listed or found.
+- Without filters: the whole list, newest first, with the same pagination as `GET /conversions` (§9,
+  `common/pagination.py`): `limit` (1–100, default 20), `start`; response `FileListOut {items, limit, first, next}`.
+  Without a session: `200` with an empty list, no session is created.
+- `id` (may repeat): those files, so `?id=<id>` is one file's metadata.
+- `sha256` (hex SHA-256, any case, normalised to lower case; may repeat): the session's files with that content, so
+  the frontend can skip an upload. Anything but 64 hex characters is `400 invalid_field` with target
+  `{parameter, sha256}`.
+- Filters combine with AND (OR within one filter). A request with `id` or `sha256` that matches none of the
+  session's files is `404 not_found`, as for a missing single resource; another session's file, an expired one and
+  a request without a session all look the same.
 - Walks `files:owner:{owner}` (score `created_at`), which the file scripts already keep. A file past its
   `expires_at` is hidden but stays indexed until the scheduler's sweep releases it; an id whose hash is gone is
   dropped from the index by the walk.
-- Without a session: `200` with an empty list (same as `GET /conversions`), no session is created. Another session's
-  files are never listed.
-- `operationId` `list_files`.
+- `operationId` `list_files`. `POST /files` still answers `Location: /api/v1/files/{id}`, the file's path for
+  `/content` and `DELETE`.
 
 ### 2. `Content-Digest` on upload (#46)
 

@@ -29,10 +29,8 @@ class Unsure(Exception):  # noqa: N818 - a signal to fall back, not an error
 class Scope:
     """The command being completed and what its words gave, like Click's resolved context.
 
-    A plain class, not a dataclass: `dataclasses` costs ~70 ms of a Windows Tab.
+    A plain class, not a dataclass: importing `dataclasses` costs ~70 ms of a Windows Tab.
     """
-
-    __slots__ = ("given", "params", "root", "subcommands", "values")
 
     def __init__(
         self, params: list[Param], subcommands: dict[str, Any] | None = None, *, root: bool = False

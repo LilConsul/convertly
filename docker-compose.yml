@@ -15,6 +15,10 @@ services:
     environment:
       # client_max_body_size follows the API's upload limit (read from the root .env).
       MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-200000000}
+      # Per-IP backstop in front of the API's own limits (see .env.example).
+      NGINX_API_RATE: ${NGINX_API_RATE:-50r/s}
+      NGINX_API_BURST: ${NGINX_API_BURST:-100}
+      NGINX_API_CONN: ${NGINX_API_CONN:-50}
     ports:
       - "80:80"
     depends_on:

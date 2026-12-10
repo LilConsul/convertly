@@ -1,0 +1,23 @@
+# Dev/prod HTTP server (port 80). Rendered to /etc/nginx/conf.d/http.conf.
+# The API locations come from snippets/api.conf (templates/snippets/api.conf.template); how `/` is
+# served comes from /etc/nginx/snippets/frontend.conf, which the Dockerfile stage picks:
+# frontend-dev.conf (proxy to Vite) or frontend-static.conf (static build).
+# Zones, the upstream and the websocket map live in zones.conf (http context).
+
+server {
+    listen 80;
+    server_tokens off;
+
+    # Uploads: allow up to MAX_UPLOAD_SIZE (+ multipart headroom) and stream the body to the API
+    # instead of buffering it to disk first.
+    client_max_body_size ${CLIENT_MAX_BODY_SIZE};
+
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    include /etc/nginx/conf.d/snippets/api.conf;
+    include /etc/nginx/snippets/frontend.conf;
+}

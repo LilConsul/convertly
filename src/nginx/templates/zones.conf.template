@@ -1,0 +1,22 @@
+# http-context settings shared by every server block. Rendered to /etc/nginx/conf.d/zones.conf,
+# which the stock nginx.conf includes at http level (so no server or location directives here).
+
+# Websockets (Vite HMR in the dev stack) need Upgrade/Connection forwarded. Plain requests send an
+# empty Connection header, as before.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      '';
+}
+
+upstream api {
+    server api:8000;
+}
+
+# Per-IP backstop in front of the API's own limits. The key is the TCP peer address: nginx is the
+# edge, so this is the real client (or the Docker gateway in the dev stack).
+limit_req_zone $binary_remote_addr zone=api_req:10m rate=${NGINX_API_RATE};
+# Event streams only reconnect, so a fixed low rate is enough.
+limit_req_zone $binary_remote_addr zone=events_req:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=api_conn:10m;
+limit_req_status 429;
+limit_conn_status 429;

@@ -78,6 +78,24 @@ def test_mutating_operations_document_403():
     assert seen
 
 
+def test_every_limited_operation_documents_429():
+    seen = 0
+    for name, _, operation in operations():
+        if operation["operationId"] in ("health", "ready"):
+            assert "429" not in operation["responses"], name
+            continue
+        seen += 1
+        entry = operation["responses"]["429"]
+        assert set(entry["headers"]) == {
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "Retry-After",
+        }, name
+        assert "rate_limited" in entry["content"]["application/json"]["examples"], name
+    assert seen
+
+
 def test_read_operations_do_not_document_403():
     for name, _, operation in operations(("get",)):
         assert "403" not in operation["responses"], name

@@ -1089,6 +1089,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1164,6 +1181,23 @@ export interface operations {
             /** @description `idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed. */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1246,6 +1280,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1322,6 +1373,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1383,6 +1451,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1427,6 +1512,23 @@ export interface operations {
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1492,6 +1594,23 @@ export interface operations {
             /** @description `not_found`: Not found. */
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1591,6 +1710,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1668,6 +1804,23 @@ export interface operations {
             /** @description `file_in_use`: A conversion still uses this file; retry later. */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1786,6 +1939,23 @@ export interface operations {
                     "text/plain": string;
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1827,6 +1997,23 @@ export interface operations {
             /** @description `invalid_request`: The request is not valid. */
             400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1912,6 +2099,23 @@ export interface operations {
             /** @description `invalid_request`: The request is not valid. */
             400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2012,6 +2216,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -2062,6 +2283,23 @@ export interface operations {
             /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
                     [name: string]: unknown;
                 };
                 content: {

@@ -124,6 +124,24 @@ async def hit(redis: Redis, buckets: Sequence[tuple[str, int]], *, now_ms: int) 
     )
 
 
+async def count_new_session(redis: Redis, host: str | None) -> None:
+    """Count a session created by a request against its IP's `session` bucket.
+
+    `POST /sessions` is counted by the middleware instead. Raises `429` when over the limit
+    (before the session exists, so no cookie is sent); a no-op when limits are off.
+    """
+    if not settings.rate_limits_enabled:
+        return
+    now = now_ms()
+    key = keys.ratelimit("ip", client_key(host), "session", now // WINDOW_MS)
+    try:
+        verdict = await hit(redis, [(key, limit_for("session", "ip"))], now_ms=now)
+    except RedisError, OSError:
+        raise ServiceUnavailableHttpError from None
+    if not verdict.allowed:
+        raise RateLimitedHttpError(verdict.reset_seconds, verdict.headers())
+
+
 def _owner(headers: Headers) -> str | None:
     """The owner of a well-signed credential (bearer wins over the cookie), else None.
 
@@ -185,11 +203,13 @@ class RateLimitMiddleware:
 
 
 def _with_headers(send: Send, extra: dict[str, str]) -> Send:
-    """`send` that adds `extra` to the response's headers."""
+    """`send` that adds `extra` to the response's headers, keeping any the app already set."""
 
     async def sending(message: Message) -> None:
         if message["type"] == "http.response.start":
-            MutableHeaders(scope=message).update(extra)
+            response_headers = MutableHeaders(scope=message)
+            for name, value in extra.items():
+                response_headers.setdefault(name, value)
         await send(message)
 
     return sending

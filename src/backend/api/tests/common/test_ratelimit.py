@@ -33,6 +33,22 @@ def limited(client, settings, use_settings):
     return client
 
 
+@pytest.fixture
+def limited_sessions(client, settings, use_settings):
+    """Limits on, 2 new sessions per minute per IP."""
+    use_settings(
+        settings.model_copy(
+            update={"rate_limits_enabled": True, "rate_limit_session_per_minute": 2}
+        )
+    )
+    return client
+
+
+def fresh_client() -> TestClient:
+    """A browser client with no cookie."""
+    return TestClient(app, headers={"X-Requested-With": "test"})
+
+
 def new_token() -> str:
     token = TestClient(app).post("/api/v1/sessions").json()["token"]
     assert isinstance(token, str)
@@ -141,6 +157,7 @@ def test_session_and_ip_counted_separately(limited):
     over_ip = limited.get("/api/v1/formats", headers=bearer(third))
 
     assert over_session.status_code == 429
+    assert over_session.headers["X-RateLimit-Limit"] == "3"
     assert over_ip.status_code == 429
     assert over_ip.headers["X-RateLimit-Limit"] == "6"
     assert over_ip.headers["X-RateLimit-Remaining"] == "0"
@@ -220,3 +237,39 @@ def test_redis_down_is_503(limited, redis_server):
     assert r.status_code == 503
     assert r.json()["errors"][0]["code"] == "service_unavailable"
     assert r.headers["Retry-After"] == "5"
+
+
+@pytest.mark.usefixtures("limited_sessions")
+def test_sessions_created_by_writes_are_counted():
+    for _ in range(2):
+        assert fresh_client().get("/api/v1/session").status_code == 200
+
+    r = fresh_client().get("/api/v1/session")
+
+    assert r.status_code == 429
+    assert "convertly_session" not in r.cookies
+    assert r.json()["errors"][0]["code"] == "rate_limited"
+    assert r.headers["X-RateLimit-Limit"] == "2"
+    assert r.headers["X-RateLimit-Remaining"] == "0"
+    assert 0 < int(r.headers["Retry-After"]) <= 60
+
+
+@pytest.mark.usefixtures("limited_sessions")
+def test_resumed_session_not_counted():
+    browser = fresh_client()
+    for _ in range(5):
+        assert browser.get("/api/v1/session").status_code == 200
+
+
+@pytest.mark.usefixtures("limited_sessions")
+def test_post_sessions_counted_once():
+    for _ in range(2):
+        assert fresh_client().post("/api/v1/sessions").status_code == 201
+
+    assert fresh_client().post("/api/v1/sessions").status_code == 429
+
+
+@pytest.mark.usefixtures("client")
+def test_new_sessions_not_counted_when_disabled():
+    for _ in range(12):
+        assert fresh_client().get("/api/v1/session").status_code == 200

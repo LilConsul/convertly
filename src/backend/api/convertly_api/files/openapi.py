@@ -21,6 +21,7 @@ from convertly_api.common.errors import (
     MissingFilePartHttpError,
     NotFoundHttpError,
     SessionExpiredHttpError,
+    StorageQuotaExceededHttpError,
     StorageUnavailableHttpError,
 )
 from convertly_api.common.openapi import BINARY, header
@@ -42,6 +43,7 @@ UPLOAD_ERRORS: Final = (
     DigestMismatchHttpError,
     SessionExpiredHttpError,
     InputTooLargeHttpError,
+    StorageQuotaExceededHttpError,
     InvalidInputHttpError,
     StorageUnavailableHttpError,
 )

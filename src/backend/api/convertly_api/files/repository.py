@@ -6,6 +6,7 @@ shared with the worker. Multi-key changes are Lua scripts, so Redis applies them
 
 from typing import TYPE_CHECKING, Final
 
+from convertly_api.common.errors import StorageQuotaExceededHttpError
 from convertly_core.infra import keys
 from convertly_core.infra.records import FileRecord, RecordError
 from convertly_core.infra.scripts import (
@@ -15,6 +16,7 @@ from convertly_core.infra.scripts import (
     release_file_args,
     take_file_args,
 )
+from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -26,8 +28,14 @@ _CREATE_UPLOAD: Final = TAKE_FILE_FN + load_lua("convertly_api.files", "create_u
 async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, bool]:
     """Store `record`, or find this owner's unexpired file with the same content.
 
+    A new file must fit in the owner's storage quota; a file found by content adds nothing.
+
     Returns:
         The stored record and True, or the existing one and False.
+
+    Raises:
+        StorageQuotaExceededHttpError: ``413``, the new file would take the session past
+            `settings.session_storage_quota`; nothing is stored.
     """
     file_keys, argv = take_file_args(record)
     file_id = await redis.eval(
@@ -35,14 +43,22 @@ async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, b
         len(file_keys) + 1,
         keys.files_hash(record.owner, record.sha256),
         *file_keys,
+        str(settings.session_storage_quota),
         *argv,
     )
+    if file_id == -1:
+        raise StorageQuotaExceededHttpError
     if file_id == record.id:
         return record, True
     existing = await get_file(redis, str(file_id), owner=record.owner, now=record.created_at)
     if existing is None:  # expired between the two calls: store this one instead
         raise RecordError(f"File {file_id} vanished during upload")
     return existing, False
+
+
+async def storage_used(redis: Redis, owner: str) -> int:
+    """The bytes the owner's files take now, counted against the storage quota."""
+    return int(await redis.hget(keys.quota(owner), "bytes") or 0)
 
 
 async def get_file(redis: Redis, file_id: str, *, owner: str, now: int) -> FileRecord | None:

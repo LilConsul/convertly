@@ -21,6 +21,7 @@ from convertly_api.common.errors import (
     InputTooLargeHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
+    StorageQuotaExceededHttpError,
     StorageUnavailableHttpError,
 )
 from convertly_api.files.digest import parse_content_digest
@@ -164,6 +165,22 @@ def check_declared_size(request: Request, limit: int) -> None:
         raise InputTooLargeHttpError(limit)
 
 
+def check_quota(request: Request, used: int) -> None:
+    """Refuse an upload that cannot fit in the session's storage quota, before reading it.
+
+    The expected size is the ``Content-Length`` (with the same room for the multipart framing
+    as `check_declared_size`), else `settings.max_upload_size`. `create_upload` checks again
+    with the real size once the body is in.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit():
+        over = used + int(declared) > settings.session_storage_quota + MULTIPART_OVERHEAD
+    else:
+        over = used + settings.max_upload_size > settings.session_storage_quota
+    if over:
+        raise StorageQuotaExceededHttpError
+
+
 async def _stream_file_part(
     request: Request, reader: MultipartFileReader, staged: Path, digest: Hash, limit: int
 ) -> int:
@@ -243,19 +260,23 @@ async def receive_checked_upload(
     storage: Storage,
     *,
     content_digest: str | None,
+    used: int,
 ) -> Upload:
     """An upload route's whole intake: the headers are checked before a byte of the body is read.
 
     Parses `content_digest` (``Content-Digest``), refuses a declared size over
-    `settings.max_upload_size`, then `receive_upload` with that limit.
+    `settings.max_upload_size` and an upload that cannot fit next to the `used` bytes of the
+    session's storage quota, then `receive_upload` with that limit.
 
     Raises:
         InvalidDigestHttpError: ``400`` for a malformed ``Content-Digest``.
+        StorageQuotaExceededHttpError: ``413`` when the upload cannot fit in the quota.
         BadRequestHttpError, InputTooLargeHttpError, StorageUnavailableHttpError: as
             `receive_upload`.
     """
     expected_sha256 = parse_content_digest(content_digest)
     check_declared_size(request, settings.max_upload_size)
+    check_quota(request, used)
     return await receive_upload(
         request,
         storage,

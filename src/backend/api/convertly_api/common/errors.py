@@ -49,6 +49,7 @@ class ErrorCode(StrEnum):
     BATCH_NOT_SUPPORTED = "batch_not_supported"
     INVALID_INPUT = "invalid_input"
     INPUT_TOO_LARGE = "input_too_large"
+    STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
     MISSING_TOOL = "missing_tool"
     TIMEOUT = "timeout"
     OUTPUT_EXISTS = "output_exists"
@@ -312,6 +313,14 @@ class InputTooLargeHttpError(ApiError):
             if limit is not None
             else None
         )
+
+
+class StorageQuotaExceededHttpError(ApiError):
+    """``413``: the upload would take the session past its storage quota."""
+
+    status_code = HTTPStatus.CONTENT_TOO_LARGE
+    code = ErrorCode.STORAGE_QUOTA_EXCEEDED
+    message = "This session's storage is full; delete files or wait for them to expire."
 
 
 class InvalidInputHttpError(ApiError):

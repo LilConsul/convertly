@@ -61,6 +61,11 @@ async def in_storage[T](call: Callable[..., T], *args: object) -> T:
         raise StorageUnavailableHttpError from None
 
 
+async def storage_used(redis: Redis, owner: str) -> int:
+    """The bytes the owner's files take now, for the storage quota check before an upload."""
+    return await repository.storage_used(redis, owner)
+
+
 async def store_upload(
     redis: Redis, storage: Storage, upload: Upload, *, owner: str
 ) -> tuple[FileRecord, bool]:
@@ -74,6 +79,10 @@ async def store_upload(
 
     Returns:
         The record and True, or this owner's existing file with the same content and False.
+
+    Raises:
+        StorageQuotaExceededHttpError: ``413``, the new file does not fit in the session's
+            storage quota; the staged copy is removed and nothing is recorded.
     """
     try:
         fmt = await in_storage(detect_format, upload.staged)

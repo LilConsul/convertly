@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     rate_limit_upload_per_minute: int = Field(default=30, gt=0)
     rate_limit_write_per_minute: int = Field(default=60, gt=0)
     rate_limit_read_per_minute: int = Field(default=600, gt=0)
+    # Bytes one session's unexpired files (uploads and results) may take; an upload over it is
+    # refused, a result never is.
+    session_storage_quota: int = Field(default=2_000_000_000, gt=0)
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to

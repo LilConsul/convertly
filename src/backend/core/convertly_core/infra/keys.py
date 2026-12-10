@@ -39,6 +39,11 @@ def files_owner(owner: str) -> str:
     return f"files:owner:{owner}"
 
 
+def quota(owner: str) -> str:
+    """The bytes a session's files take (field ``bytes``), for the storage quota."""
+    return f"quota:{owner}"
+
+
 def files_hash(owner: str, sha256: str) -> str:
     return f"files:hash:{owner}:{sha256}"
 

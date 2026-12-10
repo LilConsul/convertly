@@ -51,13 +51,15 @@ def load_lua(package: str, name: str) -> str:
     return (files(package) / "lua" / name).read_text(encoding="utf-8")
 
 
-# Embedded function: create the file record, index it and take a blob reference.
+# Embedded function: create the file record, index it, take a blob reference and count its size
+# against the owner's storage quota.
 TAKE_FILE_FN: Final = load_lua(_PACKAGE, "take_file_fn.lua")
 
 # Take a file reference (never touches files:hash).
 TAKE_FILE: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_file.lua")
 
-# Release a file reference: 1 released, 0 gone or not the owner's, -1 pinned by a conversion.
+# Release a file reference (and its size from the owner's storage quota): 1 released, 0 gone or
+# not the owner's, -1 pinned by a conversion.
 RELEASE_FILE: Final = load_lua(_PACKAGE, "release_file.lua")
 
 # Claim a blob for deletion from disk: 1 claimed, 0 still in use or not due.
@@ -119,6 +121,7 @@ def take_file_args(record: FileRecord) -> tuple[list[str], list[str]]:
         keys.blob(record.sha256),
         keys.FILES_EXPIRY,
         keys.BLOBS_ORPHAN,
+        keys.quota(record.owner),
     ]
     argv = [
         record.id,
@@ -147,7 +150,7 @@ def release_file_args(
             scheduler's expiry sweep).
         sha256: The file's blob.
         now: Epoch milliseconds, the score in ``blobs:orphan``.
-        file_owner: Whose indexes hold the file, for the key names. Defaults to `owner`; the
+        file_owner: Whose indexes and storage quota hold the file, for the key names. Defaults to `owner`; the
             scheduler, which has no `owner`, passes the record's owner.
 
     Raises:
@@ -164,6 +167,7 @@ def release_file_args(
         keys.files_hash(index_owner, sha256),
         keys.blob(sha256),
         keys.BLOBS_ORPHAN,
+        keys.quota(index_owner),
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
 

@@ -421,6 +421,7 @@
           "batch_not_supported",
           "invalid_input",
           "input_too_large",
+          "storage_quota_exceeded",
           "missing_tool",
           "timeout",
           "output_exists",
@@ -3337,7 +3338,7 @@
         ]
       },
       "post": {
-        "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``.",
+        "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``. A new file that would take the\nsession past its storage quota is refused with ``413``.",
         "operationId": "upload_file",
         "parameters": [
           {
@@ -3541,6 +3542,19 @@
                       "status_code": 413,
                       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
                     }
+                  },
+                  "storage_quota_exceeded": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_quota_exceeded",
+                          "message": "This session's storage is full; delete files or wait for them to expire.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 413,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
                   }
                 },
                 "schema": {
@@ -3548,7 +3562,7 @@
                 }
               }
             },
-            "description": "`input_too_large`: The file is larger than the upload limit."
+            "description": "`input_too_large`: The file is larger than the upload limit.<br>`storage_quota_exceeded`: This session's storage is full; delete files or wait for them to expire."
           },
           "415": {
             "content": {

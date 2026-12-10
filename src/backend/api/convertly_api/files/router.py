@@ -52,9 +52,13 @@ async def upload_file(  # noqa: PLR0913 - the dependencies plus the optional hea
     """Upload a file (``multipart/form-data``, part ``file``), streamed to storage.
 
     The format is detected from the content. The same content uploaded again by this session
-    returns the existing file with ``200`` instead of ``201``.
+    returns the existing file with ``200`` instead of ``201``. A new file that would take the
+    session past its storage quota is refused with ``413``.
     """
-    upload = await receive_checked_upload(request, storage, content_digest=content_digest)
+    used = await service.storage_used(redis, session.owner)
+    upload = await receive_checked_upload(
+        request, storage, content_digest=content_digest, used=used
+    )
     record, created = await service.store_upload(redis, storage, upload, owner=session.owner)
     response.status_code = HTTPStatus.CREATED if created else HTTPStatus.OK
     response.headers["Location"] = file_href(record.id)

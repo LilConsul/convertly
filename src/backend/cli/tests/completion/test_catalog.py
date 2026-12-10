@@ -84,7 +84,7 @@ def test_build_lists_commands_and_their_options():
     assert opts["--overwrite"]["value"] is False
     assert opts["-o"]["complete"] == "dir" or opts["-o"]["complete"] == "file"
     assert opts["--help"]["value"] is False
-    assert [p["name"] for p in convert["params"] if p["argument"]] == ["file"]
+    assert [p["name"] for p in convert["params"] if p["argument"]] == ["files"]
     formats = _options(data["commands"]["formats"]["params"])
     assert formats["--group"]["complete"] == "categories"
     assert set(data["commands"]["completion"]["subcommands"]) == {"show", "install", "uninstall"}

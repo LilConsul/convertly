@@ -45,3 +45,10 @@ def test_every_core_error_code_has_a_status():
         if isinstance(cls, type) and issubclass(cls, errors.ConvertlyError)
     }
     assert codes <= set(EXIT_CODES)
+
+
+def test_exit_code_4_in_table():
+    from convertly_cli.common.exit_codes import epilog
+
+    assert exit_status("batch_failed") == 4
+    assert "4    some files in a batch failed" in epilog()

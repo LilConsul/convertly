@@ -1,12 +1,13 @@
-"""`convertly convert`: convert one file. Converter options are generated from the converter's fields."""
+"""`convertly convert`: convert files. Converter options are generated from the converter's fields."""
 
 import logging
 import os
 import sys
 import time
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, NoReturn, cast, override
 
 import click
 import rich_click
@@ -23,6 +24,7 @@ from convertly_cli.common.output import (
 )
 from convertly_cli.completion import values
 from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert.inputs import InputsError, expand, is_batch
 from convertly_cli.convert.options import (
     converter_options,
     join_dimensions,
@@ -44,9 +46,9 @@ logger = logging.getLogger(__name__)
 TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
+BATCH_KEY = "convertly.batch"
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
-_OWN_VALUE_OPTIONS = frozenset({"-o", "--output-dir", "--log-file"}) | _TARGET_OPTIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +58,7 @@ class Scan:
     `target_given` is True for a bare `-t` (no value).
     """
 
-    file: str | None
+    files: tuple[str, ...]
     target: str | None
     target_given: bool
 
@@ -65,10 +67,35 @@ def _is_option_like(arg: str) -> bool:
     return len(arg) > 1 and arg.startswith("-")
 
 
-def _takes_value(name: str) -> bool:
-    if name in _OWN_VALUE_OPTIONS:
-        return True
-    return takes_value(name) is True
+@cache
+def _own_options() -> dict[str, bool]:
+    """`convert`'s own flags and `-h`/`--help`, each with whether it takes a value."""
+    own: dict[str, bool] = {"-h": False, "--help": False}
+    for param in convert.params:
+        if isinstance(param, click.Option):
+            for flag in (*param.opts, *param.secondary_opts):
+                own[flag] = not param.is_flag
+    return own
+
+
+def _takes_value(name: str) -> bool | None:
+    """Whether option `name` takes a value: `convert`'s own, or any converter's; None if unknown."""
+    own = _own_options().get(name)
+    return own if own is not None else takes_value(name)
+
+
+def _takes_next(arg: str, args: Sequence[str], i: int) -> bool:
+    """Whether option `arg` takes `args[i]` as its value.
+
+    An unknown long option (`--qualty 80`) is taken to have a value unless an option follows,
+    as Click's lenient parse would leave it, so its value is never counted as a FILE.
+    """
+    if "=" in arg or i >= len(args):
+        return False
+    known = _takes_value(arg)
+    if known is not None:
+        return known
+    return arg.startswith("--") and not _is_option_like(args[i])
 
 
 def _value_option(arg: str) -> tuple[str, str | None] | None:
@@ -79,17 +106,26 @@ def _value_option(arg: str) -> tuple[str, str | None] | None:
     """
     if arg.startswith("--"):
         name, eq, value = arg.partition("=")
-        return (name, value if eq else None) if _takes_value(name) else None
+        return (name, value if eq else None) if _takes_value(name) is True else None
     for i in range(1, len(arg)):
         name = f"-{arg[i]}"
-        if _takes_value(name):
+        if _takes_value(name) is True:
             return name, arg[i + 1 :] or None
     return None
 
 
+def _target(args: Sequence[str], i: int, attached: str | None) -> tuple[str | None, bool, int]:
+    """The target of a `-t` just read, whether it was given bare, and the index after it."""
+    if attached is not None:
+        return attached, False, i
+    if i < len(args) and not _is_option_like(args[i]):
+        return args[i], False, i + 1
+    return None, True, i
+
+
 def prescan(args: Sequence[str]) -> Scan:
-    """Find FILE and the target in raw arguments, skipping every option's value."""
-    file: str | None = None
+    """Find every FILE and the target in raw arguments, skipping every option's value."""
+    files: list[str] = []
     target: str | None = None
     target_given = False
     i = 0
@@ -98,27 +134,34 @@ def prescan(args: Sequence[str]) -> Scan:
         arg = args[i]
         i += 1
         if positional_only or not _is_option_like(arg):
-            file = arg if file is None else file
-            continue
-        if arg == "--":
+            files.append(arg)
+        elif arg == "--":
             positional_only = True
-            continue
-        spec = _value_option(arg)
-        if spec is None:
-            continue
-        name, attached = spec
-        if name not in _TARGET_OPTIONS:
-            if attached is None:
-                i += 1
-            continue
-        if attached is not None:
-            target, target_given = attached, False
-        elif i < len(args) and not _is_option_like(args[i]):
-            target, target_given = args[i], False
+        elif (spec := _value_option(arg)) is None:
+            i += _takes_next(arg, args, i)
+        elif spec[0] in _TARGET_OPTIONS:
+            target, target_given, i = _target(args, i, spec[1])
+        elif spec[1] is None:
             i += 1
-        else:
-            target, target_given = None, True
-    return Scan(file=file, target=target, target_given=target_given)
+    return Scan(files=tuple(files), target=target, target_given=target_given)
+
+
+def _split(words: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Words Click left to FILE... in a lenient parse: the files, and the options with values."""
+    files: list[str] = []
+    options: list[str] = []
+    i = 0
+    while i < len(words):
+        word = words[i]
+        i += 1
+        if not _is_option_like(word):
+            files.append(word)
+            continue
+        options.append(word)
+        if _takes_next(word, words, i):
+            options.append(words[i])
+            i += 1
+    return files, options
 
 
 def _flag_of(arg: str) -> str:
@@ -145,16 +188,42 @@ class ConvertCommand(rich_click.RichCommand):
 
     @override
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        """One plain FILE gets its converter's options; anything else parses leniently.
+
+        In a lenient parse Click gives FILE... every word it does not know, so they are split
+        again: a batch keeps every file, one FILE keeps the first word (as before FILE...).
+        Converter options (and anything unknown) are left in `ctx.args`.
+        """
         args = join_dimensions(args)
         scan = prescan(args)
-        cls = _converter_class(detect_source(scan.file), scan.target)
-        ctx.meta[FILE_KEY] = scan.file
+        batch = is_batch(scan.files, recursive=self._recursive(args))
+        one = None if batch or len(scan.files) != 1 else scan.files[0]
+        cls = _converter_class(detect_source(one), scan.target)
+        ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
+        ctx.meta[BATCH_KEY] = batch
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
             # Parse leniently: the core reports the unsupported pair, which comes first.
             ctx.ignore_unknown_options = True
             ctx.allow_extra_args = True
-        return super().parse_args(ctx, args)
+        super().parse_args(ctx, args)
+        words = [str(w) for w in ctx.params.get("files") or ()]
+        files, extra = _split(words) if batch else (words[:1], words[1:])
+        ctx.params["files"] = tuple(Path(f) for f in files)
+        ctx.args = [*extra, *ctx.args]
+        return ctx.args
+
+    def _recursive(self, args: Sequence[str]) -> bool:
+        """Whether `-r` is among `args`, found by Click itself (short clusters, option values)."""
+        own: list[click.Parameter] = [p for p in self.params if isinstance(p, click.Option)]
+        probe = click.Command(self.name, params=own).make_context(
+            self.name,
+            list(args),
+            resilient_parsing=True,
+            ignore_unknown_options=True,
+            allow_extra_args=True,
+        )
+        return probe.params.get("recursive") is True
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -330,7 +399,7 @@ EXAMPLES = (
 
 
 @click.command(cls=ConvertCommand, epilog=EXAMPLES)
-@click.argument("file", type=click.Path(path_type=Path))
+@click.argument("files", metavar="FILE...", nargs=-1, required=True, type=click.Path())
 @click.option(
     "-t",
     "--to",
@@ -343,6 +412,27 @@ EXAMPLES = (
 )
 @click.option("-o", "--output-dir", type=click.Path(path_type=Path), help="Where to write.")
 @click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
+@click.option("--skip-existing", is_flag=True, help="Leave a file alone when its output exists.")
+@click.option(
+    "--update", is_flag=True, help="Convert a file only when it is newer than its output."
+)
+@click.option(
+    "-r", "--recursive", is_flag=True, help="Convert the files in folders, and in their folders."
+)
+@click.option(
+    "-j",
+    "--jobs",
+    type=click.IntRange(min=1),
+    default=None,
+    help="How many files to convert at once. Default: one per CPU.",
+)
+@click.option(
+    "--name",
+    "name_template",
+    metavar="TEMPLATE",
+    help="Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}.",
+)
+@click.option("--fail-fast", is_flag=True, help="Stop starting files after the first failure.")
 @click.option("--dry-run", is_flag=True, help="Show what would be written, without writing it.")
 @click.option(
     "--keep-times", is_flag=True, help="Give the result the source's access and modification times."
@@ -354,10 +444,16 @@ EXAMPLES = (
 def convert(  # noqa: PLR0913 - one parameter per flag
     ctx: click.Context,
     *,
-    file: Path,
+    files: tuple[Path, ...],
     target: str | None,
     output_dir: Path | None,
     overwrite: bool,
+    skip_existing: bool,
+    update: bool,
+    recursive: bool,
+    jobs: int | None,  # noqa: ARG001 - for the batch run; None means os.process_cpu_count()
+    name_template: str | None,  # noqa: ARG001 - for the batch run
+    fail_fast: bool,  # noqa: ARG001 - for the batch run
     dry_run: bool,
     keep_times: bool,
     open_: bool,
@@ -369,7 +465,10 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     no_color: bool,
     **_converter_values: object,  # generated options; the user's ones come from `user_set`
 ) -> None:
-    """Convert FILE to another format. Converter options are listed under their own heading."""
+    """Convert FILE to another format; several files, globs or folders (-r) make a batch.
+
+    Converter options are listed under their own heading.
+    """
     mode = choose_mode(
         json=json,
         quiet=quiet,
@@ -386,7 +485,10 @@ def convert(  # noqa: PLR0913 - one parameter per flag
                 "invalid_input", f"cannot open log file {log_file}: {err.strerror}", [], [], None
             )
         )
-    path = _input(ctx, file, printer)
+    _exclusive(printer, overwrite=overwrite, skip_existing=skip_existing, update=update)
+    if ctx.meta.get(BATCH_KEY):
+        _batch_not_wired(files, recursive=recursive, printer=printer)
+    path = _input(ctx, files[0], printer)
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json
     _no_strays(ctx, printer)
@@ -432,6 +534,24 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     )
     if open_ or reveal:
         click.launch(str(result.output), locate=reveal)
+
+
+def _exclusive(printer: Printer, *, overwrite: bool, skip_existing: bool, update: bool) -> None:
+    """`--overwrite`, `--skip-existing` and `--update` each say what to do with an existing output."""
+    if overwrite + skip_existing + update > 1:
+        message = "--overwrite, --skip-existing and --update cannot be combined"
+        printer.fail(Failure("usage", message, [], [], None))
+
+
+def _batch_not_wired(files: Sequence[Path], *, recursive: bool, printer: Printer) -> NoReturn:
+    """Several files are accepted but not converted yet: check the inputs, then stop."""
+    names = [str(f) for f in files]
+    try:
+        expand(names, recursive=recursive, exclude=None)
+    except InputsError as err:
+        printer.fail(Failure("invalid_input", err.message, [], [], err.hint))
+    message = f"converting several files is not wired yet: {', '.join(names)}"
+    printer.fail(Failure("usage", message, [], [], None))
 
 
 def _keep_times(source: Path, output: Path) -> None:

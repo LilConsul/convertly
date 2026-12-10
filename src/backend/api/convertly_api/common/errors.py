@@ -75,6 +75,7 @@ class ErrorCode(StrEnum):
     OUTPUT_EXISTS = "output_exists"
     CONVERSION_FAILED = "conversion_failed"
     SESSION_EXPIRED = "session_expired"
+    CSRF_HEADER_MISSING = "csrf_header_missing"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     FILE_IN_USE = "file_in_use"
@@ -252,6 +253,15 @@ class SessionExpiredHttpError(ApiError):
     def __init__(self, *, clear_cookie: bool = False) -> None:
         """`clear_cookie` removes the session cookie, for a credential that came from it."""
         super().__init__(headers={"Set-Cookie": clear_cookie_header()} if clear_cookie else None)
+
+
+class CsrfHeaderMissingHttpError(ApiError):
+    """``403``: a cookie-authenticated write lacks the `X-Requested-With` header."""
+
+    status_code = HTTPStatus.FORBIDDEN
+    code = ErrorCode.CSRF_HEADER_MISSING
+    message = "State-changing requests need the `X-Requested-With` header."
+    target = ErrorTargetOut(type="header", name="X-Requested-With")
 
 
 class NotFoundHttpError(ApiError):

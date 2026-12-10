@@ -5,13 +5,12 @@ import uuid
 from datetime import datetime
 
 import pytest
-from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_api.files import repository
 from convertly_api.files.schemas import FileOut
-from convertly_api.main import app
 from convertly_core.infra.records import FileRecord
+from integration_tests.conftest import browser_client
 
 
 def upload(client, data, name="cat.png"):
@@ -67,7 +66,7 @@ def test_same_content_in_the_same_session_returns_the_existing_file(client, png,
 
 def test_same_content_in_two_sessions_gives_two_records_and_one_blob(client, png, storage, redis):
     first = upload(client, png).json()
-    other = TestClient(app)
+    other = browser_client()
     second = upload(other, png)
 
     assert second.status_code == 201
@@ -153,7 +152,7 @@ def test_download_is_an_attachment_that_never_sniffs(client, png):
 def test_other_sessions_get_404(client, png, suffix):
     created = upload(client, png).json()
 
-    response = TestClient(app).get(f"/api/v1/files/{created['id']}{suffix}")
+    response = browser_client().get(f"/api/v1/files/{created['id']}{suffix}")
 
     assert response.status_code == 404
     assert "set-cookie" not in response.headers
@@ -197,7 +196,7 @@ def test_delete_of_a_pinned_file_is_409(client, png, redis):
 
 def test_delete_by_another_session_is_404(client, png):
     created = upload(client, png).json()
-    assert TestClient(app).delete(f"/api/v1/files/{created['id']}").status_code == 404
+    assert browser_client().delete(f"/api/v1/files/{created['id']}").status_code == 404
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -212,7 +211,7 @@ def _staged_files(storage):
 
 
 def test_upload_restores_a_blob_deleted_before_its_reference(client, png, storage, monkeypatch):
-    upload(TestClient(app), png)  # another session stores the blob
+    upload(browser_client(), png)  # another session stores the blob
     sha = hashlib.sha256(png).hexdigest()
     real_create = repository.create_upload
 
@@ -234,12 +233,12 @@ def test_upload_of_known_content_leaves_no_staged_file(client, png, storage):
     upload(client, png)
 
     assert upload(client, png).status_code == 200
-    assert upload(TestClient(app), png).status_code == 201
+    assert upload(browser_client(), png).status_code == 201
     assert _staged_files(storage) == []
 
 
 def test_upload_failing_to_record_leaves_no_staged_file(client, png, storage, monkeypatch):
-    upload(TestClient(app), png)
+    upload(browser_client(), png)
 
     async def redis_fails(*_args):
         raise RedisConnectionError("connection reset")
@@ -251,7 +250,7 @@ def test_upload_failing_to_record_leaves_no_staged_file(client, png, storage, mo
 
 
 def test_upload_whose_reply_is_lost_keeps_the_bytes(client, png, storage, monkeypatch):
-    upload(TestClient(app), png)  # another session stores the blob
+    upload(browser_client(), png)  # another session stores the blob
     sha = hashlib.sha256(png).hexdigest()
     real_create = repository.create_upload
 
@@ -344,7 +343,7 @@ def test_find_by_hash_returns_this_sessions_upload(client, png):
 
 
 def test_find_by_hash_ignores_another_sessions_file(client, png):
-    sha = upload(TestClient(app), png).json()["sha256"]
+    sha = upload(browser_client(), png).json()["sha256"]
     client.get("/api/v1/session")
 
     response = client.get("/api/v1/files", params={"sha256": sha})

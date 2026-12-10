@@ -276,6 +276,7 @@
           "output_exists",
           "conversion_failed",
           "session_expired",
+          "csrf_header_missing",
           "not_found",
           "method_not_allowed",
           "file_in_use",

@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from convertly_api.common import errors, openapi
+from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.events.reader import StreamReader
 from convertly_api.router import api_router
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-ID", "Location", "Retry-After"],
     )
+    application.add_middleware(CsrfMiddleware)
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)
     openapi.install(application)

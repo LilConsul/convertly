@@ -4,11 +4,10 @@ from datetime import datetime
 
 import fakeredis
 import pytest
-from fastapi.testclient import TestClient
 from redis import exceptions as redis_errors
 
 from convertly_api.conversions import service
-from convertly_api.main import app
+from integration_tests.conftest import browser_client
 
 
 def run(coro):
@@ -129,7 +128,7 @@ def test_missing_file_id_is_400(client):
 
 
 def test_another_sessions_file_is_404(uploaded, redis):
-    response = convert(TestClient(app), uploaded["id"])
+    response = convert(browser_client(), uploaded["id"])
 
     assert response.status_code == 404
     _nothing_created(redis)
@@ -153,7 +152,7 @@ def test_get_conversion(client, uploaded):
 
 def test_get_conversion_of_another_session_is_404(client, uploaded):
     created = convert(client, uploaded["id"]).json()
-    assert TestClient(app).get(f"/api/v1/conversions/{created['id']}").status_code == 404
+    assert browser_client().get(f"/api/v1/conversions/{created['id']}").status_code == 404
 
 
 def test_get_unknown_conversion_is_404(client):
@@ -220,7 +219,7 @@ def test_list_without_a_session_is_empty_and_sets_no_cookie(client):
 
 def test_list_shows_only_this_sessions_conversions(client, uploaded):
     convert(client, uploaded["id"])
-    other = TestClient(app)
+    other = browser_client()
     other.get("/api/v1/session")
 
     assert other.get("/api/v1/conversions").json() == {"items": []}
@@ -341,7 +340,7 @@ def test_delete_leaves_a_finished_conversion_and_its_result(client, uploaded, re
 def test_delete_of_another_session_is_404(client, uploaded, redis):
     conv = convert(client, uploaded["id"]).json()
 
-    assert TestClient(app).delete(f"/api/v1/conversions/{conv['id']}").status_code == 404
+    assert browser_client().delete(f"/api/v1/conversions/{conv['id']}").status_code == 404
     assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
 
 
@@ -415,7 +414,7 @@ def test_failed_submit_frees_the_key(client, uploaded, redis):
 
 def test_keys_are_per_session(client, uploaded, make_png, redis):
     first = convert(client, uploaded["id"], headers=_idem())
-    other = TestClient(app)
+    other = browser_client()
     other_file = other.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
     second = convert(other, other_file["id"], headers=_idem())
 
@@ -531,7 +530,7 @@ def test_reuse_completes_the_idempotency_key(client, uploaded, redis):
 def test_no_reuse_across_sessions(client, uploaded, make_png, redis):
     first = convert(client, uploaded["id"]).json()
     _succeed(redis, first["id"])
-    other = TestClient(app)
+    other = browser_client()
     other_file = other.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
 
     second = convert(other, other_file["id"])

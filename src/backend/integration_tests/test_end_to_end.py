@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, cast
 import fakeredis
 import pytest
 from fastapi import routing
-from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
 from taskiq import InMemoryBroker
@@ -23,6 +22,7 @@ from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
 from convertly_worker import heartbeat, tasks
+from integration_tests.conftest import browser_client
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,7 +42,7 @@ def stack(tmp_path, use_settings, monkeypatch):
     app.dependency_overrides[deps.get_redis] = redis
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:
-        with TestClient(app) as client:
+        with browser_client() as client:
             yield client, redis, storage, settings
     finally:
         app.dependency_overrides.clear()

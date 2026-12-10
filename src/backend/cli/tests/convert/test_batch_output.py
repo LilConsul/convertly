@@ -1,7 +1,6 @@
 import io
 import json
 import sys
-import time
 from pathlib import Path
 
 from rich.console import Console
@@ -355,13 +354,46 @@ def test_factory_returns_one_class_per_mode():
     assert bo.LINES_UP_TO == 200
 
 
-def test_rich_bars_appear_for_a_slow_item_without_progress_events():
+class _FakeTimer:
+    """A timer that never runs by itself: the test calls `fire` when the delay has elapsed."""
+
+    def __init__(self, delay, callback):
+        self.delay = delay
+        self.callback = callback
+        self.daemon = False
+        self.started = False
+        self.cancelled = False
+
+    def start(self):
+        self.started = True
+
+    def cancel(self):
+        self.cancelled = True
+
+    def fire(self):
+        if not self.cancelled:
+            self.callback()
+
+
+def _timed(plan):
     screen = io.StringIO()
     console = Console(file=screen, force_terminal=True, width=100)
+    timers = []
+
+    def make(delay, callback):
+        timers.append(_FakeTimer(delay, callback))
+        return timers[-1]
+
+    return RichOutput(plan, verbose=False, console=console, delay=0.3, timer=make), screen, timers
+
+
+def test_rich_bars_appear_when_the_delay_elapses_without_progress_events():
     plan = _plan([_item("slow.png")])
-    out = RichOutput(plan, verbose=False, console=console, delay=0.05)
+    out, screen, timers = _timed(plan)
     out(ItemStarted(index=0, src=plan.items[0].src))
-    time.sleep(0.15)
+    assert [(t.delay, t.started) for t in timers] == [(0.3, True)]
+    assert "Converting to webp" not in screen.getvalue()
+    timers[0].fire()
     assert "Converting to webp" in screen.getvalue()
     assert "slow.png" in screen.getvalue()
     out(_converted(0, plan))
@@ -370,15 +402,14 @@ def test_rich_bars_appear_for_a_slow_item_without_progress_events():
 
 
 def test_rich_fast_batch_never_flashes_bars():
-    screen = io.StringIO()
-    console = Console(file=screen, force_terminal=True, width=100)
     plan = _plan([_item("a.png")])
-    out = RichOutput(plan, verbose=False, console=console, delay=0.05)
+    out, screen, timers = _timed(plan)
     out(ItemStarted(index=0, src=plan.items[0].src))
     out(_converted(0, plan))
     out(BatchFinished(converted=1, skipped=0, failed=0, not_started=0, interrupted=False))
     out.close(COMMAND)
-    time.sleep(0.15)
+    assert timers[0].cancelled
+    timers[0].fire()  # a timer that fires anyway after close must not show anything
     assert "Converting to webp" not in screen.getvalue()
 
 

@@ -41,7 +41,7 @@ from convertly_core.engine import (
 from convertly_core.framework.options import kebab
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from convertly_core.engine import BatchItem
@@ -56,6 +56,10 @@ _ELLIPSIS = "…"
 _ASCII_ELLIPSIS = "..."
 _UNBOUNDED = 10**9
 _FALLBACK_COMMAND = "the same command with --skip-existing"
+
+
+def _no_op() -> None:
+    return
 
 
 def shared_root(paths: Sequence[Path]) -> Path | None:
@@ -346,7 +350,7 @@ class RichOutput(_Listener):
     them; they are transient. The summary goes to stdout when the batch is over.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         plan: BatchPlan,
         *,
@@ -354,11 +358,13 @@ class RichOutput(_Listener):
         console: Console | None = None,
         out: Console | None = None,
         delay: float = _BAR_DELAY,
+        timer: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
     ) -> None:
         super().__init__(plan, verbose=verbose)
         self._console = console or Console(stderr=True)
         self._out = out or (console if console is not None else Console())
         self._delay = delay
+        self._make_timer = timer
         self._live: Live | None = None
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
@@ -419,9 +425,9 @@ class RichOutput(_Listener):
             return
         if self._delay <= 0:
             self._show()
-            self._timer = threading.Timer(0, lambda: None)
+            self._timer = self._make_timer(0, _no_op)
             return
-        self._timer = threading.Timer(self._delay, self._show)
+        self._timer = self._make_timer(self._delay, self._show)
         self._timer.daemon = True
         self._timer.start()
 

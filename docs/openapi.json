@@ -1353,6 +1353,19 @@
         "title": "TargetInfo",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "SessionCookie": {
+        "description": "The browser's session cookie, set by `GET /session` or the first write. Writes that use it need an `X-Requested-With` header; `/api/docs` adds one itself.",
+        "in": "cookie",
+        "name": "convertly_session",
+        "type": "apiKey"
+      },
+      "SessionToken": {
+        "description": "The token from `POST /sessions` (CLI and scripts). Exempt from the CSRF header.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -1556,6 +1569,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "List Conversions",
         "tags": [
           "conversions"
@@ -2037,6 +2058,14 @@
             "description": "`service_unavailable`: The service is temporarily unavailable. Retry later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Create Conversion",
         "tags": [
           "conversions"
@@ -2237,6 +2266,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Cancel Conversion",
         "tags": [
           "conversions"
@@ -2396,6 +2433,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get Conversion",
         "tags": [
           "conversions"
@@ -2593,6 +2638,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Conversion Events",
         "tags": [
           "events"
@@ -2756,6 +2809,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Session Events",
         "tags": [
           "events"
@@ -2895,6 +2956,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Find Files",
         "tags": [
           "files"
@@ -3190,6 +3259,14 @@
             "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Upload File",
         "tags": [
           "files"
@@ -3398,6 +3475,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Delete File",
         "tags": [
           "files"
@@ -3557,6 +3642,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get File",
         "tags": [
           "files"
@@ -3876,6 +3969,14 @@
             "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Download File",
         "tags": [
           "files"
@@ -4311,6 +4412,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get Session",
         "tags": [
           "sessions"

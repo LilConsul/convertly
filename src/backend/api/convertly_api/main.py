@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from convertly_api.common import handlers, openapi
+from convertly_api.common import docs, handlers, openapi
 from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.conversions.schemas import ConversionIn
@@ -85,7 +85,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="Convertly API",
         version=__version__,
-        docs_url="/api/docs",
+        docs_url=None,  # served by `common.docs`, which adds the CSRF header
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
@@ -105,6 +105,7 @@ def create_app() -> FastAPI:
     application.include_router(api_router)
     # Read by hand, so referred to by `$ref` rather than by an annotation.
     openapi.install(application, request_models=(ConversionIn,))
+    docs.install(application)
     return application
 
 

@@ -162,6 +162,8 @@ export interface paths {
         /**
          * Download File
          * @description Download a file. Always an attachment, never rendered by the browser.
+         *
+         *     The `ETag` is the content hash, so it never changes for a file.
          */
         get: operations["download_file_api_v1_files__file_id__content_get"];
         put?: never;
@@ -1466,7 +1468,10 @@ export interface operations {
     download_file_api_v1_files__file_id__content_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string | null;
+            };
             path: {
                 file_id: string;
             };

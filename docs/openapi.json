@@ -1873,7 +1873,7 @@
     },
     "/api/v1/files/{file_id}/content": {
       "get": {
-        "description": "Download a file. Always an attachment, never rendered by the browser.",
+        "description": "Download a file. Always an attachment, never rendered by the browser.\n\nThe `ETag` is the content hash, so it never changes for a file.",
         "operationId": "download_file_api_v1_files__file_id__content_get",
         "parameters": [
           {
@@ -1883,6 +1883,24 @@
             "schema": {
               "title": "File Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+              "title": "If-None-Match"
             }
           }
         ],

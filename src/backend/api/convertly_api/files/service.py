@@ -39,6 +39,18 @@ class Download:
     path: Path
     media_type: str
     filename: str
+    etag: str
+
+
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Whether an ``If-None-Match`` value names this tag (weak comparison, ``*`` matches all)."""
+    if if_none_match is None:
+        return False
+    for raw in if_none_match.split(","):
+        candidate = raw.strip()
+        if candidate == "*" or candidate.removeprefix("W/") == etag:
+            return True
+    return False
 
 
 async def in_storage[T](call: Callable[..., T], *args: object) -> T:
@@ -135,6 +147,7 @@ async def download(storage: Storage, record: FileRecord) -> Download:
         path=path,
         media_type=fmt.mime if fmt else _OCTET_STREAM,
         filename=record.name,
+        etag=f'"{record.sha256}"',
     )
 
 

@@ -149,6 +149,90 @@ def test_download_is_an_attachment_that_never_sniffs(client, png):
     assert response.headers["content-type"] == "image/png"
 
 
+def test_download_etag_is_the_hash(client, png):
+    created = upload(client, png).json()
+
+    response = client.get(f"/api/v1/files/{created['id']}/content")
+
+    assert response.headers["etag"] == f'"{hashlib.sha256(png).hexdigest()}"'
+    assert response.headers["cache-control"] == "private, no-cache"
+
+
+@pytest.mark.parametrize(
+    "template", ['"{sha}"', 'W/"{sha}"', '"x", "{sha}"', ' "x" ,  W/"{sha}" ', "*"]
+)
+def test_matching_if_none_match_is_304(client, png, template):
+    created = upload(client, png).json()
+    sha = hashlib.sha256(png).hexdigest()
+
+    response = client.get(
+        f"/api/v1/files/{created['id']}/content",
+        headers={"If-None-Match": template.format(sha=sha)},
+    )
+
+    assert response.status_code == 304
+    assert response.content == b""
+    assert response.headers["etag"] == f'"{sha}"'
+    assert response.headers["cache-control"] == "private, no-cache"
+
+
+def test_other_if_none_match_is_200(client, png):
+    created = upload(client, png).json()
+
+    response = client.get(
+        f"/api/v1/files/{created['id']}/content", headers={"If-None-Match": '"other"'}
+    )
+
+    assert response.status_code == 200
+    assert response.content == png
+
+
+def test_if_none_match_on_another_sessions_file_is_404(client, png):
+    created = upload(client, png).json()
+    sha = hashlib.sha256(png).hexdigest()
+
+    response = browser_client().get(
+        f"/api/v1/files/{created['id']}/content", headers={"If-None-Match": f'"{sha}"'}
+    )
+
+    assert response.status_code == 404
+
+
+def test_range_still_gives_206(client, png):
+    created = upload(client, png).json()
+
+    response = client.get(f"/api/v1/files/{created['id']}/content", headers={"Range": "bytes=0-9"})
+
+    assert response.status_code == 206
+    assert response.content == png[:10]
+    assert response.headers["content-range"] == f"bytes 0-9/{len(png)}"
+
+
+def test_if_range_with_the_etag_gives_206(client, png):
+    created = upload(client, png).json()
+    sha = hashlib.sha256(png).hexdigest()
+
+    response = client.get(
+        f"/api/v1/files/{created['id']}/content",
+        headers={"Range": "bytes=0-9", "If-Range": f'"{sha}"'},
+    )
+
+    assert response.status_code == 206
+    assert len(response.content) == 10
+
+
+def test_if_range_with_another_tag_gives_200(client, png):
+    created = upload(client, png).json()
+
+    response = client.get(
+        f"/api/v1/files/{created['id']}/content",
+        headers={"Range": "bytes=0-9", "If-Range": '"other"'},
+    )
+
+    assert response.status_code == 200
+    assert response.content == png
+
+
 @pytest.mark.parametrize("suffix", ["", "/content"])
 def test_other_sessions_get_404(client, png, suffix):
     created = upload(client, png).json()

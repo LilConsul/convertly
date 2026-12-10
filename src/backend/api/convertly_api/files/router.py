@@ -138,17 +138,34 @@ async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -
     },
 )
 async def download_file(
-    file_id: str, session: OptionalSessionDep, redis: RedisDep, storage: StorageDep
-) -> FileResponse:
-    """Download a file. Always an attachment, never rendered by the browser."""
+    file_id: str,
+    session: OptionalSessionDep,
+    redis: RedisDep,
+    storage: StorageDep,
+    *,
+    if_none_match: Annotated[
+        str | None,
+        Header(
+            alias="If-None-Match",
+            description="A cached `ETag` (or `*`); a match answers `304` with no body.",
+        ),
+    ] = None,
+) -> Response:
+    """Download a file. Always an attachment, never rendered by the browser.
+
+    The `ETag` is the content hash, so it never changes for a file.
+    """
     record = await service.owned_file(redis, file_id, session)
     found = await service.download(storage, record)
+    headers = {"ETag": found.etag, "Cache-Control": "private, no-cache"}
+    if service.etag_matches(if_none_match, found.etag):
+        return Response(status_code=HTTPStatus.NOT_MODIFIED, headers=headers)
     return FileResponse(
         found.path,
         media_type=found.media_type,
         filename=found.filename,
         content_disposition_type="attachment",
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers={**headers, "X-Content-Type-Options": "nosniff"},
     )
 
 

@@ -34,7 +34,7 @@ import { cn, unique } from '@/lib/utils'
 
 type FileUploadContextValue = Pick<
   DropzoneState,
-  'isDragActive' | 'isDragAccept' | 'isDragReject' | 'isFocused' | 'getRootProps' | 'open'
+  'isDragActive' | 'isDragReject' | 'isFocused' | 'getRootProps' | 'open'
 > & {
   accept: Accept | undefined
   errors: string[]
@@ -74,7 +74,7 @@ const defaultGetTooManyFilesMessage = (limit: number) =>
     : `Up to ${limit} files can be added at once.`
 
 const defaultGetFileTooLargeMessage = (file: File, maxSize: number) =>
-  `${file.name} is ${formatBytes(file.size)}, over the ${formatBytes(maxSize)} limit. Choose a smaller file.`
+  `${file.name} is ${formatBytes(file.size, { roundingMode: 'ceil' })}, over the ${formatBytes(maxSize)} limit. Choose a smaller file.`
 
 const defaultGetFileTooSmallMessage = (file: File, minSize: number) =>
   `${file.name} is ${formatBytes(file.size)}, under the ${formatBytes(minSize)} minimum. Choose a larger file.`
@@ -187,24 +187,22 @@ export function FileUpload(props: FileUploadProps) {
 
   const clearErrors = useCallback(() => setErrors([]), [])
 
-  const { isDragActive, isDragAccept, isDragReject, isFocused, getRootProps, getInputProps, open } =
-    useDropzone({
-      noDragEventsBubbling: true,
-      ...(accept ? { accept } : {}),
-      ...(validator ? { validator } : {}),
-      minSize,
-      maxSize,
-      maxFiles,
-      multiple: Boolean(multiple),
-      onDrop,
-      onError,
-      disabled,
-    })
+  const { isDragActive, isDragReject, isFocused, getRootProps, getInputProps, open } = useDropzone({
+    noDragEventsBubbling: true,
+    ...(accept ? { accept } : {}),
+    ...(validator ? { validator } : {}),
+    minSize,
+    maxSize,
+    maxFiles,
+    multiple: Boolean(multiple),
+    onDrop,
+    onError,
+    disabled,
+  })
 
   const context = useMemo(
     () => ({
       isDragActive,
-      isDragAccept,
       isDragReject,
       isFocused,
       getRootProps,
@@ -218,7 +216,6 @@ export function FileUpload(props: FileUploadProps) {
     }),
     [
       isDragActive,
-      isDragAccept,
       isDragReject,
       isFocused,
       getRootProps,
@@ -257,16 +254,8 @@ export function FileUploadDropzone({
   getSizeLimitLabel = defaultGetSizeLimitLabel,
   ...props
 }: FileUploadDropzoneProps) {
-  const {
-    isDragActive,
-    isDragAccept,
-    isDragReject,
-    isFocused,
-    getRootProps,
-    accept,
-    disabled,
-    maxSize,
-  } = useFileUpload()
+  const { isDragActive, isDragReject, isFocused, getRootProps, accept, disabled, maxSize } =
+    useFileUpload()
   const invalid = isDragReject || Boolean(ariaInvalid)
   const extensions = Object.values(accept ?? {})
     .flat()
@@ -292,7 +281,6 @@ export function FileUploadDropzone({
         isFocused && 'border-ring ring-ring/50 ring-3',
         disabled && 'pointer-events-none cursor-not-allowed opacity-50',
         isDragActive && 'border-brand bg-brand/5',
-        isDragAccept && 'border-brand',
         invalid &&
           'border-destructive text-destructive ring-destructive/20 dark:ring-destructive/40',
         className,
@@ -369,9 +357,7 @@ export function FileUploadPreviewItem({
       </ItemMedia>
 
       <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-none w-full [overflow-wrap:anywhere]">
-          {file.name}
-        </ItemTitle>
+        <ItemTitle className="line-clamp-none w-full wrap-anywhere">{file.name}</ItemTitle>
         <ItemDescription>
           {[fileTypeLabel(file), formatBytes(file.size)].filter(Boolean).join(' • ')}
           {status === 'error' ? <span className="text-destructive"> • {errorLabel}</span> : null}
@@ -385,6 +371,7 @@ export function FileUploadPreviewItem({
             <Button
               size="icon"
               variant="ghost"
+              className="pointer-coarse:size-11"
               onClick={() => {
                 clearErrors()
                 onRemove()

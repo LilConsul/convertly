@@ -40,7 +40,7 @@ FILE_FIELD: Final = "file"
 # Room for the multipart framing around the file when checking Content-Length up front.
 MULTIPART_OVERHEAD: Final = 64 * 1024
 MAX_NAME_LENGTH: Final = 255
-# The most bytes a text part (`targets`, `options`) may have.
+# The most bytes the collected text parts (`targets`, `options`) may have, all together.
 TEXT_PART_LIMIT: Final = 64 * 1024
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -75,7 +75,7 @@ class MultipartFileReader:
 
     Feed it the body chunk by chunk; each `feed` returns the file bytes found in that chunk.
     Only the first ``file`` part counts. Text parts named in `fields` are collected into
-    `fields` (each at most `TEXT_PART_LIMIT` bytes), in the order they come; other parts are
+    `fields` (at most `TEXT_PART_LIMIT` bytes all together), in the order they come; other parts are
     skipped. `before_file` is called once, when the ``file`` part starts, with the fields
     collected so far, so it can refuse the body before the file is read.
     """
@@ -101,6 +101,7 @@ class MultipartFileReader:
         self._in_file = False
         self._text_name: str | None = None
         self._text = bytearray()
+        self._text_total = 0
         self._pieces: list[bytes] = []
         self._header_field = b""
         self._header_value = b""
@@ -150,9 +151,10 @@ class MultipartFileReader:
             self._pieces.append(data[start:end])
         elif self._text_name is not None:
             self._text += data[start:end]
-            if len(self._text) > TEXT_PART_LIMIT:
+            self._text_total += end - start
+            if self._text_total > TEXT_PART_LIMIT:
                 raise MalformedBodyHttpError(
-                    f"The `{self._text_name}` part is over {TEXT_PART_LIMIT // 1024} KiB."
+                    f"The text parts are over {TEXT_PART_LIMIT // 1024} KiB together."
                 )
 
     def _part_end(self) -> None:

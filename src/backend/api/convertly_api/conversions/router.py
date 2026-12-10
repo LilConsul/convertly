@@ -10,7 +10,6 @@ from python_multipart.multipart import parse_options_header
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import (
-    ApiError,
     BatchNotSupportedHttpError,
     DigestMismatchHttpError,
     IdempotencyKeyReusedHttpError,
@@ -64,6 +63,8 @@ _SUBMIT_BODY: Final = {
             "multipart/form-data": {
                 "schema": {
                     "type": "object",
+                    "description": "Text parts may come before or after `file`; together they "
+                    "are at most 64 KiB. Other parts are ignored.",
                     "required": ["file", "targets"],
                     "properties": {
                         "file": {
@@ -92,9 +93,26 @@ _SUBMIT_BODY: Final = {
 }
 
 
-async def _json_body(request: Request) -> ConversionIn:
-    """The JSON body as `ConversionIn`; invalid is answered like FastAPI's own body errors."""
+def _is_json(media_type: str) -> bool:
+    return media_type == "application/json" or (
+        media_type.startswith("application/") and media_type.endswith("+json")
+    )
+
+
+async def _json_body(request: Request, media_type: str) -> ConversionIn:
+    """The JSON body as `ConversionIn`; invalid is answered like FastAPI's own body errors.
+
+    As FastAPI did for a declared body: an empty body is a missing one, whatever its type, and
+    only ``application/json`` or ``application/*+json`` is parsed (strict content type).
+    """
+    if media_type and not _is_json(media_type):
+        raise UnsupportedContentTypeHttpError
     raw = await request.body()
+    if not raw:
+        missing = {"type": "missing", "loc": ("body",), "msg": "Field required", "input": None}
+        raise RequestValidationError([missing], body=raw)
+    if not media_type:
+        raise UnsupportedContentTypeHttpError
     try:
         return ConversionIn.model_validate_json(raw)
     except ValidationError as exc:
@@ -170,30 +188,21 @@ async def create_conversion(  # noqa: PLR0913 - the dependencies plus the option
     submitted. The file stays when the submit fails; ``GET /files?sha256=`` finds it again.
     """
     kind, _ = parse_options_header(request.headers.get("content-type", ""))
-    try:
-        match kind.decode("latin-1").lower():
-            case "application/json":
-                body = await _json_body(request)
-                record = await service.submit(
-                    redis, body, owner=session.owner, idempotency_key=idempotency_key
-                )
-            case "multipart/form-data":
-                record = await _submit_upload(
-                    request,
-                    storage,
-                    redis,
-                    owner=session.owner,
-                    idempotency_key=idempotency_key,
-                    content_digest=content_digest,
-                )
-            case _:
-                raise UnsupportedContentTypeHttpError
-    except ApiError as exc:
-        # A session this request created keeps its cookie on an error too: a one-shot
-        # submit that fails leaves the file in it, for `GET /files?sha256=` to find.
-        if (cookie := response.headers.get("set-cookie")) is not None:
-            exc.headers = {"Set-Cookie": cookie, **(exc.headers or {})}
-        raise
+    media_type = kind.decode("latin-1").lower()
+    if media_type == "multipart/form-data":
+        record = await _submit_upload(
+            request,
+            storage,
+            redis,
+            owner=session.owner,
+            idempotency_key=idempotency_key,
+            content_digest=content_digest,
+        )
+    else:
+        body = await _json_body(request, media_type)
+        record = await service.submit(
+            redis, body, owner=session.owner, idempotency_key=idempotency_key
+        )
     response.headers["Location"] = conversion_href(record.id)
     response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)
@@ -208,8 +217,13 @@ async def _submit_upload(  # noqa: PLR0913 - what the route gathered
     idempotency_key: str | None,
     content_digest: str | None,
 ) -> ConversionRecord:
-    """Receive the file and its fields, then store and submit it."""
+    """Receive the file and its fields, then store and submit it.
+
+    The headers are checked before the body is read, so a bad one stores nothing.
+    """
     expected_sha256 = parse_content_digest(content_digest)
+    if idempotency_key is not None:
+        service.check_idempotency_key(idempotency_key)
     check_declared_size(request, settings.max_upload_size)
     upload = await receive_upload(
         request,

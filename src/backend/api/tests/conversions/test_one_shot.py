@@ -254,3 +254,77 @@ def test_one_shot_targets_array_of_numbers_is_400(client, png):
 
     assert response.status_code == 400
     assert response.json()["errors"][0]["target"] == {"type": "field", "name": "targets"}
+
+
+def test_one_shot_core_error_on_a_new_session_keeps_its_cookie(client, png):
+    response = one_shot(client, png, data={"targets": "jpg", "options": '{"quality": 500}'})
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "invalid_options"
+    assert "convertly_session=" in response.headers["set-cookie"]
+    found = client.get("/api/v1/files", params={"sha256": hashlib.sha256(png).hexdigest()})
+    assert len(found.json()["items"]) == 1
+
+
+def test_one_shot_error_with_a_bearer_session_sets_no_cookie(client, png):
+    token = client.post("/api/v1/sessions").json()["token"]
+    client.cookies.clear()
+
+    response = one_shot(
+        client,
+        png,
+        data={"targets": "jpg", "options": '{"quality": 500}'},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 400
+    assert "set-cookie" not in response.headers
+
+
+def test_one_shot_bad_idempotency_key_stores_nothing(client, png, redis, storage):
+    response = one_shot(client, png, headers={"Idempotency-Key": "\x7f bad"})
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["target"] == {"type": "header", "name": "Idempotency-Key"}
+    nothing_stored(redis, storage)
+
+
+def test_one_shot_text_parts_are_capped_in_total(client, png, redis, storage):
+    many = [("options", b"x" * 1024, None) for _ in range(70)]
+    content = multipart(("targets", b"jpg", None), *many)
+    content = content.removesuffix(f"--{BOUNDARY}--\r\n".encode()) + multipart(("file", png, "a"))
+
+    response = post_raw(client, content)
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "invalid_request"
+    nothing_stored(redis, storage)
+
+
+@pytest.mark.parametrize(
+    "content_type", ["application/vnd.api+json", "application/json; charset=utf-8"]
+)
+def test_json_submit_accepts_json_media_types(client, png, content_type):
+    uploaded = client.post("/api/v1/files", files={"file": ("cat.png", png)}).json()
+    raw = f'{{"file_id": "{uploaded["id"]}", "targets": ["jpg"]}}'.encode()
+
+    response = client.post(URL, content=raw, headers={"Content-Type": content_type})
+
+    assert response.status_code == 202
+
+
+@pytest.mark.parametrize("headers", [{"Content-Type": "application/json"}, {}])
+def test_empty_body_is_missing_field_as_before(client, headers):
+    response = client.post(URL, content=b"", headers=headers)
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "missing_field"
+
+
+def test_json_without_a_content_type_is_400_as_before(client, png):
+    uploaded = client.post("/api/v1/files", files={"file": ("cat.png", png)}).json()
+    raw = f'{{"file_id": "{uploaded["id"]}", "targets": ["jpg"]}}'.encode()
+
+    response = client.post(URL, content=raw)
+
+    assert response.status_code == 400

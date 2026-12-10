@@ -33,7 +33,7 @@ from redis.exceptions import (
 )
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from convertly_api.common.cookies import clear_cookie_header
+from convertly_api.common.cookies import SESSION_COOKIE_STATE, clear_cookie_header
 from convertly_core import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
@@ -538,20 +538,32 @@ def core_error_code(code: str) -> ErrorCode:
         return ErrorCode.INTERNAL_ERROR
 
 
-async def _on_api_error(_request: Request, exc: Exception) -> JSONResponse:
+def _keep_session_cookie(request: Request, response: JSONResponse) -> JSONResponse:
+    """Send the session cookie the request set (`sessions.dependencies.set_cookie`) here too.
+
+    An error response is built anew, so without this a session the request created would be
+    lost with it. A response that already sets a cookie (one clearing it) is left as it is.
+    """
+    cookie = getattr(request.state, SESSION_COOKIE_STATE, None)
+    if isinstance(cookie, str) and "set-cookie" not in response.headers:
+        response.headers.append("set-cookie", cookie)
+    return response
+
+
+async def _on_api_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)  # noqa: S101 - registered for ApiError only
-    return error_response(exc.status_code, exc.errors, exc.headers)
+    return _keep_session_cookie(request, error_response(exc.status_code, exc.errors, exc.headers))
 
 
-async def _on_validation_error(_request: Request, exc: Exception) -> JSONResponse:
+async def _on_validation_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)  # noqa: S101 - registered for it only
     errors = [_validation_error(e) for e in exc.errors()] or [
         error_out(ErrorCode.INVALID_REQUEST, "The request is not valid.")
     ]
-    return error_response(HTTPStatus.BAD_REQUEST, errors)
+    return _keep_session_cookie(request, error_response(HTTPStatus.BAD_REQUEST, errors))
 
 
-async def _on_http_error(_request: Request, exc: Exception) -> JSONResponse:
+async def _on_http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)  # noqa: S101 - registered for it only
     status = exc.status_code
     fallback = (
@@ -561,11 +573,11 @@ async def _on_http_error(_request: Request, exc: Exception) -> JSONResponse:
     )
     code = _STATUS_CODE.get(status, fallback)
     detail = exc.detail or HTTPStatus(status).phrase
-    return error_response(status, [error_out(code, _sentence(detail))], exc.headers)
+    response = error_response(status, [error_out(code, _sentence(detail))], exc.headers)
+    return _keep_session_cookie(request, response)
 
 
-async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, ConvertlyError)  # noqa: S101 - registered for it only
+def _core_error_response(exc: ConvertlyError) -> JSONResponse:
     error = CORE_ERRORS.get(exc.code, ApiError)
     if isinstance(exc, InvalidOptionsError) and exc.errors:
         return error_response(error.status_code, list(_option_errors(exc)))
@@ -576,10 +588,16 @@ async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
     return error_response(error.status_code, [error_out(error.code, _sentence(str(exc)))])
 
 
-async def _on_redis_unavailable(_request: Request, exc: Exception) -> JSONResponse:
+async def _on_core_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ConvertlyError)  # noqa: S101 - registered for it only
+    return _keep_session_cookie(request, _core_error_response(exc))
+
+
+async def _on_redis_unavailable(request: Request, exc: Exception) -> JSONResponse:
     logger.warning(f"Redis unavailable: {type(exc).__name__}")
     error = ServiceUnavailableHttpError()
-    return error_response(error.status_code, error.errors, error.headers)
+    response = error_response(error.status_code, error.errors, error.headers)
+    return _keep_session_cookie(request, response)
 
 
 def internal_error_response() -> JSONResponse:

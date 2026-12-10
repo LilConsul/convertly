@@ -1615,6 +1615,7 @@
                 "targets": "webp"
               },
               "schema": {
+                "description": "Text parts may come before or after `file`; together they are at most 64 KiB. Other parts are ignored.",
                 "properties": {
                   "file": {
                     "description": "The file to convert, stored as by `POST /files`.",

@@ -8,7 +8,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request, Response
 
-from convertly_api.common.cookies import COOKIE_NAME, COOKIE_PATH
+from convertly_api.common.cookies import COOKIE_NAME, COOKIE_PATH, SESSION_COOKIE_STATE
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import SessionExpiredHttpError
 from convertly_api.sessions.service import Session, create_session, resume_session
@@ -24,10 +24,13 @@ def _credential(request: Request) -> tuple[str, bool] | None:
     return (cookie, True) if cookie is not None else None
 
 
-def set_cookie(response: Response, credential: str) -> None:
+def set_cookie(request: Request, response: Response, credential: str) -> None:
     """Send the session cookie: HttpOnly, SameSite=Strict, Secure unless turned off.
 
     Sent again on every request that uses it, so its Max-Age slides like the session's TTL.
+    The value is also kept on `request.state`: the error handlers send it on an error response,
+    so a session this request created is never lost (a one-shot submit may have stored a file
+    in it before failing).
     """
     response.set_cookie(
         COOKIE_NAME,
@@ -38,6 +41,7 @@ def set_cookie(response: Response, credential: str) -> None:
         httponly=True,
         samesite="strict",
     )
+    setattr(request.state, SESSION_COOKIE_STATE, response.headers.getlist("set-cookie")[-1])
 
 
 async def optional_session(request: Request, response: Response, redis: RedisDep) -> Session | None:
@@ -50,7 +54,7 @@ async def optional_session(request: Request, response: Response, redis: RedisDep
     if session is None:
         raise SessionExpiredHttpError(clear_cookie=from_cookie)
     if from_cookie:
-        set_cookie(response, credential)
+        set_cookie(request, response, credential)
     return session
 
 
@@ -58,14 +62,14 @@ type OptionalSessionDep = Annotated[Session | None, Depends(optional_session)]
 
 
 async def session_or_new(
-    current: OptionalSessionDep, response: Response, redis: RedisDep
+    current: OptionalSessionDep, request: Request, response: Response, redis: RedisDep
 ) -> Session:
     """The caller's session, or a new one sent as a cookie (state-changing requests)."""
     if current is not None:
         return current
     session = await create_session(redis)
     if session.token is not None:
-        set_cookie(response, session.token)
+        set_cookie(request, response, session.token)
     return session
 
 

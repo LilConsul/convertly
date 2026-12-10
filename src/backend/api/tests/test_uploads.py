@@ -168,3 +168,12 @@ def test_text_part_that_is_not_utf8_is_malformed():
 
     with pytest.raises(MalformedBodyHttpError):
         read_all(reader, body(bad, FILE_PART))
+
+
+def test_text_parts_are_capped_in_total():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS)
+    half = "x" * (TEXT_PART_LIMIT // 2)
+    parts = [text_part("options", half), text_part("targets", half), text_part("targets", "y")]
+
+    with pytest.raises(MalformedBodyHttpError):
+        read_all(reader, body(*parts, FILE_PART), size=4096)

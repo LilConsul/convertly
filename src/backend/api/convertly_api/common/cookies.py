@@ -6,6 +6,9 @@ from convertly_core.settings import settings
 
 COOKIE_NAME: Final = "convertly_session"
 COOKIE_PATH: Final = "/api"
+# The `request.state` attribute holding the session cookie a request sends (its Set-Cookie
+# value), so an error response sends it too.
+SESSION_COOKIE_STATE: Final = "session_cookie"
 
 
 def clear_cookie_header() -> str:

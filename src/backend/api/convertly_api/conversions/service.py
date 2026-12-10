@@ -92,6 +92,15 @@ def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
         raise UnsupportedHttpError.of(exc) from None
 
 
+def check_idempotency_key(key: str) -> None:
+    """Check an ``Idempotency-Key`` before anything is stored.
+
+    Raises:
+        InvalidFieldHttpError: It is not 1 to 255 printable ASCII characters.
+    """
+    _valid_key(key)
+
+
 def _valid_key(key: str) -> str:
     if not _KEY_PATTERN.fullmatch(key):
         raise InvalidFieldHttpError(

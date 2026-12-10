@@ -87,7 +87,7 @@ def test_build_lists_commands_and_their_options():
     assert [p["name"] for p in convert["params"] if p["argument"]] == ["file"]
     formats = _options(data["commands"]["formats"]["params"])
     assert formats["--group"]["complete"] == "categories"
-    assert set(data["commands"]["completion"]["subcommands"]) == {"show", "install"}
+    assert set(data["commands"]["completion"]["subcommands"]) == {"show", "install", "uninstall"}
     assert "--version" in _options(data["group_params"])
     assert {"-h", "--help"} <= set(_options(data["group_params"]))
     assert {"-h", "--help"} <= set(_options(data["commands"]["formats"]["params"]))

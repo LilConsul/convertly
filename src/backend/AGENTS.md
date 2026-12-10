@@ -37,7 +37,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `completion/cache.py`  | Where the catalog lives: one JSON file per Python environment in the user cache folder (`CONVERTLY_CACHE_DIR` overrides), written atomically. |
 | `completion/fast.py`   | Answers a Tab from the catalog the way Click would, or returns None so Click answers; tests hold the two to the same output. |
 | `completion/command.py` | `completion show|install [SHELL]`: prints or installs the script; detects the shell. |
-| `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings. |
+| `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings; the line only loads the script if it exists. `uninstall` deletes the script and takes the marked line out again (from both PowerShell profiles). |
 | `common/detection.py`  | A quick guess at a file's format from its first 4 KB that never raises, for the `convert` pre-scan and tab completion. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
 | `common/errors.py`     | Renders a core error on stderr and exits with its status.                                           |

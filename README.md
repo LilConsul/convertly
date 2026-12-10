@@ -42,7 +42,7 @@ Install make with `winget install ezwinports.make`, then open a new terminal. Th
 
 - Code changes are live. After `git pull`, or on another branch, `convertly` runs whatever is checked out now.
 - Rerun `make install-cli` when dependencies or the `[project.scripts]` entry points in `src/backend/{cli,core}/pyproject.toml` change. Editable installs do not pick those up.
-- Moving or deleting the clone breaks the command. `make uninstall-cli` removes it.
+- Moving or deleting the clone breaks the command. `make uninstall-cli` removes it, with its tab completion.
 
 ## Backend
 
@@ -62,13 +62,16 @@ uv run convertly formats image           # a converter's options
 uv run convertly formats --to gif --json # flags and JSON for scripts
 uv run convertly completion install       # tab completion for your shell (bash, zsh, fish, powershell)
 uv run convertly completion show bash     # or print the script and load it yourself
+uv run convertly completion uninstall     # remove the scripts, their start-up lines and Tab's cache
 ```
 
 Tab answers from a small catalog cached per Python environment, which refreshes itself after a
 `convert` or `formats` run: if a new converter or option does not show up on Tab, run
 `convertly formats` once. In bash and PowerShell, a word that is clearly a path (`./ph`, `sub\`)
 completes in the shell without starting convertly; after updating convertly, run
-`convertly completion install` again to get the newest script. Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
+`convertly completion install` again to get the newest script. The cache lives in
+`%LOCALAPPDATA%\convertly` on Windows, `~/Library/Caches/convertly` on macOS and
+`~/.cache/convertly` elsewhere (`CONVERTLY_CACHE_DIR` overrides it). Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
 `/mnt/c` or `/mnt/d`), or every run reads its code through the slow Windows file bridge.
 
 ```sh

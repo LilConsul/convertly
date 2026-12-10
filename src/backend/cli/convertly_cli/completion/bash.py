@@ -22,6 +22,8 @@ _SOURCE = """\
         COMPREPLY=($(compgen -f -- "$cur"))
         return 0
     fi
+    # Left behind after convertly was removed: offer nothing rather than print an error.
+    command -v "$1" >/dev/null 2>&1 || return 0
 
     response=$(env COMP_WORDS="${COMP_WORDS[*]}" COMP_CWORD=$COMP_CWORD \
 %(complete_var)s=bash_complete $1)

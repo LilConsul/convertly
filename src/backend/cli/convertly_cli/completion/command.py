@@ -120,7 +120,7 @@ def _report(done: install_mod.Installed) -> None:
             click.echo(f"Added to {done.hook_file}: {done.hook_line}")
         else:
             click.echo(f"{done.hook_file} already loads it")
-    reload = done.hook_line or f"source {done.script}"
+    reload = f". '{done.script}'" if done.shell == "powershell" else f"source {done.script}"
     click.echo(f"Restart your shell or run: {reload}")
 
 
@@ -163,3 +163,38 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
         )
         return
     _report(done)
+
+
+@completion.command()
+@shell_argument
+@click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
+def uninstall(shell: str | None, *, as_json: bool) -> None:
+    """Remove the completion script for SHELL (every shell when left out), its start-up line and Tab's cache."""
+    from convertly_cli.completion import cache  # standard library only, imported on use
+
+    printer = printer_for(as_json=as_json)
+    removed: list[str] = []
+    unhooked: list[str] = []
+    for name in SHELLS if shell is None else [shell]:
+        try:
+            done = install_mod.uninstall(name)
+        except OSError as err:
+            where = err.filename or "a completion file"
+            printer.fail(
+                Failure("invalid_input", f"cannot change {where}: {err.strerror}", [], [], None)
+            )
+        removed += map(str, done.files)
+        unhooked += map(str, done.unhooked)
+    install_mod.remove_data_dir()
+    cleared = [str(path) for path in cache.clear()]
+    if as_json:
+        click.echo(json.dumps({"removed": removed, "unhooked": unhooked, "cache": cleared}))
+        return
+    for path in removed:
+        click.echo(f"Removed {path}")
+    for path in unhooked:
+        click.echo(f"Removed the convertly lines from {path}")
+    if cleared:
+        click.echo(f"Removed Tab's cache in {cache.cache_dir()}")
+    if not (removed or unhooked or cleared):
+        click.echo("Nothing to remove.")

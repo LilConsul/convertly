@@ -3,6 +3,7 @@
 Standard library only: the fast path reads it before Click or the registry is imported.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -77,3 +78,18 @@ def write(data: Mapping[str, object], env: Mapping[str, str] = os.environ) -> No
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def clear(env: Mapping[str, str] = os.environ) -> list[Path]:
+    """Delete every catalog and leftover temporary file, then the folder if it is empty."""
+    folder = cache_dir(env)
+    if not folder.is_dir():
+        return []
+    removed = []
+    for pattern in ("completion-*.json", ".completion-*.tmp"):
+        for file in folder.glob(pattern):
+            file.unlink(missing_ok=True)
+            removed.append(file)
+    with contextlib.suppress(OSError):  # someone else's files are there too
+        folder.rmdir()
+    return removed

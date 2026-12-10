@@ -31,6 +31,7 @@ from convertly_cli.convert.options import (
     takes_value,
     user_set,
 )
+from convertly_cli.convert.runner import _keep_times
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
 from convertly_core.errors import ConvertlyError
@@ -562,9 +563,3 @@ def _batch_not_wired(files: Sequence[Path], *, recursive: bool, printer: Printer
         printer.fail(Failure("invalid_input", err.message, [], [], err.hint))
     message = f"converting several files is not wired yet: {', '.join(names)}"
     printer.fail(Failure("usage", message, [], [], None))
-
-
-def _keep_times(source: Path, output: Path) -> None:
-    """`--keep-times`: the result takes the source's access and modification times."""
-    st = source.stat()
-    os.utime(output, (st.st_atime, st.st_mtime))

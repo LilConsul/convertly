@@ -54,8 +54,13 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
     options_are_strings: bool = False,
     progress: ProgressCallback | None = None,
     source_format: str | None = None,
+    name: str | None = None,
 ) -> ConversionResult:
     """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values.
+
+    `name` is the result's file name, extension included (None: `<stem>.<target>`). When the
+    converter yields several files they are zipped as `<name's stem>.zip`. A name that holds a
+    path separator raises InvalidOptionsError.
 
     `source_format` is the format of `src` when the caller already knows it (the worker: the
     API detected it on upload, and a stored blob has no extension to detect a text format by).
@@ -75,6 +80,7 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
             options_are_strings=options_are_strings,
             progress=progress,
             source_format=source_format,
+            name=name,
         )
     except ValidationError as exc:
         failure = _argument_error(exc, src, target)
@@ -107,7 +113,9 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
     options_are_strings: bool,
     progress: ProgressCallback | None,
     source_format: FormatName | None,
+    name: str | None,
 ) -> ConversionResult:
+    _check_name(name)
     request = _Request(src=src, source=_preflight(src, source_format), target=target)
     cls = registry.find(request.source, request.target)
     converter = _build(cls, options, request, strings=options_are_strings)
@@ -117,6 +125,7 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
         out_dir=out_dir or src.parent,
         overwrite=overwrite,
         progress=guarded(progress) if progress else _ignore_progress,
+        name=name,
     )
 
 
@@ -231,19 +240,21 @@ class ConversionPlan:
     output: Path
 
 
-def plan_conversion(
+def plan_conversion(  # noqa: PLR0913 - public API; everything after `options` is keyword-only
     src: Path | str,
     target: str,
     options: Mapping[str, Any] | None = None,
     *,
     out_dir: Path | str | None = None,
     overwrite: bool = False,
+    name: str | None = None,
 ) -> ConversionPlan:
     """Check a conversion and name its output without running it (a dry run).
 
     Raises what `convert` raises before it starts converting: InvalidInputError,
     InputTooLargeError, UnsupportedConversionError, MissingToolError, InvalidOptionsError
-    and OutputExistsError. The output name assumes a single output file.
+    and OutputExistsError. The output name assumes a single output file; `name` is as in
+    `convert`.
     """
     try:
         return _plan_validated(
@@ -252,6 +263,7 @@ def plan_conversion(
             options=dict(options or {}),
             out_dir=None if out_dir is None else Path(out_dir),
             overwrite=overwrite,
+            name=name,
         )
     except ValidationError as exc:
         failure = _argument_error(exc, src, target)
@@ -259,20 +271,22 @@ def plan_conversion(
 
 
 @validate_call(validate_return=True)
-def _plan_validated(
+def _plan_validated(  # noqa: PLR0913 - mirrors plan_conversion()
     *,
     src: FilePath,
     target: FormatName,
     options: dict[str, Any],
     out_dir: Path | None,
     overwrite: bool,
+    name: str | None,
 ) -> ConversionPlan:
+    _check_name(name)
     request = _Request(src=src, source=_preflight(src), target=target)
     cls = registry.find(request.source, request.target)
     _check_requirements(cls)
     converter = _build(cls, options, request, strings=False)
     output = _destination(
-        src, out_dir or src.parent, _output_name(src, target), overwrite=overwrite
+        src, out_dir or src.parent, _output_name(src, target, name=name), overwrite=overwrite
     )
     if output.exists() and not overwrite:
         raise OutputExistsError(f"{output} already exists")
@@ -285,8 +299,18 @@ def _plan_validated(
     )
 
 
-def _output_name(src: Path, target: str, *, several: bool = False) -> str:
-    """The result's file name: `<stem>.<target>`, or `<stem>.zip` for several files."""
+def _check_name(name: str | None) -> None:
+    if name is not None and ("/" in name or "\\" in name):
+        message = "name must be a file name, not a path"
+        raise InvalidOptionsError(
+            message, errors=[ErrorDetail(loc=("name",), msg=message, type="value_error")]
+        )
+
+
+def _output_name(src: Path, target: str, *, several: bool = False, name: str | None = None) -> str:
+    """The result's file name: `name`, else `<stem>.<target>`; `<stem>.zip` for several files."""
+    if name is not None:
+        return f"{Path(name).stem}.zip" if several else name
     return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
 
 
@@ -334,13 +358,14 @@ def _place(produced: Path, dest: Path) -> None:
     raise failure
 
 
-def _execute(
+def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
     converter: Converter,
     request: _Request,
     *,
     out_dir: Path,
     overwrite: bool,
     progress: ProgressCallback,
+    name: str | None = None,
 ) -> ConversionResult:
     src, target = request.src, request.target
     temp_root = core_settings.temp_dir
@@ -351,7 +376,7 @@ def _execute(
         raise_if_cancelled()
         out = converter.run(src, target, work, progress=progress)
         members: list[str] = []
-        dest_name = _output_name(src, target, several=len(out.files) != 1)
+        dest_name = _output_name(src, target, several=len(out.files) != 1, name=name)
         if len(out.files) == 1:
             produced = out.files[0]
         else:

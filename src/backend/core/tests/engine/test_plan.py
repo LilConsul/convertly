@@ -38,3 +38,13 @@ def test_plan_checks_input_and_options(tmp_path, make_image):
 def test_plan_unknown_target_is_unsupported(make_image):
     with pytest.raises(UnsupportedConversionError):
         plan_conversion(make_image(), "nope")
+
+
+def test_plan_uses_given_name(make_image, tmp_path):
+    plan = plan_conversion(make_image("in.png"), "jpg", name="small.jpg")
+    assert plan.output == tmp_path / "small.jpg"
+
+
+def test_plan_rejects_a_path_as_name(make_image):
+    with pytest.raises(InvalidOptionsError, match="not a path"):
+        plan_conversion(make_image("in.png"), "jpg", name="a/small.jpg")

@@ -295,3 +295,26 @@ def test_unknown_target_suggests(src):
     with pytest.raises(errors.UnsupportedConversionError) as info:
         engine.convert(src, "jepg")
     assert info.value.suggestions[0] == "jpg"
+
+
+def test_convert_uses_given_name(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"jpg")))
+    result = engine.convert(src, "jpg", name="small.jpg")
+    assert result.output == src.parent / "small.jpg"
+    assert result.output.read_bytes() == b"jpg"
+
+
+def test_several_outputs_zip_under_given_stem(src, make_converter):
+    registry.register(make_converter("multi", {"png"}, {"gif"}, body=multi))
+    result = engine.convert(src, "gif", name="pages.gif")
+    assert result.output == src.parent / "pages.zip"
+    with zipfile.ZipFile(result.output) as z:
+        assert z.namelist() == ["p1.gif", "p2.gif", "p3.gif"]
+
+
+@pytest.mark.parametrize("name", ["a/b.jpg", "a\\b.jpg", "../b.jpg"])
+def test_name_must_not_be_a_path(src, make_converter, name):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"jpg")))
+    with pytest.raises(errors.InvalidOptionsError, match="not a path"):
+        engine.convert(src, "jpg", name=name)
+    assert [p.name for p in src.parent.iterdir()] == ["photo.png"]

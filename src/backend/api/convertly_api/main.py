@@ -88,6 +88,7 @@ def create_app() -> FastAPI:
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
+        generate_unique_id_function=lambda route: route.name,
     )
     errors.install(application)
     application.add_middleware(

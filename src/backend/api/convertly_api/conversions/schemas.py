@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Self
+from typing import Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -24,7 +24,18 @@ def conversion_href(conv_id: str) -> str:
 class ConversionIn(BaseModel):
     """Convert an uploaded file."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {
+                    "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
+                    "targets": ["webp"],
+                    "options": {"quality": 80},
+                }
+            ]
+        },
+    )
 
     file_id: str = Field(min_length=1, description="Id of a file uploaded in this session.")
     targets: list[str] = Field(
@@ -47,6 +58,10 @@ class StageOut(StrEnum):
 
 
 class ProgressOut(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"stage": "converting", "step": "encode", "percent": 40}]}
+    )
+
     stage: StageOut = Field(
         description="`queued`, `converting` or `packaging` while unfinished; the final "
         "`succeeded`, `failed` or `cancelled` once it ended."
@@ -73,6 +88,8 @@ class ProgressOut(BaseModel):
 
 
 class QueueOut(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"name": "fast", "position": 1}]})
+
     name: str = Field(description='Queue the conversion runs on, e.g. "fast".')
     position: int | None = Field(
         description="Place in the queue (1 starts next) while waiting; null once started, "
@@ -82,11 +99,28 @@ class QueueOut(BaseModel):
 
 
 class SourceOut(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d", "format": "png"}]
+        }
+    )
+
     file_id: str
     format: str
 
 
 class ResultOut(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                    "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                }
+            ]
+        }
+    )
+
     file_id: str
     href: str = Field(description="The result file; download from `{href}/content`.")
 
@@ -105,8 +139,31 @@ def _maybe(ms: int | None) -> datetime | None:
     return None if ms is None else from_ms(ms)
 
 
+CONVERSION_EXAMPLE: Final[dict[str, JsonValue]] = {
+    "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
+    "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
+    "status": "in_progress",
+    "attempts": 1,
+    "cancel_requested": False,
+    "progress": {"stage": "converting", "step": "encode", "percent": 40},
+    "queue": {"name": "fast", "position": None},
+    "source": {"file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d", "format": "png"},
+    "target": "webp",
+    "converter": "image",
+    "options": {"quality": 80},
+    "result": None,
+    "errors": [],
+    "created_at": "2026-12-10T10:00:00Z",
+    "started_at": "2026-12-10T10:00:01Z",
+    "finished_at": None,
+    "expires_at": "2026-12-11T10:00:00Z",
+}
+
+
 class ConversionOut(BaseModel):
     """A conversion and where it is."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [CONVERSION_EXAMPLE]})
 
     id: str
     href: str
@@ -155,4 +212,6 @@ class ConversionOut(BaseModel):
 
 
 class ConversionListOut(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"items": [CONVERSION_EXAMPLE]}]})
+
     items: list[ConversionOut] = Field(description="This session's conversions, newest first.")

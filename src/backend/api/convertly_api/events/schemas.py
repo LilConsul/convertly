@@ -3,10 +3,11 @@
 import json
 from typing import TYPE_CHECKING, cast
 
-from pydantic import BaseModel, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from convertly_api.common.errors import ErrorOut
 from convertly_api.conversions.schemas import (
+    CONVERSION_EXAMPLE,
     ConversionOut,
     ResultOut,
     StageOut,
@@ -25,6 +26,20 @@ type StreamEntry = tuple[str, dict[str, str]]
 class ProgressEventOut(BaseModel):
     """The conversion moved: a new stage, step or percent, or a new place in the queue."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
+                    "stage": "converting",
+                    "step": "encode",
+                    "percent": 40,
+                    "queue_position": None,
+                }
+            ]
+        }
+    )
+
     conversion_id: str
     stage: StageOut
     step: str | None
@@ -37,6 +52,22 @@ class ProgressEventOut(BaseModel):
 class DoneEventOut(BaseModel):
     """The conversion ended; nothing follows for it."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
+                    "status": "succeeded",
+                    "result": {
+                        "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                        "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                    },
+                    "errors": [],
+                }
+            ]
+        }
+    )
+
     conversion_id: str
     status: ConversionStatus
     result: ResultOut | None
@@ -45,6 +76,8 @@ class DoneEventOut(BaseModel):
 
 class SnapshotOut(BaseModel):
     """Where the session's conversions stand when a stream starts."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{"items": [CONVERSION_EXAMPLE]}]})
 
     items: list[ConversionOut]
 
@@ -57,6 +90,20 @@ class EventOut(RootModel[SnapshotOut | ProgressEventOut | DoneEventOut]):
     and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
     progress is not here: the browser measures it while it sends the file.
     """
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
+                    "stage": "converting",
+                    "step": "encode",
+                    "percent": 40,
+                    "queue_position": None,
+                }
+            ]
+        }
+    )
 
 
 def _int(value: str | None) -> int | None:

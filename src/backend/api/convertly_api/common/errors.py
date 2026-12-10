@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Self
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from redis.exceptions import (
     BusyLoadingError,
     OutOfMemoryError,
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
+EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
 ERROR_DOCS_URL: Final = "/api/docs#errors"
 
 # Redis errors that mean "unavailable right now", not "our bug": answered with 503.
@@ -103,12 +104,29 @@ def more_info(code: ErrorCode) -> str:
 class ErrorTargetOut(BaseModel):
     """What the error is about."""
 
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"type": "field", "name": "options.quality"}]}
+    )
+
     type: Literal["field", "parameter", "header"]
     name: str = Field(description='Dotted path, e.g. "options.quality".')
 
 
 class ErrorOut(BaseModel):
     """One problem with the request."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "code": "invalid_field",
+                    "message": "`options.quality`: Input should be less than or equal to 100.",
+                    "more_info": "/api/docs#errors-invalid_field",
+                    "target": {"type": "field", "name": "options.quality"},
+                }
+            ]
+        }
+    )
 
     code: ErrorCode
     message: str = Field(description="A complete sentence for developers.")
@@ -118,6 +136,25 @@ class ErrorOut(BaseModel):
 
 class ErrorResponseOut(BaseModel):
     """The body of every 4xx/5xx response."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "trace": EXAMPLE_TRACE,
+                    "status_code": 400,
+                    "errors": [
+                        {
+                            "code": "invalid_field",
+                            "message": "`options.quality`: Input should be less than or equal to 100.",
+                            "more_info": "/api/docs#errors-invalid_field",
+                            "target": {"type": "field", "name": "options.quality"},
+                        }
+                    ],
+                }
+            ]
+        }
+    )
 
     trace: str = Field(description="The request id, as in the X-Request-ID header.")
     status_code: int
@@ -398,22 +435,36 @@ CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
 }
 
 
+def error_example(error: type[ApiError]) -> dict[str, Any]:
+    """An example error body for `error`: its default message, traced with `EXAMPLE_TRACE`."""
+    body = ErrorResponseOut(
+        trace=EXAMPLE_TRACE,
+        status_code=error.status_code,
+        errors=[error_out(error.code, error.message, error.target)],
+    )
+    return {"value": body.model_dump(mode="json")}
+
+
 def error_responses(*errors: type[ApiError]) -> dict[int | str, dict[str, Any]]:
     """The OpenAPI `responses` for the errors a route can answer with, each as the error body.
 
-    Each error is documented with its default message; errors that share a status share one
-    entry.
+    Each error is documented with its default message and an example body keyed by its code;
+    errors that share a status share one entry.
     """
     lines: dict[int, list[str]] = {}
+    examples: dict[int, dict[str, Any]] = {}
     for error in errors:
         line = f"`{error.code}`: {error.message}"
         if line not in lines.setdefault(error.status_code, []):
             lines[error.status_code].append(line)
+        examples.setdefault(error.status_code, {}).setdefault(error.code, error_example(error))
     return {
         status: {
             "description": "<br>".join(described),
             # Always JSON, also on a route whose own responses are another media type.
-            "content": {"application/json": {"schema": ERROR_RESPONSE_REF}},
+            "content": {
+                "application/json": {"schema": ERROR_RESPONSE_REF, "examples": examples[status]}
+            },
         }
         for status, described in lines.items()
     }

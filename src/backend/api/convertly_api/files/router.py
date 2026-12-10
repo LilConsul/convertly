@@ -46,10 +46,54 @@ _UPLOAD_BODY: Final = {
     }
 }
 
+
+def _header(description: str, schema_type: str = "string") -> dict[str, object]:
+    return {"description": description, "schema": {"type": schema_type}}
+
+
+_FILE_HEADERS: Final = {
+    "ETag": _header('The content hash, quoted: `"<sha256>"`. It never changes for a file.'),
+    "Accept-Ranges": _header("Always `bytes`."),
+    "Content-Disposition": _header("`attachment; filename=...`: never rendered by the browser."),
+    "Cache-Control": _header("`private, no-cache`: cache it, but always revalidate."),
+}
+
 # The body is the file itself, served as its format's MIME type (octet-stream when unknown).
-_DOWNLOAD_BODY: Final = {
-    "description": "The file's bytes, as an attachment",
-    "content": {"*/*": {"schema": {"type": "string", "format": "binary"}}},
+_DOWNLOAD_RESPONSES: Final = {
+    HTTPStatus.OK: {
+        "description": "The file's bytes, as an attachment",
+        "headers": _FILE_HEADERS,
+        "content": {"*/*": {"schema": {"type": "string", "format": "binary"}}},
+    },
+    HTTPStatus.PARTIAL_CONTENT: {
+        "description": "The part of the file `Range` asked for",
+        "headers": {
+            **_FILE_HEADERS,
+            "Content-Range": _header("`bytes <first>-<last>/<size>`."),
+        },
+        "content": {"*/*": {"schema": {"type": "string", "format": "binary"}}},
+    },
+    HTTPStatus.NOT_MODIFIED: {
+        "description": "`If-None-Match` matches the file's `ETag`; no body",
+        "headers": {
+            "ETag": _FILE_HEADERS["ETag"],
+            "Cache-Control": _FILE_HEADERS["Cache-Control"],
+        },
+    },
+    # Starlette answers this itself: no error body, just the size in `Content-Range`.
+    HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE: {
+        "description": "`Range` lies outside the file; no body",
+        "headers": {"Content-Range": _header("`bytes */<size>`.")},
+        "content": {"text/plain": {"schema": {"type": "string", "maxLength": 0}}},
+    },
+}
+
+_RANGE_PARAMETER: Final = {
+    "name": "Range",
+    "in": "header",
+    "required": False,
+    "description": "A single byte range, e.g. `bytes=0-99`; answered with `206`.",
+    "schema": {"type": "string"},
 }
 
 
@@ -132,8 +176,9 @@ async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -
 @router.get(
     "/{file_id}/content",
     response_class=FileResponse,
+    openapi_extra={"parameters": [_RANGE_PARAMETER]},
     responses={
-        HTTPStatus.OK: _DOWNLOAD_BODY,
+        **_DOWNLOAD_RESPONSES,
         **error_responses(*_ERRORS, StorageUnavailableHttpError),
     },
 )

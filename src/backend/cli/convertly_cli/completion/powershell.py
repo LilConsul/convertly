@@ -1,10 +1,11 @@
 """PowerShell tab completion. Click has bash, zsh and fish; this class adds `powershell`."""
 
 import os
-import shlex
 from typing import TYPE_CHECKING, ClassVar, override
 
 from click.shell_completion import ShellComplete, add_completion_class
+
+from convertly_cli.completion.words import Item, format_item, read_args, split_powershell
 
 if TYPE_CHECKING:
     from click.shell_completion import CompletionItem
@@ -35,24 +36,6 @@ Register-ArgumentCompleter -Native -CommandName %(prog_name)s -ScriptBlock {
 """
 
 
-def split_powershell(line: str) -> list[str]:
-    """Split a PowerShell command line: quotes group words, a backtick escapes, a backslash is literal.
-
-    An unclosed quote is not an error: the rest of the line is the last word.
-    """
-    lex = shlex.shlex(line, posix=True)
-    lex.whitespace_split = True
-    lex.commenters = ""
-    lex.escape = "`"
-    lex.escapedquotes = '"'
-    words: list[str] = []
-    try:
-        words.extend(lex)
-    except ValueError:
-        words.append(lex.token)
-    return words
-
-
 class PowerShellComplete(ShellComplete):
     """Completion for Windows PowerShell 5.1 and PowerShell 7."""
 
@@ -61,15 +44,13 @@ class PowerShellComplete(ShellComplete):
 
     @override
     def get_completion_args(self) -> tuple[list[str], str]:
-        line = os.environ["COMP_WORDS"]
-        words = split_powershell(line)[1:]  # the program, however it was typed
-        if not words or line[-1:].isspace():
-            return words, ""
-        return words[:-1], words[-1]
+        return read_args("powershell", os.environ)
 
     @override
     def format_completion(self, item: CompletionItem) -> str:
-        return f"{item.type}\t{item.value}\t{item.help or ''}"
+        return format_item("powershell", Item(item.value, item.type, item.help))
 
 
 add_completion_class(PowerShellComplete)
+
+__all__ = ["PowerShellComplete", "split_powershell"]

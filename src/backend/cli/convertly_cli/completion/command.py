@@ -10,14 +10,17 @@ import rich_click
 from click.shell_completion import get_completion_class
 
 from convertly_cli.common.output import Failure, Printer, choose_mode
+
+# Importing bash and powershell registers them with Click (bash replaces Click's own).
+from convertly_cli.completion import bash, powershell  # noqa: F401 - registers them
 from convertly_cli.completion import install as install_mod
+from convertly_cli.completion.words import SHELLS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 # The shells `show` and `install` accept. Each must have a Click completion class: bash, zsh
 # and fish are Click's (bash replaced in `bash.py`), powershell is ours (`powershell.py`).
-SHELLS: tuple[str, ...] = ("bash", "zsh", "fish", "powershell")
 PROG_NAME = "convertly"
 COMPLETE_VAR = "_CONVERTLY_COMPLETE"
 # Click's zsh script calls `compdef`, which only exists once compinit has run.

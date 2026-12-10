@@ -8,6 +8,7 @@ import pytest
 from convertly_api.files.uploads import MULTIPART_OVERHEAD
 from convertly_core.infra import keys
 from convertly_core.settings import Settings
+from integration_tests.conftest import browser_client
 
 QUOTA = 10
 BOUNDARY = "quota-boundary"
@@ -96,8 +97,27 @@ def test_upload_over_quota_after_stream(client, sync_redis, owner, storage):
     response = upload(client, b"second")
 
     assert_refused(response)
+    sha = hashlib.sha256(b"second").hexdigest()
     assert len(sync_redis.keys("file:*")) == 1
-    assert not sync_redis.exists(keys.blob(hashlib.sha256(b"second").hexdigest()))
+    assert not sync_redis.exists(keys.blob(sha))
+    # The new blob is on disk but nothing references it: the orphan cleanup deletes it.
+    assert sync_redis.zscore(keys.BLOBS_ORPHAN, sha) is not None
+    assert list((storage.root / "tmp").iterdir()) == []
+    assert used(sync_redis, owner) == 6
+
+
+def test_upload_over_quota_of_a_referenced_blob_keeps_it(client, sync_redis, owner, storage):
+    sha = hashlib.sha256(b"second").hexdigest()
+    with browser_client() as other:
+        assert upload(other, b"second").status_code == 201
+    assert upload(client, b"first!").status_code == 201
+
+    response = upload(client, b"second")
+
+    assert_refused(response)
+    assert sync_redis.hget(keys.blob(sha), "refs") == "1"
+    assert sync_redis.zscore(keys.BLOBS_ORPHAN, sha) is None
+    assert storage.exists(sha)
     assert list((storage.root / "tmp").iterdir()) == []
     assert used(sync_redis, owner) == 6
 

@@ -6,7 +6,6 @@ shared with the worker. Multi-key changes are Lua scripts, so Redis applies them
 
 from typing import TYPE_CHECKING, Final
 
-from convertly_api.common.errors import StorageQuotaExceededHttpError
 from convertly_core.infra import keys
 from convertly_core.infra.records import FileRecord, RecordError
 from convertly_core.infra.scripts import (
@@ -25,17 +24,15 @@ if TYPE_CHECKING:
 _CREATE_UPLOAD: Final = TAKE_FILE_FN + load_lua("convertly_api.files", "create_upload.lua")
 
 
-async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, bool]:
+async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, bool] | None:
     """Store `record`, or find this owner's unexpired file with the same content.
 
     A new file must fit in the owner's storage quota; a file found by content adds nothing.
 
     Returns:
-        The stored record and True, or the existing one and False.
-
-    Raises:
-        StorageQuotaExceededHttpError: ``413``, the new file would take the session past
-            `settings.session_storage_quota`; nothing is stored.
+        The stored record and True, the existing one and False, or None when the new file
+        would take the session past `settings.session_storage_quota`: nothing is stored then,
+        and a blob no file references is put on ``blobs:orphan`` for the cleanup.
     """
     file_keys, argv = take_file_args(record)
     file_id = await redis.eval(
@@ -47,7 +44,7 @@ async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, b
         *argv,
     )
     if file_id == -1:
-        raise StorageQuotaExceededHttpError
+        return None
     if file_id == record.id:
         return record, True
     existing = await get_file(redis, str(file_id), owner=record.owner, now=record.created_at)

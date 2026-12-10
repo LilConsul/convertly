@@ -15,6 +15,7 @@ def home(tmp_path, monkeypatch):
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setattr(install, "data_dir", lambda: tmp_path / "data")
     profile = tmp_path / "Documents" / "PowerShell" / "profile.ps1"
     monkeypatch.setattr(install, "powershell_profile", lambda: profile)
@@ -52,6 +53,19 @@ def test_fish_needs_no_hook(home):
     assert Path(data["script"]).is_file()
     assert data["hook_file"] is None
     assert data["hook_added"] is False
+
+
+def test_fish_follows_xdg_config_home(home, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "xdg"))
+    data = json.loads(run("completion", "install", "fish", "--json").stdout)
+    assert Path(data["script"]) == home / "xdg" / "fish" / "completions" / "convertly.fish"
+    assert Path(data["script"]).is_file()
+
+
+def test_fish_ignores_relative_xdg_config_home(home, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", "relative/config")
+    data = json.loads(run("completion", "install", "fish", "--json").stdout)
+    assert Path(data["script"]) == home / ".config" / "fish" / "completions" / "convertly.fish"
 
 
 def test_text_output_names_files_and_line(home):

@@ -1,6 +1,7 @@
 """Write a shell's completion script and hook it into the shell's start-up file, once."""
 
 import codecs
+import os
 import shlex
 import shutil
 import subprocess
@@ -69,10 +70,20 @@ def powershell_profile() -> Path | None:
     return None
 
 
+def config_home() -> Path:
+    """`$XDG_CONFIG_HOME`, else `~/.config`. A relative value is ignored, as the XDG spec says."""
+    xdg = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    return xdg if xdg.is_absolute() else Path.home() / ".config"
+
+
 def script_path(shell: str) -> Path:
-    """Where the script for `shell` is written. Fish loads its completions folder by itself."""
+    """Where the script for `shell` is written.
+
+    Fish needs no start-up line: it loads `<config>/fish/completions/<command>.fish` by itself
+    the first time the command is completed, so the script goes straight into that folder.
+    """
     if shell == "fish":
-        return Path.home() / ".config" / "fish" / "completions" / "convertly.fish"
+        return config_home() / "fish" / "completions" / "convertly.fish"
     return data_dir() / f"completion.{_EXTENSIONS[shell]}"
 
 

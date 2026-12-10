@@ -15,6 +15,8 @@ from convertly_cli.completion import install as install_mod
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+# The shells `show` and `install` accept. Each must have a Click completion class: bash, zsh
+# and fish are Click's (bash replaced in `bash.py`), powershell is ours (`powershell.py`).
 SHELLS: tuple[str, ...] = ("bash", "zsh", "fish", "powershell")
 PROG_NAME = "convertly"
 COMPLETE_VAR = "_CONVERTLY_COMPLETE"

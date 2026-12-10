@@ -116,10 +116,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Find Files
-         * @description This session's uploaded files with the given content hash (empty when there are none).
+         * List Files
+         * @description A page of this session's files, uploads and results, newest first. Empty without a session.
+         *
+         *     Follow `next` for the following page; it keeps the filters and `limit`. With ``sha256`` it
+         *     answers whether the session already has some content, so a client can skip the upload.
          */
-        get: operations["find_files"];
+        get: operations["list_files"];
         put?: never;
         /**
          * Upload File
@@ -643,8 +646,9 @@ export interface components {
         EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
         /**
          * FileListOut
-         * @description Files matching a lookup.
+         * @description One page of this session's files.
          * @example {
+         *       "first": "/api/v1/files?limit=20",
          *       "items": [
          *         {
          *           "category": "image",
@@ -656,12 +660,32 @@ export interface components {
          *           "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
          *           "size": 48213
          *         }
-         *       ]
+         *       ],
+         *       "limit": 20,
+         *       "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
          *     }
          */
         FileListOut: {
-            /** Items */
+            /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             */
+            first: string;
+            /**
+             * Items
+             * @description This session's files (uploads and results) that match the filters, newest first.
+             */
             items: components["schemas"]["FileOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             */
+            next: string | null;
         };
         /**
          * FileOut
@@ -1582,11 +1606,15 @@ export interface operations {
             };
         };
     };
-    find_files: {
+    list_files: {
         parameters: {
-            query: {
-                /** @description Hex SHA-256 of the content; matched case-insensitively. */
-                sha256: string;
+            query?: {
+                /** @description Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has. */
+                sha256?: string[] | null;
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` link. None: the first. */
+                start?: string | null;
             };
             header?: never;
             path?: never;
@@ -1603,7 +1631,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileListOut"];
                 };
             };
-            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;

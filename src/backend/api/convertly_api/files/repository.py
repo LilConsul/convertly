@@ -56,12 +56,16 @@ async def get_file(redis: Redis, file_id: str, *, owner: str, now: int) -> FileR
     return record
 
 
-async def find_upload(redis: Redis, *, owner: str, sha256: str, now: int) -> FileRecord | None:
-    """The owner's unexpired upload with this content hash, or None."""
-    file_id = await redis.get(keys.files_hash(owner, sha256))
-    if file_id is None:
-        return None
-    return await get_file(redis, str(file_id), owner=owner, now=now)
+async def load_files(redis: Redis, file_ids: list[str]) -> list[FileRecord | None]:
+    """The files with these ids, in order; None for one whose hash is gone."""
+    async with redis.pipeline(transaction=False) as pipe:
+        for file_id in file_ids:
+            pipe.hgetall(keys.file(file_id))
+        rows = await pipe.execute()
+    return [
+        FileRecord.from_hash(file_id, {str(k): str(v) for k, v in row.items()}) if row else None
+        for file_id, row in zip(file_ids, rows, strict=True)
+    ]
 
 
 async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:

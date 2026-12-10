@@ -14,7 +14,9 @@ from convertly_api.common.errors import (
     DigestMismatchHttpError,
     InputTooLargeHttpError,
     InvalidDigestHttpError,
+    InvalidFieldHttpError,
     InvalidInputHttpError,
+    InvalidPageTokenHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
     NotFoundHttpError,
@@ -25,6 +27,8 @@ from convertly_api.common.openapi import BINARY, header
 
 # What every route on one file can answer with.
 FILE_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
+
+LIST_ERRORS: Final = (InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError)
 
 UPLOAD_ERRORS: Final = (
     MalformedBodyHttpError,

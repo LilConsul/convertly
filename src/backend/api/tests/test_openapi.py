@@ -13,7 +13,7 @@ OPERATION_IDS = {
     "get_session",
     "create_token_session",
     "upload_file",
-    "find_files",
+    "list_files",
     "get_file",
     "download_file",
     "delete_file",

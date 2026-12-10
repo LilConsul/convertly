@@ -1,11 +1,15 @@
-"""Response models of the file endpoints."""
+"""Models of the file endpoints: the file, and the page and filters of the list."""
 
+import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic_core import PydanticCustomError
 
+from convertly_api.common.filtering import FilterQuery
 from convertly_api.common.ids import from_ms
+from convertly_api.common.pagination import Page, PageQuery
 from convertly_core.formats import FORMATS
 
 if TYPE_CHECKING:
@@ -58,9 +62,58 @@ class FileOut(BaseModel):
         )
 
 
-class FileListOut(BaseModel):
-    """Files matching a lookup."""
+_SHA256: Final = re.compile(r"[0-9a-f]{64}")
 
-    model_config = ConfigDict(json_schema_extra={"examples": [{"items": [FILE_EXAMPLE]}]})
 
-    items: list[FileOut]
+class FileFilters(FilterQuery):
+    """Which of the session's files a list holds."""
+
+    sha256: list[str] | None = Field(
+        None,
+        description=(
+            "Only files with one of these content hashes (hex SHA-256, any case); may repeat. "
+            "Lets a client skip uploading content the session already has."
+        ),
+    )
+
+    @field_validator("sha256")
+    @classmethod
+    def _hex_hashes(cls, hashes: list[str] | None) -> list[str] | None:
+        """Lower-cased hashes; anything but 64 hex characters is refused."""
+        if hashes is None:
+            return None
+        lowered = [value.lower() for value in hashes]
+        if bad := [
+            value for value, low in zip(hashes, lowered, strict=True) if not _SHA256.fullmatch(low)
+        ]:
+            raise PydanticCustomError(
+                "invalid_sha256",
+                "Not a hex SHA-256: {bad}",
+                {"bad": ", ".join(sorted(set(bad)))},
+            )
+        return lowered
+
+
+class FileListQuery(PageQuery, FileFilters):
+    """The query of `GET /files`: the page and its filters."""
+
+
+class FileListOut(Page[FileOut]):
+    """One page of this session's files."""
+
+    items: list[FileOut] = Field(
+        description="This session's files (uploads and results) that match the filters, newest first."
+    )
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "items": [FILE_EXAMPLE],
+                    "limit": 20,
+                    "first": "/api/v1/files?limit=20",
+                    "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi",
+                }
+            ]
+        }
+    )

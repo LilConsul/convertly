@@ -9,7 +9,6 @@ from fastapi.responses import FileResponse
 from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import (
     FileInUseHttpError,
-    SessionExpiredHttpError,
     StorageUnavailableHttpError,
     error_responses,
 )
@@ -19,12 +18,13 @@ from convertly_api.files.openapi import (
     DOWNLOAD_PARAMETERS,
     DOWNLOAD_RESPONSES,
     FILE_ERRORS,
+    LIST_ERRORS,
     UPLOAD_BODY,
     UPLOAD_ERRORS,
     ContentDigestHeader,
     IfNoneMatchHeader,
 )
-from convertly_api.files.schemas import FileListOut, FileOut, file_href
+from convertly_api.files.schemas import FileListOut, FileListQuery, FileOut, file_href
 from convertly_api.files.uploads import receive_checked_upload
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
 
@@ -61,21 +61,22 @@ async def upload_file(  # noqa: PLR0913 - the dependencies plus the optional hea
     return FileOut.of(record)
 
 
-@router.get("", responses=error_responses(SessionExpiredHttpError))
-async def find_files(
+@router.get("", responses=error_responses(*LIST_ERRORS))
+async def list_files(
+    request: Request,
     session: OptionalSessionDep,
     redis: RedisDep,
-    sha256: Annotated[
-        str,
-        Query(
-            pattern="^[0-9A-Fa-f]{64}$",
-            description="Hex SHA-256 of the content; matched case-insensitively.",
-        ),
-    ],
+    query: Annotated[FileListQuery, Query()],
 ) -> FileListOut:
-    """This session's uploaded files with the given content hash (empty when there are none)."""
-    records = await service.find_files(redis, session, sha256)
-    return FileListOut(items=[FileOut.of(record) for record in records])
+    """A page of this session's files, uploads and results, newest first. Empty without a session.
+
+    Follow `next` for the following page; it keeps the filters and `limit`. With ``sha256`` it
+    answers whether the session already has some content, so a client can skip the upload.
+    """
+    records, after = await service.list_owned(redis, session, query)
+    return FileListOut.of(
+        [FileOut.of(r) for r in records], url=request.url, limit=query.limit, after=after
+    )
 
 
 @router.get("/{file_id}", responses=error_responses(*FILE_ERRORS))

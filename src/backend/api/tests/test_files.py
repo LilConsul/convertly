@@ -3,7 +3,7 @@ import base64
 import hashlib
 import pathlib
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -417,59 +417,91 @@ def test_oversized_upload_with_digest_is_413_and_leaves_nothing(client, png, red
     assert list((storage.root / "tmp").iterdir()) == []
 
 
-def test_find_by_hash_returns_this_sessions_upload(client, png):
-    created = upload(client, png).json()
-
-    for query in (created["sha256"], created["sha256"].upper()):
-        response = client.get("/api/v1/files", params={"sha256": query})
-
-        assert response.status_code == 200
-        assert [item["id"] for item in response.json()["items"]] == [created["id"]]
+def _ids(response):
+    return [item["id"] for item in response.json()["items"]]
 
 
-def test_find_by_hash_ignores_another_sessions_file(client, png):
-    sha = upload(browser_client(), png).json()["sha256"]
-    client.get("/api/v1/session")
+def test_list_files_returns_this_sessions_files_newest_first(client, make_png):
+    first = upload(client, make_png((255, 0, 0))).json()
+    second = upload(client, make_png((0, 255, 0))).json()
 
-    response = client.get("/api/v1/files", params={"sha256": sha})
+    response = client.get("/api/v1/files")
 
     assert response.status_code == 200
-    assert response.json() == {"items": []}
+    body = response.json()
+    assert _ids(response) == [second["id"], first["id"]]
+    assert body["limit"] == 20
+    assert body["first"] == "/api/v1/files?limit=20"
+    assert body["next"] is None
 
 
-def test_find_by_hash_without_a_session_is_empty_and_sets_no_cookie(client):
-    response = client.get("/api/v1/files", params={"sha256": "a" * 64})
+def test_list_files_pages_with_next(client, make_png):
+    created = [upload(client, make_png((i, 0, 0))).json()["id"] for i in range(3)]
+
+    page = client.get("/api/v1/files", params={"limit": 2})
+    rest = client.get(page.json()["next"])
+
+    assert _ids(page) + _ids(rest) == created[::-1]
+    assert rest.json()["next"] is None
+
+
+def test_list_files_without_a_session_is_empty_and_sets_no_cookie(client):
+    response = client.get("/api/v1/files")
 
     assert response.status_code == 200
-    assert response.json() == {"items": []}
+    assert response.json()["items"] == []
+    assert response.json()["next"] is None
     assert "set-cookie" not in response.headers
 
 
-def test_find_by_hash_never_finds_a_result_file(client, png, redis):
+def test_list_files_shows_only_this_sessions_files(client, png):
+    upload(browser_client(), png)
+    client.get("/api/v1/session")
+
+    assert _ids(client.get("/api/v1/files")) == []
+
+
+def test_list_files_includes_result_files(client, png, redis):
     created = upload(client, png).json()
     owner = run(redis.hget(f"file:{created['id']}", "owner"))
-    sha = "b" * 64
-    now = 1_000_000_000_000_000
+    now = int(datetime.now(UTC).timestamp() * 1000)
     result = FileRecord(
         id=uuid.uuid4().hex,
         owner=owner,
-        name="out.png",
+        name="out.jpg",
         size=1,
-        format="png",
-        sha256=sha,
-        created_at=now,
-        expires_at=now + 1000,
+        format="jpg",
+        sha256="b" * 64,
+        created_at=now + 1,
+        expires_at=now + 60_000,
         kind="result",
     )
     run(redis.hset(f"file:{result.id}", mapping=result.to_hash()))
+    run(redis.zadd(f"files:owner:{owner}", {result.id: result.created_at}))
 
-    response = client.get("/api/v1/files", params={"sha256": sha})
+    assert _ids(client.get("/api/v1/files")) == [result.id, created["id"]]
 
-    assert response.json() == {"items": []}
+
+def test_list_files_filters_by_hash_in_any_case(client, make_png):
+    wanted = upload(client, make_png((255, 0, 0))).json()
+    upload(client, make_png((0, 0, 255)))
+
+    for query in (wanted["sha256"], wanted["sha256"].upper()):
+        response = client.get("/api/v1/files", params={"sha256": query})
+
+        assert _ids(response) == [wanted["id"]]
+        assert response.json()["first"] == f"/api/v1/files?limit=20&sha256={query}"
+
+
+def test_list_files_hash_filter_finds_nothing_in_another_session(client, png):
+    sha = upload(browser_client(), png).json()["sha256"]
+    client.get("/api/v1/session")
+
+    assert _ids(client.get("/api/v1/files", params={"sha256": sha})) == []
 
 
 @pytest.mark.parametrize("value", ["abc", "g" * 64])
-def test_find_by_hash_needs_a_valid_hash(client, value):
+def test_list_files_refuses_a_malformed_hash(client, value):
     response = client.get("/api/v1/files", params={"sha256": value})
 
     assert response.status_code == 400
@@ -478,20 +510,30 @@ def test_find_by_hash_needs_a_valid_hash(client, value):
     assert error["target"] == {"type": "parameter", "name": "sha256"}
 
 
-def test_find_by_hash_without_the_parameter_is_400(client):
-    response = client.get("/api/v1/files")
-
-    assert response.status_code == 400
-    assert response.json()["errors"][0]["code"] == "missing_field"
-
-
-def test_find_by_hash_skips_an_expired_file(client, png, redis):
+def test_list_files_hides_an_expired_file_without_dropping_it(client, png, redis):
     created = upload(client, png).json()
+    owner = run(redis.hget(f"file:{created['id']}", "owner"))
     run(redis.hset(f"file:{created['id']}", "expires_at", "1"))
 
-    response = client.get("/api/v1/files", params={"sha256": created["sha256"]})
+    assert _ids(client.get("/api/v1/files")) == []
+    # The scheduler's sweep still finds it to release the blob.
+    assert run(redis.zscore(f"files:owner:{owner}", created["id"])) is not None
 
-    assert response.json() == {"items": []}
+
+def test_list_files_drops_index_entries_whose_file_is_gone(client, png, redis):
+    created = upload(client, png).json()
+    owner = run(redis.hget(f"file:{created['id']}", "owner"))
+    run(redis.delete(f"file:{created['id']}"))
+
+    assert _ids(client.get("/api/v1/files")) == []
+    assert run(redis.zscore(f"files:owner:{owner}", created["id"])) is None
+
+
+def test_list_files_bad_start_token_is_400(client):
+    response = client.get("/api/v1/files", params={"start": "!!"})
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["target"] == {"type": "parameter", "name": "start"}
 
 
 def _no_space(*_args, **_kwargs):

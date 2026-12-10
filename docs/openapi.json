@@ -568,9 +568,10 @@
         "title": "EventOut"
       },
       "FileListOut": {
-        "description": "Files matching a lookup.",
+        "description": "One page of this session's files.",
         "examples": [
           {
+            "first": "/api/v1/files?limit=20",
             "items": [
               {
                 "category": "image",
@@ -582,20 +583,50 @@
                 "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
                 "size": 48213
               }
-            ]
+            ],
+            "limit": 20,
+            "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
           }
         ],
         "properties": {
+          "first": {
+            "description": "The first page, with the same filters and `limit`.",
+            "title": "First",
+            "type": "string"
+          },
           "items": {
+            "description": "This session's files (uploads and results) that match the filters, newest first.",
             "items": {
               "$ref": "#/components/schemas/FileOut"
             },
             "title": "Items",
             "type": "array"
+          },
+          "limit": {
+            "description": "The most items a page holds.",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "title": "Next"
           }
         },
         "required": [
-          "items"
+          "items",
+          "limit",
+          "first",
+          "next"
         ],
         "title": "FileListOut",
         "type": "object"
@@ -2825,19 +2856,60 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "This session's uploaded files with the given content hash (empty when there are none).",
-        "operationId": "find_files",
+        "description": "A page of this session's files, uploads and results, newest first. Empty without a session.\n\nFollow `next` for the following page; it keeps the filters and `limit`. With ``sha256`` it\nanswers whether the session already has some content, so a client can skip the upload.",
+        "operationId": "list_files",
         "parameters": [
           {
-            "description": "Hex SHA-256 of the content; matched case-insensitively.",
+            "description": "Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has.",
             "in": "query",
             "name": "sha256",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "Hex SHA-256 of the content; matched case-insensitively.",
-              "pattern": "^[0-9A-Fa-f]{64}$",
-              "title": "Sha256",
-              "type": "string"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has.",
+              "title": "Sha256"
+            }
+          },
+          {
+            "description": "The most items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "The most items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where the page starts: the token in a `next` link. None: the first.",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the page starts: the token in a `next` link. None: the first.",
+              "title": "Start"
             }
           }
         ],
@@ -2862,8 +2934,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/docs#errors-invalid_field",
-                          "target": null
+                          "more_info": "/api/docs#errors-invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -2876,7 +2947,8 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/docs#errors-invalid_request",
+                          "target": null
                         }
                       ],
                       "status_code": 400,
@@ -2903,7 +2975,7 @@
                 }
               }
             },
-            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+            "description": "`invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {
@@ -2964,7 +3036,7 @@
             "SessionCookie": []
           }
         ],
-        "summary": "Find Files",
+        "summary": "List Files",
         "tags": [
           "files"
         ]

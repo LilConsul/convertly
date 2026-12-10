@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import (
@@ -11,8 +12,10 @@ from convertly_api.common.errors import (
     StorageUnavailableHttpError,
 )
 from convertly_api.common.ids import new_id
+from convertly_api.common.pagination import Cursor, walk_index
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
+from convertly_core.infra import keys
 from convertly_core.infra.records import FileRecord, now_ms
 from convertly_core.settings import settings
 
@@ -22,6 +25,7 @@ if TYPE_CHECKING:
 
     from redis.asyncio import Redis
 
+    from convertly_api.files.schemas import FileListQuery
     from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_core.infra.storage import Storage
@@ -114,14 +118,27 @@ async def owned_file(redis: Redis, file_id: str, session: Session | None) -> Fil
     return record
 
 
-async def find_files(redis: Redis, session: Session | None, sha256: str) -> list[FileRecord]:
-    """The session's unexpired uploads with this content hash (at most one)."""
+async def list_owned(
+    redis: Redis, session: Session | None, query: FileListQuery
+) -> tuple[list[FileRecord], Cursor | None]:
+    """A page of the session's unexpired files (uploads and results) and the next page's cursor.
+
+    Empty without a session. The ``start`` token is checked either way (the filters were when
+    the query was parsed).
+    """
+    after = None if query.start is None else Cursor.decode(query.start)
     if session is None:
-        return []
-    record = await repository.find_upload(
-        redis, owner=session.owner, sha256=sha256.lower(), now=now_ms()
+        return [], None
+    now = now_ms()
+    return await walk_index(
+        redis,
+        keys.files_owner(session.owner),
+        after=after,
+        limit=query.limit,
+        load=partial(repository.load_files, redis),
+        # An expired file stays indexed until the scheduler's sweep releases it.
+        keep=lambda record: not record.expired(now=now) and query.matches(record),
     )
-    return [record] if record else []
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:

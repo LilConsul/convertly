@@ -39,6 +39,8 @@ class CoreSettings(BaseSettings):
         max_input_size: Largest accepted input file (accepts "200MB").
         max_image_pixels: Pillow decompression-bomb guard.
         tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
+        tool_memory_limit: Address-space limit per external program (accepts "1GB"); unset
+            means none. Applied on Linux only, through ``prlimit``.
     """
 
     model_config = SettingsConfigDict(
@@ -49,6 +51,7 @@ class CoreSettings(BaseSettings):
     max_input_size: ByteSize = ByteSize(DEFAULT_MAX_INPUT_SIZE)
     max_image_pixels: int = 100_000_000
     tool_timeout_seconds: float = Field(default=300, gt=0)
+    tool_memory_limit: ByteSize | None = None
 
     @classmethod
     @override

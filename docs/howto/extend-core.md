@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -261,7 +261,9 @@ are listed in their own panel, titled after the converter (`Image options`).
   `subprocess` directly. It takes an argument list (no shell), applies
   `tool_timeout_seconds` (or `timeout=`), kills the whole process tree on timeout
   (`ToolTimeoutError`, code `timeout`), and turns a missing program into `MissingToolError`
-  and a non-zero exit into `ConversionFailedError`.
+  and a non-zero exit into `ConversionFailedError`. Each call gets a private `HOME` and
+  `TMPDIR` under its working directory, removed afterwards, and on Linux a memory limit
+  when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the worker sets it).
 - **Progress**: call `self.report_progress(fraction, stage)` at the steps of `_convert`
   (e.g. `0.1, "decode"`, `0.5, "encode"`). It is a no-op unless the caller asked for progress.
   The engine already reports `start` (0.0) and `done` (1.0); do not throttle, the worker does.

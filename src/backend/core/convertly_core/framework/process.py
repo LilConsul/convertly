@@ -6,10 +6,13 @@ process it started.
 """
 
 import contextlib
+import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -61,25 +64,82 @@ def run_tool(
         raise ValueError("run_tool needs a program to run")
     name = Path(argv[0]).name
     limit = core_settings.tool_timeout_seconds if timeout is None else timeout
+    memory = core_settings.tool_memory_limit
+    memory_bytes = None if memory is None else int(memory)
+    prefixed = limited_argv(argv, memory=memory_bytes, cpu_seconds=limit)
+    if prefixed != argv and not _on_path(argv[0], cwd):
+        # Checked here: with the prlimit prefix, a missing program would look like a missing prlimit.
+        raise MissingToolError(f"{name} is not installed (not found on PATH)")
+    home = Path(tempfile.mkdtemp(prefix="tool-", dir=cwd))
     try:
-        proc = subprocess.Popen(  # noqa: S603 - an argument list, never a shell
+        proc = _start(prefixed, name, cwd, _private_env(home))
+        with proc:
+            stdout, stderr = _wait(proc, name, limit)
+        _check_exit(proc.returncode, stderr, name, limit, memory_bytes)
+        return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def limited_argv(
+    argv: list[str], *, memory: int | None, cpu_seconds: float, platform: str = sys.platform
+) -> list[str]:
+    """Prefix `argv` with ``prlimit`` so the program gets an address-space and a CPU limit.
+
+    Only on Linux and only when a memory limit is set; elsewhere (Windows, macOS: the CLI) the
+    program runs without limits.
+    """
+    if memory is None or not platform.startswith("linux"):
+        return argv
+    return ["prlimit", f"--as={memory}", f"--cpu={math.ceil(cpu_seconds)}", "--", *argv]
+
+
+def _on_path(program: str, cwd: Path | None) -> bool:
+    """Whether `program` exists, as a path relative to `cwd` or on PATH."""
+    path = Path(program)
+    if cwd is not None and path.parent != Path() and not path.is_absolute():
+        program = os.fspath(cwd / path)
+    return shutil.which(program) is not None
+
+
+def _private_env(home: Path) -> dict[str, str]:
+    """The environment with a throwaway home and temp dir, so a tool never writes elsewhere."""
+    if sys.platform == "win32":
+        return {**os.environ, "TMP": str(home), "TEMP": str(home)}
+    return {**os.environ, "HOME": str(home), "TMPDIR": str(home)}
+
+
+def _start(
+    argv: list[str], name: str, cwd: Path | None, env: dict[str, str]
+) -> subprocess.Popen[bytes]:
+    try:
+        return subprocess.Popen(  # noqa: S603 - an argument list, never a shell
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=cwd,
+            env=env,
             # Lead a new process group, so the whole tree can be killed on timeout.
             creationflags=_NEW_GROUP_FLAGS,
             start_new_session=sys.platform != "win32",
         )
     except FileNotFoundError:
         raise MissingToolError(f"{name} is not installed (not found on PATH)") from None
-    with proc:
-        stdout, stderr = _wait(proc, name, limit)
-    if proc.returncode != 0:
-        tail = stderr.decode(errors="replace").strip()[-_STDERR_TAIL:]
-        raise ConversionFailedError(f"{name} exited with code {proc.returncode}: {tail}")
-    return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+
+
+def _check_exit(
+    returncode: int, stderr: bytes, name: str, limit: float, memory: int | None
+) -> None:
+    """Raise the error that fits a finished program's exit status; return on success."""
+    if returncode == 0:
+        return
+    if sys.platform != "win32" and returncode == -signal.SIGXCPU:
+        raise ToolTimeoutError(f"{name} used more than {math.ceil(limit)} s of CPU and was stopped")
+    tail = stderr.decode(errors="replace").strip()[-_STDERR_TAIL:]
+    if memory is not None and (returncode < 0 or "memory" in tail.lower()):
+        raise ConversionFailedError(f"{name} ran out of memory (memory limit {memory} bytes)")
+    raise ConversionFailedError(f"{name} exited with code {returncode}: {tail}")
 
 
 def _wait(proc: subprocess.Popen[bytes], name: str, limit: float) -> tuple[bytes, bytes]:

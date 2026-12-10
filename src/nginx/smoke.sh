@@ -32,3 +32,16 @@ sleep 2
 code="$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 1.2.3.4' "$base/api/v1/health")"
 [ "$code" = 200 ] || { echo "FAIL: /api/v1/health returned $code" >&2; exit 1; }
 echo "ok: /api/v1/health"
+
+# Share tokens are capabilities: they must never reach the access log. The API route may not exist
+# yet (404), only the log line matters.
+curl -s -o /dev/null "$base/api/v1/shared/abc.def?x=1"
+sleep 1
+logs="$(docker compose logs --no-log-prefix nginx 2>&1)"
+echo "$logs" | grep -F '/api/v1/shared/***' >/dev/null \
+    || { echo "FAIL: masked share path missing from the access log" >&2; exit 1; }
+if echo "$logs" | grep -F 'abc.def' >/dev/null; then
+    echo "FAIL: share token leaked into the access log" >&2
+    exit 1
+fi
+echo "ok: share token masked in the access log"

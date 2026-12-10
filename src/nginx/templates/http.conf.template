@@ -7,6 +7,7 @@
 server {
     listen 80;
     server_tokens off;
+    access_log /var/log/nginx/access.log masked;
 
     # Uploads: allow up to MAX_UPLOAD_SIZE (+ multipart headroom) and stream the body to the API
     # instead of buffering it to disk first.

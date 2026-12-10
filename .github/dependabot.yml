@@ -1,17 +1,29 @@
-# Weekly dependency updates for every ecosystem in the repo.
+# Weekly dependency updates for every ecosystem in the repo, in two PRs a week at most:
+#   - "backend": uv, the Python Dockerfiles, the compose files and GitHub Actions.
+#   - "frontend": Bun (the app and tools/api-types) and the Dockerfiles that build the frontend
+#     (src/frontend and src/nginx, whose prod stage builds it on oven/bun).
+# Each is a multi-ecosystem group: every entry that names it adds its updates to the same PR, and
+# majors ride along with everything else (the PR body lists every version jump).
 #
-# Each entry bundles its updates into at most two PRs a week:
-#   - "<name>-major": every major update of the entry, together. Majors can break things, so they
-#     stay out of the routine PR and get their own look.
-#   - "<name>": everything else. It matches by `patterns: ["*"]` with no `update-types`, so it also
-#     catches updates Dependabot cannot classify as minor or patch, such as the "Update requirement"
-#     bumps of uv's version ranges (uv-build, fastapi[standard]), which used to come one PR each.
-# Order matters: a dependency goes to the first group it matches, so the major group comes first.
+# Do not add per-entry `groups` with `update-types` next to a catch-all group: Dependabot puts each
+# dependency in its most specific group by the rules alone, so a `[major]` group swallows every
+# dependency and the minor and patch updates fall out as one PR each (what happened after #82).
 #
-# Prefixes follow .gitmessage (Conventional Commits): the type, with the area as scope, or no scope
-# when an entry spans areas (the Dockerfiles). Dependabot adds the colon itself, so the titles come
-# out as "build(be): bump ...".
+# Repo-level files (compose, Actions) go to "backend": CODEOWNERS sends them to the same people.
+# Prefixes follow .gitmessage (Conventional Commits); Dependabot adds the colon itself.
 version: 2
+
+multi-ecosystem-groups:
+  backend:
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(be)"
+  frontend:
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(fe)"
 
 updates:
   # ------------------------------------------------------------------ Backend
@@ -19,87 +31,32 @@ updates:
     directory: /src/backend
     schedule:
       interval: weekly
-    commit-message:
-      prefix: "build(be)"
-    groups:
-      uv-major:
-        patterns: ["*"]
-        update-types: [major]
-      uv:
-        patterns: ["*"]
+    multi-ecosystem-group: backend
+    patterns: ["*"]
 
-  # ------------------------------------------------------------------ Frontend
-  - package-ecosystem: bun
-    directory: /src/frontend
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "build(fe)"
-    groups:
-      bun-major:
-        patterns: ["*"]
-        update-types: [major]
-      bun:
-        patterns: ["*"]
-
-  # The API type generator has its own package: openapi-typescript needs the TypeScript 5 compiler
-  # API, which TypeScript 7 (used by the app) lacks. Keep it on TypeScript 5 until upstream
-  # supports 7 (openapi-ts/openapi-typescript#2841). It is a separate entry because `ignore`
-  # applies to every directory of an entry, and the app must keep getting TypeScript majors.
-  # Two dev dependencies only, so one group for all of it.
-  - package-ecosystem: bun
-    directory: /src/frontend/tools/api-types
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "build(fe)"
-    ignore:
-      - dependency-name: typescript
-        update-types: ["version-update:semver-major"]
-    groups:
-      api-types:
-        patterns: ["*"]
-
-  # ------------------------------------------------------------------ Docker
-  # Every Dockerfile in one entry, so one PR covers the images of all services. A new Dockerfile
-  # goes into this list.
+  # A new backend Dockerfile goes into this list.
   - package-ecosystem: docker
     directories:
       - /src/backend/api
       - /src/backend/worker
       - /src/backend/scheduler
-      - /src/frontend
-      - /src/nginx
     schedule:
       interval: weekly
-    commit-message:
-      prefix: "build"
+    multi-ecosystem-group: backend
+    patterns: ["*"]
     # The backend workspace requires Python ==3.14.*: a new minor (3.15) comes with that bump,
     # not as a base-image update.
     ignore:
       - dependency-name: python
         update-types: [version-update:semver-minor]
-    groups:
-      docker-major:
-        patterns: ["*"]
-        update-types: [major]
-      docker:
-        patterns: ["*"]
 
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
-    commit-message:
-      prefix: "build"
-    groups:
-      docker-compose-major:
-        patterns: ["*"]
-        update-types: [major]
-      docker-compose:
-        patterns: ["*"]
+    multi-ecosystem-group: backend
+    patterns: ["*"]
 
-  # ------------------------------------------------------------------ CI
   # Actions are pinned to commit SHAs in .github/workflows and .github/actions; Dependabot
   # bumps the SHA and the version comment together.
   - package-ecosystem: github-actions
@@ -108,11 +65,37 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
-    commit-message:
-      prefix: "ci"
-    groups:
-      github-actions-major:
-        patterns: ["*"]
-        update-types: [major]
-      github-actions:
-        patterns: ["*"]
+    multi-ecosystem-group: backend
+    patterns: ["*"]
+
+  # ------------------------------------------------------------------ Frontend
+  - package-ecosystem: bun
+    directory: /src/frontend
+    schedule:
+      interval: weekly
+    multi-ecosystem-group: frontend
+    patterns: ["*"]
+
+  # The API type generator has its own package: openapi-typescript needs the TypeScript 5 compiler
+  # API, which TypeScript 7 (used by the app) lacks. Keep it on TypeScript 5 until upstream
+  # supports 7 (openapi-ts/openapi-typescript#2841). It is a separate entry because `ignore`
+  # applies to every directory of an entry, and the app must keep getting TypeScript majors.
+  - package-ecosystem: bun
+    directory: /src/frontend/tools/api-types
+    schedule:
+      interval: weekly
+    multi-ecosystem-group: frontend
+    patterns: ["*"]
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  # A new frontend Dockerfile goes into this list.
+  - package-ecosystem: docker
+    directories:
+      - /src/frontend
+      - /src/nginx
+    schedule:
+      interval: weekly
+    multi-ecosystem-group: frontend
+    patterns: ["*"]

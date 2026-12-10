@@ -21,10 +21,12 @@ from convertly_api.common.errors import (
     InputTooLargeHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
+    StorageFullHttpError,
     StorageQuotaExceededHttpError,
     StorageUnavailableHttpError,
 )
 from convertly_api.files.digest import parse_content_digest
+from convertly_api.files.service import in_storage
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -181,6 +183,20 @@ def check_quota(request: Request, used: int) -> None:
         raise StorageQuotaExceededHttpError
 
 
+async def check_free_space(request: Request, storage: Storage) -> None:
+    """Refuse an upload that would leave the disk with less than `settings.min_free_space`.
+
+    The expected size is the ``Content-Length``, else `settings.max_upload_size`. Checked before
+    the body is read; nothing is cached, ``statvfs`` is cheap next to an upload.
+    """
+    declared = request.headers.get("content-length", "")
+    expected = int(declared) if declared.isdigit() else settings.max_upload_size
+    free = await in_storage(storage.free_space)
+    if free - expected < settings.min_free_space:
+        logger.warning("Refusing an upload: %d bytes free on the storage disk", free)
+        raise StorageFullHttpError
+
+
 async def _stream_file_part(
     request: Request, reader: MultipartFileReader, staged: Path, digest: Hash, limit: int
 ) -> int:
@@ -266,17 +282,20 @@ async def receive_checked_upload(
 
     Parses `content_digest` (``Content-Digest``), refuses a declared size over
     `settings.max_upload_size` and an upload that cannot fit next to the `used` bytes of the
-    session's storage quota, then `receive_upload` with that limit.
+    session's storage quota and an upload that would leave the disk below
+    `settings.min_free_space`, then `receive_upload` with that limit.
 
     Raises:
         InvalidDigestHttpError: ``400`` for a malformed ``Content-Digest``.
         StorageQuotaExceededHttpError: ``413`` when the upload cannot fit in the quota.
+        StorageFullHttpError: ``503`` when the disk is too full for the upload.
         BadRequestHttpError, InputTooLargeHttpError, StorageUnavailableHttpError: as
             `receive_upload`.
     """
     expected_sha256 = parse_content_digest(content_digest)
     check_declared_size(request, settings.max_upload_size)
     check_quota(request, used)
+    await check_free_space(request, storage)
     return await receive_upload(
         request,
         storage,

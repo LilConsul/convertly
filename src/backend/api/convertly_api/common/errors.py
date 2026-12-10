@@ -64,6 +64,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
 
@@ -386,6 +387,13 @@ class ServiceUnavailableHttpError(ApiError):
         first, *more = messages or (None,)
         super().__init__(first, headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
         self.errors += [error_out(self.code, m) for m in more if m]
+
+
+class StorageFullHttpError(ServiceUnavailableHttpError):
+    """``503``: too little free disk space to take an upload; the file is never read."""
+
+    code = ErrorCode.STORAGE_FULL
+    message = "The server is low on disk space; try again later."
 
 
 class StorageUnavailableHttpError(ServiceUnavailableHttpError):

@@ -21,6 +21,7 @@ from convertly_api.common.errors import (
     MissingFilePartHttpError,
     NotFoundHttpError,
     SessionExpiredHttpError,
+    StorageFullHttpError,
     StorageQuotaExceededHttpError,
     StorageUnavailableHttpError,
 )
@@ -45,6 +46,7 @@ UPLOAD_ERRORS: Final = (
     InputTooLargeHttpError,
     StorageQuotaExceededHttpError,
     InvalidInputHttpError,
+    StorageFullHttpError,
     StorageUnavailableHttpError,
 )
 

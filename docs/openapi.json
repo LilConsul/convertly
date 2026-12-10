@@ -436,6 +436,7 @@
           "rate_limited",
           "active_conversions_limit",
           "service_unavailable",
+          "storage_full",
           "storage_unavailable",
           "internal_error"
         ],
@@ -3684,6 +3685,19 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "storage_full": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_full",
+                          "message": "The server is low on disk space; try again later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "storage_unavailable": {
                     "value": {
                       "errors": [
@@ -3703,7 +3717,7 @@
                 }
               }
             },
-            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
+            "description": "`storage_full`: The server is low on disk space; try again later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
         "security": [

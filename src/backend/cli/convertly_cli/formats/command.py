@@ -9,6 +9,7 @@ import click
 import rich_click
 
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode
+from convertly_cli.completion import values
 from convertly_cli.formats.render import render_missing, render_options, render_rows, show
 from convertly_cli.formats.select import Filters, Selection, from_flags, from_query
 from convertly_core.framework.catalog import catalog
@@ -19,11 +20,33 @@ if TYPE_CHECKING:
 
 
 @click.command(cls=rich_click.RichCommand)
-@click.argument("query", required=False)
-@click.option("--from", "source", metavar="FORMAT", help="Only this source format.")
-@click.option("--to", "target", metavar="FORMAT", help="Only sources that convert to FORMAT.")
-@click.option("--group", metavar="CATEGORY", help="Only this category (image, audio, ...).")
-@click.option("--converter", metavar="NAME", help="Only this converter, with its options.")
+@click.argument("query", required=False, shell_complete=values.query)
+@click.option(
+    "--from",
+    "source",
+    metavar="FORMAT",
+    shell_complete=values.format_names_items,
+    help="Only this source format.",
+)
+@click.option(
+    "--to",
+    "target",
+    metavar="FORMAT",
+    shell_complete=values.format_names_items,
+    help="Only sources that convert to FORMAT.",
+)
+@click.option(
+    "--group",
+    metavar="CATEGORY",
+    shell_complete=values.categories,
+    help="Only this category (image, audio, ...).",
+)
+@click.option(
+    "--converter",
+    metavar="NAME",
+    shell_complete=values.converters,
+    help="Only this converter, with its options.",
+)
 @click.option(
     "--all", "show_all", is_flag=True, help="Also list missing tools and how to install them."
 )

@@ -86,3 +86,19 @@ def _default_body(_self, _src, target, work_dir):
     out = work_dir / f"out.{target}"
     out.write_bytes(b"data")
     return ConverterOutput(files=[out])
+
+
+def complete(line, shell="bash"):
+    """Ask the CLI for completions of `line` (the command line up to the cursor) as `shell` would.
+
+    Returns (type, value) pairs. `line` starts with the program name, like the shell sends it.
+    """
+    from click.shell_completion import split_arg_string
+
+    env = {"_CONVERTLY_COMPLETE": f"{shell}_complete", "COMP_WORDS": line}
+    if shell == "bash":
+        words = split_arg_string(line)
+        env["COMP_CWORD"] = str(len(words) if line.endswith(" ") else len(words) - 1)
+    r = CliRunner().invoke(cli, [], prog_name="convertly", env=env)
+    sep = "," if shell == "bash" else "\t"
+    return [tuple(row.split(sep)[:2]) for row in r.stdout.splitlines()]

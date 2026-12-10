@@ -341,11 +341,12 @@ convertly completion install [SHELL]   # write it and hook it into the shell
 - `PowerShellComplete(ShellComplete)`, `name = "powershell"`, registered with
   `add_completion_class` at import of the completion module.
 - `source_template`: a `Register-ArgumentCompleter -Native -CommandName convertly` script block
-  that sets `_CONVERTLY_COMPLETE=powershell_complete`, `COMP_WORDS` (the command line up to the
-  cursor) and `COMP_CWORD`, runs `convertly`, and turns each output line into a
-  `CompletionResult`.
-- `get_completion_args`: splits `COMP_WORDS` the way PowerShell passed it (quoted arguments kept
-  together, using `click.parser.split_arg_string`) and drops the program name.
+  that sets `_CONVERTLY_COMPLETE=powershell_complete` and `COMP_WORDS` (the command line up to the
+  cursor; no `COMP_CWORD`: a trailing space means a new, empty word), runs `convertly`, and turns
+  each output line into a `CompletionResult`.
+- `get_completion_args`: splits `COMP_WORDS` the PowerShell way (quotes group words, a backtick
+  escapes, a backslash is literal, so Windows paths survive; Click's POSIX `split_arg_string`
+  would eat the backslashes) and drops the program name.
 - `format_completion`: one line per item, `type<TAB>value<TAB>help`. For a `file`/`dir` item, the
   script falls back to PowerShell's own path completion for the current word.
 - It works on Windows PowerShell 5.1 and PowerShell 7 on every OS.
@@ -367,6 +368,8 @@ share it. Completion runs with `resilient_parsing`, which already keeps the wiza
 | `--group` | categories. `--converter`: converter names |
 | `completion` SHELL | the four shells |
 
+- Bash uses our own script (`MixedBashComplete`): Click's empties the list when it sees a path item,
+  so the first argument could not offer subcommands and files together.
 - Completion never raises into the shell. Any error inside a `shell_complete` gives no items
   (logged at DEBUG).
 - Speed: detecting the format reads at most 4 KB of the file, and requirement checks are cached and

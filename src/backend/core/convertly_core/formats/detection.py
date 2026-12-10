@@ -43,7 +43,7 @@ def _text_format_for(path: Path) -> type[TextFormat] | None:
     return None
 
 
-def detect_format(path: Path) -> str:
+def detect_format(path: Path, *, check_text: bool = True) -> str:
     """Detect the format of a file.
 
     Binary formats are detected by content (every registered format's `sniff`, highest
@@ -52,6 +52,8 @@ def detect_format(path: Path) -> str:
 
     Args:
         path: The file to inspect.
+        check_text: Confirm a text format by reading the whole file. Without it only the first
+            `HEAD_SIZE` bytes are read, which is enough for a quick guess (tab completion).
 
     Returns:
         The canonical format name.
@@ -73,8 +75,13 @@ def detect_format(path: Path) -> str:
     text_fmt = _text_format_for(path)
     if text_fmt is None:
         raise InvalidInputError(f"Cannot tell what kind of file {path.name} is")
+    if not check_text:
+        return text_fmt.name
     try:
         text_fmt.check_text(path.read_bytes().decode(encoding))
-    except ValueError:  # UnicodeDecodeError and JSONDecodeError are ValueErrors too
+    except (
+        ValueError,
+        RecursionError,
+    ):  # Unicode- and JSONDecodeError are ValueErrors; deep JSON recurses
         raise InvalidInputError(f"{path.name} is not valid {text_fmt.name}") from None
     return text_fmt.name

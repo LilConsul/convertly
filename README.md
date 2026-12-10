@@ -71,7 +71,8 @@ Tab answers from a small catalog cached per Python environment, which refreshes 
 completes in the shell without starting convertly; after updating convertly, run
 `convertly completion install` again to get the newest script. The cache lives in
 `%LOCALAPPDATA%\convertly` on Windows, `~/Library/Caches/convertly` on macOS and
-`~/.cache/convertly` elsewhere (`CONVERTLY_CACHE_DIR` overrides it). Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
+`~/.cache/convertly` elsewhere (`CONVERTLY_CACHE_DIR` overrides it; its format is in
+[`docs/info/completion-cache.md`](docs/info/completion-cache.md)). Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
 `/mnt/c` or `/mnt/d`), or every run reads its code through the slow Windows file bridge.
 
 ```sh

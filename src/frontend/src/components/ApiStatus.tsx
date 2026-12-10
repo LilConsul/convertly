@@ -1,19 +1,11 @@
 import { RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { $api } from '@/lib/api/client'
+import { useAppContext } from '@/lib/api/AppContext'
 import { cn } from '@/lib/utils'
 
-/** Health of the API, checked on mount, on window focus and on demand. */
+/** API health from the app context, with a button to check again now. */
 export function ApiStatus() {
-  const { isFetching, isSuccess, refetch, data } = $api.useQuery(
-    'get',
-    '/api/v1/health',
-    undefined,
-    {
-      // "Check again" is the retry; automatic retries would show "checking…" for seconds.
-      retry: false,
-    },
-  )
+  const { isFetching, isSuccess, refetch, data } = useAppContext().health
 
   return (
     <div className="flex items-center gap-2 text-sm">

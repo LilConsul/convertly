@@ -1,13 +1,10 @@
 import { Skeleton } from '@/components/ui/skeleton'
-import { $api } from '@/lib/api/client'
+import { useAppContext } from '@/lib/api/AppContext'
 import { formatBytes, formatDuration } from '@/lib/format'
 
 /** Upload size limit and file retention, from `/api/v1/limits`. Renders nothing if unavailable. */
 export function LimitsInfo() {
-  const { data: limits, isLoadingError } = $api.useQuery('get', '/api/v1/limits', undefined, {
-    // Limits change only when the server is redeployed.
-    staleTime: Number.POSITIVE_INFINITY,
-  })
+  const { data: limits, isLoadingError } = useAppContext().limits
 
   if (isLoadingError) {
     return null

@@ -1,7 +1,7 @@
 import { waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createTestQueryClient, renderHookWithClient } from '@/test/queryClient'
-import { errorBody, requestedPaths, stubApi } from '@/test/stubApi'
+import { errorBody, requestsTo, stubApi } from '@/test/stubApi'
 import { $api, api } from './client'
 
 function useLimits() {
@@ -25,7 +25,7 @@ describe('$api', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.data).toEqual({ max_upload_size: 104_857_600, file_ttl_seconds: 3600 })
-    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/limits'])
+    expect(requestsTo(fetchMock, '/api/v1/limits')).toEqual(['/api/v1/limits'])
   })
 
   it('fails a query with the API error body unchanged', async () => {

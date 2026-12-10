@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { renderWithClient } from '@/test/queryClient'
-import { requestedPaths, stubApi } from '@/test/stubApi'
+import { requestsTo, stubApi } from '@/test/stubApi'
 import { ApiStatus } from './ApiStatus'
 
 describe('ApiStatus', () => {
@@ -12,7 +12,7 @@ describe('ApiStatus', () => {
     renderWithClient(<ApiStatus />)
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/health'])
+    expect(requestsTo(fetchMock, '/api/v1/health')).toEqual(['/api/v1/health'])
   })
 
   it('shows "unreachable" when the API returns an error status', async () => {
@@ -49,6 +49,6 @@ describe('ApiStatus', () => {
     await user.click(screen.getByRole('button', { name: 'Check again' }))
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/health', '/api/v1/health'])
+    expect(requestsTo(fetchMock, '/api/v1/health')).toEqual(['/api/v1/health', '/api/v1/health'])
   })
 })

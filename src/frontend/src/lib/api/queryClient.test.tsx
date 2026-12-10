@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { renderHookWithClient } from '@/test/queryClient'
-import { errorBody, stubApi } from '@/test/stubApi'
+import { errorBody, requestsTo, stubApi } from '@/test/stubApi'
 import { $api } from './client'
 import { queryClient } from './queryClient'
 
@@ -22,7 +22,7 @@ describe('queryClient', () => {
     const { result } = renderLimitsQuery()
 
     await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(requestsTo(fetchMock, '/api/v1/limits')).toHaveLength(1)
   })
 
   it.each([
@@ -34,6 +34,6 @@ describe('queryClient', () => {
     const { result } = renderLimitsQuery()
 
     await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(requestsTo(fetchMock, '/api/v1/limits')).toHaveLength(4)
   })
 })

@@ -26,6 +26,11 @@ export function requestedPaths(fetchMock: ReturnType<typeof stubApi>) {
   )
 }
 
+/** Paths of requests to `path` only; the app context also requests health, limits and formats. */
+export function requestsTo(fetchMock: ReturnType<typeof stubApi>, path: string) {
+  return requestedPaths(fetchMock).filter((requested) => requested === path)
+}
+
 /** An `ErrorResponseOut` body like the API's or the client middleware's, with an empty `trace`. */
 export function errorBody(
   code: components['schemas']['ErrorCode'],

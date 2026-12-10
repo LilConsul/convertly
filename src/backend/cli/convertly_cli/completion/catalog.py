@@ -6,7 +6,7 @@ Everything in it is generated here; nothing is written by hand.
 
 import logging
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import click
 
@@ -38,7 +38,8 @@ def _complete_kind(param: click.Parameter) -> str:
         return _CALLBACKS.get(custom, "unknown")
     kind = param.type
     if isinstance(kind, click.Choice):
-        return "choices"
+        plain = kind.case_sensitive and all(isinstance(c, str) for c in kind.choices)
+        return "choices" if plain else "unknown"
     if isinstance(kind, click.Path):
         return "dir" if kind.dir_okay and not kind.file_okay else "file"
     own = [
@@ -69,20 +70,34 @@ def _param(param: click.Parameter, dims: frozenset[str] = frozenset()) -> dict[s
     }
 
 
-def _command(command: click.Command, dims: frozenset[str]) -> dict[str, object]:
-    ctx = click.Context(command, info_name=command.name)
+def _context(
+    command: click.Command, name: str, parent: click.Context | None = None
+) -> click.Context:
+    """A context like Click's own: `context_settings` (`-h`) and the parent's settings apply."""
+    return click.Context(command, parent=parent, info_name=name, **command.context_settings)
+
+
+def _command(ctx: click.Context, dims: frozenset[str]) -> dict[str, object]:
+    command = ctx.command
     entry: dict[str, object] = {
         "help": command.get_short_help_str(),
         "hidden": command.hidden,
         "params": [_param(p, dims) for p in command.get_params(ctx)],
     }
     if isinstance(command, click.Group):
-        entry["subcommands"] = {
-            name: _command(sub, dims)
-            for name in command.list_commands(ctx)
-            if (sub := command.get_command(ctx, name)) is not None
-        }
+        entry["subcommands"] = _subcommands(ctx, dims)
     return entry
+
+
+def _subcommands(ctx: click.Context, dims: frozenset[str]) -> dict[str, object]:
+    """A group's commands in `list_commands` order, the order Click offers them in."""
+    group = cast("click.Group", ctx.command)
+    found: dict[str, object] = {}
+    for name in group.list_commands(ctx):
+        sub = group.get_command(ctx, name)
+        if sub is not None:
+            found[name] = _command(_context(sub, name, ctx), dims)
+    return found
 
 
 def _targets() -> dict[str, dict[str, str]]:
@@ -104,16 +119,12 @@ def build(root: click.Group) -> cache.Catalog:
         for source in cls.sources:
             for target in cls.targets:
                 pairs.setdefault(source, {}).setdefault(target, cls.name)
-    ctx = click.Context(root, info_name="convertly")
+    ctx = _context(root, "convertly")
     return {
         "schema": cache.SCHEMA,
         "version": cache.current_version(),
         "group_params": [_param(p, dims) for p in root.get_params(ctx)],
-        "commands": {
-            name: _command(cmd, dims)
-            for name in root.list_commands(ctx)
-            if (cmd := root.get_command(ctx, name)) is not None
-        },
+        "commands": _subcommands(ctx, dims),
         "targets": _targets(),
         "all_targets": sorted({t for cls in classes for t in cls.targets}),
         "pairs": pairs,

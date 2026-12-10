@@ -89,6 +89,8 @@ def test_build_lists_commands_and_their_options():
     assert formats["--group"]["complete"] == "categories"
     assert set(data["commands"]["completion"]["subcommands"]) == {"show", "install"}
     assert "--version" in _options(data["group_params"])
+    assert {"-h", "--help"} <= set(_options(data["group_params"]))
+    assert {"-h", "--help"} <= set(_options(data["commands"]["formats"]["params"]))
 
 
 def test_build_lists_targets_pairs_and_converter_options():

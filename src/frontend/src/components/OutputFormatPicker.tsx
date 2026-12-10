@@ -66,12 +66,15 @@ export function OutputFormatPicker({
     )
   }
 
+  if (source === undefined) {
+    return <p className="text-muted-foreground">Convertly can’t convert this type of file.</p>
+  }
+
   if (options.length === 0) {
     return <p className="text-muted-foreground">No output formats are available right now.</p>
   }
 
-  const sourceLabel =
-    source !== undefined && isFileFormat(source) ? labelOfFileFormat(source) : source
+  const sourceLabel = isFileFormat(source) ? labelOfFileFormat(source) : source
 
   return (
     <RadioGroup
@@ -82,7 +85,7 @@ export function OutputFormatPicker({
     >
       {options.map((option) => {
         const id = `${idPrefix}-${option.id}`
-        const note = option.disabled === true && source !== undefined
+        const note = option.disabled === true
         const label = isFileFormat(option.id) ? labelOfFileFormat(option.id) : option.id
         return (
           <FieldLabel

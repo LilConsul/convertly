@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupBy, invertGroups, unique } from './utils'
+import { invertGroups, unique } from './utils'
 
 describe('unique', () => {
   it('keeps the first of each value, in order', () => {
@@ -18,42 +18,20 @@ describe('invertGroups', () => {
     )
   })
 
+  it('leaves out a value listed under two keys when told to omit it', () => {
+    expect(invertGroups({ a: ['x', 'y'], b: ['x'] }, { onDuplicate: 'omit' })).toEqual({ y: 'a' })
+  })
+
+  it('leaves out a value listed under three keys when told to omit it', () => {
+    expect(invertGroups({ a: ['x'], b: ['x'], c: ['x', 'z'] }, { onDuplicate: 'omit' })).toEqual({
+      z: 'c',
+    })
+  })
+
   it('inverts a value named like an Object method as any other value', () => {
     expect(invertGroups({ a: ['toString', 'constructor'] })).toEqual({
       toString: 'a',
       constructor: 'a',
     })
-  })
-})
-
-describe('groupBy', () => {
-  it('groups values by key, keeping first-seen key and value order', () => {
-    const items = [
-      { k: 'b', v: 1 },
-      { k: 'a', v: 2 },
-      { k: 'b', v: 3 },
-    ]
-
-    const groups = groupBy(
-      items,
-      (item) => item.k,
-      (item) => item.v,
-    )
-
-    expect(Object.entries(groups)).toEqual([
-      ['b', [1, 3]],
-      ['a', [2]],
-    ])
-  })
-
-  it('groups a key named like an Object method as any other key', () => {
-    const groups = groupBy(
-      ['toString', 'constructor'],
-      (item) => item,
-      () => 1,
-    )
-
-    expect(groups['toString']).toEqual([1])
-    expect(groups['constructor']).toEqual([1])
   })
 })

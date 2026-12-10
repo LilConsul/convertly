@@ -5,8 +5,8 @@ import { renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { ConverterWorkspace } from './ConverterWorkspace'
 
-/** A `/api/v1/formats` body where every listed target is available. */
-const formatsBody = (targetsBySource: Record<string, string[]>) => ({
+/** A `/api/v1/formats` body where every listed target is available, except `unavailable` ones. */
+const formatsBody = (targetsBySource: Record<string, string[]>, unavailable: string[] = []) => ({
   formats: Object.entries(targetsBySource).map(([format, targets]) => ({
     format,
     category: 'document',
@@ -16,19 +16,23 @@ const formatsBody = (targetsBySource: Record<string, string[]>) => ({
     targets: targets.map((target) => ({
       format: target,
       converter: 'pandoc',
-      available: true,
+      available: !unavailable.includes(target),
       reason: null,
     })),
   })),
   converters: [],
 })
 
-function stubWorkspaceApi(health = () => Response.json({ status: 'ok' })) {
+function stubWorkspaceApi(
+  formats: () => Response | Promise<Response> = () =>
+    Response.json(formatsBody({ md: ['html', 'pdf'], html: ['txt'] })),
+  health = () => Response.json({ status: 'ok' }),
+) {
   return stubApi({
     '/api/v1/health': health,
     '/api/v1/limits': () =>
       Response.json({ max_upload_size: 50_000_000, file_ttl_seconds: 86_400 }),
-    '/api/v1/formats': () => Response.json(formatsBody({ md: ['html', 'pdf'], html: ['txt'] })),
+    '/api/v1/formats': formats,
   })
 }
 
@@ -90,7 +94,7 @@ describe('ConverterWorkspace', () => {
   })
 
   it('says when the API is unreachable and keeps Convert disabled', async () => {
-    stubWorkspaceApi(() => new Response(null, { status: 503 }))
+    stubWorkspaceApi(undefined, () => new Response(null, { status: 503 }))
     const user = userEvent.setup()
     renderWithClient(<ConverterWorkspace />)
 
@@ -103,17 +107,12 @@ describe('ConverterWorkspace', () => {
   })
 
   it('offers each target once, in API order', async () => {
-    stubApi({
-      '/api/v1/health': () => Response.json({ status: 'ok' }),
-      '/api/v1/limits': () =>
-        Response.json({ max_upload_size: 50_000_000, file_ttl_seconds: 86_400 }),
-      '/api/v1/formats': () => Response.json(formatsBody({ md: ['pdf', 'html'], html: ['pdf'] })),
-    })
+    stubWorkspaceApi(() => Response.json(formatsBody({ md: ['pdf', 'html'], html: ['pdf'] })))
     const user = userEvent.setup()
     renderWithClient(<ConverterWorkspace />)
 
     await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), new File(['x'], 'notes.xyz'))
+    await user.upload(fileInput(), markdown('notes.md'))
     await screen.findByRole('radio', { name: 'PDF' })
 
     const radios = screen.getAllByRole('radio')
@@ -121,4 +120,65 @@ describe('ConverterWorkspace', () => {
     expect(radios[0]).toHaveAccessibleName('PDF')
     expect(radios[1]).toHaveAccessibleName('HTML')
   })
+
+  it('identifies a file picked before the formats load', async () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    stubWorkspaceApi(async () => {
+      await gate
+      return Response.json(formatsBody({ md: ['html'] }))
+    })
+    const user = userEvent.setup()
+    renderWithClient(<ConverterWorkspace />)
+    await screen.findByText('up to 50 MB')
+    await user.upload(fileInput(), markdown('notes.md'))
+    release()
+
+    expect(await screen.findByText('Looks like Markdown (estimated)')).toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'HTML' })).toBeInTheDocument()
+  })
+
+  it('hides unavailable targets and the source itself', async () => {
+    stubWorkspaceApi(() => Response.json(formatsBody({ md: ['md', 'html', 'pdf'] }, ['pdf'])))
+    const user = userEvent.setup()
+    renderWithClient(<ConverterWorkspace />)
+
+    await screen.findByText('up to 50 MB')
+    await user.upload(fileInput(), markdown('notes.md'))
+    await screen.findByRole('radio', { name: 'HTML' })
+
+    expect(screen.getAllByRole('radio')).toHaveLength(1)
+  })
+
+  it('says no formats are available when every target is down', async () => {
+    stubWorkspaceApi(() => Response.json(formatsBody({ md: ['html'] }, ['html'])))
+    const user = userEvent.setup()
+    renderWithClient(<ConverterWorkspace />)
+
+    await screen.findByText('up to 50 MB')
+    await user.upload(fileInput(), markdown('notes.md'))
+
+    expect(
+      await screen.findByText('No output formats are available right now.'),
+    ).toBeInTheDocument()
+  })
+
+  it.each(['README', 'notes.xyz'])(
+    'says a file without a known extension can’t be converted (%s)',
+    async (name) => {
+      stubWorkspaceApi()
+      const user = userEvent.setup()
+      renderWithClient(<ConverterWorkspace />)
+
+      await screen.findByText('up to 50 MB')
+      await user.upload(fileInput(), markdown(name))
+
+      expect(
+        await screen.findByText('Convertly can’t convert this type of file.'),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Convert file' })).toBeDisabled()
+    },
+  )
 })

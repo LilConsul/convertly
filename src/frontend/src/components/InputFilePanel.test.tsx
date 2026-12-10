@@ -2,19 +2,18 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { fileFormatOf } from '@/lib/fileFormats'
 import { createTestQueryClient, renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { InputFilePanel } from './InputFilePanel'
 
 const MB = 1_000_000
 
-function Harness() {
+function Harness({ detected = true }: { detected?: boolean }) {
   const [file, setFile] = useState<File | null>(null)
   return (
     <InputFilePanel
       file={file}
-      source={file ? fileFormatOf(file.name) : undefined}
+      source={file && detected ? 'jpg' : undefined}
       onFileChange={setFile}
     />
   )
@@ -180,14 +179,15 @@ describe('InputFilePanel', () => {
     expect(await screen.findByText('Looks like JPEG (estimated)')).toBeInTheDocument()
   })
 
-  it('says the type is detected after upload when it is unknown', async () => {
+  it('shows no type line when the format is unknown', async () => {
     stubLimits()
     const user = userEvent.setup()
-    renderWithClient(<Harness />)
+    renderWithClient(<Harness detected={false} />)
 
     await screen.findByText('up to 50 MB')
     await user.upload(fileInput(), new File(['x'], 'README', { type: 'text/plain' }))
 
-    expect(await screen.findByText('Type will be detected after upload')).toBeInTheDocument()
+    await screen.findByText('README')
+    expect(screen.queryByText(/Looks like|detected after upload/)).not.toBeInTheDocument()
   })
 })

@@ -123,4 +123,15 @@ describe('OutputFormatPicker', () => {
       await screen.findByText('No output formats are available right now.'),
     ).toBeInTheDocument()
   })
+
+  it('says an unknown file type can’t be converted', async () => {
+    stubApi(formatsRoute)
+
+    renderWithClient(<Harness source="unknown" />)
+
+    expect(
+      await screen.findByText('Convertly can’t convert this type of file.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+  })
 })

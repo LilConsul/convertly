@@ -8,7 +8,7 @@ const json = (body: unknown) => () => Response.json(body)
 const routes = {
   '/api/v1/health': json({ status: 'ok' }),
   '/api/v1/limits': json({ max_upload_size: 1000, file_ttl_seconds: 60 }),
-  '/api/v1/formats': json([{ source: 'png', target: 'jpg' }]),
+  '/api/v1/formats': json({ formats: [], converters: [] }),
 }
 
 afterEach(() => {
@@ -50,5 +50,18 @@ describe('useAppContext', () => {
     await act(() => vi.advanceTimersByTimeAsync(5 * 60_000))
 
     await waitFor(() => expect(healthCalls()).toBe(2))
+  })
+
+  it('refetches formats every 5 minutes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetchMock = stubApi(routes)
+    const { result } = renderHookWithClient(() => useAppContext())
+    await waitFor(() => expect(result.current.formats.isSuccess).toBe(true))
+    const formatsCalls = () => requestsTo(fetchMock, '/api/v1/formats').length
+    expect(formatsCalls()).toBe(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000))
+
+    await waitFor(() => expect(formatsCalls()).toBe(2))
   })
 })

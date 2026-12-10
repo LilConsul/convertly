@@ -1,5 +1,3 @@
-import { invertGroups } from '@/lib/utils'
-
 /** Canonical format names, as registered in `src/backend/core/convertly_core/formats/`. */
 const FileFormat = {
   Png: 'png',
@@ -29,46 +27,12 @@ const FileFormat = {
 export type FileFormat = (typeof FileFormat)[keyof typeof FileFormat]
 
 /**
- * Mirrors the `extensions` of every format in `src/backend/core/convertly_core/formats/`; keep the
- * two in step. The server detects the format again on upload, and its answer wins.
+ * Last extension, lower-cased and with the dot like the API's (`.jpeg`); `''` when there is none,
+ * including a leading-dot name such as `.env`.
  */
-const EXTENSION_TO_FORMAT = new Map(
-  Object.entries(
-    invertGroups<FileFormat, string>({
-      [FileFormat.Png]: ['png'],
-      [FileFormat.Jpg]: ['jpg', 'jpeg', 'jpe'],
-      [FileFormat.Gif]: ['gif'],
-      [FileFormat.Bmp]: ['bmp'],
-      [FileFormat.Tiff]: ['tiff', 'tif'],
-      [FileFormat.Webp]: ['webp'],
-      [FileFormat.Pdf]: ['pdf'],
-      [FileFormat.Docx]: ['docx'],
-      [FileFormat.Xlsx]: ['xlsx'],
-      [FileFormat.Odt]: ['odt'],
-      [FileFormat.Csv]: ['csv'],
-      [FileFormat.Json]: ['json'],
-      [FileFormat.Md]: ['md', 'markdown'],
-      [FileFormat.Html]: ['html', 'htm'],
-      [FileFormat.Txt]: ['txt'],
-      [FileFormat.Mp4]: ['mp4'],
-      [FileFormat.Webm]: ['webm'],
-      [FileFormat.Mkv]: ['mkv'],
-      [FileFormat.Mp3]: ['mp3'],
-      [FileFormat.Wav]: ['wav'],
-      [FileFormat.Ogg]: ['ogg'],
-      [FileFormat.Flac]: ['flac'],
-    } as const satisfies Record<FileFormat, readonly string[]>),
-  ),
-)
-
-/** Format named by the last extension, in any letter case; `undefined` if none matches. */
-export function fileFormatOf(fileName: string): FileFormat | undefined {
+export function extensionOf(fileName: string): string {
   const dot = fileName.lastIndexOf('.')
-  if (dot <= 0) {
-    return undefined
-  }
-  const extension = fileName.slice(dot + 1).toLowerCase()
-  return EXTENSION_TO_FORMAT.get(extension)
+  return dot <= 0 ? '' : fileName.slice(dot).toLowerCase()
 }
 
 const FILE_FORMATS: ReadonlySet<string> = new Set(Object.values(FileFormat))

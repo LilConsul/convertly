@@ -5,13 +5,13 @@ import {
   FileUploadPreviewItem,
 } from '@/components/FileUpload'
 import { useAppContext } from '@/lib/api/AppContext'
-import { type FileFormat, labelOfFileFormat } from '@/lib/fileFormats'
+import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
 
 const getEmptyFileMessage = (file: File) => `${file.name} is empty. Choose a file with content.`
 
 type InputFilePanelProps = {
   file: File | null
-  source: FileFormat | undefined
+  source: string | undefined
   onFileChange: (file: File | null) => void
 }
 
@@ -36,11 +36,11 @@ export function InputFilePanel({ file, source, onFileChange }: InputFilePanelPro
       {file ? (
         <>
           <FileUploadPreviewItem file={file} onRemove={() => onFileChange(null)} />
-          <p className="text-muted-foreground text-sm">
-            {source === undefined
-              ? 'Type will be detected after upload'
-              : `Looks like ${labelOfFileFormat(source)} (estimated)`}
-          </p>
+          {source === undefined ? null : (
+            <p className="text-muted-foreground text-sm">
+              {`Looks like ${isFileFormat(source) ? labelOfFileFormat(source) : source} (estimated)`}
+            </p>
+          )}
         </>
       ) : (
         <FileUploadDropzone

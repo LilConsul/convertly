@@ -3,14 +3,29 @@ import { InputFilePanel } from '@/components/InputFilePanel'
 import { OutputFormatPicker } from '@/components/OutputFormatPicker'
 import { Button } from '@/components/ui/button'
 import { useAppContext } from '@/lib/api/AppContext'
-import { fileFormatOf } from '@/lib/fileFormats'
-import { unique } from '@/lib/utils'
+import { extensionOf } from '@/lib/fileFormats'
+import { invertGroups, unique } from '@/lib/utils'
 
 export function ConverterWorkspace() {
   const [file, setFile] = useState<File | null>(null)
   const [target, setTarget] = useState<string | null>(null)
-  const source = file === null ? undefined : fileFormatOf(file.name)
   const { health, formats } = useAppContext()
+  // A shared extension names no single format, so it is left out rather than crashing the page.
+  const formatByExtension = useMemo(
+    () =>
+      new Map(
+        Object.entries(
+          invertGroups(
+            Object.fromEntries(
+              (formats.data?.formats ?? []).map((row) => [row.format, row.extensions]),
+            ),
+            { onDuplicate: 'omit' },
+          ),
+        ),
+      ),
+    [formats.data],
+  )
+  const source = file === null ? undefined : formatByExtension.get(extensionOf(file.name))
   // Only targets a live worker can run now; the rest would fail on submit.
   const targetsBySource = useMemo(
     () =>

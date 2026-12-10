@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { fileFormatOf, isFileFormat } from './fileFormats'
+import { extensionOf, isFileFormat } from './fileFormats'
 
-describe('fileFormatOf', () => {
+describe('extensionOf', () => {
   it.each([
-    ['a.png', 'png'],
-    ['a.jpeg', 'jpg'],
-    ['PHOTO.JPG', 'jpg'],
-  ])('%s → %s', (name, format) => {
-    expect(fileFormatOf(name)).toBe(format)
-  })
-
-  it.each(['x.tar.gz', 'README', '.env'])('%s is unknown', (name) => {
-    expect(fileFormatOf(name)).toBeUndefined()
+    ['a.png', '.png'],
+    ['PHOTO.JPG', '.jpg'],
+    ['x.tar.gz', '.gz'],
+    ['README', ''],
+    ['.env', ''],
+  ])('%s → "%s"', (name, extension) => {
+    expect(extensionOf(name)).toBe(extension)
   })
 })
 

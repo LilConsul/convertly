@@ -4,9 +4,12 @@ import { $api } from '@/lib/api/client'
 function useAppQueries() {
   // Polled so the status recovers from an outage without a reload.
   const health = $api.useQuery('get', '/api/v1/health', undefined, { refetchInterval: 5 * 60_000 })
-  // Limits and formats change only when the server is redeployed.
+  // Limits change only when the server is redeployed.
   const limits = $api.useQuery('get', '/api/v1/limits', undefined, { staleTime: 5 * 60_000 })
-  const formats = $api.useQuery('get', '/api/v1/formats', undefined, { staleTime: 5 * 60_000 })
+  // Which formats are available follows the live workers, so they are polled too.
+  const formats = $api.useQuery('get', '/api/v1/formats', undefined, {
+    refetchInterval: 5 * 60_000,
+  })
   return useMemo(() => ({ health, limits, formats }), [health, limits, formats])
 }
 

@@ -36,8 +36,23 @@ def script(shell: str, root: click.Command) -> str:
     cls = get_completion_class(shell)
     if cls is None:
         raise ValueError(f"no completion class for {shell}")
-    source = cls(root, {}, PROG_NAME, COMPLETE_VAR).source()
-    return _ZSH_PREAMBLE + source if shell == "zsh" else source
+    complete = cls(root, {}, PROG_NAME, COMPLETE_VAR)
+    source = complete.source()
+    return _with_compinit(source, complete.func_name) if shell == "zsh" else source
+
+
+def _with_compinit(source: str, func_name: str) -> str:
+    """Load compinit right before Click's `compdef` call.
+
+    Not at the top: `#compdef convertly` must stay on line 1, the only line compinit reads when
+    the script is saved as a file on `$fpath`.
+    """
+    call = f"compdef {func_name} {PROG_NAME}"
+    head, found, tail = source.partition(call)
+    if not found:
+        raise ValueError("Click's zsh script no longer calls compdef")
+    indent = head[len(head.rstrip(" ")) :]
+    return f"{head}{_ZSH_PREAMBLE}{indent}{found}{tail}"
 
 
 def printer_for(*, as_json: bool) -> Printer:
@@ -102,14 +117,14 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
     name = resolve_shell(shell, printer)
     try:
         done = install_mod.install(name, script(name, ctx.find_root().command))
-    except install_mod.HookNotFoundError as err:
+    except install_mod.HookError as err:
         printer.fail(
             Failure(
                 "error",
                 str(err),
                 [],
                 [],
-                f"Run 'convertly completion show {name}' and add it to your profile yourself.",
+                f"Run 'convertly completion show {name}' and load it from your shell's start-up file.",
             )
         )
     except OSError as err:

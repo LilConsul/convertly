@@ -2,13 +2,12 @@
 
 import functools
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from click.shell_completion import CompletionItem
 
-from convertly_core.errors import ConvertlyError
-from convertly_core.formats import CATEGORIES, detect_format
+from convertly_cli.common.detection import detect_source
+from convertly_core.formats import CATEGORIES
 from convertly_core.framework import registry
 from convertly_core.framework.catalog import format_names, targets_for
 
@@ -36,16 +35,6 @@ def safe(fn: Callback) -> Callback:
             return []
 
     return wrapper
-
-
-def detect_source(file: str | Path | None) -> str | None:
-    """The format of `file`, or None when it is not a readable file of a known format."""
-    if file is None or not Path(file).is_file():
-        return None
-    try:
-        return detect_format(Path(file))
-    except ConvertlyError, OSError:
-        return None
 
 
 def paths(incomplete: str) -> list[CompletionItem]:

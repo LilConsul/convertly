@@ -205,3 +205,18 @@ def test_category_of(fmt, category):
 
 def test_no_category_is_a_format_name():
     assert not CATEGORIES.keys() & format_names().keys()
+
+
+def test_detect_without_text_check_reads_only_the_head(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    p = tmp_path / "deep.json"
+    p.write_text("[" * 100_000)
+    with pytest.raises(InvalidInputError):
+        detect_format(p)
+
+    def no_full_read(_self):
+        raise AssertionError("must not read the whole file")
+
+    monkeypatch.setattr(Path, "read_bytes", no_full_read)
+    assert detect_format(p, check_text=False) == "json"

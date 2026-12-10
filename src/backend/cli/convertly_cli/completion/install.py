@@ -18,8 +18,8 @@ _BOMS = (
 )
 
 
-class HookNotFoundError(Exception):
-    """The shell's start-up file cannot be found."""
+class HookError(Exception):
+    """The shell's start-up file cannot be found or safely changed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,24 +38,34 @@ def data_dir() -> Path:
     return Path(click.get_app_dir("convertly"))
 
 
+def powershell_eval(exe: str, expression: str) -> str | None:
+    """What PowerShell `exe` prints for `expression`, or None if it cannot run.
+
+    PowerShell writes to a pipe in the console's code page, so it is told to write UTF-8:
+    otherwise a non-ASCII path (a user name, a localized Documents folder) comes back garbled.
+    """
+    found = shutil.which(exe)
+    if found is None:
+        return None
+    command = f"[Console]::OutputEncoding = [Text.Encoding]::UTF8; {expression}"
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed arguments, no shell
+            [found, "-NoProfile", "-NonInteractive", "-Command", command],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        ).stdout
+    except OSError, ValueError, subprocess.TimeoutExpired:
+        return None
+    return out.strip() or None
+
+
 def powershell_profile() -> Path | None:
     """The current user's all-hosts PowerShell profile; PowerShell 7 first, then 5.1."""
     for exe in ("pwsh", "powershell"):
-        found = shutil.which(exe)
-        if found is None:
-            continue
-        try:
-            out = subprocess.run(  # noqa: S603 - fixed arguments, no shell
-                [found, "-NoProfile", "-Command", "$PROFILE.CurrentUserAllHosts"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            ).stdout.strip()
-        except OSError, subprocess.TimeoutExpired:
-            continue
-        if out:
-            return Path(out)
+        if (found := powershell_eval(exe, "$PROFILE.CurrentUserAllHosts")) is not None:
+            return Path(found)
     return None
 
 
@@ -74,20 +84,42 @@ def hook(shell: str, script: Path) -> tuple[Path, str] | None:
         case "powershell":
             profile = powershell_profile()
             if profile is None:
-                raise HookNotFoundError("cannot find your PowerShell profile")
+                raise HookError("cannot find your PowerShell profile")
             return profile, ". '{}'".format(str(script).replace("'", "''"))
         case _:
             return Path.home() / f".{shell}rc", f"source {shlex.quote(str(script))}"
 
 
-def _encoding(raw: bytes) -> str:
-    return next((name for bom, name in _BOMS if raw.startswith(bom)), "utf-8")
+def _encoding(file: Path, raw: bytes) -> str:
+    """How to read and rewrite `file`.
+
+    A new `.ps1` gets a BOM: Windows PowerShell 5.1 reads a BOM-less script in the ANSI code
+    page. A file that is not UTF-8 (an ANSI profile, a Latin-1 rc file) is read as Latin-1,
+    which keeps every byte as it was.
+    """
+    if not raw:
+        return "utf-8-sig" if file.suffix == ".ps1" else "utf-8"
+    for bom, name in _BOMS:
+        if raw.startswith(bom):
+            return name
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return "latin-1"
+    return "utf-8"
 
 
 def append_hook(file: Path, line: str) -> bool:
-    """Add MARKER and `line` to `file`, keeping its encoding and line endings; False if there."""
+    """Add MARKER and `line` to `file`, keeping its encoding and line endings; False if there.
+
+    Raises:
+        HookError: `file` is not UTF-8 and `line` is not plain ASCII, so it cannot be written in
+            the file's own encoding.
+    """
     raw = file.read_bytes() if file.exists() else b""
-    encoding = _encoding(raw)
+    encoding = _encoding(file, raw)
+    if encoding == "latin-1" and not line.isascii():
+        raise HookError(f"cannot add to {file}: it is not saved as UTF-8")
     text = raw.decode(encoding)
     if MARKER in text:
         return False

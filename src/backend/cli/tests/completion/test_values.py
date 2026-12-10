@@ -119,3 +119,35 @@ def test_to_completion_is_fast(png, monkeypatch):
     start = time.perf_counter()
     complete("convertly photo.png -t ")
     assert time.perf_counter() - start < 1.5
+
+
+def test_to_on_a_huge_invalid_text_file_is_quiet_and_quick(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "deep.json").write_text("[" * 100_000)
+
+    def no_full_read(_self):
+        raise AssertionError("completion must read only the head of the file")
+
+    monkeypatch.setattr(Path, "read_bytes", no_full_read)
+    env = {
+        "_CONVERTLY_COMPLETE": "bash_complete",
+        "COMP_WORDS": "convertly deep.json -t ",
+        "COMP_CWORD": "3",
+    }
+    r = CliRunner().invoke(cli, [], prog_name="convertly", env=env)
+    assert r.exception is None or isinstance(r.exception, SystemExit), r.exception
+    assert {line.split(",")[1] for line in r.stdout.splitlines()} == {"html", "pdf"}
+    assert r.stderr == ""
+
+
+def test_any_error_while_detecting_gives_all_targets(png, monkeypatch):
+    from convertly_cli.common import detection
+
+    def boom(*_args, **_kwargs):
+        raise RecursionError("deep")
+
+    monkeypatch.setattr(detection, "detect_format", boom)
+    monkeypatch.chdir(png.parent)
+    assert _values("convertly photo.png -t ") == _all_targets()

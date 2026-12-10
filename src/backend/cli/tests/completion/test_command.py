@@ -12,8 +12,15 @@ def test_show_prints_a_script(shell):
     assert "_CONVERTLY_COMPLETE" in r.stdout
 
 
-def test_zsh_script_loads_compinit():
-    assert run("completion", "show", "zsh").stdout.startswith("(( $+functions[compdef] ))")
+def test_zsh_script_loads_compinit_before_compdef():
+    src = run("completion", "show", "zsh").stdout
+    preamble = src.index("(( $+functions[compdef] ))")
+    assert preamble < src.index("compdef _convertly_completion convertly")
+
+
+def test_zsh_script_keeps_compdef_tag_on_line_one():
+    # compinit only reads line 1 of files on $fpath
+    assert run("completion", "show", "zsh").stdout.splitlines()[0] == "#compdef convertly"
 
 
 @pytest.mark.parametrize(

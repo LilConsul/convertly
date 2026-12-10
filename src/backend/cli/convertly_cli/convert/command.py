@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, cast, override
 import click
 import rich_click
 
+from convertly_cli.common.detection import detect_source
 from convertly_cli.common.output import (
     Failure,
     Outcome,
@@ -21,7 +22,6 @@ from convertly_cli.common.output import (
     progress,
 )
 from convertly_cli.completion import values
-from convertly_cli.completion.values import detect_source
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.options import (
     converter_options,

@@ -8,7 +8,7 @@ describe('LimitsInfo', () => {
   it('shows the upload limit and retention in readable units', async () => {
     stubApi({
       '/api/v1/limits': () =>
-        Response.json({ max_upload_size: 52_428_800, file_ttl_seconds: 86_400 }),
+        Response.json({ max_upload_size: 50_000_000, file_ttl_seconds: 86_400 }),
     })
 
     renderWithClient(<LimitsInfo />)

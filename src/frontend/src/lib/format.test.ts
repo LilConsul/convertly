@@ -3,13 +3,23 @@ import { formatBytes, formatDuration } from './format'
 
 describe('formatBytes', () => {
   it.each([
-    [0, '0 B'],
-    [512, '512 B'],
-    [1536, '1.5 KB'],
-    [100 * 1024 * 1024, '100 MB'],
-    [2 * 1024 ** 3, '2 GB'],
+    [0, '0 byte'],
+    [512, '512 byte'],
+    [1500, '1.5 kB'],
+    [100_000_000, '100 MB'],
+    [2_000_000_000, '2 GB'],
   ])('formats %i bytes as %s', (bytes, expected) => {
     expect(formatBytes(bytes)).toBe(expected)
+  })
+
+  it('rounds up with roundingMode ceil', () => {
+    expect(formatBytes(50_040_000, { roundingMode: 'ceil' })).toBe('50.1 MB')
+    expect(formatBytes(50_040_000)).toBe('50 MB')
+    expect(formatBytes(50_000_000, { roundingMode: 'ceil' })).toBe('50 MB')
+  })
+
+  it('passes fraction digit options to Intl', () => {
+    expect(formatBytes(1_500, { minimumFractionDigits: 2 })).toBe('1.50 kB')
   })
 })
 

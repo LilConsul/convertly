@@ -7,7 +7,6 @@ certain it returns None, and the full Click path answers instead; the parity tes
 `tests/completion/test_fast.py` hold the two to the same output.
 """
 
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from convertly_cli.common.detection import detect_source
@@ -27,15 +26,22 @@ class Unsure(Exception):  # noqa: N818 - a signal to fall back, not an error
     """The fast path cannot be sure of Click's answer; the full path must answer."""
 
 
-@dataclass(slots=True)
 class Scope:
-    """The command being completed and what its words gave, like Click's resolved context."""
+    """The command being completed and what its words gave, like Click's resolved context.
 
-    params: list[Param]
-    subcommands: dict[str, Any] | None = None  # set when completing a group's command name
-    root: bool = False  # the `convertly` group, which also offers paths
-    given: set[str] = field(default_factory=set)  # params given on the line
-    values: dict[str, str] = field(default_factory=dict)  # argument name -> its word
+    A plain class, not a dataclass: `dataclasses` costs ~70 ms of a Windows Tab.
+    """
+
+    __slots__ = ("given", "params", "root", "subcommands", "values")
+
+    def __init__(
+        self, params: list[Param], subcommands: dict[str, Any] | None = None, *, root: bool = False
+    ) -> None:
+        self.params = params
+        self.subcommands = subcommands  # set when completing a group's command name
+        self.root = root  # the `convertly` group, which also offers paths
+        self.given: set[str] = set()  # params given on the line
+        self.values: dict[str, str] = {}  # argument name -> its word
 
 
 def answer(instruction: str, env: Mapping[str, str]) -> str | None:

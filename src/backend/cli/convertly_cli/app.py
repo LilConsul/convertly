@@ -11,12 +11,15 @@ import rich_click
 
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
-from convertly_cli.completion import values
-from convertly_cli.completion.command import completion
+from convertly_cli.completion import catalog, values
+from convertly_cli.completion.command import COMPLETE_VAR, completion
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
 from convertly_cli.formats.command import formats
 from convertly_core import __version__
+
+# Imported by the registry the first time a run needs the converters, and by nothing else.
+_CONVERTERS = "convertly_core.converters"
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -100,6 +103,16 @@ def _requested_mode(args: Sequence[str]) -> Mode:
     )
 
 
+def _refresh_completion_cache() -> None:
+    """Keep Tab's catalog current when this run loaded the converters, or answered a Tab.
+
+    A Tab gets here only when the fast path could not answer (often: no catalog yet), so it
+    writes one. A run that never needed the converters (`version`, `--help`) stays as fast.
+    """
+    if _CONVERTERS in sys.modules or os.environ.get(COMPLETE_VAR, ""):
+        catalog.refresh(cli)
+
+
 def main(args: list[str] | None = None) -> None:
     """Console entry point: run `cli`; anything that escapes it is rendered in the command's mode."""
     printer = Printer(_requested_mode(sys.argv[1:] if args is None else args))
@@ -115,4 +128,5 @@ def main(args: list[str] | None = None) -> None:
     finally:
         # After the except blocks, so the logged exception still reaches the log handlers.
         close_logging()
+        _refresh_completion_cache()
     sys.exit(code if isinstance(code, int) else 0)

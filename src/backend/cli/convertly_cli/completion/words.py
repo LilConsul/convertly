@@ -5,8 +5,7 @@ The fast path (`fast.py`) answers before Click is imported, so it cannot use Cli
 """
 
 import shlex
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -14,9 +13,11 @@ if TYPE_CHECKING:
 SHELLS: tuple[str, ...] = ("bash", "zsh", "fish", "powershell")
 
 
-@dataclass(frozen=True, slots=True)
-class Item:
-    """One completion: like Click's `CompletionItem`. `type` "file" or "dir" asks the shell for paths."""
+class Item(NamedTuple):
+    """One completion: like Click's `CompletionItem`. `type` "file" or "dir" asks the shell for paths.
+
+    A NamedTuple, not a dataclass: `dataclasses` costs ~70 ms of a Windows Tab.
+    """
 
     value: str
     type: str = "plain"

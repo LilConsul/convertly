@@ -39,10 +39,3 @@ def with_env(env, fn):
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
-
-
-@pytest.fixture(autouse=True)
-def _cache_dir(tmp_path, monkeypatch):
-    """Every completion test gets its own cache folder, never the real user cache."""
-    monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(tmp_path / "cache"))
-    return tmp_path / "cache"

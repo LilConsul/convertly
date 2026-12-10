@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -66,6 +65,8 @@ def read(env: Mapping[str, str] = os.environ) -> Catalog | None:
 
 def write(data: Mapping[str, object], env: Mapping[str, str] = os.environ) -> None:
     """Store `data` atomically: a reader sees the old file or the new one, never half of it."""
+    import tempfile
+
     path = cache_path(env)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".completion-", suffix=".tmp", dir=path.parent)

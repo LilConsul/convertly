@@ -1,11 +1,12 @@
-"""A quick, never-failing guess at a file's format, for the pre-scan and tab completion."""
+"""A quick, never-failing guess at a file's format, for the pre-scan and tab completion.
 
-import logging
+Tab completion imports this before anything else, so `logging` (~50 ms on Windows) is imported
+only when there is something to log.
+"""
+
 from pathlib import Path
 
 from convertly_core.formats import detect_format
-
-logger = logging.getLogger(__name__)
 
 
 def detect_source(file: str | Path | None) -> str | None:
@@ -19,5 +20,7 @@ def detect_source(file: str | Path | None) -> str | None:
     try:
         return detect_format(Path(file), check_text=False)
     except Exception:
-        logger.debug("cannot detect %s", file, exc_info=True)
+        import logging
+
+        logging.getLogger(__name__).debug("cannot detect %s", file, exc_info=True)
         return None

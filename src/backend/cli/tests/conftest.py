@@ -10,6 +10,13 @@ from convertly_cli.main import cli
 
 
 @pytest.fixture(autouse=True)
+def _cache_dir(tmp_path, monkeypatch):
+    """Every CLI test gets its own completion cache folder: `main` refreshes it after a run."""
+    monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(tmp_path / "cache"))
+    return tmp_path / "cache"
+
+
+@pytest.fixture(autouse=True)
 def _plain_terminal(monkeypatch):
     """CI sets FORCE_COLOR and GITHUB_ACTIONS, which make rich-click colour the help; tests expect a plain one.
 

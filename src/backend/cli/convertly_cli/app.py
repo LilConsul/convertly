@@ -12,6 +12,7 @@ import rich_click
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_cli.completion import values
+from convertly_cli.completion.command import completion
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
 from convertly_cli.formats.command import formats
@@ -85,6 +86,7 @@ def version() -> None:
 
 cli.add_command(formats)
 cli.add_command(convert)
+cli.add_command(completion)
 
 
 def _requested_mode(args: Sequence[str]) -> Mode:

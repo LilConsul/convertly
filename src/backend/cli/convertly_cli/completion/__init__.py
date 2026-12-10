@@ -1,5 +1,6 @@
 """Tab completion: the values offered, and the `completion` command."""
 
-from convertly_cli.completion import powershell  # importing it registers the PowerShell class
+# Importing these registers their shells with Click.
+from convertly_cli.completion import bash, powershell
 
-__all__ = ["powershell"]
+__all__ = ["bash", "powershell"]

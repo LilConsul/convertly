@@ -12,7 +12,7 @@ from convertly_api.common.filtering import FilterQuery
 from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, PageQuery
 from convertly_api.files.schemas import file_href
-from convertly_core.formats import FORMATS
+from convertly_core.formats import normalize_format
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -239,13 +239,23 @@ class ConversionFilters(FilterQuery):
     @field_validator("target")
     @classmethod
     def _known_targets(cls, targets: list[str] | None) -> list[str] | None:
-        if targets is not None and (unknown := sorted(set(targets) - FORMATS.keys())):
+        """Canonical format names: aliases and any case match, as at submit."""
+        if targets is None:
+            return None
+        known: list[str] = []
+        unknown: list[str] = []
+        for target in targets:
+            try:
+                known.append(normalize_format(target))
+            except ValueError:
+                unknown.append(target)
+        if unknown:
             raise PydanticCustomError(
                 "unknown_target",
                 "Unknown target format: {unknown}",
-                {"unknown": ", ".join(unknown)},
+                {"unknown": ", ".join(sorted(set(unknown)))},
             )
-        return targets
+        return known
 
 
 class ConversionListQuery(PageQuery, ConversionFilters):

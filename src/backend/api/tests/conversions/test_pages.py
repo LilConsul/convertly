@@ -142,7 +142,7 @@ def test_limit_bounds(client, limit):
 
 
 @pytest.mark.parametrize(
-    ("param", "name"), [("status=done", "status"), ("target=nonsense", "target")]
+    ("param", "name"), [("status=done", "status.0"), ("target=nonsense", "target")]
 )
 def test_unknown_status_or_target_is_400(client, param, name):
     response = client.get(f"{LIST}?{param}")
@@ -150,8 +150,14 @@ def test_unknown_status_or_target_is_400(client, param, name):
     assert response.status_code == 400
     [error] = response.json()["errors"]
     assert error["code"] == "invalid_field"
-    assert error["target"]["type"] == "parameter"
-    assert error["target"]["name"].split(".")[0] == name
+    assert error["target"] == {"type": "parameter", "name": name}
+
+
+def test_target_filter_accepts_aliases_and_any_case(client, redis, owner):
+    seed(redis, owner, "a", NOW - 2, target="jpg")
+    seed(redis, owner, "b", NOW - 1, target="webp")
+
+    assert ids(client.get(f"{LIST}?target=JPEG").json()) == ["a"]
 
 
 def _b64(text):

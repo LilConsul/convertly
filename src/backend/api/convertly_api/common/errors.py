@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
 from convertly_core.framework.catalog import targets_for
@@ -71,60 +71,36 @@ def more_info(code: ErrorCode) -> str:
 class ErrorTargetOut(BaseModel):
     """What the error is about."""
 
-    model_config = ConfigDict(
-        json_schema_extra={"examples": [{"type": "field", "name": "options.quality"}]}
+    type: Literal["field", "parameter", "header"] = Field(examples=["field"])
+    name: str = Field(
+        description='Dotted path, e.g. "options.quality".', examples=["options.quality"]
     )
-
-    type: Literal["field", "parameter", "header"]
-    name: str = Field(description='Dotted path, e.g. "options.quality".')
 
 
 class ErrorOut(BaseModel):
     """One problem with the request."""
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "code": "invalid_field",
-                    "message": "`options.quality`: Input should be less than or equal to 100.",
-                    "more_info": "/api/docs#errors-invalid_field",
-                    "target": {"type": "field", "name": "options.quality"},
-                }
-            ]
-        }
+    code: ErrorCode = Field(examples=["invalid_field"])
+    message: str = Field(
+        description="A complete sentence for developers.",
+        examples=["`options.quality`: Input should be less than or equal to 100."],
     )
-
-    code: ErrorCode
-    message: str = Field(description="A complete sentence for developers.")
-    more_info: str = Field(description="Link to the documentation of `code`.")
-    target: ErrorTargetOut | None = None
+    more_info: str = Field(
+        description="Link to the documentation of `code`.",
+        examples=["/api/docs#errors-invalid_field"],
+    )
+    target: ErrorTargetOut | None = Field(
+        None, examples=[{"type": "field", "name": "options.quality"}]
+    )
 
 
 class ErrorResponseOut(BaseModel):
     """The body of every 4xx/5xx response."""
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "trace": EXAMPLE_TRACE,
-                    "status_code": 400,
-                    "errors": [
-                        {
-                            "code": "invalid_field",
-                            "message": "`options.quality`: Input should be less than or equal to 100.",
-                            "more_info": "/api/docs#errors-invalid_field",
-                            "target": {"type": "field", "name": "options.quality"},
-                        }
-                    ],
-                }
-            ]
-        }
+    trace: str = Field(
+        description="The request id, as in the X-Request-ID header.", examples=[EXAMPLE_TRACE]
     )
-
-    trace: str = Field(description="The request id, as in the X-Request-ID header.")
-    status_code: int
+    status_code: int = Field(examples=[400])
     errors: list[ErrorOut]
 
 

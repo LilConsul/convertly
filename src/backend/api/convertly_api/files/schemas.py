@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import BaseModel, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from convertly_api.common.filtering import FilterQuery
@@ -20,33 +20,25 @@ def file_href(file_id: str) -> str:
     return f"/api/v1/files/{file_id}"
 
 
-FILE_EXAMPLE: Final[dict[str, JsonValue]] = {
-    "id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-    "name": "cat.png",
-    "size": 48213,
-    "format": "png",
-    "category": "image",
-    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-    "created_at": "2026-12-10T10:00:00Z",
-    "expires_at": "2026-12-11T10:00:00Z",
-}
-
-
 class FileOut(BaseModel):
     """An uploaded file or a conversion result."""
 
-    model_config = ConfigDict(json_schema_extra={"examples": [FILE_EXAMPLE]})
-
-    id: str
-    name: str = Field(description="Sanitised original file name.")
-    size: int = Field(description="Size in bytes.")
-    format: str = Field(description='Format detected from the content, e.g. "png".')
-    category: str | None = Field(
-        description='What kind of file it is, e.g. "image"; null for a format no longer known.'
+    id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
+    name: str = Field(description="Sanitised original file name.", examples=["cat.png"])
+    size: int = Field(description="Size in bytes.", examples=[48213])
+    format: str = Field(
+        description='Format detected from the content, e.g. "png".', examples=["png"]
     )
-    sha256: str = Field(description="Hex SHA-256 of the content.")
-    created_at: datetime
-    expires_at: datetime
+    category: str | None = Field(
+        description='What kind of file it is, e.g. "image"; null for a format no longer known.',
+        examples=["image"],
+    )
+    sha256: str = Field(
+        description="Hex SHA-256 of the content.",
+        examples=["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"],
+    )
+    created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
+    expires_at: datetime = Field(examples=["2026-12-11T10:00:00Z"])
 
     @classmethod
     def of(cls, record: FileRecord) -> Self:
@@ -115,18 +107,4 @@ class FileListOut(Page[FileOut]):
 
     items: list[FileOut] = Field(
         description="This session's files (uploads and results) that match the filters, newest first."
-    )
-
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "items": [FILE_EXAMPLE],
-                    "limit": 20,
-                    "first": "/api/v1/files?limit=20",
-                    "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi",
-                    "prev": None,
-                }
-            ]
-        }
     )

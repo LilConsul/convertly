@@ -89,15 +89,20 @@ class Page[T](BaseModel):
     """One page of a list, newest first, with the links to the first, next and previous page."""
 
     items: list[T] = Field(description="The items that match the filters, newest first.")
-    limit: int = Field(description="The most items a page holds.", ge=1, le=100)
-    first: str = Field(description="The first page, with the same filters and `limit`.")
+    limit: int = Field(description="The most items a page holds.", ge=1, le=100, examples=[20])
+    first: str = Field(
+        description="The first page, with the same filters and `limit`.",
+        examples=["/api/v1/files?limit=20"],
+    )
     next: str | None = Field(
-        description="The page after this one, with the same filters and `limit`; null on the last."
+        description="The page after this one, with the same filters and `limit`; null on the last.",
+        examples=["/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"],
     )
     prev: str | None = Field(
         description=(
             "The page before this one, with the same filters and `limit`; null on the first."
-        )
+        ),
+        examples=[None],
     )
 
     @classmethod

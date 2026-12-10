@@ -4,20 +4,12 @@
       "ConversionIn": {
         "additionalProperties": false,
         "description": "Convert an uploaded file.",
-        "examples": [
-          {
-            "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-            "options": {
-              "quality": 80
-            },
-            "targets": [
-              "webp"
-            ]
-          }
-        ],
         "properties": {
           "file_id": {
             "description": "Id of a file uploaded in this session.",
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
             "minLength": 1,
             "title": "File Id",
             "type": "string"
@@ -27,11 +19,21 @@
               "$ref": "#/components/schemas/JsonValue"
             },
             "description": "Converter options, validated before queuing.",
+            "examples": [
+              {
+                "quality": 80
+              }
+            ],
             "title": "Options",
             "type": "object"
           },
           "targets": {
             "description": "Target formats, e.g. [\"webp\"]. One target for now.",
+            "examples": [
+              [
+                "webp"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -49,47 +51,12 @@
       },
       "ConversionListOut": {
         "description": "One page of this session's conversions.",
-        "examples": [
-          {
-            "first": "/api/v1/conversions?limit=20&status=failed",
-            "items": [
-              {
-                "attempts": 1,
-                "cancel_requested": false,
-                "converter": "image",
-                "created_at": "2026-12-10T10:00:00Z",
-                "errors": [],
-                "expires_at": "2026-12-11T10:00:00Z",
-                "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-                "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-                "options": {
-                  "quality": 80
-                },
-                "progress": {
-                  "percent": 40,
-                  "stage": "converting",
-                  "step": "encode"
-                },
-                "queue": {
-                  "name": "fast"
-                },
-                "source": {
-                  "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-                  "format": "png"
-                },
-                "started_at": "2026-12-10T10:00:01Z",
-                "status": "in_progress",
-                "target": "webp",
-                "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-              }
-            ],
-            "limit": 20,
-            "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ"
-          }
-        ],
         "properties": {
           "first": {
             "description": "The first page, with the same filters and `limit`.",
+            "examples": [
+              "/api/v1/files?limit=20"
+            ],
             "title": "First",
             "type": "string"
           },
@@ -103,6 +70,9 @@
           },
           "limit": {
             "description": "The most items a page holds.",
+            "examples": [
+              20
+            ],
             "maximum": 100.0,
             "minimum": 1.0,
             "title": "Limit",
@@ -118,6 +88,9 @@
               }
             ],
             "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "examples": [
+              "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
+            ],
             "title": "Next"
           },
           "prev": {
@@ -130,6 +103,9 @@
               }
             ],
             "description": "The page before this one, with the same filters and `limit`; null on the first.",
+            "examples": [
+              null
+            ],
             "title": "Prev"
           }
         },
@@ -145,60 +121,44 @@
       },
       "ConversionOut": {
         "description": "A conversion and where it is.",
-        "examples": [
-          {
-            "attempts": 1,
-            "cancel_requested": false,
-            "converter": "image",
-            "created_at": "2026-12-10T10:00:00Z",
-            "errors": [],
-            "expires_at": "2026-12-11T10:00:00Z",
-            "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-            "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-            "options": {
-              "quality": 80
-            },
-            "progress": {
-              "percent": 40,
-              "stage": "converting",
-              "step": "encode"
-            },
-            "queue": {
-              "name": "fast"
-            },
-            "source": {
-              "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-              "format": "png"
-            },
-            "started_at": "2026-12-10T10:00:01Z",
-            "status": "in_progress",
-            "target": "webp",
-            "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-          }
-        ],
         "properties": {
           "attempts": {
             "description": "How often the conversion has started; above 1 after a retry.",
+            "examples": [
+              1
+            ],
             "minimum": 0.0,
             "title": "Attempts",
             "type": "integer"
           },
           "cancel_requested": {
             "description": "A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.",
+            "examples": [
+              false
+            ],
             "title": "Cancel Requested",
             "type": "boolean"
           },
           "converter": {
+            "examples": [
+              "image"
+            ],
             "title": "Converter",
             "type": "string"
           },
           "created_at": {
+            "examples": [
+              "2026-12-10T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
           "errors": {
             "description": "Why it failed, in the standard error model.",
+            "examples": [
+              []
+            ],
             "items": {
               "$ref": "#/components/schemas/ErrorOut"
             },
@@ -207,6 +167,9 @@
           },
           "expires_at": {
             "description": "When it is deleted with its result: until it finishes, the time set at submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.",
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
@@ -221,13 +184,22 @@
                 "type": "null"
               }
             ],
+            "examples": [
+              null
+            ],
             "title": "Finished At"
           },
           "href": {
+            "examples": [
+              "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Href",
             "type": "string"
           },
           "id": {
+            "examples": [
+              "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Id",
             "type": "string"
           },
@@ -235,6 +207,11 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
+            "examples": [
+              {
+                "quality": 80
+              }
+            ],
             "title": "Options",
             "type": "object"
           },
@@ -252,6 +229,9 @@
               {
                 "type": "null"
               }
+            ],
+            "examples": [
+              null
             ]
           },
           "source": {
@@ -267,12 +247,21 @@
                 "type": "null"
               }
             ],
+            "examples": [
+              "2026-12-10T10:00:01Z"
+            ],
             "title": "Started At"
           },
           "status": {
-            "$ref": "#/components/schemas/ConversionStatus"
+            "$ref": "#/components/schemas/ConversionStatus",
+            "examples": [
+              "in_progress"
+            ]
           },
           "target": {
+            "examples": [
+              "webp"
+            ],
             "title": "Target",
             "type": "string"
           },
@@ -286,6 +275,9 @@
               }
             ],
             "description": "The request id (`X-Request-ID`) of the submit, to follow it through the logs; null for conversions stored before it was recorded.",
+            "examples": [
+              "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+            ],
             "title": "Trace"
           }
         },
@@ -329,6 +321,11 @@
         "properties": {
           "categories": {
             "description": "Categories of the formats it reads.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -337,6 +334,9 @@
           },
           "name": {
             "description": "Converter name, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -359,23 +359,18 @@
       },
       "DoneEventOut": {
         "description": "The conversion ended; nothing follows for it.",
-        "examples": [
-          {
-            "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-            "errors": [],
-            "result": {
-              "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-              "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
-            },
-            "status": "succeeded"
-          }
-        ],
         "properties": {
           "conversion_id": {
+            "examples": [
+              "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Conversion Id",
             "type": "string"
           },
           "errors": {
+            "examples": [
+              []
+            ],
             "items": {
               "$ref": "#/components/schemas/ErrorOut"
             },
@@ -390,10 +385,19 @@
               {
                 "type": "null"
               }
+            ],
+            "examples": [
+              {
+                "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+              }
             ]
           },
           "status": {
-            "$ref": "#/components/schemas/ConversionStatus"
+            "$ref": "#/components/schemas/ConversionStatus",
+            "examples": [
+              "succeeded"
+            ]
           }
         },
         "required": [
@@ -437,28 +441,26 @@
       },
       "ErrorOut": {
         "description": "One problem with the request.",
-        "examples": [
-          {
-            "code": "invalid_field",
-            "message": "`options.quality`: Input should be less than or equal to 100.",
-            "more_info": "/api/docs#errors-invalid_field",
-            "target": {
-              "name": "options.quality",
-              "type": "field"
-            }
-          }
-        ],
         "properties": {
           "code": {
-            "$ref": "#/components/schemas/ErrorCode"
+            "$ref": "#/components/schemas/ErrorCode",
+            "examples": [
+              "invalid_field"
+            ]
           },
           "message": {
             "description": "A complete sentence for developers.",
+            "examples": [
+              "`options.quality`: Input should be less than or equal to 100."
+            ],
             "title": "Message",
             "type": "string"
           },
           "more_info": {
             "description": "Link to the documentation of `code`.",
+            "examples": [
+              "/api/docs#errors-invalid_field"
+            ],
             "title": "More Info",
             "type": "string"
           },
@@ -469,6 +471,12 @@
               },
               {
                 "type": "null"
+              }
+            ],
+            "examples": [
+              {
+                "name": "options.quality",
+                "type": "field"
               }
             ]
           }
@@ -483,23 +491,6 @@
       },
       "ErrorResponseOut": {
         "description": "The body of every 4xx/5xx response.",
-        "examples": [
-          {
-            "errors": [
-              {
-                "code": "invalid_field",
-                "message": "`options.quality`: Input should be less than or equal to 100.",
-                "more_info": "/api/docs#errors-invalid_field",
-                "target": {
-                  "name": "options.quality",
-                  "type": "field"
-                }
-              }
-            ],
-            "status_code": 400,
-            "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-          }
-        ],
         "properties": {
           "errors": {
             "items": {
@@ -509,11 +500,17 @@
             "type": "array"
           },
           "status_code": {
+            "examples": [
+              400
+            ],
             "title": "Status Code",
             "type": "integer"
           },
           "trace": {
             "description": "The request id, as in the X-Request-ID header.",
+            "examples": [
+              "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+            ],
             "title": "Trace",
             "type": "string"
           }
@@ -528,15 +525,12 @@
       },
       "ErrorTargetOut": {
         "description": "What the error is about.",
-        "examples": [
-          {
-            "name": "options.quality",
-            "type": "field"
-          }
-        ],
         "properties": {
           "name": {
             "description": "Dotted path, e.g. \"options.quality\".",
+            "examples": [
+              "options.quality"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -545,6 +539,9 @@
               "field",
               "parameter",
               "header"
+            ],
+            "examples": [
+              "field"
             ],
             "title": "Type",
             "type": "string"
@@ -570,40 +567,16 @@
           }
         ],
         "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the\nstream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)\nand `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload\nprogress is not here: the browser measures it while it sends the file.",
-        "examples": [
-          {
-            "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-            "percent": 40,
-            "stage": "converting",
-            "step": "encode"
-          }
-        ],
         "title": "EventOut"
       },
       "FileListOut": {
         "description": "One page of this session's files.",
-        "examples": [
-          {
-            "first": "/api/v1/files?limit=20",
-            "items": [
-              {
-                "category": "image",
-                "created_at": "2026-12-10T10:00:00Z",
-                "expires_at": "2026-12-11T10:00:00Z",
-                "format": "png",
-                "id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-                "name": "cat.png",
-                "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-                "size": 48213
-              }
-            ],
-            "limit": 20,
-            "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
-          }
-        ],
         "properties": {
           "first": {
             "description": "The first page, with the same filters and `limit`.",
+            "examples": [
+              "/api/v1/files?limit=20"
+            ],
             "title": "First",
             "type": "string"
           },
@@ -617,6 +590,9 @@
           },
           "limit": {
             "description": "The most items a page holds.",
+            "examples": [
+              20
+            ],
             "maximum": 100.0,
             "minimum": 1.0,
             "title": "Limit",
@@ -632,6 +608,9 @@
               }
             ],
             "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "examples": [
+              "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
+            ],
             "title": "Next"
           },
           "prev": {
@@ -644,6 +623,9 @@
               }
             ],
             "description": "The page before this one, with the same filters and `limit`; null on the first.",
+            "examples": [
+              null
+            ],
             "title": "Prev"
           }
         },
@@ -659,18 +641,6 @@
       },
       "FileOut": {
         "description": "An uploaded file or a conversion result.",
-        "examples": [
-          {
-            "category": "image",
-            "created_at": "2026-12-10T10:00:00Z",
-            "expires_at": "2026-12-11T10:00:00Z",
-            "format": "png",
-            "id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-            "name": "cat.png",
-            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-            "size": 48213
-          }
-        ],
         "properties": {
           "category": {
             "anyOf": [
@@ -682,39 +652,63 @@
               }
             ],
             "description": "What kind of file it is, e.g. \"image\"; null for a format no longer known.",
+            "examples": [
+              "image"
+            ],
             "title": "Category"
           },
           "created_at": {
+            "examples": [
+              "2026-12-10T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
           "expires_at": {
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
           },
           "format": {
             "description": "Format detected from the content, e.g. \"png\".",
+            "examples": [
+              "png"
+            ],
             "title": "Format",
             "type": "string"
           },
           "id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
             "title": "Id",
             "type": "string"
           },
           "name": {
             "description": "Sanitised original file name.",
+            "examples": [
+              "cat.png"
+            ],
             "title": "Name",
             "type": "string"
           },
           "sha256": {
             "description": "Hex SHA-256 of the content.",
+            "examples": [
+              "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+            ],
             "title": "Sha256",
             "type": "string"
           },
           "size": {
             "description": "Size in bytes.",
+            "examples": [
+              48213
+            ],
             "title": "Size",
             "type": "integer"
           }
@@ -737,6 +731,9 @@
         "properties": {
           "aliases": {
             "description": "Other names accepted for it, e.g. [\"jpeg\"].",
+            "examples": [
+              []
+            ],
             "items": {
               "type": "string"
             },
@@ -745,11 +742,19 @@
           },
           "category": {
             "description": "What kind of file it is, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
             "title": "Category",
             "type": "string"
           },
           "extensions": {
             "description": "File extensions, with the dot, e.g. [\".jpg\"].",
+            "examples": [
+              [
+                ".png"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -758,11 +763,17 @@
           },
           "format": {
             "description": "Canonical source format, e.g. \"jpg\".",
+            "examples": [
+              "png"
+            ],
             "title": "Format",
             "type": "string"
           },
           "mime": {
             "description": "MIME type, e.g. \"image/jpeg\".",
+            "examples": [
+              "image/png"
+            ],
             "title": "Mime",
             "type": "string"
           },
@@ -788,52 +799,6 @@
       },
       "FormatsOut": {
         "description": "Every registered conversion and every converter's options.\n\n`available` on a target says whether a live worker can run it now.",
-        "examples": [
-          {
-            "converters": [
-              {
-                "categories": [
-                  "image"
-                ],
-                "name": "image",
-                "options": [
-                  {
-                    "default": 80,
-                    "description": "Compression quality.",
-                    "exclusive_maximum": false,
-                    "exclusive_minimum": false,
-                    "has_default": true,
-                    "maximum": 100,
-                    "minimum": 1,
-                    "name": "quality",
-                    "targets": [
-                      "webp"
-                    ],
-                    "type": "integer"
-                  }
-                ]
-              }
-            ],
-            "formats": [
-              {
-                "aliases": [],
-                "category": "image",
-                "extensions": [
-                  ".png"
-                ],
-                "format": "png",
-                "mime": "image/png",
-                "targets": [
-                  {
-                    "available": true,
-                    "converter": "image",
-                    "format": "webp"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
         "properties": {
           "converters": {
             "description": "Every registered converter.",
@@ -860,14 +825,12 @@
         "type": "object"
       },
       "HealthOut": {
-        "examples": [
-          {
-            "status": "ok"
-          }
-        ],
         "properties": {
           "status": {
             "description": "\"ok\" when the API is up.",
+            "examples": [
+              "ok"
+            ],
             "title": "Status",
             "type": "string"
           }
@@ -880,20 +843,20 @@
       },
       "JsonValue": {},
       "LimitsOut": {
-        "examples": [
-          {
-            "file_ttl_seconds": 86400,
-            "max_upload_size": 104857600
-          }
-        ],
         "properties": {
           "file_ttl_seconds": {
             "description": "How long uploads and results are kept, in seconds.",
+            "examples": [
+              86400
+            ],
             "title": "File Ttl Seconds",
             "type": "integer"
           },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
+            "examples": [
+              104857600
+            ],
             "title": "Max Upload Size",
             "type": "integer"
           }
@@ -921,29 +884,47 @@
               }
             ],
             "description": "Allowed values of a choice option.",
+            "examples": [
+              null
+            ],
             "title": "Choices"
           },
           "default": {
             "$ref": "#/components/schemas/JsonValue",
-            "description": "Default value; null when there is none."
+            "description": "Default value; null when there is none.",
+            "examples": [
+              80
+            ]
           },
           "description": {
             "description": "What the option does.",
+            "examples": [
+              "Compression quality."
+            ],
             "title": "Description",
             "type": "string"
           },
           "exclusive_maximum": {
             "description": "The upper bound itself is not allowed.",
+            "examples": [
+              false
+            ],
             "title": "Exclusive Maximum",
             "type": "boolean"
           },
           "exclusive_minimum": {
             "description": "The lower bound itself is not allowed.",
+            "examples": [
+              false
+            ],
             "title": "Exclusive Minimum",
             "type": "boolean"
           },
           "has_default": {
             "description": "False when leaving the option out means no value.",
+            "examples": [
+              true
+            ],
             "title": "Has Default",
             "type": "boolean"
           },
@@ -957,6 +938,9 @@
               }
             ],
             "description": "Upper bound, if any.",
+            "examples": [
+              100
+            ],
             "title": "Maximum"
           },
           "minimum": {
@@ -969,10 +953,16 @@
               }
             ],
             "description": "Lower bound, if any.",
+            "examples": [
+              1
+            ],
             "title": "Minimum"
           },
           "name": {
             "description": "Field name, the key in a conversion's options: \"min_ssim\".",
+            "examples": [
+              "quality"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -989,11 +979,19 @@
               }
             ],
             "description": "Targets it applies to, e.g. [\"jpg\"]; null when it applies to every target.",
+            "examples": [
+              [
+                "webp"
+              ]
+            ],
             "title": "Targets"
           },
           "type": {
             "$ref": "#/components/schemas/OptionType",
-            "description": "Kind of value; text is validated by the converter."
+            "description": "Kind of value; text is validated by the converter.",
+            "examples": [
+              "integer"
+            ]
           }
         },
         "required": [
@@ -1023,16 +1021,11 @@
       },
       "ProgressEventOut": {
         "description": "The conversion moved: a new stage, step or percent, or a new place in the queue.",
-        "examples": [
-          {
-            "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-            "percent": 40,
-            "stage": "converting",
-            "step": "encode"
-          }
-        ],
         "properties": {
           "conversion_id": {
+            "examples": [
+              "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Conversion Id",
             "type": "string"
           },
@@ -1047,6 +1040,9 @@
                 "type": "null"
               }
             ],
+            "examples": [
+              40
+            ],
             "title": "Percent"
           },
           "queue_position": {
@@ -1060,10 +1056,16 @@
               }
             ],
             "description": "Place in the queue (1 starts next) while waiting; null otherwise.",
+            "examples": [
+              null
+            ],
             "title": "Queue Position"
           },
           "stage": {
-            "$ref": "#/components/schemas/StageOut"
+            "$ref": "#/components/schemas/StageOut",
+            "examples": [
+              "converting"
+            ]
           },
           "step": {
             "anyOf": [
@@ -1073,6 +1075,9 @@
               {
                 "type": "null"
               }
+            ],
+            "examples": [
+              "encode"
             ],
             "title": "Step"
           }
@@ -1088,13 +1093,6 @@
         "type": "object"
       },
       "ProgressOut": {
-        "examples": [
-          {
-            "percent": 40,
-            "stage": "converting",
-            "step": "encode"
-          }
-        ],
         "properties": {
           "percent": {
             "anyOf": [
@@ -1108,11 +1106,17 @@
               }
             ],
             "description": "0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).",
+            "examples": [
+              40
+            ],
             "title": "Percent"
           },
           "stage": {
             "$ref": "#/components/schemas/StageOut",
-            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended."
+            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.",
+            "examples": [
+              "converting"
+            ]
           },
           "step": {
             "anyOf": [
@@ -1124,6 +1128,9 @@
               }
             ],
             "description": "What the converter is doing, e.g. \"encode\", if known. A `failed` or `cancelled` conversion keeps the last step it reported.",
+            "examples": [
+              "encode"
+            ],
             "title": "Step"
           }
         },
@@ -1136,15 +1143,12 @@
         "type": "object"
       },
       "QueueOut": {
-        "examples": [
-          {
-            "name": "fast",
-            "position": 1
-          }
-        ],
         "properties": {
           "name": {
             "description": "Queue the conversion runs on, e.g. \"fast\".",
+            "examples": [
+              "fast"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -1159,6 +1163,9 @@
               }
             ],
             "description": "Place in the queue (1 starts next) while waiting; null once started, and until the scheduler has placed it.",
+            "examples": [
+              null
+            ],
             "title": "Position"
           }
         },
@@ -1170,32 +1177,36 @@
         "type": "object"
       },
       "ReadyOut": {
-        "examples": [
-          {
-            "redis": true,
-            "status": "ready",
-            "storage": true,
-            "workers": 2
-          }
-        ],
         "properties": {
           "redis": {
             "description": "Redis answers.",
+            "examples": [
+              true
+            ],
             "title": "Redis",
             "type": "boolean"
           },
           "status": {
             "description": "\"ready\" when the API can take work.",
+            "examples": [
+              "ready"
+            ],
             "title": "Status",
             "type": "string"
           },
           "storage": {
             "description": "Storage is writable.",
+            "examples": [
+              true
+            ],
             "title": "Storage",
             "type": "boolean"
           },
           "workers": {
             "description": "Live workers in the worker registry.",
+            "examples": [
+              2
+            ],
             "title": "Workers",
             "type": "integer"
           }
@@ -1210,19 +1221,19 @@
         "type": "object"
       },
       "ResultOut": {
-        "examples": [
-          {
-            "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-            "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
-          }
-        ],
         "properties": {
           "file_id": {
+            "examples": [
+              "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+            ],
             "title": "File Id",
             "type": "string"
           },
           "href": {
             "description": "The result file; download from `{href}/content`.",
+            "examples": [
+              "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+            ],
             "title": "Href",
             "type": "string"
           }
@@ -1235,14 +1246,12 @@
         "type": "object"
       },
       "SessionOut": {
-        "examples": [
-          {
-            "expires_at": "2026-12-11T10:00:00Z"
-          }
-        ],
         "properties": {
           "expires_at": {
             "description": "When the session expires unless used again.",
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
@@ -1255,21 +1264,21 @@
         "type": "object"
       },
       "SessionTokenOut": {
-        "examples": [
-          {
-            "expires_at": "2026-12-11T10:00:00Z",
-            "token": "q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI"
-          }
-        ],
         "properties": {
           "expires_at": {
             "description": "When the session expires unless used again.",
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
           },
           "token": {
             "description": "Send as `Authorization: Bearer <token>`. Shown only once.",
+            "examples": [
+              "q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI"
+            ],
             "title": "Token",
             "type": "string"
           }
@@ -1283,41 +1292,6 @@
       },
       "SnapshotOut": {
         "description": "Where the session's conversions stand when a stream starts.",
-        "examples": [
-          {
-            "items": [
-              {
-                "attempts": 1,
-                "cancel_requested": false,
-                "converter": "image",
-                "created_at": "2026-12-10T10:00:00Z",
-                "errors": [],
-                "expires_at": "2026-12-11T10:00:00Z",
-                "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-                "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-                "options": {
-                  "quality": 80
-                },
-                "progress": {
-                  "percent": 40,
-                  "stage": "converting",
-                  "step": "encode"
-                },
-                "queue": {
-                  "name": "fast"
-                },
-                "source": {
-                  "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-                  "format": "png"
-                },
-                "started_at": "2026-12-10T10:00:01Z",
-                "status": "in_progress",
-                "target": "webp",
-                "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-              }
-            ]
-          }
-        ],
         "properties": {
           "items": {
             "items": {
@@ -1334,18 +1308,18 @@
         "type": "object"
       },
       "SourceOut": {
-        "examples": [
-          {
-            "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-            "format": "png"
-          }
-        ],
         "properties": {
           "file_id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
             "title": "File Id",
             "type": "string"
           },
           "format": {
+            "examples": [
+              "png"
+            ],
             "title": "Format",
             "type": "string"
           }
@@ -1375,16 +1349,25 @@
         "properties": {
           "available": {
             "description": "Whether the conversion can run now.",
+            "examples": [
+              true
+            ],
             "title": "Available",
             "type": "boolean"
           },
           "converter": {
             "description": "Converter that does the conversion, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
             "title": "Converter",
             "type": "string"
           },
           "format": {
             "description": "Canonical target format, e.g. \"jpg\".",
+            "examples": [
+              "webp"
+            ],
             "title": "Format",
             "type": "string"
           },
@@ -1398,6 +1381,9 @@
               }
             ],
             "description": "What is missing when it cannot run; null otherwise.",
+            "examples": [
+              null
+            ],
             "title": "Reason"
           }
         },

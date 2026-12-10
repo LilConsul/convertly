@@ -317,25 +317,20 @@ export interface components {
         /**
          * ConversionIn
          * @description Convert an uploaded file.
-         * @example {
-         *       "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *       "options": {
-         *         "quality": 80
-         *       },
-         *       "targets": [
-         *         "webp"
-         *       ]
-         *     }
          */
         ConversionIn: {
             /**
              * File Id
              * @description Id of a file uploaded in this session.
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
              */
             file_id: string;
             /**
              * Options
              * @description Converter options, validated before queuing.
+             * @example {
+             *       "quality": 80
+             *     }
              */
             options?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -343,53 +338,21 @@ export interface components {
             /**
              * Targets
              * @description Target formats, e.g. ["webp"]. One target for now.
+             * @example [
+             *       "webp"
+             *     ]
              */
             targets: string[];
         };
         /**
          * ConversionListOut
          * @description One page of this session's conversions.
-         * @example {
-         *       "first": "/api/v1/conversions?limit=20&status=failed",
-         *       "items": [
-         *         {
-         *           "attempts": 1,
-         *           "cancel_requested": false,
-         *           "converter": "image",
-         *           "created_at": "2026-12-10T10:00:00Z",
-         *           "errors": [],
-         *           "expires_at": "2026-12-11T10:00:00Z",
-         *           "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *           "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *           "options": {
-         *             "quality": 80
-         *           },
-         *           "progress": {
-         *             "percent": 40,
-         *             "stage": "converting",
-         *             "step": "encode"
-         *           },
-         *           "queue": {
-         *             "name": "fast"
-         *           },
-         *           "source": {
-         *             "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *             "format": "png"
-         *           },
-         *           "started_at": "2026-12-10T10:00:01Z",
-         *           "status": "in_progress",
-         *           "target": "webp",
-         *           "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-         *         }
-         *       ],
-         *       "limit": 20,
-         *       "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ"
-         *     }
          */
         ConversionListOut: {
             /**
              * First
              * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
              */
             first: string;
             /**
@@ -400,103 +363,108 @@ export interface components {
             /**
              * Limit
              * @description The most items a page holds.
+             * @example 20
              */
             limit: number;
             /**
              * Next
              * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
              */
             next: string | null;
             /**
              * Prev
              * @description The page before this one, with the same filters and `limit`; null on the first.
+             * @example null
              */
             prev: string | null;
         };
         /**
          * ConversionOut
          * @description A conversion and where it is.
-         * @example {
-         *       "attempts": 1,
-         *       "cancel_requested": false,
-         *       "converter": "image",
-         *       "created_at": "2026-12-10T10:00:00Z",
-         *       "errors": [],
-         *       "expires_at": "2026-12-11T10:00:00Z",
-         *       "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *       "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *       "options": {
-         *         "quality": 80
-         *       },
-         *       "progress": {
-         *         "percent": 40,
-         *         "stage": "converting",
-         *         "step": "encode"
-         *       },
-         *       "queue": {
-         *         "name": "fast"
-         *       },
-         *       "source": {
-         *         "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *         "format": "png"
-         *       },
-         *       "started_at": "2026-12-10T10:00:01Z",
-         *       "status": "in_progress",
-         *       "target": "webp",
-         *       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-         *     }
          */
         ConversionOut: {
             /**
              * Attempts
              * @description How often the conversion has started; above 1 after a retry.
+             * @example 1
              */
             attempts: number;
             /**
              * Cancel Requested
              * @description A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.
+             * @example false
              */
             cancel_requested: boolean;
-            /** Converter */
+            /**
+             * Converter
+             * @example image
+             */
             converter: string;
             /**
              * Created At
              * Format: date-time
+             * @example 2026-12-10T10:00:00Z
              */
             created_at: string;
             /**
              * Errors
              * @description Why it failed, in the standard error model.
+             * @example []
              */
             errors: components["schemas"]["ErrorOut"][];
             /**
              * Expires At
              * Format: date-time
              * @description When it is deleted with its result: until it finishes, the time set at submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
-            /** Finished At */
+            /**
+             * Finished At
+             * @example null
+             */
             finished_at: string | null;
-            /** Href */
+            /**
+             * Href
+             * @example /api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             href: string;
-            /** Id */
+            /**
+             * Id
+             * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             id: string;
-            /** Options */
+            /**
+             * Options
+             * @example {
+             *       "quality": 80
+             *     }
+             */
             options: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
+            /** @example null */
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
-            /** Started At */
+            /**
+             * Started At
+             * @example 2026-12-10T10:00:01Z
+             */
             started_at: string | null;
+            /** @example in_progress */
             status: components["schemas"]["ConversionStatus"];
-            /** Target */
+            /**
+             * Target
+             * @example webp
+             */
             target: string;
             /**
              * Trace
              * @description The request id (`X-Request-ID`) of the submit, to follow it through the logs; null for conversions stored before it was recorded.
+             * @example 8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d
              */
             trace: string | null;
         };
@@ -514,11 +482,15 @@ export interface components {
             /**
              * Categories
              * @description Categories of the formats it reads.
+             * @example [
+             *       "image"
+             *     ]
              */
             categories: string[];
             /**
              * Name
              * @description Converter name, e.g. "image".
+             * @example image
              */
             name: string;
             /**
@@ -530,22 +502,26 @@ export interface components {
         /**
          * DoneEventOut
          * @description The conversion ended; nothing follows for it.
-         * @example {
-         *       "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *       "errors": [],
-         *       "result": {
-         *         "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-         *         "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
-         *       },
-         *       "status": "succeeded"
-         *     }
          */
         DoneEventOut: {
-            /** Conversion Id */
+            /**
+             * Conversion Id
+             * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             conversion_id: string;
-            /** Errors */
+            /**
+             * Errors
+             * @example []
+             */
             errors: components["schemas"]["ErrorOut"][];
+            /**
+             * @example {
+             *       "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+             *       "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+             *     }
+             */
             result: components["schemas"]["ResultOut"] | null;
+            /** @example succeeded */
             status: components["schemas"]["ConversionStatus"];
         };
         /**
@@ -557,76 +533,63 @@ export interface components {
         /**
          * ErrorOut
          * @description One problem with the request.
-         * @example {
-         *       "code": "invalid_field",
-         *       "message": "`options.quality`: Input should be less than or equal to 100.",
-         *       "more_info": "/api/docs#errors-invalid_field",
-         *       "target": {
-         *         "name": "options.quality",
-         *         "type": "field"
-         *       }
-         *     }
          */
         ErrorOut: {
+            /** @example invalid_field */
             code: components["schemas"]["ErrorCode"];
             /**
              * Message
              * @description A complete sentence for developers.
+             * @example `options.quality`: Input should be less than or equal to 100.
              */
             message: string;
             /**
              * More Info
              * @description Link to the documentation of `code`.
+             * @example /api/docs#errors-invalid_field
              */
             more_info: string;
+            /**
+             * @example {
+             *       "name": "options.quality",
+             *       "type": "field"
+             *     }
+             */
             target?: components["schemas"]["ErrorTargetOut"] | null;
         };
         /**
          * ErrorResponseOut
          * @description The body of every 4xx/5xx response.
-         * @example {
-         *       "errors": [
-         *         {
-         *           "code": "invalid_field",
-         *           "message": "`options.quality`: Input should be less than or equal to 100.",
-         *           "more_info": "/api/docs#errors-invalid_field",
-         *           "target": {
-         *             "name": "options.quality",
-         *             "type": "field"
-         *           }
-         *         }
-         *       ],
-         *       "status_code": 400,
-         *       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-         *     }
          */
         ErrorResponseOut: {
             /** Errors */
             errors: components["schemas"]["ErrorOut"][];
-            /** Status Code */
+            /**
+             * Status Code
+             * @example 400
+             */
             status_code: number;
             /**
              * Trace
              * @description The request id, as in the X-Request-ID header.
+             * @example 8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d
              */
             trace: string;
         };
         /**
          * ErrorTargetOut
          * @description What the error is about.
-         * @example {
-         *       "name": "options.quality",
-         *       "type": "field"
-         *     }
          */
         ErrorTargetOut: {
             /**
              * Name
              * @description Dotted path, e.g. "options.quality".
+             * @example options.quality
              */
             name: string;
             /**
              * Type
+             * @example field
              * @enum {string}
              */
             type: "field" | "parameter" | "header";
@@ -639,39 +602,17 @@ export interface components {
          *     stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)
          *     and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
          *     progress is not here: the browser measures it while it sends the file.
-         * @example {
-         *       "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *       "percent": 40,
-         *       "stage": "converting",
-         *       "step": "encode"
-         *     }
          */
         EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
         /**
          * FileListOut
          * @description One page of this session's files.
-         * @example {
-         *       "first": "/api/v1/files?limit=20",
-         *       "items": [
-         *         {
-         *           "category": "image",
-         *           "created_at": "2026-12-10T10:00:00Z",
-         *           "expires_at": "2026-12-11T10:00:00Z",
-         *           "format": "png",
-         *           "id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *           "name": "cat.png",
-         *           "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-         *           "size": 48213
-         *         }
-         *       ],
-         *       "limit": 20,
-         *       "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
-         *     }
          */
         FileListOut: {
             /**
              * First
              * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
              */
             first: string;
             /**
@@ -682,69 +623,72 @@ export interface components {
             /**
              * Limit
              * @description The most items a page holds.
+             * @example 20
              */
             limit: number;
             /**
              * Next
              * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
              */
             next: string | null;
             /**
              * Prev
              * @description The page before this one, with the same filters and `limit`; null on the first.
+             * @example null
              */
             prev: string | null;
         };
         /**
          * FileOut
          * @description An uploaded file or a conversion result.
-         * @example {
-         *       "category": "image",
-         *       "created_at": "2026-12-10T10:00:00Z",
-         *       "expires_at": "2026-12-11T10:00:00Z",
-         *       "format": "png",
-         *       "id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *       "name": "cat.png",
-         *       "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-         *       "size": 48213
-         *     }
          */
         FileOut: {
             /**
              * Category
              * @description What kind of file it is, e.g. "image"; null for a format no longer known.
+             * @example image
              */
             category: string | null;
             /**
              * Created At
              * Format: date-time
+             * @example 2026-12-10T10:00:00Z
              */
             created_at: string;
             /**
              * Expires At
              * Format: date-time
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
             /**
              * Format
              * @description Format detected from the content, e.g. "png".
+             * @example png
              */
             format: string;
-            /** Id */
+            /**
+             * Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
             id: string;
             /**
              * Name
              * @description Sanitised original file name.
+             * @example cat.png
              */
             name: string;
             /**
              * Sha256
              * @description Hex SHA-256 of the content.
+             * @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
              */
             sha256: string;
             /**
              * Size
              * @description Size in bytes.
+             * @example 48213
              */
             size: number;
         };
@@ -756,26 +700,33 @@ export interface components {
             /**
              * Aliases
              * @description Other names accepted for it, e.g. ["jpeg"].
+             * @example []
              */
             aliases: string[];
             /**
              * Category
              * @description What kind of file it is, e.g. "image".
+             * @example image
              */
             category: string;
             /**
              * Extensions
              * @description File extensions, with the dot, e.g. [".jpg"].
+             * @example [
+             *       ".png"
+             *     ]
              */
             extensions: string[];
             /**
              * Format
              * @description Canonical source format, e.g. "jpg".
+             * @example png
              */
             format: string;
             /**
              * Mime
              * @description MIME type, e.g. "image/jpeg".
+             * @example image/png
              */
             mime: string;
             /**
@@ -789,50 +740,6 @@ export interface components {
          * @description Every registered conversion and every converter's options.
          *
          *     `available` on a target says whether a live worker can run it now.
-         * @example {
-         *       "converters": [
-         *         {
-         *           "categories": [
-         *             "image"
-         *           ],
-         *           "name": "image",
-         *           "options": [
-         *             {
-         *               "default": 80,
-         *               "description": "Compression quality.",
-         *               "exclusive_maximum": false,
-         *               "exclusive_minimum": false,
-         *               "has_default": true,
-         *               "maximum": 100,
-         *               "minimum": 1,
-         *               "name": "quality",
-         *               "targets": [
-         *                 "webp"
-         *               ],
-         *               "type": "integer"
-         *             }
-         *           ]
-         *         }
-         *       ],
-         *       "formats": [
-         *         {
-         *           "aliases": [],
-         *           "category": "image",
-         *           "extensions": [
-         *             ".png"
-         *           ],
-         *           "format": "png",
-         *           "mime": "image/png",
-         *           "targets": [
-         *             {
-         *               "available": true,
-         *               "converter": "image",
-         *               "format": "webp"
-         *             }
-         *           ]
-         *         }
-         *       ]
-         *     }
          */
         FormatsOut: {
             /**
@@ -846,36 +753,28 @@ export interface components {
              */
             formats: components["schemas"]["FormatRow"][];
         };
-        /**
-         * HealthOut
-         * @example {
-         *       "status": "ok"
-         *     }
-         */
+        /** HealthOut */
         HealthOut: {
             /**
              * Status
              * @description "ok" when the API is up.
+             * @example ok
              */
             status: string;
         };
         JsonValue: unknown;
-        /**
-         * LimitsOut
-         * @example {
-         *       "file_ttl_seconds": 86400,
-         *       "max_upload_size": 104857600
-         *     }
-         */
+        /** LimitsOut */
         LimitsOut: {
             /**
              * File Ttl Seconds
              * @description How long uploads and results are kept, in seconds.
+             * @example 86400
              */
             file_ttl_seconds: number;
             /**
              * Max Upload Size
              * @description Largest accepted upload, in bytes.
+             * @example 104857600
              */
             max_upload_size: number;
         };
@@ -887,51 +786,68 @@ export interface components {
             /**
              * Choices
              * @description Allowed values of a choice option.
+             * @example null
              */
             choices: string[] | null;
-            /** @description Default value; null when there is none. */
+            /**
+             * @description Default value; null when there is none.
+             * @example 80
+             */
             default: components["schemas"]["JsonValue"];
             /**
              * Description
              * @description What the option does.
+             * @example Compression quality.
              */
             description: string;
             /**
              * Exclusive Maximum
              * @description The upper bound itself is not allowed.
+             * @example false
              */
             exclusive_maximum: boolean;
             /**
              * Exclusive Minimum
              * @description The lower bound itself is not allowed.
+             * @example false
              */
             exclusive_minimum: boolean;
             /**
              * Has Default
              * @description False when leaving the option out means no value.
+             * @example true
              */
             has_default: boolean;
             /**
              * Maximum
              * @description Upper bound, if any.
+             * @example 100
              */
             maximum: number | null;
             /**
              * Minimum
              * @description Lower bound, if any.
+             * @example 1
              */
             minimum: number | null;
             /**
              * Name
              * @description Field name, the key in a conversion's options: "min_ssim".
+             * @example quality
              */
             name: string;
             /**
              * Targets
              * @description Targets it applies to, e.g. ["jpg"]; null when it applies to every target.
+             * @example [
+             *       "webp"
+             *     ]
              */
             targets?: string[] | null;
-            /** @description Kind of value; text is validated by the converter. */
+            /**
+             * @description Kind of value; text is validated by the converter.
+             * @example integer
+             */
             type: components["schemas"]["OptionType"];
         };
         /** @enum {string} */
@@ -939,201 +855,153 @@ export interface components {
         /**
          * ProgressEventOut
          * @description The conversion moved: a new stage, step or percent, or a new place in the queue.
-         * @example {
-         *       "conversion_id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *       "percent": 40,
-         *       "stage": "converting",
-         *       "step": "encode"
-         *     }
          */
         ProgressEventOut: {
-            /** Conversion Id */
+            /**
+             * Conversion Id
+             * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             conversion_id: string;
-            /** Percent */
+            /**
+             * Percent
+             * @example 40
+             */
             percent: number | null;
             /**
              * Queue Position
              * @description Place in the queue (1 starts next) while waiting; null otherwise.
+             * @example null
              */
             queue_position: number | null;
+            /** @example converting */
             stage: components["schemas"]["StageOut"];
-            /** Step */
+            /**
+             * Step
+             * @example encode
+             */
             step: string | null;
         };
-        /**
-         * ProgressOut
-         * @example {
-         *       "percent": 40,
-         *       "stage": "converting",
-         *       "step": "encode"
-         *     }
-         */
+        /** ProgressOut */
         ProgressOut: {
             /**
              * Percent
              * @description 0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).
+             * @example 40
              */
             percent: number | null;
-            /** @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended. */
+            /**
+             * @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.
+             * @example converting
+             */
             stage: components["schemas"]["StageOut"];
             /**
              * Step
              * @description What the converter is doing, e.g. "encode", if known. A `failed` or `cancelled` conversion keeps the last step it reported.
+             * @example encode
              */
             step: string | null;
         };
-        /**
-         * QueueOut
-         * @example {
-         *       "name": "fast",
-         *       "position": 1
-         *     }
-         */
+        /** QueueOut */
         QueueOut: {
             /**
              * Name
              * @description Queue the conversion runs on, e.g. "fast".
+             * @example fast
              */
             name: string;
             /**
              * Position
              * @description Place in the queue (1 starts next) while waiting; null once started, and until the scheduler has placed it.
+             * @example null
              */
             position: number | null;
         };
-        /**
-         * ReadyOut
-         * @example {
-         *       "redis": true,
-         *       "status": "ready",
-         *       "storage": true,
-         *       "workers": 2
-         *     }
-         */
+        /** ReadyOut */
         ReadyOut: {
             /**
              * Redis
              * @description Redis answers.
+             * @example true
              */
             redis: boolean;
             /**
              * Status
              * @description "ready" when the API can take work.
+             * @example ready
              */
             status: string;
             /**
              * Storage
              * @description Storage is writable.
+             * @example true
              */
             storage: boolean;
             /**
              * Workers
              * @description Live workers in the worker registry.
+             * @example 2
              */
             workers: number;
         };
-        /**
-         * ResultOut
-         * @example {
-         *       "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-         *       "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
-         *     }
-         */
+        /** ResultOut */
         ResultOut: {
-            /** File Id */
+            /**
+             * File Id
+             * @example b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b
+             */
             file_id: string;
             /**
              * Href
              * @description The result file; download from `{href}/content`.
+             * @example /api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b
              */
             href: string;
         };
-        /**
-         * SessionOut
-         * @example {
-         *       "expires_at": "2026-12-11T10:00:00Z"
-         *     }
-         */
+        /** SessionOut */
         SessionOut: {
             /**
              * Expires At
              * Format: date-time
              * @description When the session expires unless used again.
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
         };
-        /**
-         * SessionTokenOut
-         * @example {
-         *       "expires_at": "2026-12-11T10:00:00Z",
-         *       "token": "q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI"
-         *     }
-         */
+        /** SessionTokenOut */
         SessionTokenOut: {
             /**
              * Expires At
              * Format: date-time
              * @description When the session expires unless used again.
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
             /**
              * Token
              * @description Send as `Authorization: Bearer <token>`. Shown only once.
+             * @example q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI
              */
             token: string;
         };
         /**
          * SnapshotOut
          * @description Where the session's conversions stand when a stream starts.
-         * @example {
-         *       "items": [
-         *         {
-         *           "attempts": 1,
-         *           "cancel_requested": false,
-         *           "converter": "image",
-         *           "created_at": "2026-12-10T10:00:00Z",
-         *           "errors": [],
-         *           "expires_at": "2026-12-11T10:00:00Z",
-         *           "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *           "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-         *           "options": {
-         *             "quality": 80
-         *           },
-         *           "progress": {
-         *             "percent": 40,
-         *             "stage": "converting",
-         *             "step": "encode"
-         *           },
-         *           "queue": {
-         *             "name": "fast"
-         *           },
-         *           "source": {
-         *             "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *             "format": "png"
-         *           },
-         *           "started_at": "2026-12-10T10:00:01Z",
-         *           "status": "in_progress",
-         *           "target": "webp",
-         *           "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-         *         }
-         *       ]
-         *     }
          */
         SnapshotOut: {
             /** Items */
             items: components["schemas"]["ConversionOut"][];
         };
-        /**
-         * SourceOut
-         * @example {
-         *       "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-         *       "format": "png"
-         *     }
-         */
+        /** SourceOut */
         SourceOut: {
-            /** File Id */
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
             file_id: string;
-            /** Format */
+            /**
+             * Format
+             * @example png
+             */
             format: string;
         };
         /**
@@ -1150,21 +1018,25 @@ export interface components {
             /**
              * Available
              * @description Whether the conversion can run now.
+             * @example true
              */
             available: boolean;
             /**
              * Converter
              * @description Converter that does the conversion, e.g. "image".
+             * @example image
              */
             converter: string;
             /**
              * Format
              * @description Canonical target format, e.g. "jpg".
+             * @example webp
              */
             format: string;
             /**
              * Reason
              * @description What is missing when it cannot run; null otherwise.
+             * @example null
              */
             reason: string | null;
         };

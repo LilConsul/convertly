@@ -1,5 +1,6 @@
 import re
 from http import HTTPStatus
+from typing import Any
 
 import pytest
 
@@ -116,8 +117,28 @@ def test_models_have_examples():
 
     assert "ConversionIn" in models
     assert "FileOut" in models
+    assert "FormatsOut" in models
     for name in models:
-        assert schemas[name].get("examples"), name
+        assert schemas[name].get("examples") or _fields_have_examples(schemas[name]), name
+
+
+def _fields_have_examples(schema: dict[str, Any]) -> bool:
+    """A model without its own example is fine when every field carries one.
+
+    Swagger builds the example from them; a field that only nests another model (a `$ref`, or a
+    list of them) is checked on that model.
+    """
+    return all(
+        "examples" in field or "$ref" in str(field)
+        for field in schema.get("properties", {}).values()
+    )
+
+
+def test_catalog_models_have_field_examples():
+    schemas = app.openapi()["components"]["schemas"]
+
+    for name in ("TargetInfo", "FormatRow", "OptionInfo", "ConverterInfo"):
+        assert _fields_have_examples(schemas[name]), name
 
 
 def test_download_documents_range_and_caching():

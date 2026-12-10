@@ -30,25 +30,22 @@ def conversion_href(conv_id: str) -> str:
 class ConversionIn(BaseModel):
     """Convert an uploaded file."""
 
-    model_config = ConfigDict(
-        extra="forbid",
-        json_schema_extra={
-            "examples": [
-                {
-                    "file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
-                    "targets": ["webp"],
-                    "options": {"quality": 80},
-                }
-            ]
-        },
-    )
+    model_config = ConfigDict(extra="forbid")
 
-    file_id: str = Field(min_length=1, description="Id of a file uploaded in this session.")
+    file_id: str = Field(
+        min_length=1,
+        description="Id of a file uploaded in this session.",
+        examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"],
+    )
     targets: list[str] = Field(
-        min_length=1, description='Target formats, e.g. ["webp"]. One target for now.'
+        min_length=1,
+        description='Target formats, e.g. ["webp"]. One target for now.',
+        examples=[["webp"]],
     )
     options: dict[str, JsonValue] = Field(
-        default_factory=dict, description="Converter options, validated before queuing."
+        default_factory=dict,
+        description="Converter options, validated before queuing.",
+        examples=[{"quality": 80}],
     )
 
 
@@ -64,17 +61,15 @@ class StageOut(StrEnum):
 
 
 class ProgressOut(BaseModel):
-    model_config = ConfigDict(
-        json_schema_extra={"examples": [{"stage": "converting", "step": "encode", "percent": 40}]}
-    )
-
     stage: StageOut = Field(
         description="`queued`, `converting` or `packaging` while unfinished; the final "
-        "`succeeded`, `failed` or `cancelled` once it ended."
+        "`succeeded`, `failed` or `cancelled` once it ended.",
+        examples=["converting"],
     )
     step: str | None = Field(
         description='What the converter is doing, e.g. "encode", if known. A `failed` or '
-        "`cancelled` conversion keeps the last step it reported."
+        "`cancelled` conversion keeps the last step it reported.",
+        examples=["encode"],
     )
     percent: int | None = Field(
         description="0-100 once the conversion runs; null while queued. 100 once `succeeded`; "
@@ -82,6 +77,7 @@ class ProgressOut(BaseModel):
         "never ran).",
         ge=0,
         le=100,
+        examples=[40],
     )
 
     @classmethod
@@ -94,41 +90,26 @@ class ProgressOut(BaseModel):
 
 
 class QueueOut(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"name": "fast", "position": 1}]})
-
-    name: str = Field(description='Queue the conversion runs on, e.g. "fast".')
+    name: str = Field(description='Queue the conversion runs on, e.g. "fast".', examples=["fast"])
     position: int | None = Field(
         description="Place in the queue (1 starts next) while waiting; null once started, "
         "and until the scheduler has placed it.",
         ge=1,
+        examples=[None],
     )
 
 
 class SourceOut(BaseModel):
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [{"file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d", "format": "png"}]
-        }
-    )
-
-    file_id: str
-    format: str
+    file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
+    format: str = Field(examples=["png"])
 
 
 class ResultOut(BaseModel):
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-                    "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
-                }
-            ]
-        }
+    file_id: str = Field(examples=["b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"])
+    href: str = Field(
+        description="The result file; download from `{href}/content`.",
+        examples=["/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"],
     )
-
-    file_id: str
-    href: str = Field(description="The result file; download from `{href}/content`.")
 
 
 def result_out(result_file: str | None) -> ResultOut | None:
@@ -145,61 +126,44 @@ def _maybe(ms: int | None) -> datetime | None:
     return None if ms is None else from_ms(ms)
 
 
-CONVERSION_EXAMPLE: Final[dict[str, JsonValue]] = {
-    "id": "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-    "href": "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e",
-    "status": "in_progress",
-    "attempts": 1,
-    "cancel_requested": False,
-    "progress": {"stage": "converting", "step": "encode", "percent": 40},
-    "queue": {"name": "fast", "position": None},
-    "source": {"file_id": "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d", "format": "png"},
-    "target": "webp",
-    "converter": "image",
-    "options": {"quality": 80},
-    "result": None,
-    "errors": [],
-    "created_at": "2026-12-10T10:00:00Z",
-    "started_at": "2026-12-10T10:00:01Z",
-    "finished_at": None,
-    "expires_at": "2026-12-11T10:00:00Z",
-    "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d",
-}
-
-
 class ConversionOut(BaseModel):
     """A conversion and where it is."""
 
-    model_config = ConfigDict(json_schema_extra={"examples": [CONVERSION_EXAMPLE]})
-
-    id: str
-    href: str
-    status: ConversionStatus
+    id: str = Field(examples=["c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    href: str = Field(examples=["/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    status: ConversionStatus = Field(examples=["in_progress"])
     attempts: int = Field(
-        description="How often the conversion has started; above 1 after a retry.", ge=0
+        description="How often the conversion has started; above 1 after a retry.",
+        ge=0,
+        examples=[1],
     )
     cancel_requested: bool = Field(
         description="A cancel was requested while it ran; its worker stops it soon, and then "
-        "`status` is `cancelled`."
+        "`status` is `cancelled`.",
+        examples=[False],
     )
     progress: ProgressOut
     queue: QueueOut
     source: SourceOut
-    target: str
-    converter: str
-    options: dict[str, JsonValue]
-    result: ResultOut | None
-    errors: list[ErrorOut] = Field(description="Why it failed, in the standard error model.")
-    created_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
+    target: str = Field(examples=["webp"])
+    converter: str = Field(examples=["image"])
+    options: dict[str, JsonValue] = Field(examples=[{"quality": 80}])
+    result: ResultOut | None = Field(examples=[None])
+    errors: list[ErrorOut] = Field(
+        description="Why it failed, in the standard error model.", examples=[[]]
+    )
+    created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
+    started_at: datetime | None = Field(examples=["2026-12-10T10:00:01Z"])
+    finished_at: datetime | None = Field(examples=[None])
     expires_at: datetime = Field(
         description="When it is deleted with its result: until it finishes, the time set at "
-        "submit; once finished, `FILE_TTL_SECONDS` after `finished_at`."
+        "submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.",
+        examples=["2026-12-11T10:00:00Z"],
     )
     trace: str | None = Field(
         description="The request id (`X-Request-ID`) of the submit, to follow it through the "
-        "logs; null for conversions stored before it was recorded."
+        "logs; null for conversions stored before it was recorded.",
+        examples=["8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"],
     )
 
     @classmethod
@@ -267,18 +231,4 @@ class ConversionListOut(Page[ConversionOut]):
 
     items: list[ConversionOut] = Field(
         description="This session's conversions that match the filters, newest first."
-    )
-
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [
-                {
-                    "items": [CONVERSION_EXAMPLE],
-                    "limit": 20,
-                    "first": "/api/v1/conversions?limit=20&status=failed",
-                    "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ",
-                    "prev": None,
-                }
-            ]
-        }
     )

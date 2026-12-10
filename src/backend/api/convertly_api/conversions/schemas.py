@@ -1,12 +1,20 @@
-"""Request and response models of the conversion endpoints."""
+"""Request and response models of the conversion endpoints, their hrefs and page tokens."""
 
+import base64
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Final, Self
+from typing import TYPE_CHECKING, Final, Self
+from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from convertly_api.common.errors import ErrorOut, core_error_code, error_out
+from convertly_api.common.errors import (
+    ErrorOut,
+    InvalidPageTokenHttpError,
+    core_error_code,
+    error_out,
+)
 from convertly_api.common.ids import from_ms
 from convertly_api.files.schemas import file_href
 from convertly_core.infra.records import (
@@ -16,9 +24,61 @@ from convertly_core.infra.records import (
     StoredError,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Set
+
+CONVERSIONS_HREF: Final = "/api/v1/conversions"
+
 
 def conversion_href(conv_id: str) -> str:
-    return f"/api/v1/conversions/{conv_id}"
+    return f"{CONVERSIONS_HREF}/{conv_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class PageCursor:
+    """The position after the last conversion of a page: its ``created_at`` and id."""
+
+    created_at: int
+    id: str
+
+    def encode(self) -> str:
+        """The opaque ``start`` token: URL-safe base64 of ``<created_at>:<id>``, no padding."""
+        raw = f"{self.created_at}:{self.id}".encode()
+        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+    @classmethod
+    def decode(cls, token: str) -> Self:
+        """The cursor in a ``start`` token.
+
+        Raises:
+            InvalidPageTokenHttpError: The token is not one `encode` made.
+        """
+        try:
+            raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
+            created_at, conv_id = raw.split(":", 1)
+        except ValueError:  # binascii.Error and UnicodeError included
+            raise InvalidPageTokenHttpError from None
+        if not (created_at.isascii() and created_at.isdigit()) or not conv_id:
+            raise InvalidPageTokenHttpError
+        return cls(created_at=int(created_at), id=conv_id)
+
+
+def conversions_page_href(
+    *,
+    limit: int,
+    statuses: Set[ConversionStatus],
+    targets: Set[str],
+    start: str | None = None,
+) -> str:
+    """A page of the list (path and query), with its filters and `limit`; no `start` is the first."""
+    params: list[tuple[str, str | list[str]]] = [
+        ("limit", str(limit)),
+        ("status", sorted(statuses)),
+        ("target", sorted(targets)),
+    ]
+    if start is not None:
+        params.append(("start", start))
+    return f"{CONVERSIONS_HREF}?{urlencode(params, doseq=True)}"
 
 
 class ConversionIn(BaseModel):
@@ -157,6 +217,7 @@ CONVERSION_EXAMPLE: Final[dict[str, JsonValue]] = {
     "started_at": "2026-12-10T10:00:01Z",
     "finished_at": None,
     "expires_at": "2026-12-11T10:00:00Z",
+    "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d",
 }
 
 
@@ -186,7 +247,14 @@ class ConversionOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
-    expires_at: datetime
+    expires_at: datetime = Field(
+        description="When it is deleted with its result: until it finishes, the time set at "
+        "submit; once finished, `FILE_TTL_SECONDS` after `finished_at`."
+    )
+    trace: str | None = Field(
+        description="The request id (`X-Request-ID`) of the submit, to follow it through the "
+        "logs; null for conversions stored before it was recorded."
+    )
 
     @classmethod
     def of(cls, record: ConversionRecord) -> Self:
@@ -208,10 +276,31 @@ class ConversionOut(BaseModel):
             started_at=_maybe(record.started_at),
             finished_at=_maybe(record.finished_at),
             expires_at=from_ms(record.expires_at),
+            trace=record.request_id,
         )
 
 
 class ConversionListOut(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"items": [CONVERSION_EXAMPLE]}]})
+    """One page of this session's conversions."""
 
-    items: list[ConversionOut] = Field(description="This session's conversions, newest first.")
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "items": [CONVERSION_EXAMPLE],
+                    "limit": 20,
+                    "first": "/api/v1/conversions?limit=20&status=failed",
+                    "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ",
+                }
+            ]
+        }
+    )
+
+    items: list[ConversionOut] = Field(
+        description="This session's conversions that match the filters, newest first."
+    )
+    limit: int = Field(description="The most items a page holds.", ge=1, le=100)
+    first: str = Field(description="The first page, with the same filters and `limit`.")
+    next: str | None = Field(
+        description="The page after this one, with the same filters and `limit`; null on the last."
+    )

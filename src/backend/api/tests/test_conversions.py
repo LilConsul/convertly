@@ -150,6 +150,14 @@ def test_get_conversion(client, uploaded):
     assert response.json() == created
 
 
+def test_conversion_trace_is_the_submit_request_id(client, uploaded):
+    created = convert(client, uploaded["id"], headers={"X-Request-ID": "abc-123"}).json()
+
+    response = client.get(f"/api/v1/conversions/{created['id']}")
+
+    assert response.json()["trace"] == "abc-123"
+
+
 def test_get_conversion_of_another_session_is_404(client, uploaded):
     created = convert(client, uploaded["id"]).json()
     assert browser_client().get(f"/api/v1/conversions/{created['id']}").status_code == 404
@@ -213,7 +221,8 @@ def test_list_conversions_newest_first(client, uploaded):
 def test_list_without_a_session_is_empty_and_sets_no_cookie(client):
     response = client.get("/api/v1/conversions")
 
-    assert response.json() == {"items": []}
+    assert response.json()["items"] == []
+    assert response.json()["next"] is None
     assert "set-cookie" not in response.headers
 
 
@@ -222,7 +231,7 @@ def test_list_shows_only_this_sessions_conversions(client, uploaded):
     other = browser_client()
     other.get("/api/v1/session")
 
-    assert other.get("/api/v1/conversions").json() == {"items": []}
+    assert other.get("/api/v1/conversions").json()["items"] == []
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -258,13 +267,13 @@ def test_submit_queues_nothing_in_the_broker(client, uploaded, redis):
     assert run(redis.exists("queue:fast")) == 0
 
 
-def test_submit_sets_the_owner_index_expiry_and_drops_old_entries(client, uploaded, redis):
+def test_submit_sets_the_owner_index_expiry_and_keeps_old_entries(client, uploaded, redis):
     owner = _owner(redis, uploaded["id"])
     run(redis.zadd(f"convs:owner:{owner}", {"old": 1}))
 
     conv = convert(client, uploaded["id"]).json()
 
-    assert run(redis.zscore(f"convs:owner:{owner}", "old")) is None
+    assert run(redis.zscore(f"convs:owner:{owner}", "old")) == 1
     expires_at = int(run(redis.hget(f"conv:{conv['id']}", "expires_at")))
     assert run(redis.pexpiretime(f"convs:owner:{owner}")) == expires_at
 

@@ -185,6 +185,11 @@ def session_ttl_ms() -> str:
     return str(settings.session_ttl_seconds * 1000)
 
 
+def finished_expiry(now: int) -> int:
+    """When a conversion finished at `now` (epoch ms) expires, with its result: FILE_TTL later."""
+    return now + settings.file_ttl_seconds * 1000
+
+
 def start_args(
     conv: ConversionRecord, *, attempt: int, worker: str, now: int
 ) -> tuple[list[str], list[str]]:
@@ -205,7 +210,10 @@ def progress_args(
 def succeed_args(
     conv: ConversionRecord, result: FileRecord, *, worker: str, now: int
 ) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `SUCCEED`: `worker` stores `result` as `conv`'s result at `now`."""
+    """``(KEYS, ARGV)`` for `SUCCEED`: `worker` stores `result` as `conv`'s result at `now`.
+
+    The conversion then expires `finished_expiry` of `now`, its result should too.
+    """
     file_keys, file_argv = take_file_args(result)
     script_keys = [
         keys.conv(conv.id),
@@ -216,7 +224,9 @@ def succeed_args(
     ]
     if conv.reuse_key is not None:
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
-    argv = [conv.id, worker, str(now), str(conv.expires_at), session_ttl_ms(), *file_argv]
+    script_keys.append(keys.convs_owner(conv.owner))
+    expires_at = str(finished_expiry(now))
+    argv = [conv.id, worker, str(now), expires_at, session_ttl_ms(), *file_argv]
     return script_keys, argv
 
 
@@ -235,7 +245,8 @@ def finish_args(
         status: ``failed`` or ``cancelled``.
         worker: The worker that must hold the lease; None for the API and the scheduler.
         errors: Why it failed (stored as JSON).
-        now: Epoch milliseconds, the ``finished_at``.
+        now: Epoch milliseconds, the ``finished_at``; the conversion expires
+            `finished_expiry` of it.
 
     Raises:
         ValueError: `status` is not ``failed`` or ``cancelled``.
@@ -248,6 +259,7 @@ def finish_args(
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
         *event_keys(conv),
+        keys.convs_owner(conv.owner),
     ]
     argv = [
         conv.id,
@@ -255,22 +267,26 @@ def finish_args(
         worker or "",
         json.dumps(errors),
         str(now),
-        str(conv.expires_at),
+        str(finished_expiry(now)),
         session_ttl_ms(),
     ]
     return script_keys, argv
 
 
 def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `CANCEL`: cancel `conv` at `now` (epoch ms)."""
+    """``(KEYS, ARGV)`` for `CANCEL`: cancel `conv` at `now` (epoch ms).
+
+    A queued conversion is cancelled then and expires `finished_expiry` of `now`.
+    """
     script_keys = [
         keys.conv(conv.id),
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
         *event_keys(conv),
+        keys.convs_owner(conv.owner),
     ]
-    return script_keys, [conv.id, str(now), str(conv.expires_at), session_ttl_ms()]
+    return script_keys, [conv.id, str(now), str(finished_expiry(now)), session_ttl_ms()]
 
 
 def drop_stale_running_args(conv_id: str) -> tuple[list[str], list[str]]:

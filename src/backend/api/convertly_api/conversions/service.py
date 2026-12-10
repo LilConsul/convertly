@@ -17,9 +17,11 @@ from convertly_api.common.errors import (
 )
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
+from convertly_api.conversions.schemas import PageCursor
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core.formats import FORMATS
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -38,7 +40,6 @@ if TYPE_CHECKING:
     from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
 
-LIST_LIMIT: Final = 100
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
 IDEMPOTENCY_CLAIM_SECONDS: Final = 60
@@ -207,11 +208,41 @@ async def owned_conversion(
     return record
 
 
-async def list_owned(redis: Redis, session: Session | None) -> list[ConversionRecord]:
-    """The session's newest conversions (at most `LIST_LIMIT`); empty without a session."""
+def _known_targets(targets: frozenset[str]) -> frozenset[str]:
+    """`targets`, each a format key.
+
+    Raises:
+        InvalidFieldHttpError: One is not a format key.
+    """
+    if unknown := sorted(targets - FORMATS.keys()):
+        raise InvalidFieldHttpError(
+            f"Unknown target format: {', '.join(unknown)}.",
+            target=ErrorTargetOut(type="parameter", name="target"),
+        )
+    return targets
+
+
+async def list_owned(  # noqa: PLR0913 - the session plus the page and its filters
+    redis: Redis,
+    session: Session | None,
+    *,
+    limit: int,
+    statuses: frozenset[ConversionStatus],
+    targets: frozenset[str],
+    start: str | None,
+) -> tuple[list[ConversionRecord], str | None]:
+    """A page of the session's conversions and the ``start`` token of the next page, if any.
+
+    Empty without a session. The filters and the token are checked either way.
+    """
+    targets = _known_targets(targets)
+    after = None if start is None else PageCursor.decode(start)
     if session is None:
-        return []
-    return await repository.list_conversions(redis, owner=session.owner, limit=LIST_LIMIT)
+        return [], None
+    records, cursor = await repository.list_page(
+        redis, owner=session.owner, after=after, limit=limit, statuses=statuses, targets=targets
+    )
+    return records, None if cursor is None else cursor.encode()
 
 
 async def cancel(

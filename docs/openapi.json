@@ -48,8 +48,10 @@
         "type": "object"
       },
       "ConversionListOut": {
+        "description": "One page of this session's conversions.",
         "examples": [
           {
+            "first": "/api/v1/conversions?limit=20&status=failed",
             "items": [
               {
                 "attempts": 1,
@@ -77,23 +79,53 @@
                 },
                 "started_at": "2026-12-10T10:00:01Z",
                 "status": "in_progress",
-                "target": "webp"
+                "target": "webp",
+                "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
               }
-            ]
+            ],
+            "limit": 20,
+            "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ"
           }
         ],
         "properties": {
+          "first": {
+            "description": "The first page, with the same filters and `limit`.",
+            "title": "First",
+            "type": "string"
+          },
           "items": {
-            "description": "This session's conversions, newest first.",
+            "description": "This session's conversions that match the filters, newest first.",
             "items": {
               "$ref": "#/components/schemas/ConversionOut"
             },
             "title": "Items",
             "type": "array"
+          },
+          "limit": {
+            "description": "The most items a page holds.",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "title": "Next"
           }
         },
         "required": [
-          "items"
+          "items",
+          "limit",
+          "first",
+          "next"
         ],
         "title": "ConversionListOut",
         "type": "object"
@@ -127,7 +159,8 @@
             },
             "started_at": "2026-12-10T10:00:01Z",
             "status": "in_progress",
-            "target": "webp"
+            "target": "webp",
+            "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
           }
         ],
         "properties": {
@@ -160,6 +193,7 @@
             "type": "array"
           },
           "expires_at": {
+            "description": "When it is deleted with its result: until it finishes, the time set at submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.",
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
@@ -228,6 +262,18 @@
           "target": {
             "title": "Target",
             "type": "string"
+          },
+          "trace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request id (`X-Request-ID`) of the submit, to follow it through the logs; null for conversions stored before it was recorded.",
+            "title": "Trace"
           }
         },
         "required": [
@@ -247,7 +293,8 @@
           "created_at",
           "started_at",
           "finished_at",
-          "expires_at"
+          "expires_at",
+          "trace"
         ],
         "title": "ConversionOut",
         "type": "object"
@@ -1208,7 +1255,8 @@
                 },
                 "started_at": "2026-12-10T10:00:01Z",
                 "status": "in_progress",
-                "target": "webp"
+                "target": "webp",
+                "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
               }
             ]
           }
@@ -1315,8 +1363,84 @@
   "paths": {
     "/api/v1/conversions": {
       "get": {
-        "description": "This session's conversions, newest first (at most 100). Empty without a session.",
+        "description": "A page of this session's conversions, newest first. Empty without a session.\n\nFollow `next` for the following page; it keeps the filters and `limit`.",
         "operationId": "list_conversions",
+        "parameters": [
+          {
+            "description": "The most items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "The most items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only conversions with one of these statuses; may repeat.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversionStatus"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversions with one of these statuses; may repeat.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only conversions to one of these formats, e.g. \"webp\"; may repeat.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversions to one of these formats, e.g. \"webp\"; may repeat.",
+              "title": "Target"
+            }
+          },
+          {
+            "description": "Where the page starts: the token in a `next` link. None: the first.",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the page starts: the token in a `next` link. None: the first.",
+              "title": "Start"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1332,13 +1456,41 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/docs#errors-invalid_field"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "invalid_request": {
                     "value": {
                       "errors": [
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/docs#errors-invalid_request"
+                          "more_info": "/api/docs#errors-invalid_request",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/docs#errors-missing_field",
+                          "target": null
                         }
                       ],
                       "status_code": 400,
@@ -1351,7 +1503,7 @@
                 }
               }
             },
-            "description": "`invalid_request`: The request is not valid."
+            "description": "`invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {

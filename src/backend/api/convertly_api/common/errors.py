@@ -229,6 +229,13 @@ class InvalidFieldHttpError(BadRequestHttpError):
     message = "A field has an invalid value."
 
 
+class InvalidPageTokenHttpError(InvalidFieldHttpError):
+    """``400``: the ``start`` page token is not one a list response gave."""
+
+    message = "The `start` page token is not valid; use a `next` link from a list response."
+    target = ErrorTargetOut(type="parameter", name="start")
+
+
 class InvalidDigestHttpError(InvalidFieldHttpError):
     """``400``: the ``Content-Digest`` header is not a valid ``sha-256`` digest."""
 

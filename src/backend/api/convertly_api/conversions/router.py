@@ -3,7 +3,7 @@
 from http import HTTPStatus
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Header, Response
+from fastapi import APIRouter, Header, Query, Response
 
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import (
@@ -11,6 +11,7 @@ from convertly_api.common.errors import (
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
     InvalidOptionsHttpError,
+    InvalidPageTokenHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
     RequestInProgressHttpError,
@@ -25,8 +26,10 @@ from convertly_api.conversions.schemas import (
     ConversionListOut,
     ConversionOut,
     conversion_href,
+    conversions_page_href,
 )
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
+from convertly_core.infra.records import ConversionStatus  # noqa: TC001 - read by FastAPI
 
 router = APIRouter(prefix="/conversions", tags=["conversions"])
 
@@ -76,11 +79,48 @@ async def create_conversion(
     return ConversionOut.of(record)
 
 
-@router.get("", responses=error_responses(SessionExpiredHttpError))
-async def list_conversions(session: OptionalSessionDep, redis: RedisDep) -> ConversionListOut:
-    """This session's conversions, newest first (at most 100). Empty without a session."""
-    records = await service.list_owned(redis, session)
-    return ConversionListOut(items=[ConversionOut.of(r) for r in records])
+@router.get(
+    "",
+    responses=error_responses(
+        InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError
+    ),
+)
+async def list_conversions(  # noqa: PLR0913 - the dependencies plus the query parameters
+    session: OptionalSessionDep,
+    redis: RedisDep,
+    *,
+    limit: Annotated[int, Query(ge=1, le=100, description="The most items per page.")] = 20,
+    status: Annotated[
+        list[ConversionStatus] | None,
+        Query(description="Only conversions with one of these statuses; may repeat."),
+    ] = None,
+    target: Annotated[
+        list[str] | None,
+        Query(description='Only conversions to one of these formats, e.g. "webp"; may repeat.'),
+    ] = None,
+    start: Annotated[
+        str | None,
+        Query(description="Where the page starts: the token in a `next` link. None: the first."),
+    ] = None,
+) -> ConversionListOut:
+    """A page of this session's conversions, newest first. Empty without a session.
+
+    Follow `next` for the following page; it keeps the filters and `limit`.
+    """
+    statuses, targets = frozenset(status or ()), frozenset(target or ())
+    records, next_start = await service.list_owned(
+        redis, session, limit=limit, statuses=statuses, targets=targets, start=start
+    )
+    return ConversionListOut(
+        items=[ConversionOut.of(r) for r in records],
+        limit=limit,
+        first=conversions_page_href(limit=limit, statuses=statuses, targets=targets),
+        next=None
+        if next_start is None
+        else conversions_page_href(
+            limit=limit, statuses=statuses, targets=targets, start=next_start
+        ),
+    )
 
 
 @router.get("/{conversion_id}", responses=error_responses(*_ERRORS))

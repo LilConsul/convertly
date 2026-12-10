@@ -13,7 +13,9 @@ export interface paths {
         };
         /**
          * List Conversions
-         * @description This session's conversions, newest first (at most 100). Empty without a session.
+         * @description A page of this session's conversions, newest first. Empty without a session.
+         *
+         *     Follow `next` for the following page; it keeps the filters and `limit`.
          */
         get: operations["list_conversions"];
         put?: never;
@@ -340,7 +342,9 @@ export interface components {
         };
         /**
          * ConversionListOut
+         * @description One page of this session's conversions.
          * @example {
+         *       "first": "/api/v1/conversions?limit=20&status=failed",
          *       "items": [
          *         {
          *           "attempts": 1,
@@ -368,17 +372,35 @@ export interface components {
          *           },
          *           "started_at": "2026-12-10T10:00:01Z",
          *           "status": "in_progress",
-         *           "target": "webp"
+         *           "target": "webp",
+         *           "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
          *         }
-         *       ]
+         *       ],
+         *       "limit": 20,
+         *       "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ"
          *     }
          */
         ConversionListOut: {
             /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             */
+            first: string;
+            /**
              * Items
-             * @description This session's conversions, newest first.
+             * @description This session's conversions that match the filters, newest first.
              */
             items: components["schemas"]["ConversionOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             */
+            next: string | null;
         };
         /**
          * ConversionOut
@@ -409,7 +431,8 @@ export interface components {
          *       },
          *       "started_at": "2026-12-10T10:00:01Z",
          *       "status": "in_progress",
-         *       "target": "webp"
+         *       "target": "webp",
+         *       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
          *     }
          */
         ConversionOut: {
@@ -438,6 +461,7 @@ export interface components {
             /**
              * Expires At
              * Format: date-time
+             * @description When it is deleted with its result: until it finishes, the time set at submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.
              */
             expires_at: string;
             /** Finished At */
@@ -459,6 +483,11 @@ export interface components {
             status: components["schemas"]["ConversionStatus"];
             /** Target */
             target: string;
+            /**
+             * Trace
+             * @description The request id (`X-Request-ID`) of the submit, to follow it through the logs; null for conversions stored before it was recorded.
+             */
+            trace: string | null;
         };
         /**
          * ConversionStatus
@@ -1047,7 +1076,8 @@ export interface components {
          *           },
          *           "started_at": "2026-12-10T10:00:01Z",
          *           "status": "in_progress",
-         *           "target": "webp"
+         *           "target": "webp",
+         *           "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
          *         }
          *       ]
          *     }
@@ -1112,7 +1142,16 @@ export type $defs = Record<string, never>;
 export interface operations {
     list_conversions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Only conversions with one of these statuses; may repeat. */
+                status?: components["schemas"]["ConversionStatus"][] | null;
+                /** @description Only conversions to one of these formats, e.g. "webp"; may repeat. */
+                target?: string[] | null;
+                /** @description Where the page starts: the token in a `next` link. None: the first. */
+                start?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1128,7 +1167,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionListOut"];
                 };
             };
-            /** @description `invalid_request`: The request is not valid. */
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;

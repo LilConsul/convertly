@@ -12,7 +12,7 @@ from convertly_api.common.errors import (
     StorageUnavailableHttpError,
 )
 from convertly_api.common.ids import new_id
-from convertly_api.common.pagination import Cursor, walk_index
+from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.infra import keys
@@ -120,8 +120,8 @@ async def owned_file(redis: Redis, file_id: str, session: Session | None) -> Fil
 
 async def list_owned(
     redis: Redis, session: Session | None, query: FileListQuery
-) -> tuple[list[FileRecord], Cursor | None]:
-    """A page of the session's unexpired files (uploads and results) and the next page's cursor.
+) -> Window[FileRecord]:
+    """A page of the session's unexpired files (uploads and results) and where its neighbours start.
 
     Only ever this session's files. Without a session the list is empty. A query that picks
     files by ``id`` or ``sha256`` and finds none of them (first page) is ``404``, so another
@@ -130,23 +130,22 @@ async def list_owned(
     Raises:
         NotFoundHttpError: ``id`` or ``sha256`` matches none of the session's files.
     """
-    after = None if query.start is None else Cursor.decode(query.start)
-    records: list[FileRecord] = []
-    following: Cursor | None = None
+    start = None if query.start is None else PageStart.decode(query.start)
+    window: Window[FileRecord] = Window(items=[], next=None, prev=None)
     if session is not None:
         now = now_ms()
-        records, following = await walk_index(
+        window = await walk_index(
             redis,
             keys.files_owner(session.owner),
-            after=after,
+            start=start,
             limit=query.limit,
             load=partial(repository.load_files, redis),
             # An expired file stays indexed until the scheduler's sweep releases it.
             keep=lambda record: not record.expired(now=now) and query.matches(record),
         )
-    if not records and after is None and query.picks_files:
+    if not window.items and start is None and query.picks_files:
         raise NotFoundHttpError("File")
-    return records, following
+    return window
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:

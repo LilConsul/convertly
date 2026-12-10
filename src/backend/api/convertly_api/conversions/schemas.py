@@ -277,6 +277,7 @@ class ConversionListOut(Page[ConversionOut]):
                     "limit": 20,
                     "first": "/api/v1/conversions?limit=20&status=failed",
                     "next": "/api/v1/conversions?limit=20&status=failed&start=MTc5NjkwMDAwMDAwMDpjMQ",
+                    "prev": None,
                 }
             ]
         }

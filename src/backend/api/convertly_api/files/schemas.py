@@ -125,6 +125,7 @@ class FileListOut(Page[FileOut]):
                     "limit": 20,
                     "first": "/api/v1/files?limit=20",
                     "next": "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi",
+                    "prev": None,
                 }
             ]
         }

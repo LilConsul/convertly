@@ -108,14 +108,14 @@ async def session_events(
     """Every conversion of the session; ends only when the reader drops the subscription."""
 
     async def snapshot() -> SnapshotOut:
-        records, _ = await walk_index(
+        window = await walk_index(
             redis,
             keys.convs_owner(owner),
-            after=None,
+            start=None,
             limit=SNAPSHOT_LIMIT,
             load=partial(conversions.load_conversions, redis),
         )
-        return SnapshotOut(items=[ConversionOut.of(record) for record in records])
+        return SnapshotOut(items=[ConversionOut.of(record) for record in window.items])
 
     joined = await _join(redis, reader, keys.session_events(owner), last_event_id, snapshot)
     try:

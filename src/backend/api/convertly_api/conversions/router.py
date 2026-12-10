@@ -80,11 +80,15 @@ async def list_conversions(
 ) -> ConversionListOut:
     """A page of this session's conversions, newest first. Empty without a session.
 
-    Follow `next` for the following page; it keeps the filters and `limit`.
+    Follow `next` and `prev` to move between pages; they keep the filters and `limit`.
     """
-    records, after = await service.list_owned(redis, session, query)
+    window = await service.list_owned(redis, session, query)
     return ConversionListOut.of(
-        [ConversionOut.of(r) for r in records], url=request.url, limit=query.limit, after=after
+        [ConversionOut.of(r) for r in window.items],
+        url=request.url,
+        limit=query.limit,
+        next_start=window.next,
+        prev_start=window.prev,
     )
 
 

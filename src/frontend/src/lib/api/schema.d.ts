@@ -15,7 +15,7 @@ export interface paths {
          * List Conversions
          * @description A page of this session's conversions, newest first. Empty without a session.
          *
-         *     Follow `next` for the following page; it keeps the filters and `limit`.
+         *     Follow `next` and `prev` to move between pages; they keep the filters and `limit`.
          */
         get: operations["list_conversions"];
         put?: never;
@@ -120,7 +120,7 @@ export interface paths {
          * @description This session's files, uploads and results, newest first; never another session's.
          *
          *     Without filters: the whole list, a page at a time (empty without a session); follow `next`
-         *     for the following page, it keeps the filters and `limit`. ``id`` gets one file's metadata,
+         *     and `prev` to move between pages, they keep the filters and `limit`. ``id`` gets one file's metadata,
          *     ``sha256`` whether the session already has some content (so a client can skip the upload);
          *     either one that matches none of the session's files is ``404``.
          */
@@ -407,6 +407,11 @@ export interface components {
              * @description The page after this one, with the same filters and `limit`; null on the last.
              */
             next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null on the first.
+             */
+            prev: string | null;
         };
         /**
          * ConversionOut
@@ -684,6 +689,11 @@ export interface components {
              * @description The page after this one, with the same filters and `limit`; null on the last.
              */
             next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null on the first.
+             */
+            prev: string | null;
         };
         /**
          * FileOut
@@ -1176,7 +1186,7 @@ export interface operations {
                 target?: string[] | null;
                 /** @description The most items per page. */
                 limit?: number;
-                /** @description Where the page starts: the token in a `next` link. None: the first. */
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
                 start?: string | null;
             };
             header?: never;
@@ -1613,7 +1623,7 @@ export interface operations {
                 sha256?: string[] | null;
                 /** @description The most items per page. */
                 limit?: number;
-                /** @description Where the page starts: the token in a `next` link. None: the first. */
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
                 start?: string | null;
             };
             header?: never;

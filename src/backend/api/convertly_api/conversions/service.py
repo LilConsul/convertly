@@ -17,7 +17,7 @@ from convertly_api.common.errors import (
     UnsupportedHttpError,
 )
 from convertly_api.common.ids import new_id
-from convertly_api.common.pagination import Cursor, walk_index
+from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.conversions.body import conversion_fields
 from convertly_api.conversions.schemas import ConversionIn
@@ -250,19 +250,19 @@ async def owned_conversion(
 
 async def list_owned(
     redis: Redis, session: Session | None, query: ConversionListQuery
-) -> tuple[list[ConversionRecord], Cursor | None]:
-    """A page of the session's conversions and the cursor of the next page, if any.
+) -> Window[ConversionRecord]:
+    """A page of the session's conversions and where its neighbours start.
 
     Empty without a session. The ``start`` token is checked either way (the filters were when
     the query was parsed).
     """
-    after = None if query.start is None else Cursor.decode(query.start)
+    start = None if query.start is None else PageStart.decode(query.start)
     if session is None:
-        return [], None
+        return Window(items=[], next=None, prev=None)
     return await walk_index(
         redis,
         keys.convs_owner(session.owner),
-        after=after,
+        start=start,
         limit=query.limit,
         load=partial(repository.load_conversions, redis),
         keep=query.matches,

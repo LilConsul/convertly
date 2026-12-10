@@ -119,13 +119,26 @@
             ],
             "description": "The page after this one, with the same filters and `limit`; null on the last.",
             "title": "Next"
+          },
+          "prev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page before this one, with the same filters and `limit`; null on the first.",
+            "title": "Prev"
           }
         },
         "required": [
           "items",
           "limit",
           "first",
-          "next"
+          "next",
+          "prev"
         ],
         "title": "ConversionListOut",
         "type": "object"
@@ -620,13 +633,26 @@
             ],
             "description": "The page after this one, with the same filters and `limit`; null on the last.",
             "title": "Next"
+          },
+          "prev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page before this one, with the same filters and `limit`; null on the first.",
+            "title": "Prev"
           }
         },
         "required": [
           "items",
           "limit",
           "first",
-          "next"
+          "next",
+          "prev"
         ],
         "title": "FileListOut",
         "type": "object"
@@ -1407,7 +1433,7 @@
   "paths": {
     "/api/v1/conversions": {
       "get": {
-        "description": "A page of this session's conversions, newest first. Empty without a session.\n\nFollow `next` for the following page; it keeps the filters and `limit`.",
+        "description": "A page of this session's conversions, newest first. Empty without a session.\n\nFollow `next` and `prev` to move between pages; they keep the filters and `limit`.",
         "operationId": "list_conversions",
         "parameters": [
           {
@@ -1467,7 +1493,7 @@
             }
           },
           {
-            "description": "Where the page starts: the token in a `next` link. None: the first.",
+            "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
             "in": "query",
             "name": "start",
             "required": false,
@@ -1480,7 +1506,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the page starts: the token in a `next` link. None: the first.",
+              "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
               "title": "Start"
             }
           }
@@ -2856,7 +2882,7 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "This session's files, uploads and results, newest first; never another session's.\n\nWithout filters: the whole list, a page at a time (empty without a session); follow `next`\nfor the following page, it keeps the filters and `limit`. ``id`` gets one file's metadata,\n``sha256`` whether the session already has some content (so a client can skip the upload);\neither one that matches none of the session's files is ``404``.",
+        "description": "This session's files, uploads and results, newest first; never another session's.\n\nWithout filters: the whole list, a page at a time (empty without a session); follow `next`\nand `prev` to move between pages, they keep the filters and `limit`. ``id`` gets one file's metadata,\n``sha256`` whether the session already has some content (so a client can skip the upload);\neither one that matches none of the session's files is ``404``.",
         "operationId": "list_files",
         "parameters": [
           {
@@ -2916,7 +2942,7 @@
             }
           },
           {
-            "description": "Where the page starts: the token in a `next` link. None: the first.",
+            "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
             "in": "query",
             "name": "start",
             "required": false,
@@ -2929,7 +2955,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the page starts: the token in a `next` link. None: the first.",
+              "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
               "title": "Start"
             }
           }

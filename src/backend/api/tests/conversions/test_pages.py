@@ -101,6 +101,27 @@ def test_pages_concatenate_without_gaps_or_duplicates(client, redis, owner):
     assert seen == [f"c{n:03d}" for n in range(24, -1, -1)]
 
 
+def test_prev_walks_back_to_the_first_page(client, redis, owner):
+    seed_many(redis, owner, 25)
+    seed(redis, owner, "other-target", NOW - 500, target="png")
+    forward, href, last = [], f"{LIST}?limit=7&target=jpg", {}
+    while href is not None:
+        last = client.get(href).json()
+        forward.append(ids(last))
+        href = last["next"]
+
+    backward, href = [], last["prev"]
+    while href is not None:
+        assert query(href)["target"] == ["jpg"]
+        body = client.get(href).json()
+        backward.append(ids(body))
+        href = body["prev"]
+
+    assert client.get(f"{LIST}?limit=7").json()["prev"] is None
+    assert len(forward) == 4
+    assert backward == forward[-2::-1]
+
+
 def test_pages_split_inside_one_millisecond(client, redis, owner):
     for n in range(10):
         seed(redis, owner, f"same{n}", NOW)
@@ -222,5 +243,11 @@ def test_no_session_gives_an_empty_page(client):
     response = client.get(LIST)
 
     assert response.status_code == 200
-    assert response.json() == {"items": [], "limit": 20, "first": f"{LIST}?limit=20", "next": None}
+    assert response.json() == {
+        "items": [],
+        "limit": 20,
+        "first": f"{LIST}?limit=20",
+        "next": None,
+        "prev": None,
+    }
     assert "set-cookie" not in response.headers

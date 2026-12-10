@@ -445,9 +445,13 @@ def test_list_files_pages_with_next(client, make_png):
 
     page = client.get("/api/v1/files", params={"limit": 2})
     rest = client.get(page.json()["next"])
+    back = client.get(rest.json()["prev"])
 
     assert _ids(page) + _ids(rest) == created[::-1]
+    assert page.json()["prev"] is None
     assert rest.json()["next"] is None
+    assert _ids(back) == _ids(page)
+    assert back.json()["prev"] is None
 
 
 def test_list_files_without_a_session_is_empty_and_sets_no_cookie(client):

@@ -202,8 +202,11 @@ Revised on 2026-12-10 at the user's request. The route was first a hash lookup w
 - Order: `created_at` descending, then id descending, stable while new conversions arrive.
 - `start`: an opaque URL-safe token that encodes the position after the last item returned (its `created_at` and
   id). A token that does not decode is `400 invalid_field` with target `start`. No token is the first page.
-- Response `ConversionListOut {items, limit, first, next}`: `first` and `next` are hrefs (path + query) with the
-  same filters and `limit`; `next` is `null` on the last page.
+- Response `ConversionListOut {items, limit, first, next, prev}`: hrefs (path + query) with the same filters and
+  `limit`. `next` is `null` on the last page, `prev` on the first. Added on 2026-12-10 at the user's request: a `prev`
+  token walks the index the other way from the newest item of the page; a `prev` page that reaches the top of the
+  list is the first page itself (full, `prev: null`), so going back never ends on a short page. The same pagination
+  serves `GET /files` (§1).
 - Filtering happens while walking `convs:owner:{owner}` (the owner's sorted index) in chunks until `limit` items match or
   the index ends. The walk is bounded by the index size, which session expiry keeps small; no new index.
 - Without a session: `200` with an empty list, `next: null`.

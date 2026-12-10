@@ -1,9 +1,10 @@
 """Keyset pagination over Redis ZSET indexes scored by epoch ms, and the page model.
 
-A page is read with `walk_index` from a cursor, the ``(score, id)`` of the last item of the
-page before, handed to the client as an opaque ``start`` token (`Cursor.encode`). The links of
-a page (`Page.of`) are the request's own URL with only ``limit`` and ``start`` replaced, so
-whatever filters the request had carry over.
+A page is read with `walk_index` from a `PageStart`: a cursor, the ``(score, id)`` of an item
+of a neighbouring page, and whether the page lies after it (the page a `next` link names) or
+before it (the page a `prev` link names). The client gets it as an opaque ``start`` token
+(`PageStart.encode`). The links of a page (`Page.of`) are the request's own URL with only
+``limit`` and ``start`` replaced, so whatever filters the request had carry over.
 """
 
 import base64
@@ -24,35 +25,54 @@ if TYPE_CHECKING:
 
 # How many index entries `walk_index` reads at a time.
 CHUNK: Final = 100
+# Marks a token for the page before its cursor; a token without it names the page after.
+_BEFORE: Final = "~"
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@dataclass(frozen=True, slots=True)
 class Cursor:
-    """A position in an index: an entry's score (epoch ms) and id; pages start after it."""
+    """A position in an index: an entry's score (epoch ms) and id."""
 
     score: int
     id: str
 
+
+@dataclass(frozen=True, slots=True)
+class PageStart:
+    """Where a page starts: right after `cursor` (newer to older), or right before it."""
+
+    cursor: Cursor
+    before: bool = False
+
     def encode(self) -> str:
-        """The opaque ``start`` token: URL-safe base64 of ``<score>:<id>``, no padding."""
-        raw = f"{self.score}:{self.id}".encode()
+        """The opaque ``start`` token: URL-safe base64 of ``[~]<score>:<id>``, no padding."""
+        raw = f"{_BEFORE if self.before else ''}{self.cursor.score}:{self.cursor.id}".encode()
         return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
     @classmethod
     def decode(cls, token: str) -> Self:
-        """The cursor in a ``start`` token.
+        """The start in a ``start`` token.
 
         Raises:
             InvalidPageTokenHttpError: The token is not one `encode` made.
         """
         try:
             raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
-            score, entry_id = raw.split(":", 1)
+            score, entry_id = raw.removeprefix(_BEFORE).split(":", 1)
         except ValueError:  # binascii.Error and UnicodeError included
             raise InvalidPageTokenHttpError from None
         if not (score.isascii() and score.isdigit()) or not entry_id:
             raise InvalidPageTokenHttpError
-        return cls(score=int(score), id=entry_id)
+        return cls(Cursor(score=int(score), id=entry_id), before=raw.startswith(_BEFORE))
+
+
+@dataclass(frozen=True, slots=True)
+class Window[T]:
+    """One page read by `walk_index`, newest first, and where its neighbours start."""
+
+    items: list[T]
+    next: PageStart | None
+    prev: PageStart | None
 
 
 class PageQuery(BaseModel):
@@ -60,12 +80,13 @@ class PageQuery(BaseModel):
 
     limit: int = Field(20, ge=1, le=100, description="The most items per page.")
     start: str | None = Field(
-        None, description="Where the page starts: the token in a `next` link. None: the first."
+        None,
+        description="Where the page starts: the token in a `next` or `prev` link. None: the first.",
     )
 
 
 class Page[T](BaseModel):
-    """One page of a list, newest first, with the links to the first and the next page."""
+    """One page of a list, newest first, with the links to the first, next and previous page."""
 
     items: list[T] = Field(description="The items that match the filters, newest first.")
     limit: int = Field(description="The most items a page holds.", ge=1, le=100)
@@ -73,24 +94,43 @@ class Page[T](BaseModel):
     next: str | None = Field(
         description="The page after this one, with the same filters and `limit`; null on the last."
     )
+    prev: str | None = Field(
+        description=(
+            "The page before this one, with the same filters and `limit`; null on the first."
+        )
+    )
 
     @classmethod
-    def of(cls, items: list[T], *, url: URL, limit: int, after: Cursor | None) -> Self:
-        """The page of `items` requested at `url`; `after` is the cursor of the next, if any."""
+    def of(
+        cls,
+        items: list[T],
+        *,
+        url: URL,
+        limit: int,
+        next_start: PageStart | None,
+        prev_start: PageStart | None,
+    ) -> Self:
+        """The page of `items` requested at `url`, linking where its neighbours start."""
         kept = [
             (k, v) for k, v in QueryParams(url.query).multi_items() if k not in {"limit", "start"}
         ]
         first = [("limit", str(limit)), *kept]
-        nxt = None if after is None else [*first, ("start", after.encode())]
+
+        def link(start: PageStart | None) -> str | None:
+            if start is None:
+                return None
+            return f"{url.path}?{urlencode([*first, ('start', start.encode())])}"
+
         return cls(
             items=items,
             limit=limit,
             first=f"{url.path}?{urlencode(first)}",
-            next=None if nxt is None else f"{url.path}?{urlencode(nxt)}",
+            next=link(next_start),
+            prev=link(prev_start),
         )
 
 
-async def _chunk(redis: Redis, key: str, after: Cursor | None) -> list[Cursor]:
+async def _chunk_after(redis: Redis, key: str, after: Cursor | None) -> list[Cursor]:
     """Up to `CHUNK` entries after `after` in descending ``(score, id)`` order.
 
     The bound is exclusive and by value, not an offset, so entries added or removed meanwhile
@@ -110,27 +150,38 @@ async def _chunk(redis: Redis, key: str, after: Cursor | None) -> list[Cursor]:
     return tied + [Cursor(score=int(score), id=str(member)) for member, score in rows]
 
 
-async def walk_index[T](  # noqa: PLR0913 - keyword-only: the page and how to read records
+async def _chunk_before(redis: Redis, key: str, before: Cursor) -> list[Cursor]:
+    """Up to `CHUNK` entries before `before` in ascending ``(score, id)`` order (toward newer).
+
+    The mirror of `_chunk_after`: exclusive, by value, ties with `before` first.
+    """
+    async with redis.pipeline(transaction=False) as pipe:
+        pipe.zrangebyscore(key, before.score, before.score)
+        pipe.zrangebyscore(key, f"({before.score}", "+inf", start=0, num=CHUNK, withscores=True)
+        ties, rows = await pipe.execute()
+    tied = [Cursor(score=before.score, id=str(m)) for m in ties if str(m) > before.id]
+    return tied + [Cursor(score=int(score), id=str(member)) for member, score in rows]
+
+
+async def _collect[T](  # noqa: PLR0913 - the walk's bound and how to read records
     redis: Redis,
     key: str,
     *,
-    after: Cursor | None,
+    start: PageStart | None,
     limit: int,
     load: Callable[[list[str]], Awaitable[list[T | None]]],
-    keep: Callable[[T], bool] | None = None,
-) -> tuple[list[T], Cursor | None]:
-    """One page of the ZSET `key` after `after`: score, then id, descending.
-
-    Reads the index in chunks; `load` turns a chunk's ids into records (None for one that is
-    gone), and those `keep` accepts (all, without it) are collected until one more than
-    `limit` is found or the index ends. Ids whose record is gone are dropped from the index.
-    Returns the page and, when another follows, the cursor after its last item.
-    """
+    keep: Callable[[T], bool] | None,
+) -> list[tuple[Cursor, T]]:
+    """Up to ``limit + 1`` kept records from `start` on, in walking order; drops gone ids."""
     found: list[tuple[Cursor, T]] = []
     gone: list[str] = []
-    bound = after
+    bound = None if start is None else start.cursor
     while len(found) <= limit:
-        entries = await _chunk(redis, key, bound)
+        if start is not None and start.before:
+            assert bound is not None  # noqa: S101 - a backward walk always has a cursor
+            entries = await _chunk_before(redis, key, bound)
+        else:
+            entries = await _chunk_after(redis, key, bound)
         if not entries:
             break
         bound = entries[-1]
@@ -142,6 +193,41 @@ async def walk_index[T](  # noqa: PLR0913 - keyword-only: the page and how to re
                 found.append((entry, record))
     if gone:
         await redis.zrem(key, *gone)
-    page = found[:limit]
+    return found
+
+
+async def walk_index[T](  # noqa: PLR0913 - keyword-only: the page and how to read records
+    redis: Redis,
+    key: str,
+    *,
+    start: PageStart | None,
+    limit: int,
+    load: Callable[[list[str]], Awaitable[list[T | None]]],
+    keep: Callable[[T], bool] | None = None,
+) -> Window[T]:
+    """One page of the ZSET `key` from `start`, newest first (score, then id, descending).
+
+    Reads the index in chunks; `load` turns a chunk's ids into records (None for one that is
+    gone), and those `keep` accepts (all, without it) are collected until one more than
+    `limit` is found or the index ends. Ids whose record is gone are dropped from the index.
+
+    A page before a cursor that reaches the top of the list is the first page instead, so
+    going back never ends on a short page.
+    """
+    found = await _collect(redis, key, start=start, limit=limit, load=load, keep=keep)
     more = len(found) > limit
-    return [record for _, record in page], page[-1][0] if more else None
+    page = found[:limit]
+    if start is not None and start.before:
+        if not more:
+            return await walk_index(redis, key, start=None, limit=limit, load=load, keep=keep)
+        page.reverse()
+        return Window(
+            items=[record for _, record in page],
+            next=PageStart(page[-1][0]),
+            prev=PageStart(page[0][0], before=True),
+        )
+    return Window(
+        items=[record for _, record in page],
+        next=PageStart(page[-1][0]) if more else None,
+        prev=PageStart(page[0][0], before=True) if start is not None and page else None,
+    )

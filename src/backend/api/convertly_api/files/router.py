@@ -71,13 +71,17 @@ async def list_files(
     """This session's files, uploads and results, newest first; never another session's.
 
     Without filters: the whole list, a page at a time (empty without a session); follow `next`
-    for the following page, it keeps the filters and `limit`. ``id`` gets one file's metadata,
+    and `prev` to move between pages, they keep the filters and `limit`. ``id`` gets one file's metadata,
     ``sha256`` whether the session already has some content (so a client can skip the upload);
     either one that matches none of the session's files is ``404``.
     """
-    records, after = await service.list_owned(redis, session, query)
+    window = await service.list_owned(redis, session, query)
     return FileListOut.of(
-        [FileOut.of(r) for r in records], url=request.url, limit=query.limit, after=after
+        [FileOut.of(r) for r in window.items],
+        url=request.url,
+        limit=query.limit,
+        next_start=window.next,
+        prev_start=window.prev,
     )
 
 

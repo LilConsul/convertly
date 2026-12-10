@@ -22,7 +22,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | Module                 | What it does                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------------- |
 | `app.py`               | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
-| `main.py`              | Re-exports `cli` and `main` for the console script.                                                |
+| `main.py`              | The console script's `main`: answers a Tab from the cached catalog (`completion/fast.py`) before importing the app, else runs `app.main`; `cli` loads on first use. |
 | `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
 | `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; the values the user typed. |
 | `convert/prompts.py`   | The only module that imports questionary: the file browser, target picker, option questions and the wizard. |
@@ -31,7 +31,11 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `formats/select.py`    | Which rows and converters `formats` shows, from its QUERY or its flags.                             |
 | `formats/render.py`    | The `formats` output: in a terminal, rounded panels styled from rich-click's theme (like `--help`); plain mode is a borderless table that never relies on colour. |
 | `completion/values.py` | The values tab completion offers (`--to` for the typed file, `formats` names, paths), all from core; an error gives no items. |
-| `completion/bash.py`, `completion/powershell.py` | Our bash script (paths and words together) and the PowerShell completion Click lacks; importing `completion` registers both. |
+| `completion/bash.py`, `completion/powershell.py` | Our bash script (paths and words together) and the PowerShell completion Click lacks; `completion/command.py` imports them, which registers both. |
+| `completion/words.py`  | Each shell's completion protocol without Click: how the line arrives (`read_args`) and how items go back (`format_items`). |
+| `completion/catalog.py` | Builds the completion catalog from the Click app and the registry; `refresh` rewrites it only when it changed, never raises. |
+| `completion/cache.py`  | Where the catalog lives: one JSON file per Python environment in the user cache folder (`CONVERTLY_CACHE_DIR` overrides), written atomically. |
+| `completion/fast.py`   | Answers a Tab from the catalog the way Click would, or returns None so Click answers; tests hold the two to the same output. |
 | `completion/command.py` | `completion show|install [SHELL]`: prints or installs the script; detects the shell. |
 | `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings. |
 | `common/detection.py`  | A quick guess at a file's format from its first 4 KB that never raises, for the `convert` pre-scan and tab completion. |
@@ -44,6 +48,14 @@ needs it.
 
 A parameter with a known set of values gets a `shell_complete=` from `completion/values.py`, so tab
 completion offers only valid values; the values come from core.
+
+Tab is answered before the app is imported (`main.py` → `completion/fast.py`), from a catalog that
+`app.main` refreshes after any run that loaded the converters or answered a Tab. So `main.py`,
+`completion/fast.py`, `cache.py`, `words.py`, `common/detection.py`, `convertly_core/__init__.py`
+and `convertly_core.formats` import only the standard library and each other, and avoid the slow
+parts of it too (`dataclasses`, `logging`, `zipfile`, `tempfile`): `test_entry.py` checks it. A new
+completion callback in `values.py` also needs its kind in `catalog._CALLBACKS` and an answer in
+`fast._values`, or that value falls back to the slow path; add its case to `test_fast.py`.
 
 The CLI is the only place with terminal code: prints, prompts and colour. Shared lookups (formats, the
 targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and

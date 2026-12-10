@@ -353,6 +353,9 @@ convertly completion install [SHELL]   # write it and hook it into the shell
 
 ### 5.7 CLI: dynamic values
 
+> Later: Tab is answered from a cached catalog before the app is imported; see
+> [the fast-path spec](2026-12-10-cli-completion-fast-path-design.md). The values below are unchanged.
+
 Everything goes through Click's `shell_complete` on parameters and commands, so all four shells
 share it. Completion runs with `resilient_parsing`, which already keeps the wizard away
 (`DefaultGroup.parse_args`).

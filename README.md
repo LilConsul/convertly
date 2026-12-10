@@ -62,6 +62,14 @@ uv run convertly formats image           # a converter's options
 uv run convertly formats --to gif --json # flags and JSON for scripts
 uv run convertly completion install       # tab completion for your shell (bash, zsh, fish, powershell)
 uv run convertly completion show bash     # or print the script and load it yourself
+```
+
+Tab answers from a small catalog cached per Python environment, which refreshes itself after a
+`convert` or `formats` run: if a new converter or option does not show up on Tab, run
+`convertly formats` once. Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
+`/mnt/c` or `/mnt/d`), or every run reads its code through the slow Windows file bridge.
+
+```sh
 uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .

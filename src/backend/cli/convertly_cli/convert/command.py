@@ -23,7 +23,7 @@ from convertly_cli.common.output import (
     progress,
 )
 from convertly_cli.completion import values
-from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert import prompts, runner, suggest
 from convertly_cli.convert.inputs import InputsError, expand, is_batch
 from convertly_cli.convert.options import (
     converter_options,
@@ -31,7 +31,6 @@ from convertly_cli.convert.options import (
     takes_value,
     user_set,
 )
-from convertly_cli.convert.runner import _keep_times
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
 from convertly_core.errors import ConvertlyError
@@ -531,7 +530,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         seconds = time.perf_counter() - started
     logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
     if keep_times:
-        _keep_times(path, result.output)
+        runner.keep_times(path, result.output)
     printer.success(
         Outcome(
             result=result,

@@ -1,16 +1,26 @@
 """Running a batch plan: in this process for one job, else in a process pool.
 
 The runner and the display meet only through batch events: `run_batch` emits them to one
-listener and never prints. In a pool, every event goes through one queue that a thread in this
-process drains, so each item's events reach the listener in order and from one thread.
+listener, always from the calling thread, and never prints. Pool children send their progress
+through a manager queue that the calling thread empties while it waits, and before it reports an
+item finished, so each item's events arrive in order.
+
+Ctrl+C is accepted only while the batch waits on a conversion; elsewhere it is held until the
+next wait, so no event is half sent and no submitted item goes untracked. The first one stops
+the batch; later ones are ignored while it winds down, which takes at most `_STOP_GRACE_SECONDS`.
 """
 
+import contextlib
 import importlib
+import logging
 import os
+import queue
+import signal
 import threading
 import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from multiprocessing import Manager
 from typing import TYPE_CHECKING, Any, Protocol
@@ -29,9 +39,10 @@ from convertly_core.errors import ConvertlyError
 from convertly_core.framework import registry
 
 if TYPE_CHECKING:
-    import queue
-    from concurrent.futures import Executor, Future
+    from collections.abc import Generator
+    from concurrent.futures import Future
     from pathlib import Path
+    from types import FrameType
 
     from convertly_core.engine import (
         BatchEvent,
@@ -41,6 +52,12 @@ if TYPE_CHECKING:
         BatchPlan,
     )
     from convertly_core.framework.progress import Progress
+
+logger = logging.getLogger(__name__)
+
+_POLL_SECONDS = 0.1  # how often a waiting pool run passes on progress and notices Ctrl+C
+_STOP_GRACE_SECONDS = 5.0  # how long running children may finish after Ctrl+C before they end
+_UNEXPECTED = "error"  # the code of an item that failed with an error core did not expect
 
 
 class _Sink(Protocol):
@@ -63,12 +80,12 @@ class ItemTask:
 
 @dataclass(frozen=True, slots=True)
 class ItemResult:
-    """How one item went: its output, or the core error's `code` and `message`."""
+    """How one item went: its output, or the error's `code` and `message`."""
 
     index: int
     output: Path | None
     output_size: int | None
-    seconds: float
+    seconds: float | None
     code: str | None
     message: str | None
 
@@ -86,10 +103,11 @@ def run_batch(  # noqa: PLR0913 - everything is keyword-only
     """Convert every todo item of `plan`, telling `on_event` how it goes.
 
     Emits `planned_events(plan)` first, then `ItemStarted`, `ItemProgress`* and `ItemFinished`
-    per item, and `BatchFinished` last, also after `fail_fast` stopped the batch or Ctrl+C, which
-    is re-raised after it. Items that never ran finish as `not_started`. With `jobs == 1` or a
-    single item left, items run in this process; otherwise in a pool of `jobs` processes, whose
-    logging is set up from `verbose` and `log_file`.
+    per item, and `BatchFinished` last. Whatever happens (a failing item, a broken pool,
+    `fail_fast`, Ctrl+C), every todo item gets exactly one `ItemFinished` (`not_started` if it
+    never finished) and `BatchFinished` comes last, before a KeyboardInterrupt is re-raised.
+    With `jobs == 1` or a single item left, items run in this process; otherwise in a pool of
+    `jobs` processes, whose logging is set up from `verbose` and `log_file`.
     """
     emitter = _Emitter(guarded_listener(on_event))
     planned = planned_events(plan)
@@ -101,22 +119,72 @@ def run_batch(  # noqa: PLR0913 - everything is keyword-only
         keep_times=keep_times,
         stopped=fail_fast and any(e.status == "failed" for e in planned),
     )
-    interrupt: KeyboardInterrupt | None = None
-    try:
-        if jobs == 1 or len(plan.todo) <= 1:
-            _run_here(batch, emitter)
-        else:
-            _run_pool(batch, emitter, jobs=jobs, verbose=verbose, log_file=log_file)
-    except KeyboardInterrupt as exc:
-        interrupt = exc
-    for index in plan.todo:
-        if index not in batch.reported:
-            emitter.put(_not_started(index, plan.items[index]))
-    finished = emitter.tally.finished(interrupted=interrupt is not None)
-    emitter.put(finished)
-    if interrupt is not None:
-        raise interrupt
+    interrupts = _Interrupts()
+    stop: BaseException | None = None
+    with interrupts.installed():
+        try:
+            if jobs == 1 or len(plan.todo) <= 1:
+                _run_here(batch, emitter, interrupts)
+            else:
+                _run_pool(batch, emitter, interrupts, jobs=jobs, log=(verbose, log_file))
+        except BaseException as exc:  # noqa: BLE001 - re-raised below, after the summary
+            stop = exc
+            interrupts.pressed = True
+        finished = _wind_up(batch, emitter, interrupted=interrupts.pressed)
+    if stop is not None:
+        raise stop
+    if interrupts.pressed:  # Ctrl+C after the last wait: still an interrupted batch
+        raise KeyboardInterrupt
     return finished
+
+
+def _wind_up(batch: _Batch, emitter: _Emitter, *, interrupted: bool) -> BatchFinished:
+    """Finish the items that never finished as `not_started`, then emit `BatchFinished`."""
+    for index in batch.plan.todo:
+        if index not in batch.reported:
+            batch.reported.add(index)
+            emitter.put(_not_started(index, batch.plan.items[index]))
+    finished = emitter.tally.finished(interrupted=interrupted)
+    emitter.put(finished)
+    return finished
+
+
+class _Interrupts:
+    """Ctrl+C during a batch: raised only inside `window()`, once; held or ignored elsewhere."""
+
+    def __init__(self) -> None:
+        self.pressed = False
+        self._open = False
+
+    @contextlib.contextmanager
+    def installed(self) -> Generator[None]:
+        """Handle SIGINT here while the batch runs (only the main thread can)."""
+        if threading.current_thread() is not threading.main_thread():
+            yield
+            return
+        previous = signal.signal(signal.SIGINT, self._handle)
+        try:
+            yield
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+    @contextlib.contextmanager
+    def window(self) -> Generator[None]:
+        """Where Ctrl+C may raise: a Ctrl+C held since the last window raises on entry."""
+        if self.pressed:
+            raise KeyboardInterrupt
+        self._open = True
+        try:
+            yield
+        finally:
+            self._open = False
+
+    def _handle(self, _signum: int, _frame: FrameType | None) -> None:
+        if self.pressed:
+            return  # already stopping
+        self.pressed = True
+        if self._open:
+            raise KeyboardInterrupt
 
 
 class _Emitter:
@@ -157,46 +225,48 @@ class _Batch:
     def started(self, index: int) -> ItemStarted:
         return ItemStarted(index=index, src=self.plan.items[index].src)
 
-    def finish(self, result: ItemResult, sink: _Sink) -> None:
+    def finish(self, result: ItemResult, emitter: _Emitter) -> None:
         """Report `result`; after a failure with `fail_fast`, start nothing more."""
         item = self.plan.items[result.index]
-        if result.output is not None and self.keep_times:
-            _keep_times(item.src, result.output)
+        if self.keep_times:
+            result = _with_times(item.src, result)
         self.reported.add(result.index)
-        sink.put(_finished(item, result))
+        emitter.put(_finished(item, result))
         if result.code is not None and self.fail_fast:
             self.stopped = True
 
 
-def _run_here(batch: _Batch, emitter: _Emitter) -> None:
+def _run_here(batch: _Batch, emitter: _Emitter, interrupts: _Interrupts) -> None:
     for index in batch.plan.todo:
         if batch.stopped:
             return
         emitter.put(batch.started(index))
-        batch.finish(_run_item(batch.task(index), emitter), emitter)
+        task = batch.task(index)
+        try:
+            with interrupts.window():
+                result = _run_item(task, emitter)
+        except Exception as exc:  # noqa: BLE001 - one item's bug must not end the batch
+            result = _unexpected(index, exc)
+        batch.finish(result, emitter)
 
 
 def _run_pool(
-    batch: _Batch, emitter: _Emitter, *, jobs: int, verbose: bool, log_file: Path | None
+    batch: _Batch,
+    emitter: _Emitter,
+    interrupts: _Interrupts,
+    *,
+    jobs: int,
+    log: tuple[bool, Path | None],
 ) -> None:
     with Manager() as manager:
-        events: queue.Queue[Any] = manager.Queue()
-        drain = threading.Thread(target=_drain, args=(events, emitter), daemon=True)
-        drain.start()
+        pool = ProcessPoolExecutor(max_workers=jobs, initializer=_init_worker, initargs=log)
+        dispatcher = _Dispatcher(batch, emitter, pool=pool, events=manager.Queue(), jobs=jobs)
         try:
-            with ProcessPoolExecutor(
-                max_workers=jobs, initializer=_init_worker, initargs=(verbose, log_file)
-            ) as pool:
-                _Dispatcher(batch, pool, events, jobs).run()
-        finally:
-            events.put(None)
-            drain.join()
-
-
-def _drain(events: queue.Queue[Any], emitter: _Emitter) -> None:
-    """Pass every queued event to the emitter until the `None` that ends the batch."""
-    while (event := events.get()) is not None:
-        emitter.put(event)
+            dispatcher.run(interrupts)
+        except BaseException:
+            dispatcher.stop()
+            raise
+        pool.shutdown(wait=True)
 
 
 def _init_worker(verbose: bool, log_file: Path | None) -> None:  # noqa: FBT001 - initargs
@@ -208,8 +278,17 @@ def _init_worker(verbose: bool, log_file: Path | None) -> None:  # noqa: FBT001 
 class _Dispatcher:
     """Keeps at most `jobs` items in the pool, and at most one with a `slow` converter."""
 
-    def __init__(self, batch: _Batch, pool: Executor, events: queue.Queue[Any], jobs: int) -> None:
+    def __init__(
+        self,
+        batch: _Batch,
+        emitter: _Emitter,
+        *,
+        pool: ProcessPoolExecutor,
+        events: queue.Queue[Any],
+        jobs: int,
+    ) -> None:
         self._batch = batch
+        self._emitter = emitter
         self._pool = pool
         self._events = events
         self._jobs = jobs
@@ -217,20 +296,27 @@ class _Dispatcher:
         self._running: dict[Future[ItemResult], int] = {}
         self._slow = _slow_items(batch.plan)
 
-    def run(self) -> None:
-        try:
-            while True:
-                if not self._batch.stopped:
-                    self._fill()
-                if not self._running:
-                    return
-                done, _ = wait(self._running, return_when=FIRST_COMPLETED)
-                for future in done:
-                    del self._running[future]
-                    self._batch.finish(future.result(), self._events)
-        except KeyboardInterrupt:
-            self._settle()
-            raise
+    def run(self, interrupts: _Interrupts) -> None:
+        while True:
+            if not self._batch.stopped:
+                self._fill()
+            if not self._running:
+                return
+            with interrupts.window():
+                done, _ = wait(self._running, timeout=_POLL_SECONDS, return_when=FIRST_COMPLETED)
+            self._pump()
+            for future in done:
+                self._collect(future)
+
+    def stop(self) -> None:
+        """Cancel what has not started, report what still finishes in time, end the rest."""
+        self._pool.shutdown(wait=False, cancel_futures=True)
+        done, _ = wait(self._running, timeout=_STOP_GRACE_SECONDS)
+        self._pump()
+        for future in done:
+            if not future.cancelled() and future.exception() is None:
+                self._batch.finish(future.result(), self._emitter)
+        self._pool.terminate_workers()
 
     def _fill(self) -> None:
         for index in list(self._pending):
@@ -239,16 +325,28 @@ class _Dispatcher:
             if index in self._slow and not self._slow.isdisjoint(self._running.values()):
                 continue
             self._pending.remove(index)
-            self._events.put(self._batch.started(index))
+            self._emitter.put(self._batch.started(index))
             task = self._batch.task(index)
             self._running[self._pool.submit(_run_item, task, self._events)] = index
 
-    def _settle(self) -> None:
-        """After Ctrl+C: report the running items that still finished converting."""
-        done, _ = wait(self._running)
-        for future in done:
-            if not future.cancelled() and future.exception() is None:
-                self._batch.finish(future.result(), self._events)
+    def _pump(self) -> None:
+        """Pass on the progress the children queued so far."""
+        while True:
+            try:
+                event = self._events.get_nowait()
+            except queue.Empty:
+                return
+            self._emitter.put(event)
+
+    def _collect(self, future: Future[ItemResult]) -> None:
+        index = self._running.pop(future)
+        try:
+            result = future.result()
+        except Exception as exc:  # noqa: BLE001 - the child's error, or a broken pool
+            result = _unexpected(index, exc)
+            if isinstance(exc, BrokenProcessPool):
+                self._batch.stopped = True
+        self._batch.finish(result, self._emitter)
 
 
 def _slow_items(plan: BatchPlan) -> set[int]:
@@ -279,6 +377,23 @@ def _run_item(task: ItemTask, events: _Sink) -> ItemResult:
     return ItemResult(task.index, result.output, result.output.stat().st_size, seconds, None, None)
 
 
+def _unexpected(index: int, exc: Exception) -> ItemResult:
+    """A failed result for an error core did not expect, logged with its traceback."""
+    logger.error(f"Converting item {index} failed unexpectedly", exc_info=exc)
+    return ItemResult(index, None, None, None, _UNEXPECTED, f"unexpected error: {exc}")
+
+
+def _with_times(src: Path, result: ItemResult) -> ItemResult:
+    """`result` after giving its output the source's times; failed if that is impossible."""
+    if result.output is None:
+        return result
+    try:
+        keep_times(src, result.output)
+    except OSError as exc:
+        return _unexpected(result.index, exc)
+    return result
+
+
 def _finished(item: BatchItem, result: ItemResult) -> ItemFinished:
     return ItemFinished(
         index=result.index,
@@ -305,7 +420,7 @@ def _not_started(index: int, item: BatchItem) -> ItemFinished:
     )
 
 
-def _keep_times(source: Path, output: Path) -> None:
+def keep_times(source: Path, output: Path) -> None:
     """`--keep-times`: the result takes the source's access and modification times."""
     st = source.stat()
     os.utime(output, (st.st_atime, st.st_mtime))

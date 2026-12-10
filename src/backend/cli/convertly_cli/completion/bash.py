@@ -1,7 +1,8 @@
 """Bash tab completion that can offer paths and words together.
 
 Click's own bash script empties the list when it sees a path item, so `convertly <TAB>` would
-show files but not the subcommands. This one adds the matching paths to the words instead.
+show files but not the subcommands. This one adds the matching paths to the words instead, and
+completes a word that can only be a path (`./ph`, `sub/`) without starting convertly at all.
 """
 
 from typing import ClassVar
@@ -12,6 +13,15 @@ _SOURCE = """\
 %(complete_func)s() {
     local IFS=$'\\n'
     local response
+
+    # A word that can only be a path (and is not an option's value) is completed by bash itself:
+    # starting convertly for it costs a Python start-up on every Tab.
+    local cur="${COMP_WORDS[COMP_CWORD]}" prev="${COMP_WORDS[COMP_CWORD-1]}"
+    if [[ ( $cur == */* || $cur == .* || $cur == '~'* ) && $prev != -* ]]; then
+        compopt -o filenames
+        COMPREPLY=($(compgen -f -- "$cur"))
+        return 0
+    fi
 
     response=$(env COMP_WORDS="${COMP_WORDS[*]}" COMP_CWORD=$COMP_CWORD \
 %(complete_var)s=bash_complete $1)

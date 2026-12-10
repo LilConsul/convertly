@@ -66,7 +66,9 @@ uv run convertly completion show bash     # or print the script and load it your
 
 Tab answers from a small catalog cached per Python environment, which refreshes itself after a
 `convert` or `formats` run: if a new converter or option does not show up on Tab, run
-`convertly formats` once. Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
+`convertly formats` once. In bash and PowerShell, a word that is clearly a path (`./ph`, `sub\`)
+completes in the shell without starting convertly; after updating convertly, run
+`convertly completion install` again to get the newest script. Under WSL, install `convertly` from the Linux disk (a clone in `~`, not
 `/mnt/c` or `/mnt/d`), or every run reads its code through the slow Windows file bridge.
 
 ```sh

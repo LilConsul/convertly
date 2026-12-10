@@ -15,6 +15,15 @@ if TYPE_CHECKING:
 _SOURCE = """\
 Register-ArgumentCompleter -Native -CommandName %(prog_name)s -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
+    # A word that can only be a path (and is not an option's value) is completed by PowerShell
+    # itself: starting convertly for it costs a Python start-up on every Tab.
+    if ($wordToComplete -match '[\\\\/]' -or $wordToComplete -match '^[.~]') {
+        $start = $cursorPosition - $wordToComplete.Length
+        $before = @($commandAst.CommandElements | Where-Object { $_.Extent.EndOffset -lt $start })
+        if ($before.Count -gt 0 -and -not $before[-1].Extent.Text.StartsWith('-')) {
+            return [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete)
+        }
+    }
     $line = $commandAst.ToString()
     $upTo = $cursorPosition - $commandAst.Extent.StartOffset
     if ($upTo -lt $line.Length) { $line = $line.Substring(0, $upTo) }

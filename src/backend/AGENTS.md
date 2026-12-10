@@ -31,7 +31,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `formats/select.py`    | Which rows and converters `formats` shows, from its QUERY or its flags.                             |
 | `formats/render.py`    | The `formats` output: in a terminal, rounded panels styled from rich-click's theme (like `--help`); plain mode is a borderless table that never relies on colour. |
 | `completion/values.py` | The values tab completion offers (`--to` for the typed file, `formats` names, paths), all from core; an error gives no items. |
-| `completion/bash.py`, `completion/powershell.py` | Our bash script (paths and words together) and the PowerShell completion Click lacks; `completion/command.py` imports them, which registers both. |
+| `completion/bash.py`, `completion/powershell.py` | Our bash script (paths and words together) and the PowerShell completion Click lacks; both complete a word that can only be a path (has `/` or `\`, or starts with `.` or `~`, and follows no option) in the shell, without starting convertly. `completion/command.py` imports them, which registers both. |
 | `completion/words.py`  | Each shell's completion protocol without Click: how the line arrives (`read_args`) and how items go back (`format_items`). |
 | `completion/catalog.py` | Builds the completion catalog from the Click app and the registry; `refresh` rewrites it only when it changed, never raises. |
 | `completion/cache.py`  | Where the catalog lives: one JSON file per Python environment in the user cache folder (`CONVERTLY_CACHE_DIR` overrides), written atomically. |

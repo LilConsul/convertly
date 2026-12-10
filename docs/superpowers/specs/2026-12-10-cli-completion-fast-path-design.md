@@ -52,6 +52,13 @@ certain.
 - A normal `convertly` run that gets noticeably slower to keep the cache fresh.
 - `from convertly_core import X` breaking anywhere (API, worker, scheduler, tests).
 
+**Changed after review (with the user):** in bash and PowerShell, our scripts complete a word that
+can only be a path (it has `/` or `\`, or starts with `.` or `~`, and does not follow an option)
+in the shell itself, without starting convertly: about 4 ms instead of about 180 ms per Tab on
+Windows. This changes the scripts, so existing users rerun `convertly completion install` once;
+zsh and fish keep Click's scripts. Where Click would offer nothing for such a word (an extra word
+after FILE, `completion show ./x`), the shell now offers files.
+
 ## 3. Constraints
 
 - Python 3.14 style from `src/backend/AGENTS.md`; `cli` imports `core`, never the reverse.

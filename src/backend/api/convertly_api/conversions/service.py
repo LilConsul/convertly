@@ -5,11 +5,15 @@ import json
 import re
 from typing import TYPE_CHECKING, Final
 
+from pydantic import JsonValue, TypeAdapter, ValidationError
+
 from convertly_api.common.errors import (
     BatchNotSupportedHttpError,
     ErrorTargetOut,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
+    InvalidOptionsHttpError,
+    MissingFieldHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
     RequestInProgressHttpError,
@@ -17,8 +21,9 @@ from convertly_api.common.errors import (
 )
 from convertly_api.common.ids import new_id
 from convertly_api.conversions import repository
-from convertly_api.conversions.schemas import PageCursor
+from convertly_api.conversions.schemas import ConversionIn, PageCursor
 from convertly_api.files import repository as files
+from convertly_api.files.service import store_upload
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
 from convertly_core.formats import FORMATS
@@ -33,12 +38,15 @@ from convertly_core.infra.records import (
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from redis.asyncio import Redis
 
-    from convertly_api.conversions.schemas import ConversionIn
+    from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
+    from convertly_core.infra.storage import Storage
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -93,23 +101,121 @@ def _valid_key(key: str) -> str:
     return key
 
 
-def _body_hash(body: ConversionIn) -> str:
-    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+def _hash_of(value: object) -> str:
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+_TARGETS: Final = ErrorTargetOut(type="field", name="targets")
+_OPTIONS: Final = ErrorTargetOut(type="field", name="options")
+_TARGET_LIST: Final = TypeAdapter(list[str])
+_OPTION_OBJECT: Final = TypeAdapter(dict[str, JsonValue])
+
+
+def _targets(parts: list[str]) -> list[str]:
+    """The targets in the ``targets`` parts: each one format key or a JSON array of them.
+
+    Raises:
+        InvalidFieldHttpError: A JSON array that does not parse or holds a non-string.
+        MissingFieldHttpError: No target at all.
+        BatchNotSupportedHttpError: More than one target.
+    """
+    targets: list[str] = []
+    for raw in parts:
+        part = raw.strip()
+        if not part.startswith("["):
+            targets += [part] if part else []
+            continue
+        try:
+            targets += _TARGET_LIST.validate_json(part)
+        except ValidationError:
+            raise InvalidFieldHttpError(
+                "`targets` must be a format key or a JSON array of them.", target=_TARGETS
+            ) from None
+    if not targets:
+        raise MissingFieldHttpError("`targets` is missing.", target=_TARGETS)
+    if len(targets) > 1:
+        raise BatchNotSupportedHttpError
+    return targets
+
+
+def _options(parts: list[str]) -> dict[str, JsonValue]:
+    """The converter options in the one ``options`` part, a JSON object; none is ``{}``.
+
+    Raises:
+        InvalidOptionsHttpError: More than one part, or one that is not a JSON object.
+    """
+    if not parts:
+        return {}
+    if len(parts) > 1:
+        raise InvalidOptionsHttpError("Send `options` once, as one JSON object.", target=_OPTIONS)
+    try:
+        return _OPTION_OBJECT.validate_json(parts[0])
+    except ValidationError:
+        raise InvalidOptionsHttpError("`options` must be a JSON object.", target=_OPTIONS) from None
+
+
+def check_fields(fields: Mapping[str, list[str]]) -> None:
+    """Check the ``targets`` and ``options`` parts that arrived so far, before the file is read.
+
+    Raises:
+        BadRequestHttpError: As `conversion_fields`, for the parts that are there.
+    """
+    if "targets" in fields:
+        _targets(fields["targets"])
+    if "options" in fields:
+        _options(fields["options"])
+
+
+def conversion_fields(fields: Mapping[str, list[str]]) -> tuple[list[str], dict[str, JsonValue]]:
+    """The targets and options of a one-shot submit, from its text parts.
+
+    Raises:
+        MissingFieldHttpError: No ``targets`` part (or only empty ones).
+        BatchNotSupportedHttpError: More than one target.
+        InvalidFieldHttpError: A ``targets`` part that is a malformed JSON array.
+        InvalidOptionsHttpError: ``options`` is not one JSON object.
+    """
+    return _targets(fields.get("targets", [])), _options(fields.get("options", []))
+
+
+async def submit_upload(
+    redis: Redis, storage: Storage, upload: Upload, *, owner: str, idempotency_key: str | None
+) -> ConversionRecord:
+    """Store (or dedup to) the session's file, then submit a conversion of it.
+
+    The file stays a normal file of the session when the submit fails. For `idempotency_key`
+    the request is the file's hash plus its targets and options, so a retry of the same file
+    and fields returns the same conversion.
+    """
+    record, _ = await store_upload(redis, storage, upload, owner=owner)
+    targets, options = conversion_fields(upload.fields)
+    body = ConversionIn(file_id=record.id, targets=targets, options=options)
+    body_hash = _hash_of({"sha256": record.sha256, "targets": targets, "options": options})
+    return await submit(
+        redis, body, owner=owner, idempotency_key=idempotency_key, body_hash=body_hash
+    )
+
+
 async def submit(
-    redis: Redis, body: ConversionIn, *, owner: str, idempotency_key: str | None = None
+    redis: Redis,
+    body: ConversionIn,
+    *,
+    owner: str,
+    idempotency_key: str | None = None,
+    body_hash: str | None = None,
 ) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it for the scheduler.
 
     With an `idempotency_key`, a retry of the same request returns the original conversion;
     the same key with another body is ``409``, and so is the key while its first request runs.
+    `body_hash` identifies the request for the key; by default it is the hash of `body`.
     """
     if idempotency_key is None:
         return await _create(redis, body, owner=owner)
     key = _valid_key(idempotency_key)
-    body_hash = _body_hash(body)
+    if body_hash is None:
+        body_hash = _hash_of(body.model_dump(mode="json"))
     while True:
         outcome, conv_id = await repository.claim_idempotency(
             redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000

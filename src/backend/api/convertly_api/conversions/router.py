@@ -3,20 +3,33 @@
 from http import HTTPStatus
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Header, Query, Response
+from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+from python_multipart.multipart import parse_options_header
 
-from convertly_api.common.dependencies import RedisDep
+from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import (
+    ApiError,
     BatchNotSupportedHttpError,
+    DigestMismatchHttpError,
     IdempotencyKeyReusedHttpError,
+    InputTooLargeHttpError,
+    InvalidDigestHttpError,
     InvalidFieldHttpError,
+    InvalidInputHttpError,
     InvalidOptionsHttpError,
     InvalidPageTokenHttpError,
+    MalformedBodyHttpError,
+    MissingFieldHttpError,
+    MissingFilePartHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
     RequestInProgressHttpError,
     ServiceUnavailableHttpError,
     SessionExpiredHttpError,
+    StorageUnavailableHttpError,
+    UnsupportedContentTypeHttpError,
     UnsupportedHttpError,
     error_responses,
 )
@@ -28,8 +41,11 @@ from convertly_api.conversions.schemas import (
     conversion_href,
     conversions_page_href,
 )
+from convertly_api.files.digest import parse_content_digest
+from convertly_api.files.uploads import TEXT_PART_LIMIT, check_declared_size, receive_upload
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
-from convertly_core.infra.records import ConversionStatus  # noqa: TC001 - read by FastAPI
+from convertly_core.infra.records import ConversionRecord, ConversionStatus  # noqa: TC001
+from convertly_core.settings import settings
 
 router = APIRouter(prefix="/conversions", tags=["conversions"])
 
@@ -38,28 +54,90 @@ POLL_AFTER_SECONDS: Final = 1
 _ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
 
 
+# The body is read by hand, so both media types are declared here; `ConversionIn` is added to
+# the schema's components by `common.openapi`.
+_SUBMIT_BODY: Final = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/ConversionIn"}},
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file", "targets"],
+                    "properties": {
+                        "file": {
+                            "type": "string",
+                            "format": "binary",
+                            "description": "The file to convert, stored as by `POST /files`.",
+                        },
+                        "targets": {
+                            "type": "string",
+                            "maxLength": TEXT_PART_LIMIT,
+                            "description": "One target format, e.g. `webp`, or a JSON array of "
+                            'one, e.g. `["webp"]`.',
+                        },
+                        "options": {
+                            "type": "string",
+                            "maxLength": TEXT_PART_LIMIT,
+                            "description": "Converter options as a JSON object, e.g. "
+                            '`{"quality": 80}`.',
+                        },
+                    },
+                },
+                "example": {"targets": "webp", "options": '{"quality": 80}'},
+            },
+        },
+    }
+}
+
+
+async def _json_body(request: Request) -> ConversionIn:
+    """The JSON body as `ConversionIn`; invalid is answered like FastAPI's own body errors."""
+    raw = await request.body()
+    try:
+        return ConversionIn.model_validate_json(raw)
+    except ValidationError as exc:
+        errors = [
+            {**error, "loc": ("body", *error["loc"])}
+            for error in exc.errors(include_url=False, include_context=False)
+        ]
+        raise RequestValidationError(errors, body=raw) from None
+
+
 @router.post(
     "",
     status_code=HTTPStatus.ACCEPTED,
+    openapi_extra=_SUBMIT_BODY,
     responses=error_responses(
         BatchNotSupportedHttpError,
         UnsupportedHttpError,
         InvalidOptionsHttpError,
+        MissingFieldHttpError,
         InvalidFieldHttpError,
+        UnsupportedContentTypeHttpError,
+        MalformedBodyHttpError,
+        MissingFilePartHttpError,
+        InvalidDigestHttpError,
+        DigestMismatchHttpError,
         SessionExpiredHttpError,
         NotFoundHttpError,
         IdempotencyKeyReusedHttpError,
         RequestInProgressHttpError,
+        InputTooLargeHttpError,
+        InvalidInputHttpError,
         MissingToolHttpError,
         ServiceUnavailableHttpError,
+        StorageUnavailableHttpError,
     ),
 )
-async def create_conversion(
+async def create_conversion(  # noqa: PLR0913 - the dependencies plus the optional headers
     *,
-    body: ConversionIn,
+    request: Request,
     response: Response,
     session: SessionDep,
     redis: RedisDep,
+    storage: StorageDep,
     idempotency_key: Annotated[
         str | None,
         Header(
@@ -67,16 +145,83 @@ async def create_conversion(
             description=(
                 "1 to 255 printable ASCII characters. A retry with the same key and body returns "
                 "the original conversion (same `Location`) instead of queuing another; keys are "
-                "per session and kept 24 hours."
+                "per session and kept 24 hours. For a multipart body the file's hash, `targets` "
+                "and `options` make the body."
+            ),
+        ),
+    ] = None,
+    content_digest: Annotated[
+        str | None,
+        Header(
+            alias="Content-Digest",
+            description=(
+                "Multipart only. Optional RFC 9530 digest of the file's bytes (not of the "
+                "multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file "
+                "that does not match is refused with `digest_mismatch`."
             ),
         ),
     ] = None,
 ) -> ConversionOut:
-    """Queue a conversion of an uploaded file. Poll ``Location`` for its status."""
-    record = await service.submit(redis, body, owner=session.owner, idempotency_key=idempotency_key)
+    """Queue a conversion. Poll ``Location`` for its status.
+
+    Send JSON (`ConversionIn`) to convert a file uploaded before, or ``multipart/form-data``
+    with the file itself (part ``file``) plus ``targets`` and ``options``: the file is stored
+    as by ``POST /files`` (or matched to this session's file with the same content), then
+    submitted. The file stays when the submit fails; ``GET /files?sha256=`` finds it again.
+    """
+    kind, _ = parse_options_header(request.headers.get("content-type", ""))
+    try:
+        match kind.decode("latin-1").lower():
+            case "application/json":
+                body = await _json_body(request)
+                record = await service.submit(
+                    redis, body, owner=session.owner, idempotency_key=idempotency_key
+                )
+            case "multipart/form-data":
+                record = await _submit_upload(
+                    request,
+                    storage,
+                    redis,
+                    owner=session.owner,
+                    idempotency_key=idempotency_key,
+                    content_digest=content_digest,
+                )
+            case _:
+                raise UnsupportedContentTypeHttpError
+    except ApiError as exc:
+        # A session this request created keeps its cookie on an error too: a one-shot
+        # submit that fails leaves the file in it, for `GET /files?sha256=` to find.
+        if (cookie := response.headers.get("set-cookie")) is not None:
+            exc.headers = {"Set-Cookie": cookie, **(exc.headers or {})}
+        raise
     response.headers["Location"] = conversion_href(record.id)
     response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)
+
+
+async def _submit_upload(  # noqa: PLR0913 - what the route gathered
+    request: Request,
+    storage: StorageDep,
+    redis: RedisDep,
+    *,
+    owner: str,
+    idempotency_key: str | None,
+    content_digest: str | None,
+) -> ConversionRecord:
+    """Receive the file and its fields, then store and submit it."""
+    expected_sha256 = parse_content_digest(content_digest)
+    check_declared_size(request, settings.max_upload_size)
+    upload = await receive_upload(
+        request,
+        storage,
+        settings.max_upload_size,
+        expected_sha256=expected_sha256,
+        fields=frozenset({"targets", "options"}),
+        before_file=service.check_fields,
+    )
+    return await service.submit_upload(
+        redis, storage, upload, owner=owner, idempotency_key=idempotency_key
+    )
 
 
 @router.get(

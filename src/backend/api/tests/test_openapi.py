@@ -153,3 +153,19 @@ def test_unsatisfiable_range_answers_416_as_documented(client, make_png):
 @pytest.mark.parametrize("path", ["/api/v1/health"])
 def test_health_still_works(client, path):
     assert client.get(path).status_code == HTTPStatus.OK
+
+
+def test_submit_documents_the_json_and_the_multipart_body():
+    schema = app.openapi()
+    operation = schema["paths"]["/api/v1/conversions"]["post"]
+
+    content = operation["requestBody"]["content"]
+    assert content["application/json"]["schema"] == {"$ref": "#/components/schemas/ConversionIn"}
+    assert "ConversionIn" in schema["components"]["schemas"]
+    multipart = content["multipart/form-data"]["schema"]
+    assert multipart["required"] == ["file", "targets"]
+    assert multipart["properties"]["file"]["format"] == "binary"
+    assert {"targets", "options"} <= set(multipart["properties"])
+    headers = {p["name"] for p in operation["parameters"] if p["in"] == "header"}
+    assert {"Idempotency-Key", "Content-Digest"} <= headers
+    assert {"413", "503"} <= set(operation["responses"])

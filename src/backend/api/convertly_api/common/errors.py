@@ -215,6 +215,13 @@ class MalformedBodyHttpError(BadRequestHttpError):
     message = "The multipart body is malformed."
 
 
+class UnsupportedContentTypeHttpError(BadRequestHttpError):
+    """``400``: the body is neither JSON nor ``multipart/form-data``."""
+
+    message = "The body must be `application/json` or `multipart/form-data`."
+    target = ErrorTargetOut(type="header", name="Content-Type")
+
+
 class MissingFilePartHttpError(MissingFieldHttpError):
     """``400``: the multipart body has no ``file`` part."""
 

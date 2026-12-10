@@ -1,7 +1,11 @@
 import pytest
 
-from convertly_api.common.errors import MalformedBodyHttpError, MissingFilePartHttpError
-from convertly_api.files.uploads import MultipartFileReader, sanitize_filename
+from convertly_api.common.errors import (
+    BatchNotSupportedHttpError,
+    MalformedBodyHttpError,
+    MissingFilePartHttpError,
+)
+from convertly_api.files.uploads import TEXT_PART_LIMIT, MultipartFileReader, sanitize_filename
 
 
 @pytest.mark.parametrize(
@@ -72,3 +76,95 @@ def test_reader_needs_a_multipart_content_type(content_type):
     with pytest.raises(MalformedBodyHttpError) as info:
         MultipartFileReader(content_type)
     assert info.value.status_code == 400
+
+
+def text_part(name, value):
+    return (f'Content-Disposition: form-data; name="{name}"', value.encode())
+
+
+FIELDS = frozenset({"targets", "options"})
+
+
+def test_reader_collects_named_text_parts_in_any_order():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS)
+
+    data = read_all(
+        reader,
+        body(
+            text_part("targets", "jpg"),
+            FILE_PART,
+            text_part("options", '{"quality": 80}'),
+            text_part("targets", "webp"),
+        ),
+    )
+
+    assert data == b"PNGDATA"
+    assert reader.fields == {"targets": ["jpg", "webp"], "options": ['{"quality": 80}']}
+
+
+def test_reader_ignores_unnamed_text_parts():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS)
+
+    read_all(reader, body(FIELD_PART, FILE_PART, text_part("targets", "jpg")))
+
+    assert reader.fields == {"targets": ["jpg"]}
+
+
+def test_reader_without_fields_collects_nothing():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}")
+
+    read_all(reader, body(text_part("targets", "jpg"), FILE_PART))
+
+    assert reader.fields == {}
+
+
+def test_text_part_over_64_kib_is_malformed():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS)
+    big = "x" * (TEXT_PART_LIMIT + 1)
+
+    with pytest.raises(MalformedBodyHttpError) as info:
+        read_all(reader, body(text_part("options", big), FILE_PART), size=4096)
+
+    assert info.value.status_code == 400
+
+
+def test_text_part_of_exactly_64_kib_is_accepted():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS)
+    value = "x" * TEXT_PART_LIMIT
+
+    read_all(reader, body(text_part("options", value), FILE_PART), size=4096)
+
+    assert reader.fields == {"options": [value]}
+
+
+def test_before_file_sees_the_fields_sent_before_the_file():
+    seen = []
+    reader = MultipartFileReader(
+        f"multipart/form-data; boundary={BOUNDARY}",
+        fields=FIELDS,
+        before_file=lambda fields: seen.append({k: list(v) for k, v in fields.items()}),
+    )
+
+    read_all(reader, body(text_part("targets", "jpg"), FILE_PART, text_part("options", "{}")))
+
+    assert seen == [{"targets": ["jpg"]}]
+
+
+def test_before_file_can_refuse_the_body():
+    def refuse(_fields):
+        raise BatchNotSupportedHttpError
+
+    reader = MultipartFileReader(
+        f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS, before_file=refuse
+    )
+
+    with pytest.raises(BatchNotSupportedHttpError):
+        read_all(reader, body(text_part("targets", "jpg"), FILE_PART))
+
+
+def test_text_part_that_is_not_utf8_is_malformed():
+    reader = MultipartFileReader(f"multipart/form-data; boundary={BOUNDARY}", fields=FIELDS)
+    bad = ('Content-Disposition: form-data; name="targets"', b"\xff\xfe")
+
+    with pytest.raises(MalformedBodyHttpError):
+        read_all(reader, body(bad, FILE_PART))

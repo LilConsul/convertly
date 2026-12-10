@@ -2,14 +2,15 @@
 
 FastAPI's ``UploadFile`` parses the whole body before the endpoint runs, so the size limit
 could only be checked afterwards. Instead the endpoint reads ``request.stream()`` itself and
-feeds it to `MultipartFileReader`, which hands back only the bytes of the ``file`` part.
+feeds it to `MultipartFileReader`, which hands back the bytes of the ``file`` part and
+collects the small text parts a route asks for.
 """
 
 import hashlib
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Final
 
@@ -25,6 +26,7 @@ from convertly_api.common.errors import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
     from hashlib import _Hash as Hash
     from pathlib import Path
 
@@ -38,6 +40,8 @@ FILE_FIELD: Final = "file"
 # Room for the multipart framing around the file when checking Content-Length up front.
 MULTIPART_OVERHEAD: Final = 64 * 1024
 MAX_NAME_LENGTH: Final = 255
+# The most bytes a text part (`targets`, `options`) may have.
+TEXT_PART_LIMIT: Final = 64 * 1024
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _RESERVED_CHARS = re.compile(r'[<>:"|?*]')
@@ -67,13 +71,22 @@ def sanitize_filename(raw: str) -> str:
 
 
 class MultipartFileReader:
-    """Push parser for a ``multipart/form-data`` body that keeps only the ``file`` part.
+    """Push parser for a ``multipart/form-data`` body: the ``file`` part plus small text parts.
 
     Feed it the body chunk by chunk; each `feed` returns the file bytes found in that chunk.
-    Other fields are skipped. Only the first ``file`` part counts.
+    Only the first ``file`` part counts. Text parts named in `fields` are collected into
+    `fields` (each at most `TEXT_PART_LIMIT` bytes), in the order they come; other parts are
+    skipped. `before_file` is called once, when the ``file`` part starts, with the fields
+    collected so far, so it can refuse the body before the file is read.
     """
 
-    def __init__(self, content_type: str) -> None:
+    def __init__(
+        self,
+        content_type: str,
+        *,
+        fields: frozenset[str] = frozenset(),
+        before_file: Callable[[Mapping[str, list[str]]], None] | None = None,
+    ) -> None:
         kind, params = parse_options_header(content_type)
         boundary = params.get(b"boundary")
         if kind != b"multipart/form-data" or boundary is None:
@@ -82,7 +95,12 @@ class MultipartFileReader:
             )
         self.filename: str | None = None
         self.found = False
+        self.fields: dict[str, list[str]] = {}
+        self._wanted = fields
+        self._before_file = before_file
         self._in_file = False
+        self._text_name: str | None = None
+        self._text = bytearray()
         self._pieces: list[bytes] = []
         self._header_field = b""
         self._header_value = b""
@@ -115,18 +133,39 @@ class MultipartFileReader:
 
     def _headers_finished(self) -> None:
         _, params = parse_options_header(self._headers.get(b"content-disposition", b""))
-        is_file = params.get(b"name") == FILE_FIELD.encode() and not self.found
-        self._in_file = is_file
-        if is_file:
-            self.found = True
+        name = params.get(b"name", b"").decode("utf-8", "replace")
+        if name == FILE_FIELD:
+            if self.found:
+                return
+            if self._before_file is not None:
+                self._before_file(self.fields)
+            self._in_file = self.found = True
             self.filename = params.get(b"filename", b"").decode("utf-8", "replace")
+        elif name in self._wanted:
+            self._text_name = name
+            self._text.clear()
 
     def _part_data(self, data: bytes, start: int, end: int) -> None:
         if self._in_file:
             self._pieces.append(data[start:end])
+        elif self._text_name is not None:
+            self._text += data[start:end]
+            if len(self._text) > TEXT_PART_LIMIT:
+                raise MalformedBodyHttpError(
+                    f"The `{self._text_name}` part is over {TEXT_PART_LIMIT // 1024} KiB."
+                )
 
     def _part_end(self) -> None:
+        if self._text_name is not None:
+            try:
+                value = self._text.decode()
+            except UnicodeDecodeError:
+                raise MalformedBodyHttpError(
+                    f"The `{self._text_name}` part is not UTF-8 text."
+                ) from None
+            self.fields.setdefault(self._text_name, []).append(value)
         self._in_file = False
+        self._text_name = None
 
     def feed(self, chunk: bytes) -> list[bytes]:
         """Parse `chunk`; return the pieces of the file part it contained."""
@@ -152,6 +191,8 @@ class Upload:
     name: str
     size: int
     sha256: str
+    # The text parts the route asked for, by name; empty for `POST /files`.
+    fields: Mapping[str, list[str]] = field(default_factory=dict)
 
 
 def check_declared_size(request: Request, limit: int) -> None:
@@ -185,12 +226,20 @@ def _check_digest(digest: Hash, expected: bytes | None) -> None:
         raise DigestMismatchHttpError
 
 
-async def receive_upload(
-    request: Request, storage: Storage, limit: int, *, expected_sha256: bytes | None = None
+async def receive_upload(  # noqa: PLR0913 - the request plus the reader's options
+    request: Request,
+    storage: Storage,
+    limit: int,
+    *,
+    expected_sha256: bytes | None = None,
+    fields: frozenset[str] = frozenset(),
+    before_file: Callable[[Mapping[str, list[str]]], None] | None = None,
 ) -> Upload:
     """Stream the ``file`` part to a staged file, hashing and counting as it goes.
 
-    With `expected_sha256` the file's digest must match it once the stream ends.
+    With `expected_sha256` the file's digest must match it once the stream ends. The text
+    parts named in `fields` come back on `Upload.fields`; `before_file` sees those sent before
+    the file and may refuse the body (see `MultipartFileReader`).
 
     Raises:
         BadRequestHttpError: ``400`` for a malformed body or no file part.
@@ -201,7 +250,9 @@ async def receive_upload(
     """
     import anyio
 
-    reader = MultipartFileReader(request.headers.get("content-type", ""))
+    reader = MultipartFileReader(
+        request.headers.get("content-type", ""), fields=fields, before_file=before_file
+    )
     digest = hashlib.sha256()
     staged = storage.temp_path()
     try:
@@ -228,4 +279,6 @@ async def receive_upload(
         await anyio.Path(staged).unlink(missing_ok=True)
         logger.exception("Renaming a staged upload failed")
         raise StorageUnavailableHttpError from None
-    return Upload(staged=named, name=name, size=size, sha256=digest.hexdigest())
+    return Upload(
+        staged=named, name=name, size=size, sha256=digest.hexdigest(), fields=reader.fields
+    )

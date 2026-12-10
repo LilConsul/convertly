@@ -1,6 +1,6 @@
 """OpenAPI tweaks: the error body instead of FastAPI's 422 validation schema."""
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from fastapi.openapi.utils import get_openapi
 
@@ -13,9 +13,11 @@ from convertly_api.common.errors import (
     MissingFieldHttpError,
     error_responses,
 )
+from convertly_api.conversions.schemas import ConversionIn
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+    from pydantic import BaseModel
 
 _UNUSED_SCHEMAS: Final = ("HTTPValidationError", "ValidationError")
 
@@ -57,15 +59,27 @@ def _document_errors(schema: dict[str, object]) -> None:
             components["schemas"].pop(name, None)
 
 
-def _add_error_schemas(schema: dict[str, Any]) -> None:
-    """Register `ErrorResponseOut`, which `error_responses` refers to but never puts in `model`."""
-    error_schema = ErrorResponseOut.model_json_schema(
-        mode="serialization", ref_template="#/components/schemas/{model}"
-    )
+def _add_schema(
+    schema: dict[str, Any],
+    model: type[BaseModel],
+    mode: Literal["validation", "serialization"],
+) -> None:
+    """Register `model` (and the models it uses) in the schema's components."""
+    model_schema = model.model_json_schema(mode=mode, ref_template="#/components/schemas/{model}")
     schemas = schema.setdefault("components", {}).setdefault("schemas", {})
-    for name, definition in error_schema.pop("$defs", {}).items():
+    for name, definition in model_schema.pop("$defs", {}).items():
         schemas.setdefault(name, definition)
-    schemas.setdefault(ErrorResponseOut.__name__, error_schema)
+    schemas.setdefault(model.__name__, model_schema)
+
+
+def _add_referenced_schemas(schema: dict[str, Any]) -> None:
+    """Register the models a route refers to by hand rather than by annotation.
+
+    `ErrorResponseOut` is what `error_responses` refers to; `ConversionIn` is the JSON body of
+    `POST /conversions`, which reads its body itself to accept a multipart body as well.
+    """
+    _add_schema(schema, ErrorResponseOut, "serialization")
+    _add_schema(schema, ConversionIn, "validation")
 
 
 def install(app: FastAPI) -> None:
@@ -80,7 +94,7 @@ def install(app: FastAPI) -> None:
                 description=app.description,
                 routes=app.routes,
             )
-            _add_error_schemas(schema)
+            _add_referenced_schemas(schema)
             _document_errors(schema)
             app.openapi_schema = schema
         return app.openapi_schema

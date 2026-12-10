@@ -1562,11 +1562,11 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of an uploaded file. Poll ``Location`` for its status.",
+        "description": "Queue a conversion. Poll ``Location`` for its status.\n\nSend JSON (`ConversionIn`) to convert a file uploaded before, or ``multipart/form-data``\nwith the file itself (part ``file``) plus ``targets`` and ``options``: the file is stored\nas by ``POST /files`` (or matched to this session's file with the same content), then\nsubmitted. The file stays when the submit fails; ``GET /files?sha256=`` finds it again.",
         "operationId": "create_conversion",
         "parameters": [
           {
-            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. For a multipart body the file's hash, `targets` and `options` make the body.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -1579,8 +1579,26 @@
                   "type": "null"
                 }
               ],
-              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. For a multipart body the file's hash, `targets` and `options` make the body.",
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "description": "Multipart only. Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
+            "in": "header",
+            "name": "Content-Digest",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Multipart only. Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
+              "title": "Content-Digest"
             }
           }
         ],
@@ -1589,6 +1607,36 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConversionIn"
+              }
+            },
+            "multipart/form-data": {
+              "example": {
+                "options": "{\"quality\": 80}",
+                "targets": "webp"
+              },
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "The file to convert, stored as by `POST /files`.",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "options": {
+                    "description": "Converter options as a JSON object, e.g. `{\"quality\": 80}`.",
+                    "maxLength": 65536,
+                    "type": "string"
+                  },
+                  "targets": {
+                    "description": "One target format, e.g. `webp`, or a JSON array of one, e.g. `[\"webp\"]`.",
+                    "maxLength": 65536,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "targets"
+                ],
+                "type": "object"
               }
             }
           },
@@ -1626,6 +1674,19 @@
                       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
                     }
                   },
+                  "digest_mismatch": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "digest_mismatch",
+                          "message": "The file does not match its `Content-Digest`.",
+                          "more_info": "/api/docs#errors-digest_mismatch"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "invalid_field": {
                     "value": {
                       "errors": [
@@ -1657,9 +1718,12 @@
                       "errors": [
                         {
                           "code": "invalid_request",
-                          "message": "The request is not valid.",
+                          "message": "The body must be `application/json` or `multipart/form-data`.",
                           "more_info": "/api/docs#errors-invalid_request",
-                          "target": null
+                          "target": {
+                            "name": "Content-Type",
+                            "type": "header"
+                          }
                         }
                       ],
                       "status_code": 400,
@@ -1672,8 +1736,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/docs#errors-missing_field",
-                          "target": null
+                          "more_info": "/api/docs#errors-missing_field"
                         }
                       ],
                       "status_code": 400,
@@ -1703,7 +1766,7 @@
                 }
               }
             },
-            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: A field has an invalid value.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid."
+            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The body must be `application/json` or `multipart/form-data`.<br>`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {
@@ -1830,6 +1893,56 @@
             },
             "description": "`idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "input_too_large": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "input_too_large",
+                          "message": "The file is larger than the upload limit.",
+                          "more_info": "/api/docs#errors-input_too_large"
+                        }
+                      ],
+                      "status_code": 413,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`input_too_large`: The file is larger than the upload limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_input": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_input",
+                          "message": "The file is not in a format Convertly can read.",
+                          "more_info": "/api/docs#errors-invalid_input"
+                        }
+                      ],
+                      "status_code": 415,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_input`: The file is not in a format Convertly can read."
+          },
           "500": {
             "content": {
               "application/json": {
@@ -1900,6 +2013,19 @@
                       "status_code": 503,
                       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
                     }
+                  },
+                  "storage_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_unavailable",
+                          "message": "File storage is temporarily unavailable. Retry later.",
+                          "more_info": "/api/docs#errors-storage_unavailable"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
                   }
                 },
                 "schema": {
@@ -1907,7 +2033,7 @@
                 }
               }
             },
-            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
         "summary": "Create Conversion",

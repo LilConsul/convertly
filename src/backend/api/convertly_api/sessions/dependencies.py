@@ -4,17 +4,15 @@ A credential that is forged or whose session expired is ``401 session_expired`` 
 cleared); it never silently becomes a new, empty session.
 """
 
-from typing import Annotated, Final
+from typing import Annotated
 
 from fastapi import Depends, Request, Response
 
+from convertly_api.common.cookies import COOKIE_NAME, COOKIE_PATH
 from convertly_api.common.dependencies import RedisDep
-from convertly_api.common.errors import ApiError, ErrorCode
+from convertly_api.common.errors import SessionExpiredHttpError
 from convertly_api.sessions.service import Session, create_session, resume_session
 from convertly_core.settings import settings
-
-COOKIE_NAME: Final = "convertly_session"
-COOKIE_PATH: Final = "/api"
 
 
 def _credential(request: Request) -> tuple[str, bool] | None:
@@ -24,21 +22,6 @@ def _credential(request: Request) -> tuple[str, bool] | None:
         return value.strip(), False
     cookie = request.cookies.get(COOKIE_NAME)
     return (cookie, True) if cookie is not None else None
-
-
-def _session_expired(*, clear_cookie: bool) -> ApiError:
-    headers: dict[str, str] = {}
-    if clear_cookie:
-        secure = "; Secure" if settings.cookie_secure else ""
-        headers["Set-Cookie"] = (
-            f'{COOKIE_NAME}=""; Max-Age=0; Path={COOKIE_PATH}; HttpOnly; SameSite=Strict{secure}'
-        )
-    return ApiError(
-        401,
-        ErrorCode.SESSION_EXPIRED,
-        "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-        headers=headers,
-    )
 
 
 def set_cookie(response: Response, credential: str) -> None:
@@ -65,7 +48,7 @@ async def optional_session(request: Request, response: Response, redis: RedisDep
     credential, from_cookie = found
     session = await resume_session(redis, credential)
     if session is None:
-        raise _session_expired(clear_cookie=from_cookie)
+        raise SessionExpiredHttpError(clear_cookie=from_cookie)
     if from_cookie:
         set_cookie(response, credential)
     return session

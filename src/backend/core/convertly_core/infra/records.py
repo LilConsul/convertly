@@ -74,6 +74,14 @@ class ConversionStatus(StrEnum):
         }
 
 
+class ProgressStage(StrEnum):
+    """Where a conversion is before it finishes (``done`` is the status, not a stage)."""
+
+    QUEUED = "queued"
+    CONVERTING = "converting"
+    PACKAGING = "packaging"
+
+
 class StoredError(TypedDict):
     """Why a conversion failed: a stable error code and a message for developers."""
 
@@ -134,7 +142,8 @@ class ConversionRecord(_Record):
     queue: str
     created_at: int
     expires_at: int
-    stage: str | None = None
+    stage: ProgressStage | None = None
+    step: str | None = None
     percent: int | None = None
     result_file: str | None = None
     errors: list[StoredError] = []

@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from convertly_api.common.cookies import COOKIE_NAME
 from convertly_api.main import app
-from convertly_api.sessions.dependencies import COOKIE_NAME
 from convertly_api.sessions.service import owner_of, sign, verify
 from convertly_core.settings import DEV_SESSION_SECRET
 

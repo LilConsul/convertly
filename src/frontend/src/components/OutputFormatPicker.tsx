@@ -34,7 +34,7 @@ export function OutputFormatPicker({
   onValueChange: (target: string) => void
 }) {
   const idPrefix = useId()
-  const { data, isPending, isLoadingError, refetch } = useAppContext().formats
+  const { isPending, isLoadingError, refetch } = useAppContext().formats
 
   if (!hasFile) {
     return <p className="text-muted-foreground">Output formats appear after you choose a file.</p>
@@ -66,7 +66,7 @@ export function OutputFormatPicker({
     )
   }
 
-  if (data.length === 0) {
+  if (options.length === 0) {
     return <p className="text-muted-foreground">No output formats are available right now.</p>
   }
 

@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-06 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -19,7 +19,7 @@ Read it top to bottom: an arrow `A → B` means "A imports B", and every arrow p
 so there are no cycles. (The registry also imports `converters/` lazily, the first time
 it is asked for a converter, so nothing depends on import order.)
 An arrow into the "Building blocks" box means the module uses those blocks. `errors` and
-`settings` are used by nearly every module, so their arrows are left out.
+`core_settings` are used by nearly every module, so their arrows are left out.
 
 ```mermaid
 %%{init: {"flowchart": {"curve": "linear", "nodeSpacing": 50, "rankSpacing": 60}}}%%
@@ -43,7 +43,7 @@ flowchart TB
 
     subgraph L5["Foundation · used by nearly every module"]
         errors["<b>errors</b><br/><small>ConvertlyError + codes</small>"]
-        settings["<b>settings</b><br/><small>CoreSettings</small>"]
+        settings["<b>core_settings</b><br/><small>CoreSettings</small>"]
     end
 
     cli --> engine
@@ -83,7 +83,7 @@ flowchart TB
     style L5 fill:transparent,stroke:#d4d4d8,stroke-dasharray:4 3
 ```
 
-`errors`, `settings` and `models` import nothing from the core; `formats` only imports
+`errors`, `core_settings` and `models` import nothing from the core; `formats` only imports
 `errors`. The public API (`convertly_core/__init__`) re-exports `convert`, `Job`,
 `run_job`, `JOB_SCHEMA_VERSION`, `Progress`, `ProgressCallback`, the errors, `Converter`,
 `register`, `run_tool`, the two result models and `Resizable`. `jobs` sits on top of `engine`
@@ -95,7 +95,7 @@ What the consumers use:
 |---|---|
 | CLI | `engine.convert` (with `options_are_strings=True`), `registry.supported/unavailable/describe`, `errors` (exit codes), `options.kebab` |
 | API | `registry.supported`, `Job` (built and queued; more to come: `describe`, error codes → HTTP status) |
-| Worker | `run_job` (with `secrets=` and `progress=`), `Progress` |
+| Worker | `run_job` (with `cancelled=` and `progress=`, a throttled `ProgressReporter` that writes to Redis; `secrets=` is still planned, #26), `Progress` |
 
 ## The two registries
 
@@ -118,6 +118,10 @@ flowchart LR
   converter already owns. So every `(source, target)` pair maps to exactly one converter.
 - A converter whose `requires` are missing (e.g. Pillow not installed) stays registered but
   appears in `registry.unavailable()` with the reason, not in `registry.supported()`.
+  `registry.available_names()` lists the names of the converters that can run in this process
+  (a worker publishes them in its heartbeat); `registry.conversions_for(names)` turns names back
+  into `(source, target, converter)` rows without checking requirements (the API, which learns
+  from the workers what can run).
 
 ## What happens in `convert()`
 
@@ -165,12 +169,15 @@ Pydantic `ValidationError`s never escape, and option values are never echoed in 
 ## Jobs, progress and external programs
 
 **`Job`** (`engine/jobs.py`) is a conversion as a queue message: a frozen Pydantic model with
-`schema_version` (`Literal[1]`, `JOB_SCHEMA_VERSION`; other versions fail validation),
-`conversion_id`, `source` (path in shared storage), `target`, `options` (JSON values,
+`schema_version` (`Literal[1, 2]`, `JOB_SCHEMA_VERSION` is 2; other versions fail validation),
+`conversion_id`, `source` (path in shared storage), `source_format` (the format the API
+detected on upload; a stored blob has no extension, so text formats, which are recognised by
+extension, could not be detected from it; `None` in version 1 messages, which detect it),
+`target`, `options` (JSON values,
 validated by the converter only when the job runs), `out_dir` and an optional `request_id`
 for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
-`Job` (it is stored in the queue stream); the worker reads them separately
-(`secret:{conv_id}`, see [redis-keys.md](redis-keys.md)) and passes them in.
+`Job` (it is stored in the queue stream). *Planned (#26):* the worker will read them separately
+(`secret:{conv_id}`, see [redis-keys.md](redis-keys.md)) and pass them in; today it passes none.
 
 ```python
 def run_job(
@@ -178,6 +185,7 @@ def run_job(
     *,
     secrets: Mapping[str, str] | None = None,
     progress: ProgressCallback | None = None,
+    cancelled: CancelCheck | None = None,
 ) -> ConversionResult
 ```
 
@@ -212,7 +220,9 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
   the options with the target as context). It returns the `target`, the `converter` name and
   `options`: the validated values as JSON, defaults included. The API calls it before queuing a
   job, so a bad target or option is a `400` instead of a failed conversion. Raises
-  `UnsupportedConversionError`, `MissingToolError` or `InvalidOptionsError`.
+  `UnsupportedConversionError`, `MissingToolError` or `InvalidOptionsError`. The API passes
+  `check_requirements=False`: its image has no system tools, so it asks the live workers'
+  heartbeats which converters can run instead.
 - **`plan_conversion(src, target, options, out_dir=, overwrite=) -> ConversionPlan`** (same module): a
   dry run. It runs the same checks, then returns the source and target formats, the converter,
   the validated options and the output path, without converting anything (the CLI's `--dry-run`).
@@ -225,7 +235,7 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
   `Target(format, converter, reason)` entries, available ones first, where `reason` is what is
   missing on this machine (None when the conversion works). `format_names()` maps every name
   and alias to its canonical name, and `suggest_format(text)` gives the close matches.
-- **`Storage`** (`infra/storage.py`): the protocol for file contents, and `LocalStorage` on
+- **`Storage`** (`infra/storage.py`): the abstract base class for file contents, and `LocalStorage` on
   `STORAGE_DIR`. Blobs are content-addressed (`blobs/ab/cd/<sha256>`), staged under `tmp/`
   and moved into place with an atomic rename; `work/<conversion id>/` holds a job's output.
   `save_file` keeps the staged copy when the blob already exists, and the caller calls
@@ -244,21 +254,23 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `__init__.py` | Public API |
 | `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API, `plan_conversion()` for dry runs |
 | `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
-| `infra/storage.py` | `Storage` protocol, `LocalStorage`, `sha256_file` |
+| `infra/storage.py` | `Storage` abstract base class, `LocalStorage`, `sha256_file` |
 | `infra/keys.py` | Redis key names |
 | `infra/records.py` | `FileRecord`, `ConversionRecord`, `ConversionStatus`: Redis hash encoding |
 | `infra/logs.py` | `request_id` context variable, `configure_logging` |
 | `framework/progress.py` | `Progress`, `ProgressCallback` |
 | `errors.py` | Error family with stable codes |
-| `settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and the service `Settings`, which composes it as `settings.core` |
+| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
+| `settings.py` | The service `Settings` (API, worker, scheduler), which composes `CoreSettings` as `settings.core`, and its `settings` singleton, built on import; the engine never imports it |
 | `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
-| `formats/image.py`, `media.py`, `document.py`, `text.py` | Built-in formats by family |
+| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `text.py` | Built-in formats by family |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
-| `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use |
+| `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use; `catalog()` and `resolve()` for `convertly formats` |
+| `framework/catalog_schemas.py` | The Pydantic models of the public catalog shape (`Catalog`, `FormatRow`, `ConverterInfo`, `OptionInfo`), with no logic |
 | `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra) |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

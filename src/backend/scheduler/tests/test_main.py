@@ -24,7 +24,7 @@ def test_dispatch_job_kicks_then_places_the_rest(redis, tmp_path):
 
     async def scenario():
         await redis.hset(keys.file("src"), mapping={"sha256": "c" * 64})
-        await redis.hset(keys.worker("w1"), mapping={"queues": "fast", "concurrency": 1})
+        await redis.hset(keys.worker("w1"), mapping={"queue": "fast", "concurrency": 1})
         for conv_id in ("a1", "a2"):
             conv = ConversionRecord(
                 id=conv_id,

@@ -1,4 +1,5 @@
 import os
+import sys
 from typing import Any, override
 
 import pytest
@@ -7,8 +8,8 @@ import pytest
 @pytest.fixture(autouse=True)
 def _isolate_env(tmp_path, monkeypatch):
     """Run every core test in an empty cwd, with no CONVERTLY_* env and fresh caches."""
+    from convertly_core.core_settings import get_settings
     from convertly_core.framework import requirements
-    from convertly_core.settings import get_settings
 
     monkeypatch.chdir(tmp_path)
     for key in list(os.environ):
@@ -19,6 +20,25 @@ def _isolate_env(tmp_path, monkeypatch):
     yield
     get_settings.cache_clear()
     requirements.clear_cache()
+
+
+@pytest.fixture
+def use_core_settings(monkeypatch):
+    """Swap the ``core_settings`` singleton for a test.
+
+    Modules import it with ``from convertly_core.core_settings import core_settings``, so every
+    loaded convertly module holding it gets the replacement; monkeypatch restores them afterwards.
+    """
+    from convertly_core.core_settings import CoreSettings
+
+    def install(replacement):
+        for name, module in list(sys.modules.items()):
+            if name.startswith("convertly_") and isinstance(
+                getattr(module, "core_settings", None), CoreSettings
+            ):
+                monkeypatch.setattr(module, "core_settings", replacement)
+
+    return install
 
 
 @pytest.fixture

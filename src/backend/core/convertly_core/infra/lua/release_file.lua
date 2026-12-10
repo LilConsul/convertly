@@ -1,0 +1,17 @@
+-- Release a file reference: 1 released, 0 gone or not the owner's, -1 pinned by a conversion.
+-- At 0 references the blob waits in blobs:orphan for the cleanup job.
+-- KEYS: file:{id}, file:{id}:pins, files:expiry, files:owner:{owner}, files:hash:{owner}:{sha},
+--       blob:{sha}, blobs:orphan
+-- ARGV: id, owner to check ('' skips the check), now, sha256
+local owner = redis.call('HGET', KEYS[1], 'owner')
+if not owner then return 0 end
+if ARGV[2] ~= '' and owner ~= ARGV[2] then return 0 end
+if redis.call('SCARD', KEYS[2]) > 0 then return -1 end
+redis.call('DEL', KEYS[1])
+redis.call('ZREM', KEYS[3], ARGV[1])
+redis.call('ZREM', KEYS[4], ARGV[1])
+if redis.call('GET', KEYS[5]) == ARGV[1] then redis.call('DEL', KEYS[5]) end
+if redis.call('HINCRBY', KEYS[6], 'refs', -1) <= 0 then
+  redis.call('ZADD', KEYS[7], ARGV[3], ARGV[4])
+end
+return 1

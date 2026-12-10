@@ -87,6 +87,20 @@ def test_unsupported_target_is_400(client, uploaded, redis, target):
     _nothing_created(redis)
 
 
+def test_unsupported_target_lists_what_the_source_converts_to(client, uploaded):
+    message = convert(client, uploaded["id"], targets=["mp3"]).json()["errors"][0]["message"]
+
+    assert message.startswith("No conversion from png to mp3.")
+    assert "png converts to:" in message
+    assert "jpg" in message
+
+
+def test_unknown_target_suggests_close_names(client, uploaded):
+    message = convert(client, uploaded["id"], targets=["jgp"]).json()["errors"][0]["message"]
+
+    assert "Did you mean: jpg?" in message
+
+
 def test_several_targets_are_not_supported_yet(client, uploaded, redis):
     response = convert(client, uploaded["id"], targets=["jpg", "gif"])
 
@@ -152,7 +166,12 @@ def test_succeeded_conversion_links_its_result(client, uploaded, redis):
     run(
         redis.hset(
             f"conv:{created['id']}",
-            mapping={"status": "succeeded", "result_file": "r1", "stage": "done", "percent": 100},
+            mapping={
+                "status": "succeeded",
+                "result_file": "r1",
+                "stage": "packaging",
+                "percent": 100,
+            },
         )
     )
 
@@ -160,7 +179,7 @@ def test_succeeded_conversion_links_its_result(client, uploaded, redis):
 
     assert body["status"] == "succeeded"
     assert body["result"] == {"file_id": "r1", "href": "/api/v1/files/r1"}
-    assert body["progress"] == {"stage": "done", "percent": 100}
+    assert body["progress"] == {"stage": "succeeded", "step": None, "percent": 100}
 
 
 def test_failed_conversion_carries_errors_in_the_error_model(client, uploaded, redis):
@@ -336,7 +355,7 @@ def _idem(key="k-1"):
 
 
 def _conversion_count(redis):
-    return len(run(redis.keys("conv:*")))
+    return len([k for k in run(redis.keys("conv:*")) if not k.endswith(":events")])
 
 
 def _idem_owner(redis, uploaded):
@@ -457,7 +476,7 @@ def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None):
     now = now_ms()
     fields = run(redis.hgetall(keys.conv(conv_id)))
     conv = ConversionRecord.from_hash(conv_id, fields)
-    script_keys, argv = start_args(conv_id, attempt=1, worker="w1", now=now)
+    script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
     run(redis.eval(START, len(script_keys), *script_keys, *argv))
     result = FileRecord(
         id=result_id,
@@ -566,3 +585,155 @@ def test_slow_converter_goes_to_the_slow_queue(client, uploaded, redis, monkeypa
     body = convert(client, uploaded["id"]).json()
 
     assert run(redis.hget(f"conv:{body['id']}", "queue")) == "slow"
+
+
+def _queued_on(client, uploaded, redis):
+    response = convert(client, uploaded["id"])
+    assert response.status_code == 202
+    return run(redis.hget(f"conv:{response.json()['id']}", "queue"))
+
+
+def test_submit_without_live_workers_is_accepted_on_the_usual_queue(client, uploaded, redis):
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_goes_to_the_preferred_queue_when_its_workers_can(
+    client, uploaded, redis, add_worker
+):
+    add_worker("w1", "fast", ["image"])
+    add_worker("w2", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_moves_to_the_queue_whose_workers_can(client, uploaded, redis, add_worker):
+    add_worker("w1", "fast", [])
+    add_worker("w2", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_a_slow_converter_only_fast_workers_have_goes_to_fast(
+    client, uploaded, redis, add_worker, monkeypatch
+):
+    from convertly_core.framework import registry
+
+    monkeypatch.setattr(registry.find("png", "jpg"), "queue", "slow")
+    add_worker("w1", "fast", ["image"])
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_is_501_when_no_live_worker_can_run_it(client, uploaded, redis, add_worker):
+    add_worker("w1", "fast", [])
+    add_worker("w2", "slow", [])
+
+    response = convert(client, uploaded["id"])
+
+    assert response.status_code == 501
+    error = response.json()["errors"][0]
+    assert error["code"] == "missing_tool"
+    assert error["message"] == "No worker can run image right now."
+    assert error["target"] == {"type": "field", "name": "targets.0"}
+    _nothing_created(redis)
+
+
+def test_submit_accepts_a_converter_the_api_cannot_run_itself(
+    client, uploaded, redis, add_worker, monkeypatch
+):
+    from convertly_core.framework import Module, registry
+
+    monkeypatch.setattr(
+        registry.find("png", "jpg"), "requires", (Module("no_such_module_xyz", extra="x"),)
+    )
+    add_worker("w1", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_workers_without_the_converters_field_do_not_block_submits(client, uploaded, redis):
+    # Older workers during a rollout publish no `converters`: unknown, not "capable of nothing".
+    run(redis.hset("worker:old-fast", mapping={"queue": "fast"}))
+    run(redis.hset("worker:old-slow", mapping={"queue": "slow"}))
+    assert _queued_on(client, uploaded, redis) == "fast"
+
+
+def test_submit_waits_for_a_queue_whose_workers_are_restarting(client, uploaded, redis, add_worker):
+    # Only fast workers are live and lack the converter; slow ones may have it once back.
+    add_worker("w1", "fast", [])
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_submit_goes_to_a_queue_with_an_older_worker(client, uploaded, redis, add_worker):
+    add_worker("w1", "fast", [])
+    run(redis.hset("worker:old-slow", mapping={"queue": "slow"}))
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_a_queue_that_lists_the_converter_beats_an_unknown_one(client, uploaded, redis, add_worker):
+    run(redis.hset("worker:old-fast", mapping={"queue": "fast"}))
+    add_worker("w2", "slow", ["image"])
+    assert _queued_on(client, uploaded, redis) == "slow"
+
+
+def test_submit_emits_queued_event(client, uploaded, redis):
+    response = convert(client, uploaded["id"])
+    body = response.json()
+
+    entries = run(redis.xrange(f"conv:{body['id']}:events"))
+    assert [fields for _, fields in entries] == [
+        {"event": "progress", "conversion_id": body["id"], "stage": "queued"}
+    ]
+    assert body["progress"] == {"stage": "queued", "step": None, "percent": None}
+    owner = run(redis.hget(f"conv:{body['id']}", "owner"))
+    assert len(run(redis.xrange(f"session:{owner}:events"))) == 1
+
+
+def test_finished_conversion_reports_status_as_stage(client, uploaded, redis):
+    created = convert(client, uploaded["id"]).json()
+    run(redis.hset(f"conv:{created['id']}", mapping={"status": "succeeded", "result_file": "r1"}))
+
+    body = client.get(f"/api/v1/conversions/{created['id']}").json()
+
+    assert body["progress"]["stage"] == "succeeded"
+    assert body["progress"]["percent"] == 100
+
+
+def _progress(status, *, stage=None, percent=None):
+    from convertly_api.conversions.schemas import ProgressOut
+    from convertly_core.infra.records import ConversionRecord, ConversionStatus, ProgressStage
+
+    record = ConversionRecord(
+        id="c1",
+        owner="o",
+        source_file="f1",
+        source_format="png",
+        target="jpg",
+        converter="image",
+        queue="fast",
+        created_at=1_000,
+        expires_at=2_000,
+        status=ConversionStatus(status),
+        stage=None if stage is None else ProgressStage(stage),
+        percent=percent,
+    )
+    return ProgressOut.of(record)
+
+
+def test_progress_of_an_unstarted_record_is_queued():
+    progress = _progress("not_started")
+
+    assert progress.model_dump(mode="json") == {"stage": "queued", "step": None, "percent": None}
+
+
+@pytest.mark.parametrize(
+    ("status", "percent"), [("failed", 40), ("cancelled", 40), ("cancelled", None)]
+)
+def test_progress_of_a_failed_or_cancelled_record_keeps_its_last_percent(status, percent):
+    progress = _progress(status, stage="converting", percent=percent)
+
+    assert progress.stage == status
+    assert progress.percent == percent
+
+
+def test_progress_of_a_succeeded_record_is_100():
+    progress = _progress("succeeded", stage="packaging", percent=90)
+
+    assert progress.stage == "succeeded"
+    assert progress.percent == 100

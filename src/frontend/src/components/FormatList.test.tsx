@@ -4,29 +4,67 @@ import { createTestQueryClient, renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { FormatList } from './FormatList'
 
+const target = (format: string, available = true) => ({
+  format,
+  converter: 'image',
+  available,
+  reason: available ? null : 'No running worker can do this conversion.',
+})
+
+const row = (format: string, targets: ReturnType<typeof target>[]) => ({
+  format,
+  category: 'image',
+  aliases: [],
+  extensions: [`.${format}`],
+  mime: `image/${format}`,
+  targets,
+})
+
 describe('FormatList', () => {
-  it('groups targets by source format in API order', async () => {
+  it('shows each source with its available targets, in the order the API gives', async () => {
     stubApi({
       '/api/v1/formats': () =>
-        Response.json([
-          { converter: 'image', source: 'png', target: 'webp' },
-          { converter: 'image', source: 'jpg', target: 'png' },
-          { converter: 'image', source: 'png', target: 'jpg' },
-        ]),
+        Response.json({
+          formats: [
+            row('jpg', [target('png')]),
+            row('png', [target('jpg'), target('webp'), target('gif', false)]),
+          ],
+          converters: [],
+        }),
     })
 
     renderWithClient(<FormatList />)
 
     const rows = await screen.findAllByRole('listitem')
-    expect(rows.map((row) => row.textContent)).toEqual(['PNGWebPJPEG', 'JPEGPNG'])
+    expect(rows.map((r) => r.textContent)).toEqual(['JPEGPNG', 'PNGJPEGWebP'])
   })
 
-  it('says so when no conversions are available', async () => {
-    stubApi({ '/api/v1/formats': () => Response.json([]) })
+  it('leaves out a source whose targets are all unavailable', async () => {
+    stubApi({
+      '/api/v1/formats': () =>
+        Response.json({
+          formats: [row('jpg', [target('png', false)]), row('png', [target('jpg')])],
+          converters: [],
+        }),
+    })
 
     renderWithClient(<FormatList />)
 
-    expect(await screen.findByText('No conversions are available yet.')).toBeInTheDocument()
+    const rows = await screen.findAllByRole('listitem')
+    expect(rows.map((r) => r.textContent)).toEqual(['PNGJPEG'])
+  })
+
+  it('says so when no conversions are available', async () => {
+    stubApi({
+      '/api/v1/formats': () =>
+        Response.json({ formats: [row('png', [target('jpg', false)])], converters: [] }),
+    })
+
+    renderWithClient(<FormatList />)
+
+    expect(
+      await screen.findByText('No worker is running right now, so no conversions are available.'),
+    ).toBeInTheDocument()
   })
 
   it('keeps the loaded formats when a refetch fails', async () => {
@@ -35,7 +73,7 @@ describe('FormatList', () => {
       '/api/v1/formats': () => {
         calls += 1
         return calls === 1
-          ? Response.json([{ converter: 'image', source: 'png', target: 'jpg' }])
+          ? Response.json({ formats: [row('png', [target('jpg')])], converters: [] })
           : new Response(null, { status: 503 })
       },
     })

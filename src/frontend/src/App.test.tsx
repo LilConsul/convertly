@@ -9,7 +9,19 @@ describe('App', () => {
     const fetchMock = stubApi({
       '/api/v1/health': () => Response.json({ status: 'ok' }),
       '/api/v1/formats': () =>
-        Response.json([{ converter: 'image', source: 'png', target: 'jpg' }]),
+        Response.json({
+          formats: [
+            {
+              format: 'png',
+              category: 'image',
+              aliases: [],
+              extensions: ['.png'],
+              mime: 'image/png',
+              targets: [{ format: 'jpg', converter: 'image', available: true, reason: null }],
+            },
+          ],
+          converters: [],
+        }),
       '/api/v1/limits': () =>
         Response.json({ max_upload_size: 100_000_000, file_ttl_seconds: 3600 }),
     })

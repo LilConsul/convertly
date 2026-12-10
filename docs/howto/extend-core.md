@@ -2,14 +2,16 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
 
 **Adding a conversion never needs a change in the CLI or the API.** Formats and converters
-register themselves, the CLI turns unknown `--flags` into options, and both list
-`registry.supported()`.
+register themselves and the CLI turns unknown `--flags` into options. The CLI lists
+`registry.supported()`; the API lists what the live workers report in their heartbeats
+(`registry.available_names()` on each worker), so a converter whose tools exist only in the
+worker image still shows up in `GET /api/v1/formats`.
 
 **Keep the core to what the CLI and API reuse.** Add a setting, option type, requirement kind
 or error only when the converter you are writing needs it, not ahead of time.
@@ -40,13 +42,13 @@ flowchart TD
 
 A format is one class. Defining it registers it, makes its name and aliases valid
 everywhere, and adds it to detection. Put it in the module for its family:
-`formats/image.py`, `media.py`, `document.py` or `text.py`. A new family module must be
+`formats/image.py`, `audio.py`, `video.py`, `document.py` or `text.py`. A new family module must be
 imported in `formats/__init__.py`.
 
 **Binary format with a signature**
 
 ```python
-class Avif(Format):
+class Avif(ImageFormat):
     extensions = (".avif",)
     mime = "image/avif"
     magic = (b"...",)        # byte prefixes every file of this format starts with
@@ -55,14 +57,29 @@ class Avif(Format):
 
 - `name` defaults to the lowercased class name (`"avif"`).
 - Names and aliases must be unique across all formats, or the class statement raises.
+- Subclass the format's family: `ImageFormat`, `AudioFormat`, `VideoFormat`, `DocumentFormat`
+  or `TextFormat`. The family gives the format its `category`, which `convertly formats` and
+  `GET /api/v1/formats` group rows by, and `convertly formats video` searches by. A class that
+  subclasses `Format` directly is rejected.
 - `compressed = False` if zipping should deflate it (default: stored as-is).
+
+**New category.** A category is a family base, declared once in `formats/base.py`:
+
+```python
+class FontFormat(Format, family="font"):
+    """Base for font formats."""
+```
+
+That registers `font` in `CATEGORIES`: `convertly formats` shows it as a group (families are
+listed in the order they are defined), `--group font` and `convertly formats font` find it, and
+formats that subclass `FontFormat` belong to it. Nothing else lists the categories.
 
 **Custom check.** Override `sniff(head, path)` when a prefix isn't enough. `head` is the
 first 4 KB; `path` lets you look inside containers (see `ZipFormat` in `formats/document.py`).
 Lower `priority` (default 10) for a loose check so stricter formats are tried first.
 
 ```python
-class Webp(Format):
+class Webp(ImageFormat):
     extensions = (".webp",)
     mime = "image/webp"
 
@@ -169,7 +186,7 @@ uv run convertly formats markdown
 | Formats are canonical names (`"jpg"`, not `"jpeg"`) | `register` rejects aliases and unknown names. |
 | No pair is already owned by another converter | `register` rejects overlaps, so lookup is never ambiguous. |
 | Every option has a **default** | The CLI and API must work with no options given. |
-| Every option has an **attribute docstring** | It is the help text in `convertly formats NAME` and the web form. |
+| Every option has an **attribute docstring** | It is the help text in `--help`, the options table of `convertly formats NAME` and the web form. Leave out bounds, choices and the default: those are shown from the field itself. |
 | Library imports go **inside `_convert`** | Importing the core stays fast; a missing extra disables only this converter. |
 | Write output **only into `work_dir`** | The engine moves the result into place and deletes `work_dir`. |
 
@@ -183,26 +200,23 @@ uv run convertly formats markdown
 
 ### Options that depend on the target
 
-Options are validated with `context={"source": ..., "target": ...}`. Use the `MISSING`
-sentinel for "not given", and reject options that don't apply:
+Mark an option that only works for some targets with `only_for`. The schema then lists its
+targets, the wizard skips it for other targets, and a value given for another target is
+rejected (`quality only applies to jpg output`). Use the `MISSING` sentinel for "not given":
 
 ```python
-from pydantic import MISSING, ValidationInfo, field_validator
+from pydantic import MISSING, Field
 
-from convertly_core.framework.options import Quality
+from convertly_core.framework.options import Quality, only_for
 
     # inside the converter class:
-    quality: Quality | MISSING = MISSING
-    """JPEG quality (1-100). Only for jpg output."""
-
-    @field_validator("quality")
-    @classmethod
-    def _quality_only_for_jpg(cls, v, info: ValidationInfo):
-        target = (info.context or {}).get("target")
-        if v is not MISSING and target is not None and target != "jpg":
-            raise ValueError("quality only applies to jpg output")
-        return v
+    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg"))
+    """JPEG quality. Only for jpg output."""
 ```
+
+`Converter.applies(name, target)` answers whether an option does anything for a target.
+Options are validated with `context={"source": ..., "target": ...}`, so a `field_validator`
+can still check rules that depend on the conversion in other ways.
 
 ---
 
@@ -240,8 +254,9 @@ are listed in their own panel, titled after the converter (`Image options`).
   `framework/requirements.py` and implement `missing_reason()`, returning `None` when
   available or a one-line reason that says how to fix it.
 - **A setting** (a limit, a program path): add a typed field with a default to
-  `CoreSettings` in `settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
-  `convertly.toml`. Read it inside `_convert` with `get_settings()`, never at import time.
+  `CoreSettings` in `core_settings.py`. It is read from `CONVERTLY_<FIELD>`, `.env` or
+  `convertly.toml`. Read it through the singleton, `from convertly_core.core_settings import core_settings`;
+  in tests, swap it with the `use_core_settings` fixture.
 - **Running a program**: call `run_tool([...])` from `convertly_core.framework`, never
   `subprocess` directly. It takes an argument list (no shell), applies
   `tool_timeout_seconds` (or `timeout=`), kills the whole process tree on timeout

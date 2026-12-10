@@ -9,7 +9,20 @@ import { type FormatOption, OutputFormatPicker } from './OutputFormatPicker'
 const options = [{ id: 'jpg' }, { id: 'webp' }, { id: 'tiff', disabled: true }]
 
 const formatsRoute = {
-  '/api/v1/formats': () => Response.json([{ converter: 'image', source: 'png', target: 'jpg' }]),
+  '/api/v1/formats': () =>
+    Response.json({
+      formats: [
+        {
+          format: 'png',
+          category: 'image',
+          aliases: [],
+          extensions: ['.png'],
+          mime: 'image/png',
+          targets: [{ format: 'jpg', converter: 'image', available: true, reason: null }],
+        },
+      ],
+      converters: [],
+    }),
 }
 
 function Harness({
@@ -102,9 +115,9 @@ describe('OutputFormatPicker', () => {
   })
 
   it('says so when there are no formats', async () => {
-    stubApi({ '/api/v1/formats': () => Response.json([]) })
+    stubApi({ '/api/v1/formats': () => Response.json({ formats: [], converters: [] }) })
 
-    renderWithClient(<Harness />)
+    renderWithClient(<Harness pickerOptions={[]} />)
 
     expect(
       await screen.findByText('No output formats are available right now.'),

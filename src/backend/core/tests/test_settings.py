@@ -1,10 +1,13 @@
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.settings import DEV_SESSION_SECRET, CoreSettings, Settings, get_settings
+from convertly_core.core_settings import CoreSettings, get_settings
+from convertly_core.settings import DEV_SESSION_SECRET, Settings
 
 
 def test_defaults():
@@ -163,3 +166,12 @@ def test_reconcile_interval_must_be_positive():
 def test_blob_grace_must_be_positive():
     with pytest.raises(ValidationError, match="blob_grace_seconds"):
         Settings(_env_file=None, blob_grace_seconds=0)
+
+
+def test_engine_does_not_load_service_settings():
+    """Importing the engine never builds the service settings (that reads and validates .env)."""
+    code = (
+        "import sys, convertly_core, convertly_core.engine.conversion; "
+        "assert 'convertly_core.settings' not in sys.modules, 'service settings loaded'"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)

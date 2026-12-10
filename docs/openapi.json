@@ -117,14 +117,7 @@
             "type": "object"
           },
           "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgressOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ProgressOut"
           },
           "queue": {
             "$ref": "#/components/schemas/QueueOut"
@@ -195,6 +188,76 @@
         ],
         "title": "ConversionStatus",
         "type": "string"
+      },
+      "ConverterInfo": {
+        "description": "A converter and its options.",
+        "properties": {
+          "categories": {
+            "description": "Categories of the formats it reads.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "name": {
+            "description": "Converter name, e.g. \"image\".",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "description": "Its options, in declaration order.",
+            "items": {
+              "$ref": "#/components/schemas/OptionInfo"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "categories",
+          "options"
+        ],
+        "title": "ConverterInfo",
+        "type": "object"
+      },
+      "DoneEventOut": {
+        "description": "The conversion ended; nothing follows for it.",
+        "properties": {
+          "conversion_id": {
+            "title": "Conversion Id",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorOut"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConversionStatus"
+          }
+        },
+        "required": [
+          "conversion_id",
+          "status",
+          "result",
+          "errors"
+        ],
+        "title": "DoneEventOut",
+        "type": "object"
       },
       "ErrorCode": {
         "description": "Stable machine-readable reasons. Adding one is a breaking change to the contract.",
@@ -311,9 +374,36 @@
         "title": "ErrorTargetOut",
         "type": "object"
       },
+      "EventOut": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SnapshotOut"
+          },
+          {
+            "$ref": "#/components/schemas/ProgressEventOut"
+          },
+          {
+            "$ref": "#/components/schemas/DoneEventOut"
+          }
+        ],
+        "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the\nstream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)\nand `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload\nprogress is not here: the browser measures it while it sends the file.",
+        "title": "EventOut"
+      },
       "FileOut": {
         "description": "An uploaded file or a conversion result.",
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of file it is, e.g. \"image\"; null for a format no longer known.",
+            "title": "Category"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -354,6 +444,7 @@
           "name",
           "size",
           "format",
+          "category",
           "sha256",
           "created_at",
           "expires_at"
@@ -361,31 +452,85 @@
         "title": "FileOut",
         "type": "object"
       },
-      "FormatOut": {
-        "description": "One supported conversion.",
+      "FormatRow": {
+        "description": "One source format and everything it converts to.",
         "properties": {
-          "converter": {
-            "description": "Name of the converter that handles it, e.g. \"image\".",
-            "title": "Converter",
+          "aliases": {
+            "description": "Other names accepted for it, e.g. [\"jpeg\"].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "category": {
+            "description": "What kind of file it is, e.g. \"image\".",
+            "title": "Category",
             "type": "string"
           },
-          "source": {
-            "description": "Source format, e.g. \"png\".",
-            "title": "Source",
+          "extensions": {
+            "description": "File extensions, with the dot, e.g. [\".jpg\"].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "array"
+          },
+          "format": {
+            "description": "Canonical source format, e.g. \"jpg\".",
+            "title": "Format",
             "type": "string"
           },
-          "target": {
-            "description": "Target format, e.g. \"jpg\".",
-            "title": "Target",
+          "mime": {
+            "description": "MIME type, e.g. \"image/jpeg\".",
+            "title": "Mime",
             "type": "string"
+          },
+          "targets": {
+            "description": "Formats it converts to (itself included), available first, then by name.",
+            "items": {
+              "$ref": "#/components/schemas/TargetInfo"
+            },
+            "title": "Targets",
+            "type": "array"
           }
         },
         "required": [
-          "source",
-          "target",
-          "converter"
+          "format",
+          "category",
+          "aliases",
+          "extensions",
+          "mime",
+          "targets"
         ],
-        "title": "FormatOut",
+        "title": "FormatRow",
+        "type": "object"
+      },
+      "FormatsOut": {
+        "description": "Every registered conversion and every converter's options.\n\n`available` on a target says whether a live worker can run it now.",
+        "properties": {
+          "converters": {
+            "description": "Every registered converter.",
+            "items": {
+              "$ref": "#/components/schemas/ConverterInfo"
+            },
+            "title": "Converters",
+            "type": "array"
+          },
+          "formats": {
+            "description": "One row per source format.",
+            "items": {
+              "$ref": "#/components/schemas/FormatRow"
+            },
+            "title": "Formats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "formats",
+          "converters"
+        ],
+        "title": "FormatsOut",
         "type": "object"
       },
       "HealthOut": {
@@ -423,22 +568,216 @@
         "title": "LimitsOut",
         "type": "object"
       },
+      "OptionInfo": {
+        "description": "One converter option: what a form field or a CLI flag needs to know about it.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Allowed values of a choice option.",
+            "title": "Choices"
+          },
+          "default": {
+            "$ref": "#/components/schemas/JsonValue",
+            "description": "Default value; null when there is none."
+          },
+          "description": {
+            "description": "What the option does.",
+            "title": "Description",
+            "type": "string"
+          },
+          "exclusive_maximum": {
+            "description": "The upper bound itself is not allowed.",
+            "title": "Exclusive Maximum",
+            "type": "boolean"
+          },
+          "exclusive_minimum": {
+            "description": "The lower bound itself is not allowed.",
+            "title": "Exclusive Minimum",
+            "type": "boolean"
+          },
+          "has_default": {
+            "description": "False when leaving the option out means no value.",
+            "title": "Has Default",
+            "type": "boolean"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upper bound, if any.",
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lower bound, if any.",
+            "title": "Minimum"
+          },
+          "name": {
+            "description": "Field name, the key in a conversion's options: \"min_ssim\".",
+            "title": "Name",
+            "type": "string"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Targets it applies to, e.g. [\"jpg\"]; null when it applies to every target.",
+            "title": "Targets"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OptionType",
+            "description": "Kind of value; text is validated by the converter."
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "default",
+          "has_default",
+          "minimum",
+          "maximum",
+          "exclusive_minimum",
+          "exclusive_maximum",
+          "choices",
+          "description"
+        ],
+        "title": "OptionInfo",
+        "type": "object"
+      },
+      "OptionType": {
+        "enum": [
+          "integer",
+          "number",
+          "boolean",
+          "choice",
+          "text"
+        ],
+        "type": "string"
+      },
+      "ProgressEventOut": {
+        "description": "The conversion moved: a new stage, step or percent, or a new place in the queue.",
+        "properties": {
+          "conversion_id": {
+            "title": "Conversion Id",
+            "type": "string"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place in the queue (1 starts next) while waiting; null otherwise.",
+            "title": "Queue Position"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "conversion_id",
+          "stage",
+          "step",
+          "percent",
+          "queue_position"
+        ],
+        "title": "ProgressEventOut",
+        "type": "object"
+      },
       "ProgressOut": {
         "properties": {
           "percent": {
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Percent",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).",
+            "title": "Percent"
           },
           "stage": {
-            "description": "Current step, e.g. \"encode\".",
-            "title": "Stage",
-            "type": "string"
+            "$ref": "#/components/schemas/StageOut",
+            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the converter is doing, e.g. \"encode\", if known. A `failed` or `cancelled` conversion keeps the last step it reported.",
+            "title": "Step"
           }
         },
         "required": [
           "stage",
+          "step",
           "percent"
         ],
         "title": "ProgressOut",
@@ -559,6 +898,23 @@
         "title": "SessionTokenOut",
         "type": "object"
       },
+      "SnapshotOut": {
+        "description": "Where the session's conversions stand when a stream starts.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SnapshotOut",
+        "type": "object"
+      },
       "SourceOut": {
         "properties": {
           "file_id": {
@@ -575,6 +931,59 @@
           "format"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "StageOut": {
+        "description": "Where a conversion is: a stage while it is unfinished, its status once it ended.",
+        "enum": [
+          "queued",
+          "converting",
+          "packaging",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "StageOut",
+        "type": "string"
+      },
+      "TargetInfo": {
+        "description": "A format one source converts to.",
+        "properties": {
+          "available": {
+            "description": "Whether the conversion can run now.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "converter": {
+            "description": "Converter that does the conversion, e.g. \"image\".",
+            "title": "Converter",
+            "type": "string"
+          },
+          "format": {
+            "description": "Canonical target format, e.g. \"jpg\".",
+            "title": "Format",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is missing when it cannot run; null otherwise.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "format",
+          "converter",
+          "available",
+          "reason"
+        ],
+        "title": "TargetInfo",
         "type": "object"
       }
     }
@@ -608,7 +1017,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "500": {
             "content": {
@@ -618,7 +1027,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "List Conversions",
@@ -678,7 +1087,7 @@
                 }
               }
             },
-            "description": "Invalid target, options or Idempotency-Key"
+            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
@@ -688,7 +1097,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "404": {
             "content": {
@@ -698,7 +1107,7 @@
                 }
               }
             },
-            "description": "No such conversion in this session"
+            "description": "`not_found`: Not found."
           },
           "409": {
             "content": {
@@ -708,7 +1117,7 @@
                 }
               }
             },
-            "description": "`idempotency_key_reused`: the key was used with another body; `request_in_progress`: the key's first request is still running"
+            "description": "`idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed."
           },
           "500": {
             "content": {
@@ -718,7 +1127,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           },
           "501": {
             "content": {
@@ -728,7 +1137,7 @@
                 }
               }
             },
-            "description": "Converter not available here"
+            "description": "`missing_tool`: No worker can run this conversion right now."
           },
           "503": {
             "content": {
@@ -738,7 +1147,7 @@
                 }
               }
             },
-            "description": "Redis unavailable; see Retry-After"
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "summary": "Create Conversion",
@@ -801,7 +1210,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "404": {
             "content": {
@@ -811,7 +1220,7 @@
                 }
               }
             },
-            "description": "No such conversion in this session"
+            "description": "`not_found`: Not found."
           },
           "500": {
             "content": {
@@ -821,7 +1230,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Cancel Conversion",
@@ -872,7 +1281,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "404": {
             "content": {
@@ -882,7 +1291,7 @@
                 }
               }
             },
-            "description": "No such conversion in this session"
+            "description": "`not_found`: Not found."
           },
           "500": {
             "content": {
@@ -892,12 +1301,211 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Get Conversion",
         "tags": [
           "conversions"
+        ]
+      }
+    },
+    "/api/v1/conversions/{conversion_id}/events": {
+      "get": {
+        "description": "Live progress of one conversion, up to its `done`.\n\nA finished conversion gets its snapshot and then `done` at once, even after its events expired.",
+        "operationId": "conversion_events_api_v1_conversions__conversion_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversion Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EventOut"
+                }
+              }
+            },
+            "description": "Server-Sent Events; the stream ends after `done`."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          }
+        },
+        "summary": "Conversion Events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "description": "Live progress of every conversion of this session; creates a session when there is none.\n\nThe snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones\nincluded); each `progress` and `done` names its `conversion_id`.",
+        "operationId": "session_events_api_v1_events_get",
+        "parameters": [
+          {
+            "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EventOut"
+                }
+              }
+            },
+            "description": "Server-Sent Events; the stream stays open."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          }
+        },
+        "summary": "Session Events",
+        "tags": [
+          "events"
         ]
       }
     },
@@ -953,7 +1561,7 @@
                 }
               }
             },
-            "description": "Malformed body or no `file` part"
+            "description": "`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing."
           },
           "401": {
             "content": {
@@ -963,7 +1571,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "413": {
             "content": {
@@ -973,7 +1581,7 @@
                 }
               }
             },
-            "description": "Larger than the upload limit"
+            "description": "`input_too_large`: The file is larger than the upload limit."
           },
           "415": {
             "content": {
@@ -983,7 +1591,7 @@
                 }
               }
             },
-            "description": "Not a file Convertly can read"
+            "description": "`invalid_input`: The file is not in a format Convertly can read."
           },
           "500": {
             "content": {
@@ -993,7 +1601,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Upload File",
@@ -1039,7 +1647,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "404": {
             "content": {
@@ -1049,7 +1657,7 @@
                 }
               }
             },
-            "description": "No such file in this session"
+            "description": "`not_found`: Not found."
           },
           "409": {
             "content": {
@@ -1059,7 +1667,7 @@
                 }
               }
             },
-            "description": "A conversion still uses the file"
+            "description": "`file_in_use`: A conversion still uses this file; retry later."
           },
           "500": {
             "content": {
@@ -1069,7 +1677,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Delete File",
@@ -1120,7 +1728,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "404": {
             "content": {
@@ -1130,7 +1738,7 @@
                 }
               }
             },
-            "description": "No such file in this session"
+            "description": "`not_found`: Not found."
           },
           "500": {
             "content": {
@@ -1140,7 +1748,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Get File",
@@ -1167,9 +1775,14 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
-            "description": "Successful Response"
+            "description": "The file's bytes, as an attachment"
           },
           "400": {
             "content": {
@@ -1189,7 +1802,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "404": {
             "content": {
@@ -1199,7 +1812,7 @@
                 }
               }
             },
-            "description": "No such file in this session"
+            "description": "`not_found`: Not found."
           },
           "500": {
             "content": {
@@ -1209,7 +1822,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Download File",
@@ -1220,18 +1833,14 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every conversion this server supports.",
+        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.",
         "operationId": "formats_api_v1_formats_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FormatOut"
-                  },
-                  "title": "Response Formats Api V1 Formats Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/FormatsOut"
                 }
               }
             },
@@ -1245,7 +1854,17 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "summary": "Formats",
@@ -1277,7 +1896,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Health",
@@ -1309,7 +1928,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Limits",
@@ -1341,7 +1960,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           },
           "503": {
             "content": {
@@ -1351,7 +1970,7 @@
                 }
               }
             },
-            "description": "Not ready; see Retry-After"
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "summary": "Ready",
@@ -1383,7 +2002,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "500": {
             "content": {
@@ -1393,7 +2012,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Get Session",
@@ -1425,7 +2044,7 @@
                 }
               }
             },
-            "description": "Session expired or invalid"
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
           "500": {
             "content": {
@@ -1435,7 +2054,7 @@
                 }
               }
             },
-            "description": "Unexpected error"
+            "description": "`internal_error`: Something went wrong on our side."
           }
         },
         "summary": "Create Token Session",

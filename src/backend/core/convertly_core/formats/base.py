@@ -1,14 +1,24 @@
 """Format base classes. Every concrete subclass registers itself on definition.
 
-Adding a format is one class: give it extensions and a MIME type, then either `magic`
-prefixes or a custom `sniff()`. Text formats subclass `TextFormat` and are recognized by
-extension, confirmed by `check_text()`.
+Adding a format is one class: subclass its family (`ImageFormat`, ...), give it extensions
+and a MIME type, then either `magic` prefixes or a custom `sniff()`. Text formats subclass
+`TextFormat` and are recognized by extension, confirmed by `check_text()`.
+
+Adding a category is one class too: `class FontFormat(Format, family="font")` registers the
+category "font"; formats that subclass it belong to it.
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+CATEGORIES: dict[str, type[Format]] = {}
+"""Category name -> its family base, in the order the families are defined.
+
+`convertly formats` and the API group formats by category in this order.
+"""
 
 FORMATS: dict[str, type[Format]] = {}
 _lookup: dict[str, str] = {}  # name or alias -> canonical name
@@ -25,6 +35,8 @@ class Format:
         extensions: File extensions, with the leading dot.
         mime: MIME type.
         aliases: Other names users may type (``jpeg`` for ``jpg``).
+        category: What kind of file it is (image, audio, ...), set by the family base the
+            format subclasses (see `CATEGORIES`).
         compressed: True if the data is already compressed, so zipping stores it as-is.
         magic: File prefixes that identify the format; used by the default `sniff`.
         priority: Detection order, highest first. Lower it for loose checks.
@@ -34,19 +46,34 @@ class Format:
     extensions: ClassVar[tuple[str, ...]] = ()
     mime: ClassVar[str] = "application/octet-stream"
     aliases: ClassVar[tuple[str, ...]] = ()
+    category: ClassVar[str]
     compressed: ClassVar[bool] = True
     magic: ClassVar[tuple[bytes, ...]] = ()
     priority: ClassVar[int] = 10
 
-    def __init_subclass__(cls, *, abstract: bool = False, **kwargs: Any) -> None:
-        """Register the subclass unless it is abstract.
+    def __init_subclass__(
+        cls, *, abstract: bool = False, family: str | None = None, **kwargs: Any
+    ) -> None:
+        """Register the subclass as a format, or with `family` as a new category.
+
+        Args:
+            abstract: A shared base that is not a format itself.
+            family: Make this class the base of a new category with this name.
+            **kwargs: Passed on to `object.__init_subclass__`.
 
         Raises:
-            ValueError: If the name or an alias is already registered.
+            TypeError: If a format does not subclass a family, so it has no category.
+            ValueError: If the name or an alias is already registered, or the category is.
         """
         super().__init_subclass__(**kwargs)
+        if family is not None:
+            _add_family(cls, family)
+            return
         if abstract:
             return
+        if not hasattr(cls, "category"):
+            families = ", ".join(base.__name__ for base in CATEGORIES.values())
+            raise TypeError(f"Format {cls.__name__} must subclass a family: {families}")
         cls.name = cls.__dict__.get("name", cls.__name__.lower())
         keys = (cls.name, *cls.aliases)
         taken = [k for k in keys if k in _lookup]
@@ -69,8 +96,31 @@ class Format:
         return any(head.startswith(m) for m in cls.magic)
 
 
-class TextFormat(Format, abstract=True):
-    """A text format: chosen by extension, then confirmed by content."""
+def _add_family(cls: type[Format], category: str) -> None:
+    if category in CATEGORIES:
+        raise ValueError(f"Category {category} already belongs to {CATEGORIES[category].__name__}")
+    cls.category = category
+    CATEGORIES[category] = cls
+
+
+class ImageFormat(Format, family="image"):
+    """Base for image formats."""
+
+
+class AudioFormat(Format, family="audio"):
+    """Base for audio formats."""
+
+
+class VideoFormat(Format, family="video"):
+    """Base for video formats."""
+
+
+class DocumentFormat(Format, family="document"):
+    """Base for document formats (pdf, office files)."""
+
+
+class TextFormat(Format, family="text"):
+    """Base for text formats: chosen by extension, then confirmed by content."""
 
     compressed = False
 

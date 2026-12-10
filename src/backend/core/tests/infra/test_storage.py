@@ -23,6 +23,16 @@ def test_local_storage_is_a_storage(storage):
     assert isinstance(storage, Storage)
 
 
+def test_storage_missing_a_method_cannot_be_instantiated():
+    # Every abstract method but `finish_save`, taken from LocalStorage.
+    methods = {name: getattr(LocalStorage, name) for name in Storage.__abstractmethods__}
+    del methods["finish_save"]
+    incomplete = type("Incomplete", (Storage,), methods)
+
+    with pytest.raises(TypeError, match="finish_save"):
+        incomplete()
+
+
 def test_blobs_are_content_addressed(storage, tmp_path):
     storage.save_file(_staged(storage), SHA)
 

@@ -46,6 +46,14 @@ def conv(conv_id: str) -> str:
     return f"conv:{conv_id}"
 
 
+def conv_events(conv_id: str) -> str:
+    return f"conv:{conv_id}:events"
+
+
+def session_events(owner: str) -> str:
+    return f"session:{owner}:events"
+
+
 def convs_owner(owner: str) -> str:
     return f"convs:owner:{owner}"
 

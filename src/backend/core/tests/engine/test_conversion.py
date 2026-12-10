@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationInfo, field_validator
 
 from convertly_core import errors
+from convertly_core.core_settings import CoreSettings
 from convertly_core.engine import conversion as engine
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConverterOutput
@@ -138,8 +139,8 @@ def test_argument_errors(src, make_converter, args, error):
         engine.convert(src.parent / args[0], args[1])
 
 
-def test_input_too_large(src, monkeypatch, make_converter):
-    monkeypatch.setenv("CONVERTLY_MAX_INPUT_SIZE", "10")
+def test_input_too_large(src, use_core_settings, make_converter):
+    use_core_settings(CoreSettings(max_input_size=10))
     registry.register(make_converter("dummy", {"png"}, {"jpg"}))
     with pytest.raises(errors.InputTooLargeError):
         engine.convert(src, "jpg")
@@ -154,13 +155,37 @@ def test_output_exists_and_overwrite(src, make_converter):
     assert engine.convert(src, "jpg", overwrite=True).output.read_bytes() == b"new"
 
 
-def test_same_path_needs_overwrite(src, make_converter):
+def test_same_format_writes_a_numbered_copy(src, make_converter):
     registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
-    with pytest.raises(errors.OutputExistsError):
-        engine.convert(src, "png")
+    first = engine.convert(src, "png").output
+    assert first.name == "photo-1.png"
     assert src.read_bytes() == PNG
-    engine.convert(src, "png", overwrite=True)
+    assert engine.convert(src, "png").output.name == "photo-2.png"
+
+
+def test_same_format_with_overwrite_replaces_the_input(src, make_converter):
+    registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
+    assert engine.convert(src, "png", overwrite=True).output == src
     assert src.read_bytes() == PNG + b"!"
+
+
+def test_same_format_into_another_folder_keeps_the_name(src, make_converter, tmp_path):
+    registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
+    out = tmp_path / "out"
+    assert engine.convert(src, "png", out_dir=out).output == out / "photo.png"
+
+
+def test_plan_names_the_numbered_copy(src, make_converter):
+    registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
+    planned = engine.plan_conversion(src, "png").output
+    assert planned == engine.convert(src, "png").output
+
+
+def test_output_exists_message_has_no_flag_name(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}))
+    (src.parent / "photo.jpg").write_bytes(b"old")
+    with pytest.raises(errors.OutputExistsError, match=r"already exists$"):
+        engine.convert(src, "jpg")
 
 
 def test_failed_placement_keeps_existing_file(src, make_converter, monkeypatch):
@@ -196,9 +221,9 @@ def test_failure_wrapped(src, make_converter):
 
 
 @pytest.mark.parametrize("body", [write(b"ok"), boom])
-def test_work_dir_removed_on_failure(src, tmp_path, monkeypatch, make_converter, body):
+def test_work_dir_removed_on_failure(src, tmp_path, use_core_settings, make_converter, body):
     work = tmp_path / "work"
-    monkeypatch.setenv("CONVERTLY_TEMP_DIR", str(work))
+    use_core_settings(CoreSettings(temp_dir=work))
     registry.register(make_converter("w", {"png"}, {"jpg"}, body=body))
     with contextlib.suppress(errors.ConversionFailedError):
         engine.convert(src, "jpg")

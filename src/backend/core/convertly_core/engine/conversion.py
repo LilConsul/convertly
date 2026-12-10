@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import MISSING, FilePath, ValidationError, validate_call
 
+from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
     ConversionFailedError,
     ConvertlyError,
@@ -33,7 +34,6 @@ from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
 from convertly_core.framework.progress import Progress, ProgressCallback, guarded
 from convertly_core.framework.requirements import check
-from convertly_core.settings import get_settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,8 +53,13 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
     overwrite: bool = False,
     options_are_strings: bool = False,
     progress: ProgressCallback | None = None,
+    source_format: str | None = None,
 ) -> ConversionResult:
     """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values.
+
+    `source_format` is the format of `src` when the caller already knows it (the worker: the
+    API detected it on upload, and a stored blob has no extension to detect a text format by).
+    None detects it from the file.
 
     `progress` receives `Progress(0.0, "start")` before the converter runs, whatever the
     converter reports, and `Progress(1.0, "done")` once the output is in place. An error
@@ -69,6 +74,7 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
             overwrite=overwrite,
             options_are_strings=options_are_strings,
             progress=progress,
+            source_format=source_format,
         )
     except ValidationError as exc:
         failure = _argument_error(exc, src, target)
@@ -100,8 +106,9 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
     overwrite: bool,
     options_are_strings: bool,
     progress: ProgressCallback | None,
+    source_format: FormatName | None,
 ) -> ConversionResult:
-    request = _Request(src=src, source=_preflight(src), target=target)
+    request = _Request(src=src, source=_preflight(src, source_format), target=target)
     cls = registry.find(request.source, request.target)
     converter = _build(cls, options, request, strings=options_are_strings)
     return _execute(
@@ -126,13 +133,14 @@ class _Request:
     target: str
 
 
-def _preflight(src: Path) -> str:
+def _preflight(src: Path, known: str | None = None) -> str:
+    """Check the size of `src` and return its format: `known`, else detected from the file."""
     try:
         size = src.stat().st_size
-        limit = get_settings().max_input_size
+        limit = core_settings.max_input_size
         if size > limit:
             raise InputTooLargeError(f"{src.name} is {size} bytes; the limit is {limit} bytes")
-        return detect_format(src)
+        return known if known is not None else detect_format(src)
     except OSError as exc:
         failure = InvalidInputError(f"Cannot read {src.name}: {exc.strerror or exc}")
     raise failure
@@ -180,20 +188,28 @@ def _dump_options(converter: Converter) -> dict[str, object]:
 
 
 def validate_conversion(
-    source: str, target: str, options: Mapping[str, Any] | None = None
+    source: str,
+    target: str,
+    options: Mapping[str, Any] | None = None,
+    *,
+    check_requirements: bool = True,
 ) -> CheckedConversion:
     """Check a conversion before it is queued, without touching any file.
 
     Finds the converter for `source` -> `target`, checks that it can run on this machine and
     validates `options` against it, the same way `convert` will when the job runs.
+    `check_requirements=False` skips the requirement check, for a caller (the API) that is not
+    where the conversion runs and learns from the workers which converters can.
 
     Raises:
         UnsupportedConversionError: No converter handles the pair, or a format is unknown.
-        MissingToolError: The converter's requirements are missing on this machine.
+        MissingToolError: The converter's requirements are missing on this machine (only with
+            `check_requirements`).
         InvalidOptionsError: The options do not validate; `errors` holds the field locations.
     """
     cls = registry.find(source, target)
-    _check_requirements(cls)
+    if check_requirements:
+        _check_requirements(cls)
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
     converter = _build(cls, dict(options or {}), request, strings=False)
     return CheckedConversion(
@@ -255,9 +271,11 @@ def _plan_validated(
     cls = registry.find(request.source, request.target)
     _check_requirements(cls)
     converter = _build(cls, options, request, strings=False)
-    output = (out_dir or src.parent) / _output_name(src, target)
+    output = _destination(
+        src, out_dir or src.parent, _output_name(src, target), overwrite=overwrite
+    )
     if output.exists() and not overwrite:
-        raise OutputExistsError(f"{output} already exists (pass overwrite to replace it)")
+        raise OutputExistsError(f"{output} already exists")
     return ConversionPlan(
         source_format=request.source,
         target_format=target,
@@ -270,6 +288,21 @@ def _plan_validated(
 def _output_name(src: Path, target: str, *, several: bool = False) -> str:
     """The result's file name: `<stem>.<target>`, or `<stem>.zip` for several files."""
     return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
+
+
+def _destination(src: Path, folder: Path, name: str, *, overwrite: bool) -> Path:
+    """Where the result goes: `folder / name`.
+
+    A result that would land on its own input (same format, same folder) gets the first free
+    `<stem>-N` name instead, so the original is kept; with `overwrite` it replaces the input.
+    """
+    dest = folder / name
+    if overwrite or not (dest.exists() and dest.samefile(src)):
+        return dest
+    n = 1
+    while (candidate := dest.with_name(f"{dest.stem}-{n}{dest.suffix}")).exists():
+        n += 1
+    return candidate
 
 
 def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
@@ -310,7 +343,7 @@ def _execute(
     progress: ProgressCallback,
 ) -> ConversionResult:
     src, target = request.src, request.target
-    temp_root = get_settings().temp_dir
+    temp_root = core_settings.temp_dir
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
     try:
@@ -326,9 +359,9 @@ def _execute(
             package = work / "_package"
             package.mkdir()
             produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
-        dest = out_dir / dest_name
+        dest = _destination(src, out_dir, dest_name, overwrite=overwrite)
         if dest.exists() and not overwrite:
-            raise OutputExistsError(f"{dest} already exists (pass overwrite to replace it)")
+            raise OutputExistsError(f"{dest} already exists")
         raise_if_cancelled()
         _place(produced, dest)
     finally:

@@ -2,9 +2,9 @@
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from convertly_api.common.errors import ApiError, ErrorCode, not_found
+from convertly_api.common.errors import FileInUseHttpError, NotFoundHttpError
 from convertly_api.common.ids import new_id
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_core.infra.storage import Storage
+
+# The media type of a download whose format is unknown.
+_OCTET_STREAM: Final = "application/octet-stream"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,20 +77,20 @@ async def store_upload(
 async def owned_file(redis: Redis, file_id: str, session: Session | None) -> FileRecord:
     """The session's unexpired file; ``404`` for anything else, another session's included."""
     if session is None:
-        raise not_found("File")
+        raise NotFoundHttpError("File")
     record = await repository.get_file(redis, file_id, owner=session.owner, now=now_ms())
     if record is None:
-        raise not_found("File")
+        raise NotFoundHttpError("File")
     return record
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:
     if not await asyncio.to_thread(storage.exists, record.sha256):
-        raise not_found("File")
+        raise NotFoundHttpError("File")
     fmt = FORMATS.get(record.format)
     return Download(
         path=storage.path(record.sha256),
-        media_type=fmt.mime if fmt else "application/octet-stream",
+        media_type=fmt.mime if fmt else _OCTET_STREAM,
         filename=record.name,
     )
 
@@ -96,10 +99,8 @@ async def delete(redis: Redis, record: FileRecord) -> None:
     """Delete a file; ``409`` while a conversion still uses it."""
     match await repository.delete_file(redis, record, now=now_ms()):
         case -1:
-            raise ApiError(
-                409, ErrorCode.FILE_IN_USE, "A conversion still uses this file; retry later."
-            )
+            raise FileInUseHttpError
         case 0:
-            raise not_found("File")
+            raise NotFoundHttpError("File")
         case _:
             return

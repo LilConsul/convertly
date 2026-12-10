@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 import convertly_cli.convert.command as convert_mod
-from cli.tests.conftest import run
+from cli.tests.conftest import run, run_main
 from convertly_cli.convert.command import Scan, prescan
 from convertly_core.framework.models import ConversionResult
 
@@ -170,3 +170,17 @@ def test_output_exists_then_overwrite(png):
     run("convert", png, "--to", "jpg")
     assert run("convert", png, "--to", "jpg").exit_code == 3
     assert run("convert", png, "--to", "jpg", "--overwrite").exit_code == 0
+
+
+def test_keep_format_writes_a_numbered_copy(png):
+    r = run(png, "-t", "png", "--resize", "4x4")
+    assert r.exit_code == 0
+    assert png.with_name("photo-1.png").exists()
+
+
+def test_output_exists_says_how_to_replace_it(png):
+    run(png, "-t", "jpg")
+    r = run_main(png, "-t", "jpg")
+    assert r.exit_code == 3
+    assert "--overwrite" in r.stderr
+    assert "pass overwrite" not in r.stderr

@@ -1,29 +1,21 @@
-"""Settings for convertly.
+"""Settings of the services: the API, the worker and the scheduler.
 
-Two layers, one object for the services:
+``Settings`` holds the service options (no prefix, read from the environment and the repo-root
+``.env``) and composes the engine settings (``convertly_core.core_settings``) as ``settings.core``,
+the same cached ``CoreSettings`` the engine reads. Import ``settings``, its cached instance.
 
-- ``CoreSettings`` configures the conversion engine. It is read from ``CONVERTLY_*`` variables,
-  ``.env`` and ``convertly.toml``, so the CLI works without any service configuration. The engine
-  and converters get it with ``get_settings()``.
-- ``Settings`` is the one model the API and the worker use. It holds the service options (no
-  prefix, read from the environment and the repo-root ``.env``) and composes the engine settings
-  as ``settings.core``, the same cached ``CoreSettings`` the engine reads. Import ``settings``,
-  its cached instance.
+The module builds ``settings`` when it is first imported, so only service code imports it. The
+engine and the CLI read ``convertly_core.core_settings`` instead and never load this module.
 """
 
 import functools
-import tempfile
 from pathlib import Path
-from typing import Annotated, Literal, Self, override
+from typing import Annotated, Literal, Self
 
-from pydantic import ByteSize, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import (
-    BaseSettings,
-    NoDecode,
-    PydanticBaseSettingsSource,
-    SettingsConfigDict,
-    TomlConfigSettingsSource,
-)
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from convertly_core.core_settings import DEFAULT_MAX_INPUT_SIZE, CoreSettings, get_settings
 
 # settings.py -> convertly_core -> core -> backend -> src -> repo root.
 # `.parent` chains (not `parents[n]`) so this never raises inside a shallow container path.
@@ -31,57 +23,11 @@ BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
 PROJECT_ROOT = BACKEND_ROOT.parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
 
-# Largest accepted input by default; the API's upload limit defaults to the same value.
-DEFAULT_MAX_INPUT_SIZE = 200_000_000
-
 # Signs session tokens when SESSION_SECRET is unset. Fine for local development only: the API
 # logs a warning when it is used, and docker-compose.prod.yml refuses to start without a secret.
 DEV_SESSION_SECRET = "convertly-dev-session-secret-change-me"  # noqa: S105 - a known dev default
 
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
-
-
-class CoreSettings(BaseSettings):
-    """Core configuration.
-
-    Sources, highest priority first: init arguments, ``CONVERTLY_*`` environment
-    variables, a ``.env`` file, a ``convertly.toml`` file in the working directory, then
-    the defaults below.
-
-    Attributes:
-        temp_dir: Where per-conversion work directories are created.
-        max_input_size: Largest accepted input file (accepts "200MB").
-        max_image_pixels: Pillow decompression-bomb guard.
-        tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
-    """
-
-    model_config = SettingsConfigDict(
-        env_prefix="CONVERTLY_", env_file=".env", toml_file="convertly.toml", extra="ignore"
-    )
-
-    temp_dir: Path = Field(default_factory=lambda: Path(tempfile.gettempdir()))
-    max_input_size: ByteSize = ByteSize(DEFAULT_MAX_INPUT_SIZE)
-    max_image_pixels: int = 100_000_000
-    tool_timeout_seconds: float = Field(default=300, gt=0)
-
-    @classmethod
-    @override
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Add ``convertly.toml`` as the lowest-priority source (file secrets unused)."""
-        return init_settings, env_settings, dotenv_settings, TomlConfigSettingsSource(settings_cls)
-
-
-@functools.cache
-def get_settings() -> CoreSettings:
-    """The engine settings, read once per process. ``get_settings.cache_clear()`` reloads."""
-    return CoreSettings()
 
 
 class Settings(BaseSettings):
@@ -126,7 +72,7 @@ class Settings(BaseSettings):
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to
-    # start (see convertly_worker.app.worker_queue), so a slow worker can never become a fast one.
+    # start (see served_queue below), so a slow worker can never become a fast one.
     worker_queue: Literal["fast", "slow"] | None = None
     worker_concurrency: int = Field(default=2, gt=0)  # conversions one worker runs at once
     worker_heartbeat_seconds: int = Field(default=10, gt=0)  # worker:{id} lives 3x this long

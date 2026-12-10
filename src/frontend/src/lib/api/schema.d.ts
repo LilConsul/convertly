@@ -56,6 +56,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversions/{conversion_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conversion Events
+         * @description Live progress of one conversion, up to its `done`.
+         *
+         *     A finished conversion gets its snapshot and then `done` at once, even after its events expired.
+         */
+        get: operations["conversion_events_api_v1_conversions__conversion_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Events
+         * @description Live progress of every conversion of this session; creates a session when there is none.
+         *
+         *     The snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones
+         *     included); each `progress` and `done` names its `conversion_id`.
+         */
+        get: operations["session_events_api_v1_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files": {
         parameters: {
             query?: never;
@@ -132,7 +177,9 @@ export interface paths {
         };
         /**
          * Formats
-         * @description Every conversion this server supports.
+         * @description Every source format with its targets, and every converter's options.
+         *
+         *     A target's `available` says whether a live worker can run it now; `reason` says why not.
          */
         get: operations["formats_api_v1_formats_get"];
         put?: never;
@@ -326,7 +373,7 @@ export interface components {
             options: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
-            progress: components["schemas"]["ProgressOut"] | null;
+            progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
@@ -342,6 +389,39 @@ export interface components {
          * @enum {string}
          */
         ConversionStatus: "not_started" | "in_progress" | "succeeded" | "failed" | "cancelled";
+        /**
+         * ConverterInfo
+         * @description A converter and its options.
+         */
+        ConverterInfo: {
+            /**
+             * Categories
+             * @description Categories of the formats it reads.
+             */
+            categories: string[];
+            /**
+             * Name
+             * @description Converter name, e.g. "image".
+             */
+            name: string;
+            /**
+             * Options
+             * @description Its options, in declaration order.
+             */
+            options: components["schemas"]["OptionInfo"][];
+        };
+        /**
+         * DoneEventOut
+         * @description The conversion ended; nothing follows for it.
+         */
+        DoneEventOut: {
+            /** Conversion Id */
+            conversion_id: string;
+            /** Errors */
+            errors: components["schemas"]["ErrorOut"][];
+            result: components["schemas"]["ResultOut"] | null;
+            status: components["schemas"]["ConversionStatus"];
+        };
         /**
          * ErrorCode
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
@@ -398,10 +478,25 @@ export interface components {
             type: "field" | "parameter" | "header";
         };
         /**
+         * EventOut
+         * @description The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.
+         *
+         *     `snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the
+         *     stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)
+         *     and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
+         *     progress is not here: the browser measures it while it sends the file.
+         */
+        EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+        /**
          * FileOut
          * @description An uploaded file or a conversion result.
          */
         FileOut: {
+            /**
+             * Category
+             * @description What kind of file it is, e.g. "image"; null for a format no longer known.
+             */
+            category: string | null;
             /**
              * Created At
              * Format: date-time
@@ -436,25 +531,58 @@ export interface components {
             size: number;
         };
         /**
-         * FormatOut
-         * @description One supported conversion.
+         * FormatRow
+         * @description One source format and everything it converts to.
          */
-        FormatOut: {
+        FormatRow: {
             /**
-             * Converter
-             * @description Name of the converter that handles it, e.g. "image".
+             * Aliases
+             * @description Other names accepted for it, e.g. ["jpeg"].
              */
-            converter: string;
+            aliases: string[];
             /**
-             * Source
-             * @description Source format, e.g. "png".
+             * Category
+             * @description What kind of file it is, e.g. "image".
              */
-            source: string;
+            category: string;
             /**
-             * Target
-             * @description Target format, e.g. "jpg".
+             * Extensions
+             * @description File extensions, with the dot, e.g. [".jpg"].
              */
-            target: string;
+            extensions: string[];
+            /**
+             * Format
+             * @description Canonical source format, e.g. "jpg".
+             */
+            format: string;
+            /**
+             * Mime
+             * @description MIME type, e.g. "image/jpeg".
+             */
+            mime: string;
+            /**
+             * Targets
+             * @description Formats it converts to (itself included), available first, then by name.
+             */
+            targets: components["schemas"]["TargetInfo"][];
+        };
+        /**
+         * FormatsOut
+         * @description Every registered conversion and every converter's options.
+         *
+         *     `available` on a target says whether a live worker can run it now.
+         */
+        FormatsOut: {
+            /**
+             * Converters
+             * @description Every registered converter.
+             */
+            converters: components["schemas"]["ConverterInfo"][];
+            /**
+             * Formats
+             * @description One row per source format.
+             */
+            formats: components["schemas"]["FormatRow"][];
         };
         /** HealthOut */
         HealthOut: {
@@ -478,15 +606,95 @@ export interface components {
              */
             max_upload_size: number;
         };
+        /**
+         * OptionInfo
+         * @description One converter option: what a form field or a CLI flag needs to know about it.
+         */
+        OptionInfo: {
+            /**
+             * Choices
+             * @description Allowed values of a choice option.
+             */
+            choices: string[] | null;
+            /** @description Default value; null when there is none. */
+            default: components["schemas"]["JsonValue"];
+            /**
+             * Description
+             * @description What the option does.
+             */
+            description: string;
+            /**
+             * Exclusive Maximum
+             * @description The upper bound itself is not allowed.
+             */
+            exclusive_maximum: boolean;
+            /**
+             * Exclusive Minimum
+             * @description The lower bound itself is not allowed.
+             */
+            exclusive_minimum: boolean;
+            /**
+             * Has Default
+             * @description False when leaving the option out means no value.
+             */
+            has_default: boolean;
+            /**
+             * Maximum
+             * @description Upper bound, if any.
+             */
+            maximum: number | null;
+            /**
+             * Minimum
+             * @description Lower bound, if any.
+             */
+            minimum: number | null;
+            /**
+             * Name
+             * @description Field name, the key in a conversion's options: "min_ssim".
+             */
+            name: string;
+            /**
+             * Targets
+             * @description Targets it applies to, e.g. ["jpg"]; null when it applies to every target.
+             */
+            targets?: string[] | null;
+            /** @description Kind of value; text is validated by the converter. */
+            type: components["schemas"]["OptionType"];
+        };
+        /** @enum {string} */
+        OptionType: "integer" | "number" | "boolean" | "choice" | "text";
+        /**
+         * ProgressEventOut
+         * @description The conversion moved: a new stage, step or percent, or a new place in the queue.
+         */
+        ProgressEventOut: {
+            /** Conversion Id */
+            conversion_id: string;
+            /** Percent */
+            percent: number | null;
+            /**
+             * Queue Position
+             * @description Place in the queue (1 starts next) while waiting; null otherwise.
+             */
+            queue_position: number | null;
+            stage: components["schemas"]["StageOut"];
+            /** Step */
+            step: string | null;
+        };
         /** ProgressOut */
         ProgressOut: {
-            /** Percent */
-            percent: number;
             /**
-             * Stage
-             * @description Current step, e.g. "encode".
+             * Percent
+             * @description 0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).
              */
-            stage: string;
+            percent: number | null;
+            /** @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended. */
+            stage: components["schemas"]["StageOut"];
+            /**
+             * Step
+             * @description What the converter is doing, e.g. "encode", if known. A `failed` or `cancelled` conversion keeps the last step it reported.
+             */
+            step: string | null;
         };
         /** QueueOut */
         QueueOut: {
@@ -557,12 +765,52 @@ export interface components {
              */
             token: string;
         };
+        /**
+         * SnapshotOut
+         * @description Where the session's conversions stand when a stream starts.
+         */
+        SnapshotOut: {
+            /** Items */
+            items: components["schemas"]["ConversionOut"][];
+        };
         /** SourceOut */
         SourceOut: {
             /** File Id */
             file_id: string;
             /** Format */
             format: string;
+        };
+        /**
+         * StageOut
+         * @description Where a conversion is: a stage while it is unfinished, its status once it ended.
+         * @enum {string}
+         */
+        StageOut: "queued" | "converting" | "packaging" | "succeeded" | "failed" | "cancelled";
+        /**
+         * TargetInfo
+         * @description A format one source converts to.
+         */
+        TargetInfo: {
+            /**
+             * Available
+             * @description Whether the conversion can run now.
+             */
+            available: boolean;
+            /**
+             * Converter
+             * @description Converter that does the conversion, e.g. "image".
+             */
+            converter: string;
+            /**
+             * Format
+             * @description Canonical target format, e.g. "jpg".
+             */
+            format: string;
+            /**
+             * Reason
+             * @description What is missing when it cannot run; null otherwise.
+             */
+            reason: string | null;
         };
     };
     responses: never;
@@ -591,7 +839,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionListOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -600,7 +848,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -636,7 +884,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description Invalid target, options or Idempotency-Key */
+            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -645,7 +893,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -654,7 +902,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -663,7 +911,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `idempotency_key_reused`: the key was used with another body; `request_in_progress`: the key's first request is still running */
+            /** @description `idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -672,7 +920,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -681,7 +929,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Converter not available here */
+            /** @description `missing_tool`: No worker can run this conversion right now. */
             501: {
                 headers: {
                     [name: string]: unknown;
@@ -690,7 +938,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Redis unavailable; see Retry-After */
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -730,7 +978,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -739,7 +987,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -748,7 +996,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -797,7 +1045,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -806,7 +1054,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such conversion in this session */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -815,7 +1063,118 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    conversion_events_api_v1_conversions__conversion_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`. */
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                conversion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events; the stream ends after `done`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    session_events_api_v1_events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`. */
+                "Last-Event-ID"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events; the stream stays open. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -860,7 +1219,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileOut"];
                 };
             };
-            /** @description Malformed body or no `file` part */
+            /** @description `invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -869,7 +1228,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -878,7 +1237,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Larger than the upload limit */
+            /** @description `input_too_large`: The file is larger than the upload limit. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -887,7 +1246,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Not a file Convertly can read */
+            /** @description `invalid_input`: The file is not in a format Convertly can read. */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -896,7 +1255,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -936,7 +1295,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -945,7 +1304,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such file in this session */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -954,7 +1313,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -992,7 +1351,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1001,7 +1360,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such file in this session */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1010,7 +1369,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description A conversion still uses the file */
+            /** @description `file_in_use`: A conversion still uses this file; retry later. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1019,7 +1378,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1041,13 +1400,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The file's bytes, as an attachment */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/octet-stream": unknown;
+                    "*/*": string;
                 };
             };
             /** @description Invalid request */
@@ -1059,7 +1418,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1068,7 +1427,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description No such file in this session */
+            /** @description `not_found`: Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1077,7 +1436,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1103,11 +1462,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FormatOut"][];
+                    "application/json": components["schemas"]["FormatsOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1135,7 +1503,7 @@ export interface operations {
                     "application/json": components["schemas"]["HealthOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1164,7 +1532,7 @@ export interface operations {
                     "application/json": components["schemas"]["LimitsOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1193,7 +1561,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadyOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1202,7 +1570,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Not ready; see Retry-After */
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1231,7 +1599,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1240,7 +1608,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1269,7 +1637,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionTokenOut"];
                 };
             };
-            /** @description Session expired or invalid */
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1278,7 +1646,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description Unexpected error */
+            /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
                     [name: string]: unknown;

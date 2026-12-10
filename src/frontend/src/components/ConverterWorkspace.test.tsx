@@ -5,17 +5,30 @@ import { renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { ConverterWorkspace } from './ConverterWorkspace'
 
+/** A `/api/v1/formats` body where every listed target is available. */
+const formatsBody = (targetsBySource: Record<string, string[]>) => ({
+  formats: Object.entries(targetsBySource).map(([format, targets]) => ({
+    format,
+    category: 'document',
+    aliases: [],
+    extensions: [`.${format}`],
+    mime: 'application/octet-stream',
+    targets: targets.map((target) => ({
+      format: target,
+      converter: 'pandoc',
+      available: true,
+      reason: null,
+    })),
+  })),
+  converters: [],
+})
+
 function stubWorkspaceApi(health = () => Response.json({ status: 'ok' })) {
   return stubApi({
     '/api/v1/health': health,
     '/api/v1/limits': () =>
       Response.json({ max_upload_size: 50_000_000, file_ttl_seconds: 86_400 }),
-    '/api/v1/formats': () =>
-      Response.json([
-        { converter: 'pandoc', source: 'md', target: 'html' },
-        { converter: 'pandoc', source: 'md', target: 'pdf' },
-        { converter: 'pandoc', source: 'html', target: 'txt' },
-      ]),
+    '/api/v1/formats': () => Response.json(formatsBody({ md: ['html', 'pdf'], html: ['txt'] })),
   })
 }
 
@@ -94,12 +107,7 @@ describe('ConverterWorkspace', () => {
       '/api/v1/health': () => Response.json({ status: 'ok' }),
       '/api/v1/limits': () =>
         Response.json({ max_upload_size: 50_000_000, file_ttl_seconds: 86_400 }),
-      '/api/v1/formats': () =>
-        Response.json([
-          { converter: 'pandoc', source: 'md', target: 'pdf' },
-          { converter: 'pandoc', source: 'md', target: 'html' },
-          { converter: 'pandoc', source: 'html', target: 'pdf' },
-        ]),
+      '/api/v1/formats': () => Response.json(formatsBody({ md: ['pdf', 'html'], html: ['pdf'] })),
     })
     const user = userEvent.setup()
     renderWithClient(<ConverterWorkspace />)

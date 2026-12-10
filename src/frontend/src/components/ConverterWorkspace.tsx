@@ -4,26 +4,25 @@ import { OutputFormatPicker } from '@/components/OutputFormatPicker'
 import { Button } from '@/components/ui/button'
 import { useAppContext } from '@/lib/api/AppContext'
 import { fileFormatOf } from '@/lib/fileFormats'
-import { groupBy, unique } from '@/lib/utils'
+import { unique } from '@/lib/utils'
 
 export function ConverterWorkspace() {
   const [file, setFile] = useState<File | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const source = file === null ? undefined : fileFormatOf(file.name)
   const { health, formats } = useAppContext()
+  // Only targets a live worker can run now; the rest would fail on submit.
   const targetsBySource = useMemo(
     () =>
-      groupBy(
-        formats.data ?? [],
-        (pair) => pair.source,
-        (pair) => pair.target,
+      Object.fromEntries(
+        (formats.data?.formats ?? []).map((row) => [
+          row.format,
+          row.targets.filter((t) => t.available).map((t) => t.format),
+        ]),
       ),
     [formats.data],
   )
-  const allTargets = useMemo(
-    () => unique((formats.data ?? []).map((pair) => pair.target)),
-    [formats.data],
-  )
+  const allTargets = useMemo(() => unique(Object.values(targetsBySource).flat()), [targetsBySource])
   const targets = (source && targetsBySource[source]) ?? []
   // With no known pairs for the file, dimming every card would look like a dead end.
   const options = allTargets

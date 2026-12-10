@@ -8,266 +8,97 @@ after `CLAIM_ORPHAN` claimed it. Every key a script touches is passed in ``KEYS`
 
 The scheduler hands queued conversions to the broker round-robin across sessions
 (`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH`, `CANCEL`
-and `REQUEUE`. A worker
+and `REQUEUE`; `PROGRESS` reports how far a running one is. Each of them appends an event to
+``conv:{id}:events`` and ``session:{owner}:events`` (`EMIT_FN`). A worker
 holds the lease on a conversion while its status is ``in_progress`` and ``worker`` names it, so
 a worker whose job was taken away (requeued, cancelled) can no longer finish it.
 
-Pure strings and lists: no Redis import. What the keys hold is in ``docs/info/redis-keys.md``.
+The script text lives in ``lua/`` next to this module, one ``.lua`` file per script or embedded
+function, each documenting its ``KEYS`` and ``ARGV``; this module loads them and joins the embedded
+functions to the scripts that use them. Pure strings and lists: no Redis import. What the keys hold
+is in ``docs/info/redis-keys.md``.
 """
 
 import json
+from importlib.resources import files
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionStatus
+from convertly_core.settings import settings
 
 if TYPE_CHECKING:
-    from convertly_core.infra.records import ConversionRecord, FileRecord, StoredError
+    from convertly_core.infra.records import (
+        ConversionRecord,
+        FileRecord,
+        ProgressStage,
+        StoredError,
+    )
 
-# A Lua function other scripts embed: create the file record, index it and take a blob reference.
-# `fields` is the file hash's flat field/value list; `created_at` and `expires_at` are epoch ms.
-TAKE_FILE_FN: Final = """
-local function take_file(file_key, owner_key, blob_key, expiry_key, orphan_key,
-                         id, created_at, expires_at, sha256, size, fields)
-  redis.call('HSET', file_key, unpack(fields))
-  redis.call('ZADD', owner_key, created_at, id)
-  redis.call('HINCRBY', blob_key, 'refs', 1)
-  redis.call('HSETNX', blob_key, 'size', size)
-  redis.call('HSETNX', blob_key, 'created_at', created_at)
-  redis.call('ZADD', expiry_key, expires_at, id)
-  redis.call('ZREM', orphan_key, sha256)
-end
-"""
+# About how many entries each event stream keeps (trimmed with ``MAXLEN ~``).
+EVENTS_MAXLEN: Final = 1000
 
-# Take a file reference. It never touches files:hash (upload dedupe belongs to the API).
-# KEYS: file:{id}, files:owner:{owner}, blob:{sha}, files:expiry, blobs:orphan
-# ARGV: id, created_at, expires_at, sha256, size, then the file hash's field/value pairs.
-TAKE_FILE: Final = (
-    TAKE_FILE_FN
-    + """
-take_file(KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5],
-          ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], {unpack(ARGV, 6)})
-return 1
-"""
-)
+# Where the shared scripts live: ``convertly_core/infra/lua/``.
+_PACKAGE: Final = "convertly_core.infra"
+
+
+def load_lua(package: str, name: str) -> str:
+    """The text of ``lua/{name}`` in `package`: every Lua script lives in a ``.lua`` file.
+
+    Each service keeps its own scripts in a ``lua/`` folder next to the module that runs them
+    and joins the embedded functions (`EMIT_FN`, ...) to them in Python.
+    """
+    return (files(package) / "lua" / name).read_text(encoding="utf-8")
+
+
+# Embedded function: create the file record, index it and take a blob reference.
+TAKE_FILE_FN: Final = load_lua(_PACKAGE, "take_file_fn.lua")
+
+# Take a file reference (never touches files:hash).
+TAKE_FILE: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_file.lua")
 
 # Release a file reference: 1 released, 0 gone or not the owner's, -1 pinned by a conversion.
-# At 0 references the blob waits in blobs:orphan for the cleanup job.
-# KEYS: file:{id}, file:{id}:pins, files:expiry, files:owner:{owner}, files:hash:{owner}:{sha},
-#       blob:{sha}, blobs:orphan
-# ARGV: id, owner to check ('' skips the check), now, sha256
-RELEASE_FILE: Final = """
-local owner = redis.call('HGET', KEYS[1], 'owner')
-if not owner then return 0 end
-if ARGV[2] ~= '' and owner ~= ARGV[2] then return 0 end
-if redis.call('SCARD', KEYS[2]) > 0 then return -1 end
-redis.call('DEL', KEYS[1])
-redis.call('ZREM', KEYS[3], ARGV[1])
-redis.call('ZREM', KEYS[4], ARGV[1])
-if redis.call('GET', KEYS[5]) == ARGV[1] then redis.call('DEL', KEYS[5]) end
-if redis.call('HINCRBY', KEYS[6], 'refs', -1) <= 0 then
-  redis.call('ZADD', KEYS[7], ARGV[3], ARGV[4])
-end
-return 1
-"""
+RELEASE_FILE: Final = load_lua(_PACKAGE, "release_file.lua")
 
-# Claim a blob for deletion from disk: 1 claimed (its blob:{sha} and orphan entry are gone, the
-# caller deletes the bytes next), 0 still in use or not due. With a cutoff (the orphan sweep) the
-# blob must have refs <= 0 and have been orphaned at or before the cutoff; a blob back in use is
-# taken off blobs:orphan. Without one ('', reconciliation of a file Redis does not know) it is
-# claimed only while no blob:{sha} exists. An upload of the same content (TAKE_FILE) in between
-# raises refs and removes the orphan entry, so it rescues the blob.
-# KEYS: blob:{sha}, blobs:orphan   ARGV: sha256, cutoff (epoch ms) or ''
-CLAIM_ORPHAN: Final = """
-if ARGV[2] == '' then
-  if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
-  redis.call('ZREM', KEYS[2], ARGV[1])
-  return 1
-end
-local refs = tonumber(redis.call('HGET', KEYS[1], 'refs') or '0')
-if refs > 0 then
-  redis.call('ZREM', KEYS[2], ARGV[1])
-  return 0
-end
-local score = redis.call('ZSCORE', KEYS[2], ARGV[1])
-if not score or tonumber(score) > tonumber(ARGV[2]) then return 0 end
-redis.call('DEL', KEYS[1])
-redis.call('ZREM', KEYS[2], ARGV[1])
-return 1
-"""
+# Claim a blob for deletion from disk: 1 claimed, 0 still in use or not due.
+CLAIM_ORPHAN: Final = load_lua(_PACKAGE, "claim_orphan.lua")
 
-# A Lua function the conversion scripts embed: whether `worker` holds the lease ('' skips the
-# worker check, for the API and the scheduler).
-_HOLDS_FN: Final = """
-local function holds(conv_key, worker)
-  if redis.call('HGET', conv_key, 'status') ~= 'in_progress' then return false end
-  return worker == '' or redis.call('HGET', conv_key, 'worker') == worker
-end
-"""
+# Embedded function: whether a worker holds a conversion's lease.
+_HOLDS_FN: Final = load_lua(_PACKAGE, "holds_fn.lua")
 
-# A Lua function the scripts that queue a conversion embed (the API's submit, `REQUEUE`): put
-# the session on the round-robin list unless it is already there (each session once).
-JOIN_ROTATION_FN: Final = """
-local function join_rotation(sessions_key, owner)
-  if not redis.call('LPOS', sessions_key, owner) then redis.call('RPUSH', sessions_key, owner) end
-end
-"""
+# Embedded function: put a session on the round-robin list unless it is already there.
+JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
 
-# Start the next attempt: 1 started, 0 not this attempt's turn (already ran, a later one is
-# due, or finished), -1 a queued conversion with a cancel request (nothing changes; the caller
-# cancels it). A running one with a cancel request is stopped by its own worker, so a copy of
-# its attempt is skipped like any other duplicate.
-# KEYS: conv:{id}, convs:running   ARGV: conv id, attempt, worker, now
-START: Final = """
-local status = redis.call('HGET', KEYS[1], 'status')
-if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
-if status == 'not_started' and redis.call('HGET', KEYS[1], 'cancel') == '1' then return -1 end
-local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or '0')
-if attempts ~= tonumber(ARGV[2]) - 1 then return 0 end
-redis.call('HSET', KEYS[1], 'status', 'in_progress', 'attempts', ARGV[2], 'worker', ARGV[3],
-  'started_at', ARGV[4], 'stage', 'start', 'percent', 0)
-redis.call('HDEL', KEYS[1], 'queue_position')
-redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
-return 1
-"""
+# Embedded function: append an event to the conversion's and the session's streams.
+EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
 
-# Store the result, mark the conversion succeeded, unpin its source and let it expire: 1, or 0
-# when the worker no longer holds the lease (then nothing changes, the result is not stored).
-# KEYS: conv:{id}, the TAKE_FILE keys, file:{source}:pins, convs:running,
-#       and reuse:{owner}:{reuse_key} when the conversion has a reuse key
-# ARGV: conv id, worker, now, expires_at, then the TAKE_FILE arguments of the result.
-SUCCEED: Final = (
-    TAKE_FILE_FN
-    + _HOLDS_FN
-    + """
-if not holds(KEYS[1], ARGV[2]) then return 0 end
-take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6],
-          ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], {unpack(ARGV, 10)})
-redis.call('HSET', KEYS[1], 'status', 'succeeded', 'result_file', ARGV[5],
-  'finished_at', ARGV[3], 'stage', 'done', 'percent', 100)
-redis.call('HDEL', KEYS[1], 'queue_position')
-redis.call('SREM', KEYS[7], ARGV[1])
-redis.call('ZREM', KEYS[8], ARGV[1])
-redis.call('PEXPIREAT', KEYS[1], ARGV[4])
-if KEYS[9] then redis.call('SET', KEYS[9], ARGV[1], 'PXAT', ARGV[4]) end
-return 1
-"""
-)
+# Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
+START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
 
-# Fail or cancel a conversion, unpin its source and let it expire: 1, or 0 when it may not.
-# A worker needs the lease; without a worker ('', the API and the scheduler) any conversion
-# that is not finished yet may be finished, a queued one is also taken off its pending list.
-# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner}
-# ARGV: conv id, status, worker or '', errors (JSON), now, expires_at
-FINISH: Final = (
-    _HOLDS_FN
-    + """
-if ARGV[3] == '' then
-  local status = redis.call('HGET', KEYS[1], 'status')
-  if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
-elseif not holds(KEYS[1], ARGV[3]) then
-  return 0
-end
-redis.call('HSET', KEYS[1], 'status', ARGV[2], 'errors', ARGV[4], 'finished_at', ARGV[5])
-redis.call('HDEL', KEYS[1], 'queue_position')
-redis.call('SREM', KEYS[2], ARGV[1])
-redis.call('ZREM', KEYS[3], ARGV[1])
-redis.call('LREM', KEYS[4], 0, ARGV[1])
-redis.call('PEXPIREAT', KEYS[1], ARGV[6])
-return 1
-"""
-)
+# Store the result and mark the conversion succeeded: 1, or 0 without the lease.
+SUCCEED: Final = EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + load_lua(_PACKAGE, "succeed.lua")
 
-# Cancel a conversion for its owner. Queued (`not_started`): cancelled at once, its source
-# unpinned and it taken off its pending list, as `FINISH` does; returns 'cancelled'. Running:
-# `cancel` is set for its worker to stop it; returns 'requested'. Finished: nothing changes;
-# returns its status ('' when the conversion is gone).
-# KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner}
-# ARGV: conv id, now, expires_at
-CANCEL: Final = """
-local status = redis.call('HGET', KEYS[1], 'status')
-if not status then return '' end
-if status == 'in_progress' then
-  redis.call('HSET', KEYS[1], 'cancel', 1)
-  return 'requested'
-end
-if status ~= 'not_started' then return status end
-redis.call('HSET', KEYS[1], 'status', 'cancelled', 'errors', '[]', 'finished_at', ARGV[2])
-redis.call('HDEL', KEYS[1], 'queue_position')
-redis.call('SREM', KEYS[2], ARGV[1])
-redis.call('ZREM', KEYS[3], ARGV[1])
-redis.call('LREM', KEYS[4], 0, ARGV[1])
-redis.call('PEXPIREAT', KEYS[1], ARGV[3])
-return 'cancelled'
-"""
+# Fail or cancel a conversion: 1, or 0 when it may not.
+FINISH: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "finish.lua")
 
-# Put a running conversion back at the front of its session's pending list, `attempts` kept
-# and its progress cleared (`worker`, `stage`, `percent`, `started_at`), and
-#  the session on the round-robin list if it is not there: 1, or 0 without the lease.
-# KEYS: conv:{id}, convs:running, pending:{queue}:{owner}, pending:{queue}:sessions
-# ARGV: conv id, worker or '', owner
-REQUEUE: Final = (
-    _HOLDS_FN
-    + JOIN_ROTATION_FN
-    + """
-if not holds(KEYS[1], ARGV[2]) then return 0 end
-redis.call('HSET', KEYS[1], 'status', 'not_started')
-redis.call('HDEL', KEYS[1], 'worker', 'stage', 'percent', 'started_at')
-redis.call('ZREM', KEYS[2], ARGV[1])
-redis.call('LPUSH', KEYS[3], ARGV[1])
-join_rotation(KEYS[4], ARGV[3])
-return 1
-"""
-)
+# Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
+CANCEL: Final = EMIT_FN + load_lua(_PACKAGE, "cancel.lua")
 
-# Drop a convs:running entry whose conversion is not running (finished, requeued or gone):
-# 1 dropped, 0 kept. Checked here, not by the caller, so a START in between keeps its entry.
-# KEYS: conv:{id}, convs:running   ARGV: conv id
-DROP_STALE_RUNNING: Final = """
-if redis.call('HGET', KEYS[1], 'status') == 'in_progress' then return 0 end
-redis.call('ZREM', KEYS[2], ARGV[1])
-return 1
-"""
+# Put a running conversion back at the front of its session's pending list: 1, or 0 without the
+# lease.
+REQUEUE: Final = EMIT_FN + _HOLDS_FN + JOIN_ROTATION_FN + load_lua(_PACKAGE, "requeue.lua")
 
-# Release a queue message a dead stream consumer held: ack it and, when its attempt never
-# started (``not_started`` with ``attempts == attempt - 1``) and the conversion is not on its
-# pending list, put it back at the front of that list (and the session in rotation), or nothing
-# would ever run it again. 1 put back, 0 only acked.
-# KEYS: queue:{queue}, conv:{id}, pending:{queue}:{owner}, pending:{queue}:sessions
-# ARGV: consumer group, message id, conv id, attempt, owner
-REPEND: Final = (
-    JOIN_ROTATION_FN
-    + """
-local put_back = 0
-local attempts = tonumber(redis.call('HGET', KEYS[2], 'attempts') or '0')
-if redis.call('HGET', KEYS[2], 'status') == 'not_started'
-    and attempts == tonumber(ARGV[4]) - 1
-    and not redis.call('LPOS', KEYS[3], ARGV[3]) then
-  redis.call('LPUSH', KEYS[3], ARGV[3])
-  join_rotation(KEYS[4], ARGV[5])
-  put_back = 1
-end
-redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
-return put_back
-"""
-)
+# Report progress of a running conversion: 1, or 0 without the lease.
+PROGRESS: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "progress.lua")
 
-# After the scheduler kicked (or skipped) the head of a session's pending list: pop it, unless
-# the head changed meanwhile (a retry went to the front), then move the session to the back of
-# the round-robin list, or drop it from the list when it has nothing left. Peek, kick, then
-# advance: a scheduler that dies before this kicks the same attempt again, which START skips.
-# KEYS: pending:{queue}:sessions, pending:{queue}:{owner}   ARGV: owner, conv id ('' for none)
-ADVANCE: Final = """
-if ARGV[2] ~= '' and redis.call('LINDEX', KEYS[2], 0) == ARGV[2] then
-  redis.call('LPOP', KEYS[2])
-end
-if redis.call('LLEN', KEYS[2]) == 0 then
-  redis.call('LREM', KEYS[1], 0, ARGV[1])
-elseif redis.call('LINDEX', KEYS[1], 0) == ARGV[1] then
-  redis.call('LMOVE', KEYS[1], KEYS[1], 'LEFT', 'RIGHT')
-end
-return 1
-"""
+# Drop a convs:running entry whose conversion is not running: 1 dropped, 0 kept.
+DROP_STALE_RUNNING: Final = load_lua(_PACKAGE, "drop_stale_running.lua")
+
+# Release a queue message a dead stream consumer held: 1 put back on its pending list, 0 acked.
+REPEND: Final = JOIN_ROTATION_FN + load_lua(_PACKAGE, "repend.lua")
+
+# Move a session's round-robin turn past the head of its pending list the scheduler kicked.
+ADVANCE: Final = load_lua(_PACKAGE, "advance.lua")
 
 
 def flatten(fields: dict[str, str]) -> list[str]:
@@ -344,9 +175,31 @@ def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str]
     return [keys.blob(sha256), keys.BLOBS_ORPHAN], [sha256, cutoff]
 
 
-def start_args(conv_id: str, *, attempt: int, worker: str, now: int) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `START`: `worker` starts attempt number `attempt` at `now`."""
-    return [keys.conv(conv_id), keys.CONVS_RUNNING], [conv_id, str(attempt), worker, str(now)]
+def event_keys(conv: ConversionRecord) -> list[str]:
+    """The two event streams a script emitting for `conv` writes: its own, then its session's."""
+    return [keys.conv_events(conv.id), keys.session_events(conv.owner)]
+
+
+def session_ttl_ms() -> str:
+    """The lifetime of a session's event stream (the session TTL) as the ARGV of an emitting script."""
+    return str(settings.session_ttl_seconds * 1000)
+
+
+def start_args(
+    conv: ConversionRecord, *, attempt: int, worker: str, now: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `START`: `worker` starts attempt number `attempt` of `conv` at `now`."""
+    script_keys = [keys.conv(conv.id), keys.CONVS_RUNNING, *event_keys(conv)]
+    return script_keys, [conv.id, str(attempt), worker, str(now), session_ttl_ms()]
+
+
+def progress_args(
+    conv: ConversionRecord, *, worker: str, stage: ProgressStage, step: str | None, percent: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `PROGRESS`: `worker` reports `stage`, `step` (None for none) and `percent`."""
+    script_keys = [keys.conv(conv.id), *event_keys(conv)]
+    argv = [conv.id, worker, stage, step or "", str(percent), session_ttl_ms()]
+    return script_keys, argv
 
 
 def succeed_args(
@@ -359,10 +212,12 @@ def succeed_args(
         *file_keys,
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
+        *event_keys(conv),
     ]
     if conv.reuse_key is not None:
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
-    return script_keys, [conv.id, worker, str(now), str(conv.expires_at), *file_argv]
+    argv = [conv.id, worker, str(now), str(conv.expires_at), session_ttl_ms(), *file_argv]
+    return script_keys, argv
 
 
 def finish_args(
@@ -392,8 +247,17 @@ def finish_args(
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
+        *event_keys(conv),
     ]
-    argv = [conv.id, status, worker or "", json.dumps(errors), str(now), str(conv.expires_at)]
+    argv = [
+        conv.id,
+        status,
+        worker or "",
+        json.dumps(errors),
+        str(now),
+        str(conv.expires_at),
+        session_ttl_ms(),
+    ]
     return script_keys, argv
 
 
@@ -404,8 +268,9 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[st
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
+        *event_keys(conv),
     ]
-    return script_keys, [conv.id, str(now), str(conv.expires_at)]
+    return script_keys, [conv.id, str(now), str(conv.expires_at), session_ttl_ms()]
 
 
 def drop_stale_running_args(conv_id: str) -> tuple[list[str], list[str]]:
@@ -420,8 +285,9 @@ def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[st
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
         keys.pending_sessions(conv.queue),
+        *event_keys(conv),
     ]
-    return script_keys, [conv.id, worker or "", conv.owner]
+    return script_keys, [conv.id, worker or "", conv.owner, session_ttl_ms()]
 
 
 def advance_args(queue: str, owner: str, conv_id: str | None) -> tuple[list[str], list[str]]:

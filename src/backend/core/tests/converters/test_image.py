@@ -4,6 +4,7 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
 
 from convertly_core import errors  # noqa: E402
+from convertly_core.core_settings import CoreSettings  # noqa: E402
 from convertly_core.engine import conversion as engine  # noqa: E402
 from convertly_core.framework import registry  # noqa: E402
 from convertly_core.framework.requirements import clear_cache  # noqa: E402
@@ -114,8 +115,8 @@ def test_animation(make_image, target, frames, tmp_path):
         assert getattr(im, "n_frames", 1) == frames
 
 
-def test_decompression_bomb(make_image, monkeypatch):
-    monkeypatch.setenv("CONVERTLY_MAX_IMAGE_PIXELS", "10")
+def test_decompression_bomb(make_image, use_core_settings):
+    use_core_settings(CoreSettings(max_image_pixels=10))
     with pytest.raises(errors.InputTooLargeError):
         engine.convert(make_image("in.png"), "jpg")
 

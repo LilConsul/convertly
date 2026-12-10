@@ -1,4 +1,4 @@
-FROM python:3.15-slim AS fast
+FROM python:3.14-slim AS fast
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 
 # System converters live only in the worker image. Add them as converters land, e.g.:

@@ -1,17 +1,16 @@
 """Sessions: the browser's cookie session and bearer tokens for scripts."""
 
+from http import HTTPStatus
+
 from fastapi import APIRouter
 
 from convertly_api.common.dependencies import RedisDep
-from convertly_api.common.errors import ErrorResponseOut
+from convertly_api.common.errors import SessionExpiredHttpError, error_responses
 from convertly_api.sessions.dependencies import SessionDep
 from convertly_api.sessions.schemas import SessionOut, SessionTokenOut
 from convertly_api.sessions.service import create_session
 
-router = APIRouter(
-    tags=["sessions"],
-    responses={401: {"model": ErrorResponseOut, "description": "Session expired or invalid"}},
-)
+router = APIRouter(tags=["sessions"], responses=error_responses(SessionExpiredHttpError))
 
 
 @router.get("/session")
@@ -24,7 +23,7 @@ async def get_session(session: SessionDep) -> SessionOut:
     return SessionOut(expires_at=session.expires_at)
 
 
-@router.post("/sessions", status_code=201)
+@router.post("/sessions", status_code=HTTPStatus.CREATED)
 async def create_token_session(redis: RedisDep) -> SessionTokenOut:
     """A new session for the CLI and scripts: send the token as ``Authorization: Bearer <token>``.
 

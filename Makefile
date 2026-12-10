@@ -14,20 +14,22 @@ BUN_URL    := https://bun.sh
 DOCKER_URL := https://docs.docker.com/get-docker/
 
 # --- Finding commands on PATH without a shell -------------------------------------------------
-# Spaces in PATH entries (C:\Program Files\...) are swapped for | so make can split the list into
-# words, then escaped again for $(wildcard).
+# Spaces in PATH entries (C:\Program Files\..., or /mnt/c/Program Files/... under WSL) are swapped
+# for | so make can split the list into words, then escaped again for $(wildcard).
+# Unix has no executable extensions, so its candidate is the bare name: an empty EXE_EXTS would make
+# $(foreach) run zero times and find nothing.
 empty :=
 space := $(empty) $(empty)
 ifeq ($(OS),Windows_NT)
 PATH_DIRS := $(subst ;, ,$(subst $(space),|,$(subst \,/,$(PATH))))
-EXE_EXTS  := .exe .cmd .bat
+exe_candidates = $(addprefix $(1),.exe .cmd .bat)
 else
 PATH_DIRS := $(subst :, ,$(subst $(space),|,$(PATH)))
-EXE_EXTS  := $(empty)
+exe_candidates = $(1)
 endif
 
 # $(call which,<command>): non-empty if <command> is on PATH.
-which = $(strip $(foreach d,$(PATH_DIRS),$(foreach e,$(EXE_EXTS),$(wildcard $(subst |,\$(space),$(d))/$(1)$(e)))))
+which = $(strip $(foreach d,$(PATH_DIRS),$(foreach c,$(call exe_candidates,$(1)),$(wildcard $(subst |,\$(space),$(d))/$(c)))))
 
 # $(call require,<command>,<install url>): stop with a readable message if <command> is missing.
 require = $(if $(call which,$(1)),,$(error "$(1)" is not installed or not on PATH. Install it: $(2)))
@@ -114,7 +116,7 @@ up: check-docker env-file
 	$(info Starting the dev stack: app on http://localhost/, API on http://localhost/api/)
 	$(info Watching for changes. Ctrl+C stops hot reload only; the stack keeps running (make logs, make down).)
 # Compose refuses --detach with --watch, so start detached first, then attach only the watcher.
-# No --wait: the placeholder worker exits right away, which --wait reports as a failure.
+# No --wait: the watcher attaches right away; make logs shows the start-up.
 	docker compose up --detach --build --force-recreate
 	docker compose watch --no-up
 

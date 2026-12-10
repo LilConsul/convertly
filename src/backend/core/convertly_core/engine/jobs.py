@@ -20,7 +20,8 @@ if TYPE_CHECKING:
     from convertly_core.framework.models import ConversionResult
     from convertly_core.framework.progress import ProgressCallback
 
-JOB_SCHEMA_VERSION: Final = 1
+# 2 added `source_format`. Version 1 messages still run (their format is detected).
+JOB_SCHEMA_VERSION: Final = 2
 # taskiq task name: the API enqueues under it, the worker registers its task under it.
 CONVERT_TASK: Final = "convertly.convert"
 
@@ -32,6 +33,9 @@ class Job(BaseModel):
         schema_version: Message format version; a worker rejects versions it does not know.
         conversion_id: The conversion this job belongs to.
         source: Input file, in storage shared by the API and the worker.
+        source_format: Format of `source` as the API detected it on upload. A stored blob has no
+            extension, so text formats (recognised by extension) cannot be detected from it.
+            None (version 1 messages) detects it from the file.
         target: Target format name (validated when the job runs).
         options: Converter options, JSON values; validated by the converter when the job runs.
             Never holds secrets: pass those to `run_job(secrets=...)`.
@@ -44,9 +48,10 @@ class Job(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    schema_version: Literal[1] = JOB_SCHEMA_VERSION
+    schema_version: Literal[1, 2] = JOB_SCHEMA_VERSION
     conversion_id: str = Field(min_length=1)
     source: Path
+    source_format: str | None = None
     target: str = Field(min_length=1)
     options: dict[str, JsonValue] = Field(default_factory=dict)
     out_dir: Path
@@ -85,6 +90,7 @@ def run_job(
             job.target,
             {**job.options, **(secrets or {})},
             out_dir=job.out_dir,
+            source_format=job.source_format,
             overwrite=True,
             progress=progress,
         )

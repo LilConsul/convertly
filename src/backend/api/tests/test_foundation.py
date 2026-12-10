@@ -8,7 +8,9 @@ from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_api.main import create_app
+from convertly_api.system import repository
 from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
+from convertly_core.framework import Module, registry
 
 
 def assert_error(response, status, code):
@@ -38,9 +40,95 @@ def test_limits_report_settings(client, settings):
     }
 
 
-def test_formats_include_image(client):
-    rows = client.get("/api/v1/formats").json()
-    assert {"source": "png", "target": "jpg", "converter": "image"} in rows
+NO_WORKER_REASON = "No running worker can do this conversion."
+PNG_TO_JPG = {"format": "jpg", "converter": "image", "available": True, "reason": None}
+PNG_TO_JPG_UNAVAILABLE = {**PNG_TO_JPG, "available": False, "reason": NO_WORKER_REASON}
+
+
+def targets(body, source):
+    """The targets of `source`'s row in a `/formats` body."""
+    return next(row["targets"] for row in body["formats"] if row["format"] == source)
+
+
+def every_target(body):
+    return [t for row in body["formats"] for t in row["targets"]]
+
+
+def test_formats_come_from_live_workers(client, add_worker):
+    add_worker("w1", "fast", ["image"])
+    assert PNG_TO_JPG in targets(client.get("/api/v1/formats").json(), "png")
+
+
+def test_formats_describe_each_source_format(client, add_worker):
+    add_worker("w1", "fast", ["image"])
+    png = next(r for r in client.get("/api/v1/formats").json()["formats"] if r["format"] == "png")
+    assert png["category"] == "image"
+    assert png["mime"] == "image/png"
+    assert ".png" in png["extensions"]
+
+
+def test_formats_list_every_converter_with_its_options(client):
+    converters = client.get("/api/v1/formats").json()["converters"]
+    image = next(c for c in converters if c["name"] == "image")
+    quality = next(o for o in image["options"] if o["name"] == "quality")
+    assert quality["type"] == "integer"
+    assert quality["description"]
+    assert quality["targets"] == ["jpg"]
+
+
+def test_formats_are_all_unavailable_without_live_workers(client):
+    body = client.get("/api/v1/formats").json()
+    assert PNG_TO_JPG_UNAVAILABLE in targets(body, "png")
+    assert not any(t["available"] for t in every_target(body))
+
+
+def test_formats_a_queue_of_unknown_workers_makes_everything_available(client, redis):
+    asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
+    found = every_target(client.get("/api/v1/formats").json())
+    assert found
+    assert all(t["available"] and t["reason"] is None for t in found)
+
+
+def test_formats_list_a_converter_the_api_cannot_run_itself(client, add_worker, monkeypatch):
+    monkeypatch.setattr(
+        registry.find("png", "jpg"), "requires", (Module("no_such_module_xyz", extra="x"),)
+    )
+    add_worker("w1", "slow", ["image"])
+    assert PNG_TO_JPG in targets(client.get("/api/v1/formats").json(), "png")
+
+
+def test_formats_ignore_unknown_converter_names(client, add_worker):
+    add_worker("w1", "fast", ["no-such-converter"])
+    body = client.get("/api/v1/formats").json()
+    assert PNG_TO_JPG_UNAVAILABLE in targets(body, "png")
+    assert not any(t["available"] for t in every_target(body))
+
+
+def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
+    add_worker("w1", "fast", ["image"])
+    add_worker("w2", "fast", ["other"])
+    add_worker("w3", "slow", [])
+    assert asyncio.run(repository.worker_converters(redis)) == {
+        "fast": {"image", "other"},
+        "slow": set(),
+    }
+
+
+def test_worker_converters_mark_a_queue_with_an_older_worker_unknown(redis, add_worker):
+    add_worker("w1", "fast", ["image"])
+    asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
+    add_worker("w2", "slow", ["image"])
+    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None, "slow": {"image"}}
+
+
+def test_worker_converters_treat_an_unreadable_field_as_unknown(redis):
+    asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": "not json"}))
+    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None}
+
+
+@pytest.mark.usefixtures("redis_down")
+def test_formats_with_redis_down_is_503(client):
+    assert_error(client.get("/api/v1/formats"), 503, "service_unavailable")
 
 
 def test_public_reads_never_set_a_cookie(client):
@@ -103,7 +191,9 @@ def mini():
 
     @test_app.get("/api/v1/unsupported")
     async def unsupported() -> None:
-        raise UnsupportedConversionError("No conversion from png to mp3")
+        raise UnsupportedConversionError(
+            "No conversion from png to mp3", source="png", target="mp3"
+        )
 
     @test_app.get("/api/v1/missing-tool")
     async def missing_tool() -> None:
@@ -147,7 +237,11 @@ def test_invalid_options_point_at_the_option(mini):
 
 
 def test_unsupported_conversion_is_400(mini):
-    assert_error(mini.get("/api/v1/unsupported"), 400, "unsupported")
+    body = assert_error(mini.get("/api/v1/unsupported"), 400, "unsupported")
+    assert body["errors"][0]["message"].startswith(
+        "No conversion from png to mp3. png converts to:"
+    )
+    assert body["errors"][0]["target"] == {"type": "field", "name": "targets.0"}
 
 
 def test_missing_tool_is_501(mini):
@@ -173,7 +267,7 @@ def test_openapi_has_no_422_and_lists_error_codes(client):
 
 
 def test_ready_needs_redis_storage_and_a_worker(client, redis):
-    asyncio.run(redis.hset("worker:w1", mapping={"queues": "fast"}))
+    asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast"}))
 
     response = client.get("/api/v1/ready")
 

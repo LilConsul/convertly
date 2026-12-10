@@ -94,6 +94,24 @@ overwrites the header it sends to the API with the resolved `$remote_addr`. Also
 send `X-Forwarded-Proto: https` and set that header from it instead of `$scheme`
 (`src/nginx/proxy-headers.conf`), or the API will see plain HTTP.
 
+## Upgrading a stack that ran as root
+
+The api, worker and scheduler images now run as the non-root user `convertly` (UID/GID 10001), and
+the `/data` mount point in each image belongs to it. A `storage` volume created by an older stack
+is owned by root, so the new containers cannot write to it. The API does not crash: it keeps
+answering and `/api/v1/ready` reports `503` with `Storage is not writable.`; uploads and conversions
+fail until the volume is fixed. Delete the volumes once and start again (this removes stored uploads
+and results, which expire anyway; stop the stack first):
+
+```sh
+docker compose -f docker-compose.prod.yml down -v
+docker compose -f docker-compose.prod.yml up --build
+```
+
+To keep the files instead, run `chown -R 10001:10001` on the volume's `Mountpoint`
+(`docker volume inspect <project>_storage`). The same applies to the dev stack
+(`docker compose down -v`).
+
 ## Logs
 
 nginx masks share tokens in its access logs. Its error-log lines for upstream failures (for

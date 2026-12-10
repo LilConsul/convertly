@@ -1,7 +1,9 @@
 # Dev stack with hot reload: `make up` (up --detach --build --force-recreate, then compose watch).
 # Compose Watch syncs source changes from the host into the containers (no bind mounts, so file
-# events work on Windows too): Vite hot-reloads the frontend, uvicorn reloads the API (API_RELOAD), the worker
-# restarts. Dependency changes rebuild the image. The production stack is docker-compose.prod.yml.
+# events work on Windows too): Vite hot-reloads the frontend, uvicorn reloads the API (API_RELOAD), the
+# scheduler restarts. The workers have a read-only root filesystem, which Compose Watch cannot sync into,
+# so they are rebuilt on every source change (a few seconds, cached layers). Dependency changes rebuild
+# the image. The production stack is docker-compose.prod.yml.
 #
 # Only `nginx` is published on the host: the app is at http://localhost/ and the API at
 # http://localhost/api/. The other services are reachable only inside the compose network.
@@ -26,6 +28,8 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+    networks:
+      - edge
 
   frontend:
     build:
@@ -43,6 +47,8 @@ services:
           path: ./src/frontend/package.json
         - action: rebuild
           path: ./src/frontend/bun.lock
+    networks:
+      - edge
 
   api:
     build:
@@ -102,6 +108,9 @@ services:
         - &rebuild-pyproject-worker
           action: rebuild
           path: ./src/backend/worker/pyproject.toml
+    networks:
+      - edge
+      - internal
 
   worker:
     build:
@@ -115,14 +124,30 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
+      CONVERTLY_TOOL_MEMORY_LIMIT: 1GB
     volumes:
       - storage:/data
+    # Sandbox for the converters, which run untrusted input through system tools: nothing is writable
+    # except /data (the shared volume) and the tmpfs /tmp (also HOME), the container has no route out
+    # (internal network only) and its CPU, memory and process count are capped.
+    read_only: true
+    tmpfs:
+      - /tmp:size=${WORKER_TMPFS_SIZE:-1g}
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPUS:-2}"
+          memory: ${WORKER_MEMORY:-2g}
+          pids: 512
+    networks:
+      - internal
     depends_on:
       redis:
         condition: service_healthy
     develop:
       watch:
-        - action: sync+restart
+        # Source cannot be synced into a read-only container: rebuild the image on every change.
+        - action: rebuild
           path: ./src/backend
           target: /app
           ignore: *backend-ignore
@@ -146,14 +171,30 @@ services:
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
+      CONVERTLY_TOOL_MEMORY_LIMIT: 2GB
     volumes:
       - storage:/data
+    # Sandbox for the converters, which run untrusted input through system tools: nothing is writable
+    # except /data (the shared volume) and the tmpfs /tmp (also HOME), the container has no route out
+    # (internal network only) and its CPU, memory and process count are capped.
+    read_only: true
+    tmpfs:
+      - /tmp:size=${WORKER_SLOW_TMPFS_SIZE:-2g}
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_SLOW_CPUS:-4}"
+          memory: ${WORKER_SLOW_MEMORY:-4g}
+          pids: 512
+    networks:
+      - internal
     depends_on:
       redis:
         condition: service_healthy
     develop:
       watch:
-        - action: sync+restart
+        # Source cannot be synced into a read-only container: rebuild the image on every change.
+        - action: rebuild
           path: ./src/backend
           target: /app
           ignore: *backend-ignore
@@ -191,6 +232,8 @@ services:
         - *rebuild-pyproject-worker
         - action: rebuild
           path: ./src/backend/scheduler/pyproject.toml
+    networks:
+      - internal
 
   redis:
     image: redis:8-alpine
@@ -214,10 +257,17 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 5
+    networks:
+      - internal
 
 volumes:
   storage:
   redis-data: # Redis' own /data (append-only file); not the app storage volume
 
 networks:
-  default:
+  # nginx, the api and (in dev) the frontend: the only networks with a route to the outside.
+  edge:
+  # No route out (internal: true): the api, scheduler, workers and redis talk to each other here, so a
+  # compromised converter cannot reach the internet or anything but redis and the shared volume.
+  internal:
+    internal: true

@@ -5,7 +5,7 @@ import { stubApi } from '@/test/stubApi'
 import { FormatList } from './FormatList'
 
 describe('FormatList', () => {
-  it('groups targets by source format, both sorted', async () => {
+  it('groups targets by source format in API order', async () => {
     stubApi({
       '/api/v1/formats': () =>
         Response.json([
@@ -18,7 +18,7 @@ describe('FormatList', () => {
     renderWithClient(<FormatList />)
 
     const rows = await screen.findAllByRole('listitem')
-    expect(rows.map((row) => row.textContent)).toEqual(['jpgpng', 'pngjpgwebp'])
+    expect(rows.map((row) => row.textContent)).toEqual(['PNGWebPJPEG', 'JPEGPNG'])
   })
 
   it('says so when no conversions are available', async () => {
@@ -42,13 +42,13 @@ describe('FormatList', () => {
     const client = createTestQueryClient()
 
     renderWithClient(<FormatList />, client)
-    expect(await screen.findByText('jpg')).toBeInTheDocument()
+    expect(await screen.findByText('JPEG')).toBeInTheDocument()
     await act(() => client.refetchQueries())
     // TanStack's notifyManager delivers the result to components on a `setTimeout(0)`.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
     expect(calls).toBe(2)
-    expect(screen.getByText('jpg')).toBeInTheDocument()
+    expect(screen.getByText('JPEG')).toBeInTheDocument()
     expect(screen.queryByText(/couldn’t load/i)).not.toBeInTheDocument()
   })
 

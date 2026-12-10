@@ -1,28 +1,23 @@
 import { ArrowRight } from 'lucide-react'
+import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { $api } from '@/lib/api/client'
-import type { components } from '@/lib/api/schema'
-
-type Format = components['schemas']['FormatOut']
-
-/** Target formats keyed by source format, both sorted alphabetically. */
-function groupBySource(formats: Format[]): Array<[string, string[]]> {
-  const groups = new Map<string, string[]>()
-  for (const { source, target } of formats) {
-    groups.set(source, [...(groups.get(source) ?? []), target])
-  }
-  return [...groups]
-    .map(([source, targets]): [string, string[]] => [source, targets.sort()])
-    .sort(([a], [b]) => a.localeCompare(b))
-}
+import { useAppContext } from '@/lib/api/AppContext'
+import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
+import { groupBy } from '@/lib/utils'
 
 /** Every conversion the API supports, from `/api/v1/formats`. */
 export function FormatList() {
-  const { data, isPending, isLoadingError } = $api.useQuery('get', '/api/v1/formats', undefined, {
-    // Formats change only when the server is redeployed.
-    staleTime: Number.POSITIVE_INFINITY,
-  })
+  const { data, isPending, isLoadingError } = useAppContext().formats
+  const targetsBySource = useMemo(
+    () =>
+      groupBy(
+        data ?? [],
+        ({ source }) => source,
+        ({ target }) => target,
+      ),
+    [data],
+  )
 
   if (isPending) {
     return (
@@ -44,19 +39,25 @@ export function FormatList() {
 
   return (
     <ul className="divide-border divide-y">
-      {groupBySource(data).map(([source, targets]) => (
-        <li key={source} className="grid grid-cols-[3.5rem_1rem_1fr] items-center gap-x-3 py-3">
-          <span className="font-mono text-sm uppercase">{source}</span>
-          <ArrowRight aria-label="converts to" className="text-brand size-4" />
-          <span className="flex flex-wrap gap-1.5">
-            {targets.map((target) => (
-              <Badge key={target} variant="outline" className="font-mono uppercase">
-                {target}
-              </Badge>
-            ))}
-          </span>
-        </li>
-      ))}
+      {Object.entries(targetsBySource).map(([source, targets = []]) => {
+        const sourceLabel = isFileFormat(source) ? labelOfFileFormat(source) : source
+        return (
+          <li key={source} className="grid grid-cols-[3.5rem_1rem_1fr] items-center gap-x-3 py-3">
+            <span className="font-mono text-sm">{sourceLabel}</span>
+            <ArrowRight aria-label="converts to" className="text-brand size-4" />
+            <span className="flex flex-wrap gap-1.5">
+              {targets.map((target) => {
+                const label = isFileFormat(target) ? labelOfFileFormat(target) : target
+                return (
+                  <Badge key={target} variant="outline" className="font-mono">
+                    {label}
+                  </Badge>
+                )
+              })}
+            </span>
+          </li>
+        )
+      })}
     </ul>
   )
 }

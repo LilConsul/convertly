@@ -11,14 +11,14 @@ describe('App', () => {
       '/api/v1/formats': () =>
         Response.json([{ converter: 'image', source: 'png', target: 'jpg' }]),
       '/api/v1/limits': () =>
-        Response.json({ max_upload_size: 104_857_600, file_ttl_seconds: 3600 }),
+        Response.json({ max_upload_size: 100_000_000, file_ttl_seconds: 3600 }),
     })
 
     renderWithClient(<App />)
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/convert files/i)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Convert files')
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(await screen.findByText('jpg')).toBeInTheDocument()
+    expect(await screen.findByText('JPEG')).toBeInTheDocument()
     expect(await screen.findByText('100 MB')).toBeInTheDocument()
     expect(requestedPaths(fetchMock).toSorted()).toEqual([
       '/api/v1/formats',

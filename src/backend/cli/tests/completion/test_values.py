@@ -36,7 +36,9 @@ def test_first_argument_option_offers_no_files():
 
 def test_to_is_filtered_by_the_file(png, monkeypatch):
     monkeypatch.chdir(png.parent)
-    assert _values("convertly photo.png -t ") == _png_targets()
+    values = _values("convertly photo.png -t ")
+    assert values == _png_targets()
+    assert "pdf" not in values  # the md converter's target
 
 
 def test_to_after_explicit_convert_and_long_flag(png, monkeypatch):
@@ -47,7 +49,9 @@ def test_to_after_explicit_convert_and_long_flag(png, monkeypatch):
 
 
 def test_to_without_file_offers_every_target():
-    assert _values("convertly -t ") == _all_targets()
+    values = _values("convertly -t ")
+    assert values == _all_targets()
+    assert {"pdf", "jpg"} <= values
 
 
 def test_to_with_undetectable_file_offers_all_targets(tmp_path, monkeypatch):

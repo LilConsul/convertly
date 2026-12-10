@@ -36,14 +36,14 @@ from convertly_api.conversions import service
 from convertly_api.conversions.schemas import (
     ConversionIn,
     ConversionListOut,
+    ConversionListQuery,
     ConversionOut,
     conversion_href,
-    conversions_page_href,
 )
 from convertly_api.files.digest import parse_content_digest
 from convertly_api.files.uploads import TEXT_PART_LIMIT, check_declared_size, receive_upload
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
-from convertly_core.infra.records import ConversionRecord, ConversionStatus  # noqa: TC001
+from convertly_core.infra.records import ConversionRecord  # noqa: TC001
 from convertly_core.settings import settings
 
 router = APIRouter(prefix="/conversions", tags=["conversions"])
@@ -244,41 +244,19 @@ async def _submit_upload(  # noqa: PLR0913 - what the route gathered
         InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError
     ),
 )
-async def list_conversions(  # noqa: PLR0913 - the dependencies plus the query parameters
+async def list_conversions(
+    request: Request,
     session: OptionalSessionDep,
     redis: RedisDep,
-    *,
-    limit: Annotated[int, Query(ge=1, le=100, description="The most items per page.")] = 20,
-    status: Annotated[
-        list[ConversionStatus] | None,
-        Query(description="Only conversions with one of these statuses; may repeat."),
-    ] = None,
-    target: Annotated[
-        list[str] | None,
-        Query(description='Only conversions to one of these formats, e.g. "webp"; may repeat.'),
-    ] = None,
-    start: Annotated[
-        str | None,
-        Query(description="Where the page starts: the token in a `next` link. None: the first."),
-    ] = None,
+    query: Annotated[ConversionListQuery, Query()],
 ) -> ConversionListOut:
     """A page of this session's conversions, newest first. Empty without a session.
 
     Follow `next` for the following page; it keeps the filters and `limit`.
     """
-    statuses, targets = frozenset(status or ()), frozenset(target or ())
-    records, next_start = await service.list_owned(
-        redis, session, limit=limit, statuses=statuses, targets=targets, start=start
-    )
-    return ConversionListOut(
-        items=[ConversionOut.of(r) for r in records],
-        limit=limit,
-        first=conversions_page_href(limit=limit, statuses=statuses, targets=targets),
-        next=None
-        if next_start is None
-        else conversions_page_href(
-            limit=limit, statuses=statuses, targets=targets, start=next_start
-        ),
+    records, after = await service.list_owned(redis, session, query)
+    return ConversionListOut.of(
+        [ConversionOut.of(r) for r in records], url=request.url, limit=query.limit, after=after
     )
 
 

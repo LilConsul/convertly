@@ -1367,20 +1367,6 @@
         "operationId": "list_conversions",
         "parameters": [
           {
-            "description": "The most items per page.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "description": "The most items per page.",
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
             "description": "Only conversions with one of these statuses; may repeat.",
             "in": "query",
             "name": "status",
@@ -1420,6 +1406,20 @@
               ],
               "description": "Only conversions to one of these formats, e.g. \"webp\"; may repeat.",
               "title": "Target"
+            }
+          },
+          {
+            "description": "The most items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "The most items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           },
           {

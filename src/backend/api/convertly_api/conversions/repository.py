@@ -8,7 +8,6 @@ all at once.
 
 from typing import TYPE_CHECKING, Final, Literal, cast
 
-from convertly_api.conversions.schemas import PageCursor
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord
 from convertly_core.infra.scripts import (
@@ -23,11 +22,6 @@ from convertly_core.infra.scripts import (
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
-
-    from convertly_core.infra.records import ConversionStatus
-
-# How many index entries the list walk reads at a time.
-PAGE_CHUNK: Final = 100
 
 # Pin the file, create the conversion and queue it; 1 created, 0 file gone.
 _CREATE_CONVERSION: Final = (
@@ -105,67 +99,18 @@ async def get_conversion(redis: Redis, conv_id: str, *, owner: str) -> Conversio
     return record if record.owner == owner else None
 
 
-def _matches(
-    record: ConversionRecord, statuses: frozenset[ConversionStatus], targets: frozenset[str]
-) -> bool:
-    """Whether `record` passes the filters; an empty filter passes everything."""
-    return (not statuses or record.status in statuses) and (not targets or record.target in targets)
-
-
-async def _hashes(redis: Redis, conv_ids: list[str]) -> list[dict[str, str]]:
+async def load_conversions(redis: Redis, conv_ids: list[str]) -> list[ConversionRecord | None]:
+    """The conversions with these ids, in order; None for one whose hash is gone."""
     async with redis.pipeline(transaction=False) as pipe:
         for conv_id in conv_ids:
             pipe.hgetall(keys.conv(conv_id))
         rows = await pipe.execute()
-    return [{str(k): str(v) for k, v in row.items()} for row in rows]
-
-
-async def list_page(  # noqa: PLR0913 - keyword-only: the owner, the page and its filters
-    redis: Redis,
-    *,
-    owner: str,
-    after: PageCursor | None,
-    limit: int,
-    statuses: frozenset[ConversionStatus],
-    targets: frozenset[str],
-) -> tuple[list[ConversionRecord], PageCursor | None]:
-    """One page of the owner's conversions, newest first (``created_at``, then id, descending).
-
-    Walks ``convs:owner:{owner}`` from `after` in chunks of `PAGE_CHUNK`, keeping those that
-    match the filters until one more than `limit` is found or the index ends; ids whose hash
-    is gone are skipped and dropped from the index. Returns the page and, when another
-    follows, the cursor after its last item.
-    """
-    index = keys.convs_owner(owner)
-    top: int | str = "+inf" if after is None else after.created_at
-    found: list[ConversionRecord] = []
-    gone: list[str] = []
-    offset = 0
-    while len(found) <= limit:
-        chunk = await redis.zrevrangebyscore(
-            index, top, "-inf", start=offset, num=PAGE_CHUNK, withscores=True
-        )
-        if not chunk:
-            break
-        offset += len(chunk)
-        members = [
-            str(member)
-            for member, score in chunk
-            if after is None or (int(score), str(member)) < (after.created_at, after.id)
-        ]
-        for conv_id, row in zip(members, await _hashes(redis, members), strict=True):
-            if not row:
-                gone.append(conv_id)
-                continue
-            record = ConversionRecord.from_hash(conv_id, row)
-            if _matches(record, statuses, targets):
-                found.append(record)
-    if gone:  # after the walk, so the offsets it used stay right
-        await redis.zrem(index, *gone)
-    if len(found) <= limit:
-        return found, None
-    page = found[:limit]
-    return page, PageCursor(created_at=page[-1].created_at, id=page[-1].id)
+    return [
+        ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in row.items()})
+        if row
+        else None
+        for conv_id, row in zip(conv_ids, rows, strict=True)
+    ]
 
 
 async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> str:

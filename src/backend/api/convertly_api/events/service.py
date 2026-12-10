@@ -11,10 +11,12 @@ subscription; one in both is sent once, because the subscription skips every id 
 import json
 import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from fastapi.sse import ServerSentEvent
 
+from convertly_api.common.pagination import walk_index
 from convertly_api.conversions import repository as conversions
 from convertly_api.conversions.schemas import ConversionOut
 from convertly_api.events import repository
@@ -106,13 +108,12 @@ async def session_events(
     """Every conversion of the session; ends only when the reader drops the subscription."""
 
     async def snapshot() -> SnapshotOut:
-        records, _ = await conversions.list_page(
+        records, _ = await walk_index(
             redis,
-            owner=owner,
+            keys.convs_owner(owner),
             after=None,
             limit=SNAPSHOT_LIMIT,
-            statuses=frozenset(),
-            targets=frozenset(),
+            load=partial(conversions.load_conversions, redis),
         )
         return SnapshotOut(items=[ConversionOut.of(record) for record in records])
 

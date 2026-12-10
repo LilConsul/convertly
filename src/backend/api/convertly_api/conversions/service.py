@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -20,13 +21,14 @@ from convertly_api.common.errors import (
     UnsupportedHttpError,
 )
 from convertly_api.common.ids import new_id
+from convertly_api.common.pagination import Cursor, walk_index
 from convertly_api.conversions import repository
-from convertly_api.conversions.schemas import ConversionIn, PageCursor
+from convertly_api.conversions.schemas import ConversionIn
 from convertly_api.files import repository as files
 from convertly_api.files.service import store_upload
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
-from convertly_core.formats import FORMATS
+from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
 
     from redis.asyncio import Redis
 
+    from convertly_api.conversions.schemas import ConversionListQuery
     from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
@@ -323,41 +326,25 @@ async def owned_conversion(
     return record
 
 
-def _known_targets(targets: frozenset[str]) -> frozenset[str]:
-    """`targets`, each a format key.
+async def list_owned(
+    redis: Redis, session: Session | None, query: ConversionListQuery
+) -> tuple[list[ConversionRecord], Cursor | None]:
+    """A page of the session's conversions and the cursor of the next page, if any.
 
-    Raises:
-        InvalidFieldHttpError: One is not a format key.
+    Empty without a session. The ``start`` token is checked either way (the filters were when
+    the query was parsed).
     """
-    if unknown := sorted(targets - FORMATS.keys()):
-        raise InvalidFieldHttpError(
-            f"Unknown target format: {', '.join(unknown)}.",
-            target=ErrorTargetOut(type="parameter", name="target"),
-        )
-    return targets
-
-
-async def list_owned(  # noqa: PLR0913 - the session plus the page and its filters
-    redis: Redis,
-    session: Session | None,
-    *,
-    limit: int,
-    statuses: frozenset[ConversionStatus],
-    targets: frozenset[str],
-    start: str | None,
-) -> tuple[list[ConversionRecord], str | None]:
-    """A page of the session's conversions and the ``start`` token of the next page, if any.
-
-    Empty without a session. The filters and the token are checked either way.
-    """
-    targets = _known_targets(targets)
-    after = None if start is None else PageCursor.decode(start)
+    after = None if query.start is None else Cursor.decode(query.start)
     if session is None:
         return [], None
-    records, cursor = await repository.list_page(
-        redis, owner=session.owner, after=after, limit=limit, statuses=statuses, targets=targets
+    return await walk_index(
+        redis,
+        keys.convs_owner(session.owner),
+        after=after,
+        limit=query.limit,
+        load=partial(repository.load_conversions, redis),
+        keep=query.matches,
     )
-    return records, None if cursor is None else cursor.encode()
 
 
 async def cancel(

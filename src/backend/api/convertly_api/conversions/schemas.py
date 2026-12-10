@@ -1,22 +1,18 @@
-"""Request and response models of the conversion endpoints, their hrefs and page tokens."""
+"""Request and response models of the conversion endpoints, their query and their hrefs."""
 
-import base64
-from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Self
-from urllib.parse import urlencode
+from typing import Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic_core import PydanticCustomError
 
-from convertly_api.common.errors import (
-    ErrorOut,
-    InvalidPageTokenHttpError,
-    core_error_code,
-    error_out,
-)
+from convertly_api.common.errors import ErrorOut, core_error_code, error_out
+from convertly_api.common.filtering import FilterQuery
 from convertly_api.common.ids import from_ms
+from convertly_api.common.pagination import Page, PageQuery
 from convertly_api.files.schemas import file_href
+from convertly_core.formats import FORMATS
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -24,61 +20,11 @@ from convertly_core.infra.records import (
     StoredError,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Set
-
 CONVERSIONS_HREF: Final = "/api/v1/conversions"
 
 
 def conversion_href(conv_id: str) -> str:
     return f"{CONVERSIONS_HREF}/{conv_id}"
-
-
-@dataclass(frozen=True, slots=True)
-class PageCursor:
-    """The position after the last conversion of a page: its ``created_at`` and id."""
-
-    created_at: int
-    id: str
-
-    def encode(self) -> str:
-        """The opaque ``start`` token: URL-safe base64 of ``<created_at>:<id>``, no padding."""
-        raw = f"{self.created_at}:{self.id}".encode()
-        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-    @classmethod
-    def decode(cls, token: str) -> Self:
-        """The cursor in a ``start`` token.
-
-        Raises:
-            InvalidPageTokenHttpError: The token is not one `encode` made.
-        """
-        try:
-            raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
-            created_at, conv_id = raw.split(":", 1)
-        except ValueError:  # binascii.Error and UnicodeError included
-            raise InvalidPageTokenHttpError from None
-        if not (created_at.isascii() and created_at.isdigit()) or not conv_id:
-            raise InvalidPageTokenHttpError
-        return cls(created_at=int(created_at), id=conv_id)
-
-
-def conversions_page_href(
-    *,
-    limit: int,
-    statuses: Set[ConversionStatus],
-    targets: Set[str],
-    start: str | None = None,
-) -> str:
-    """A page of the list (path and query), with its filters and `limit`; no `start` is the first."""
-    params: list[tuple[str, str | list[str]]] = [
-        ("limit", str(limit)),
-        ("status", sorted(statuses)),
-        ("target", sorted(targets)),
-    ]
-    if start is not None:
-        params.append(("start", start))
-    return f"{CONVERSIONS_HREF}?{urlencode(params, doseq=True)}"
 
 
 class ConversionIn(BaseModel):
@@ -280,8 +226,38 @@ class ConversionOut(BaseModel):
         )
 
 
-class ConversionListOut(BaseModel):
+class ConversionFilters(FilterQuery):
+    """Which of the session's conversions a list holds."""
+
+    status: list[ConversionStatus] | None = Field(
+        None, description="Only conversions with one of these statuses; may repeat."
+    )
+    target: list[str] | None = Field(
+        None, description='Only conversions to one of these formats, e.g. "webp"; may repeat.'
+    )
+
+    @field_validator("target")
+    @classmethod
+    def _known_targets(cls, targets: list[str] | None) -> list[str] | None:
+        if targets is not None and (unknown := sorted(set(targets) - FORMATS.keys())):
+            raise PydanticCustomError(
+                "unknown_target",
+                "Unknown target format: {unknown}",
+                {"unknown": ", ".join(unknown)},
+            )
+        return targets
+
+
+class ConversionListQuery(PageQuery, ConversionFilters):
+    """The query of `GET /conversions`: the page and its filters."""
+
+
+class ConversionListOut(Page[ConversionOut]):
     """One page of this session's conversions."""
+
+    items: list[ConversionOut] = Field(
+        description="This session's conversions that match the filters, newest first."
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -294,13 +270,4 @@ class ConversionListOut(BaseModel):
                 }
             ]
         }
-    )
-
-    items: list[ConversionOut] = Field(
-        description="This session's conversions that match the filters, newest first."
-    )
-    limit: int = Field(description="The most items a page holds.", ge=1, le=100)
-    first: str = Field(description="The first page, with the same filters and `limit`.")
-    next: str | None = Field(
-        description="The page after this one, with the same filters and `limit`; null on the last."
     )

@@ -11,6 +11,7 @@ import rich_click
 
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
+from convertly_cli.completion import values
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
 from convertly_cli.formats.command import formats
@@ -18,6 +19,8 @@ from convertly_core import __version__
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from click.shell_completion import CompletionItem
 
 logger = logging.getLogger(__name__)
 # Records logged outside a run (before configure_logging or after close_logging) stay silent
@@ -50,6 +53,12 @@ class DefaultGroup(rich_click.RichGroup):
         elif args[0] not in self.commands and args[0] not in _group_flags(self, ctx):
             args = [self.default_command, *args]
         return super().parse_args(ctx, args)
+
+    @override
+    def shell_complete(self, ctx: click.Context, incomplete: str) -> list[CompletionItem]:
+        """Subcommands, and paths too: a bare FILE runs `convert`."""
+        items = super().shell_complete(ctx, incomplete)
+        return items if incomplete.startswith("-") else [*items, *values.paths(incomplete)]
 
 
 def _group_flags(group: click.Group, ctx: click.Context) -> frozenset[str]:

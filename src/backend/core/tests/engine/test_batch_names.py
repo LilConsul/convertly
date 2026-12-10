@@ -22,7 +22,21 @@ def test_source_ext_keeps_case():
 
 
 @pytest.mark.parametrize(
-    "bad", ["{stem}/{ext}", "{stem}\\x", "{size}.{ext}", "", "{", "{}", ".", ".."]
+    "bad",
+    [
+        "{stem}/{ext}",
+        "{stem}\\x",
+        "{size}.{ext}",
+        "",
+        "{",
+        "{}",
+        ".",
+        "..",
+        "{stem:{size}}",
+        "{n:s}",
+        "{stem!x}",
+        "{n:99999999}",
+    ],
 )
 def test_bad_template_is_invalid_options(bad):
     with pytest.raises(InvalidOptionsError) as info:

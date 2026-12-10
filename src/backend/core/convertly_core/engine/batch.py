@@ -84,18 +84,31 @@ def check_name_template(template: str) -> None:
         )
 
 
+def _field_problem(field: str, spec: str | None, conversion: str | None) -> str | None:
+    if bool(spec) or bool(conversion):
+        suffix = f"!{conversion}" if bool(conversion) else ""
+        suffix += f":{spec}" if bool(spec) else ""
+        return f"placeholders take no format spec or conversion: {{{field}{suffix}}}"
+    if field not in _PLACEHOLDERS:
+        allowed = ", ".join(f"{{{p}}}" for p in sorted(_PLACEHOLDERS))
+        return f"name has unknown placeholder {{{field}}}; use {allowed}"
+    return None
+
+
 def _template_problem(template: str) -> str | None:
     if "/" in template or "\\" in template:
         return "name must be a file name, not a path"
     try:
-        fields = [field for _, field, _, _ in string.Formatter().parse(template)]
+        parsed = list(string.Formatter().parse(template))
     except ValueError as err:
         return f"name is not a valid template: {err}"
-    unknown = sorted({f for f in fields if f is not None and f not in _PLACEHOLDERS})
-    if unknown:
-        allowed = ", ".join(f"{{{p}}}" for p in sorted(_PLACEHOLDERS))
-        return f"name has unknown placeholder {{{unknown[0]}}}; use {allowed}"
-    sample = render_name(template, src=Path("a.b"), target_ext="c", n=1)
+    for _, field, spec, conversion in parsed:
+        if field is not None and (problem := _field_problem(field, spec, conversion)) is not None:
+            return problem
+    try:
+        sample = render_name(template, src=Path("a.b"), target_ext="c", n=1)
+    except (KeyError, IndexError, ValueError) as err:
+        return f"name is not a valid template: {err}"
     if sample in {"", ".", ".."}:
         return "name must not be empty"
     return None

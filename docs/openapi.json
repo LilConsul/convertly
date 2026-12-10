@@ -283,6 +283,7 @@
           "idempotency_key_reused",
           "request_in_progress",
           "service_unavailable",
+          "storage_unavailable",
           "internal_error"
         ],
         "title": "ErrorCode",
@@ -1705,6 +1706,16 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
         "summary": "Upload File",
@@ -1926,6 +1937,16 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
         "summary": "Download File",

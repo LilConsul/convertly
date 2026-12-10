@@ -1,10 +1,15 @@
 """Storing uploads, looking files up for their owner and deleting them."""
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from convertly_api.common.errors import FileInUseHttpError, NotFoundHttpError
+from convertly_api.common.errors import (
+    FileInUseHttpError,
+    NotFoundHttpError,
+    StorageUnavailableHttpError,
+)
 from convertly_api.common.ids import new_id
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
@@ -12,6 +17,7 @@ from convertly_core.infra.records import FileRecord, now_ms
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from redis.asyncio import Redis
@@ -19,6 +25,8 @@ if TYPE_CHECKING:
     from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_core.infra.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 # The media type of a download whose format is unknown.
 _OCTET_STREAM: Final = "application/octet-stream"
@@ -31,6 +39,21 @@ class Download:
     path: Path
     media_type: str
     filename: str
+
+
+async def in_storage[T](call: Callable[..., T], *args: object) -> T:
+    """Run a blocking storage call in a thread.
+
+    A missing file (`FileNotFoundError`) passes through for the caller to judge. Any other
+    `OSError` (disk full, I/O error) is logged and answered with ``503``, never its text.
+    """
+    try:
+        return await asyncio.to_thread(call, *args)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        logger.exception("Storage call %s failed", getattr(call, "__name__", call))
+        raise StorageUnavailableHttpError from None
 
 
 async def store_upload(
@@ -48,8 +71,8 @@ async def store_upload(
         The record and True, or this owner's existing file with the same content and False.
     """
     try:
-        fmt = await asyncio.to_thread(detect_format, upload.staged)
-        await asyncio.to_thread(storage.save_file, upload.staged, upload.sha256)
+        fmt = await in_storage(detect_format, upload.staged)
+        await in_storage(storage.save_file, upload.staged, upload.sha256)
     except BaseException:
         await asyncio.to_thread(upload.staged.unlink, missing_ok=True)
         raise
@@ -70,7 +93,7 @@ async def store_upload(
             ),
         )
     finally:
-        await asyncio.to_thread(storage.finish_save, upload.staged, upload.sha256)
+        await in_storage(storage.finish_save, upload.staged, upload.sha256)
     return stored
 
 
@@ -95,7 +118,7 @@ async def find_files(redis: Redis, session: Session | None, sha256: str) -> list
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:
-    if not await asyncio.to_thread(storage.exists, record.sha256):
+    if not await in_storage(storage.exists, record.sha256):
         raise NotFoundHttpError("File")
     fmt = FORMATS.get(record.format)
     return Download(

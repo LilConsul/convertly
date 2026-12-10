@@ -431,7 +431,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -1329,6 +1329,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     get_file_api_v1_files__file_id__get: {
@@ -1503,6 +1512,15 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

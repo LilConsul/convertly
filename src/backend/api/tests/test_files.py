@@ -407,3 +407,49 @@ def test_find_by_hash_skips_an_expired_file(client, png, redis):
     response = client.get("/api/v1/files", params={"sha256": created["sha256"]})
 
     assert response.json() == {"items": []}
+
+
+def _no_space(*_args, **_kwargs):
+    raise OSError(28, "No space left on device")
+
+
+def _assert_storage_unavailable(response):
+    assert response.status_code == 503
+    assert response.json()["errors"][0]["code"] == "storage_unavailable"
+    assert response.headers["retry-after"] == "5"
+    assert "space" not in response.text.lower()
+    assert "errno" not in response.text.lower()
+
+
+def test_upload_when_staging_fails_is_503(client, png, storage, monkeypatch):
+    monkeypatch.setattr("anyio.open_file", _no_space)
+
+    _assert_storage_unavailable(upload(client, png))
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
+def test_upload_when_saving_fails_is_503_and_leaves_nothing_staged(
+    client, png, redis, storage, monkeypatch
+):
+    monkeypatch.setattr(type(storage), "save_file", _no_space)
+
+    _assert_storage_unavailable(upload(client, png))
+    assert run(redis.keys("file:*")) == []
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
+def test_download_when_storage_fails_is_503(client, png, storage, monkeypatch):
+    created = upload(client, png).json()
+    monkeypatch.setattr(type(storage), "exists", _no_space)
+
+    _assert_storage_unavailable(client.get(f"/api/v1/files/{created['id']}/content"))
+
+
+def test_missing_blob_is_still_404(client, png, storage):
+    created = upload(client, png).json()
+    storage.path(created["sha256"]).unlink()
+
+    response = client.get(f"/api/v1/files/{created['id']}/content")
+
+    assert response.status_code == 404
+    assert response.json()["errors"][0]["code"] == "not_found"

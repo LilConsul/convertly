@@ -6,6 +6,7 @@ feeds it to `MultipartFileReader`, which hands back only the bytes of the ``file
 """
 
 import hashlib
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from convertly_api.common.errors import (
     InputTooLargeHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
+    StorageUnavailableHttpError,
 )
 
 if TYPE_CHECKING:
@@ -29,6 +31,8 @@ if TYPE_CHECKING:
     from fastapi import Request
 
     from convertly_core.infra.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 FILE_FIELD: Final = "file"
 # Room for the multipart framing around the file when checking Content-Length up front.
@@ -192,6 +196,7 @@ async def receive_upload(
         BadRequestHttpError: ``400`` for a malformed body or no file part.
         DigestMismatchHttpError: ``400`` when the file does not match `expected_sha256`.
         InputTooLargeHttpError: ``413`` over `limit`.
+        StorageUnavailableHttpError: ``503`` when staging fails (disk full, I/O error).
             The staged file is removed on any error.
     """
     import anyio
@@ -202,11 +207,25 @@ async def receive_upload(
     try:
         size = await _stream_file_part(request, reader, staged, digest, limit)
         _check_digest(digest, expected_sha256)
+    except FileNotFoundError:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        raise
+    except OSError:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        logger.exception("Staging an upload failed")
+        raise StorageUnavailableHttpError from None
     except BaseException:
         await anyio.Path(staged).unlink(missing_ok=True)
         raise
     name = sanitize_filename(reader.filename or "")
     # Text formats are confirmed by extension, so the staged file keeps the name's suffix.
     named = staged.with_suffix(PurePath(name).suffix)
-    await anyio.Path(staged).rename(named)
+    try:
+        await anyio.Path(staged).rename(named)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        logger.exception("Renaming a staged upload failed")
+        raise StorageUnavailableHttpError from None
     return Upload(staged=named, name=name, size=size, sha256=digest.hexdigest())

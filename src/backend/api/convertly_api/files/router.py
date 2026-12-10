@@ -17,6 +17,7 @@ from convertly_api.common.errors import (
     MissingFilePartHttpError,
     NotFoundHttpError,
     SessionExpiredHttpError,
+    StorageUnavailableHttpError,
     error_responses,
 )
 from convertly_api.files import service
@@ -66,6 +67,7 @@ _DOWNLOAD_BODY: Final = {
             SessionExpiredHttpError,
             InputTooLargeHttpError,
             InvalidInputHttpError,
+            StorageUnavailableHttpError,
         ),
     },
 )
@@ -132,7 +134,7 @@ async def get_file(file_id: str, session: OptionalSessionDep, redis: RedisDep) -
     response_class=FileResponse,
     responses={
         HTTPStatus.OK: _DOWNLOAD_BODY,
-        **error_responses(*_ERRORS),
+        **error_responses(*_ERRORS, StorageUnavailableHttpError),
     },
 )
 async def download_file(

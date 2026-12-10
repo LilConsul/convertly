@@ -82,6 +82,7 @@ class ErrorCode(StrEnum):
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
 
 
@@ -364,6 +365,13 @@ class ServiceUnavailableHttpError(ApiError):
         first, *more = messages or (None,)
         super().__init__(first, headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
         self.errors += [error_out(self.code, m) for m in more if m]
+
+
+class StorageUnavailableHttpError(ServiceUnavailableHttpError):
+    """``503``: the file storage failed (disk full, I/O error); the cause is only logged."""
+
+    code = ErrorCode.STORAGE_UNAVAILABLE
+    message = "File storage is temporarily unavailable. Retry later."
 
 
 class ToolTimeoutHttpError(ApiError):

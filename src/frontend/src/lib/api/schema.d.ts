@@ -427,7 +427,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -1188,7 +1188,10 @@ export interface operations {
     upload_file_api_v1_files_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`. */
+                "Content-Digest"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1219,7 +1222,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileOut"];
                 };
             };
-            /** @description `invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing. */
+            /** @description `invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`. */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import uuid
 from datetime import datetime
@@ -279,3 +280,54 @@ def test_file_of_a_format_no_longer_known_has_no_category():
         kind="upload",
     )
     assert FileOut.of(record).category is None
+
+
+def digest_header(data: bytes, algorithm="sha-256") -> dict[str, str]:
+    encoded = base64.b64encode(hashlib.sha256(data).digest()).decode()
+    return {"Content-Digest": f"{algorithm}=:{encoded}:"}
+
+
+def upload_with(client, data, headers):
+    return client.post(
+        "/api/v1/files",
+        files={"file": ("cat.png", data, "application/octet-stream")},
+        headers=headers,
+    )
+
+
+def test_upload_with_matching_digest_is_201(client, png):
+    assert upload_with(client, png, digest_header(png)).status_code == 201
+
+
+def test_upload_with_wrong_digest_is_400_and_stores_nothing(client, png, redis, storage):
+    response = upload_with(client, png, digest_header(png + b"x"))
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "digest_mismatch"
+    assert run(redis.keys("file:*")) == []
+    assert not (storage.root / "blobs").exists() or list((storage.root / "blobs").rglob("*")) == []
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
+def test_upload_with_malformed_digest_is_400(client, png):
+    response = upload_with(client, png, {"Content-Digest": "sha-256=abc"})
+
+    assert response.status_code == 400
+    error = response.json()["errors"][0]
+    assert error["code"] == "invalid_field"
+    assert error["target"] == {"type": "header", "name": "Content-Digest"}
+
+
+def test_upload_with_only_other_algorithms_is_201(client, png):
+    headers = {"Content-Digest": "sha-512=:AAAA:"}
+
+    assert upload_with(client, png, headers).status_code == 201
+
+
+@pytest.mark.usefixtures("tiny_limit")
+def test_oversized_upload_with_digest_is_413_and_leaves_nothing(client, png, redis, storage):
+    response = upload_with(client, png, digest_header(png))
+
+    assert response.status_code == 413
+    assert run(redis.keys("file:*")) == []
+    assert list((storage.root / "tmp").iterdir()) == []

@@ -64,6 +64,7 @@ class ErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
     MISSING_FIELD = "missing_field"
     INVALID_FIELD = "invalid_field"
+    DIGEST_MISMATCH = "digest_mismatch"
     INVALID_OPTIONS = "invalid_options"
     UNSUPPORTED = "unsupported"
     BATCH_NOT_SUPPORTED = "batch_not_supported"
@@ -187,6 +188,20 @@ class InvalidFieldHttpError(BadRequestHttpError):
 
     code = ErrorCode.INVALID_FIELD
     message = "A field has an invalid value."
+
+
+class InvalidDigestHttpError(InvalidFieldHttpError):
+    """``400``: the ``Content-Digest`` header is not a valid ``sha-256`` digest."""
+
+    message = "The `Content-Digest` header is not a valid `sha-256` digest."
+    target = ErrorTargetOut(type="header", name="Content-Digest")
+
+
+class DigestMismatchHttpError(BadRequestHttpError):
+    """``400``: the uploaded file does not match its ``Content-Digest``."""
+
+    code = ErrorCode.DIGEST_MISMATCH
+    message = "The file does not match its `Content-Digest`."
 
 
 class InvalidOptionsHttpError(BadRequestHttpError):

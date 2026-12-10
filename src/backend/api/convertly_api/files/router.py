@@ -1,15 +1,17 @@
 """Files: streaming upload, metadata, download and delete. Private to their session."""
 
 from http import HTTPStatus
-from typing import Final
+from typing import Annotated, Final
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import FileResponse
 
 from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import (
+    DigestMismatchHttpError,
     FileInUseHttpError,
     InputTooLargeHttpError,
+    InvalidDigestHttpError,
     InvalidInputHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
@@ -18,6 +20,7 @@ from convertly_api.common.errors import (
     error_responses,
 )
 from convertly_api.files import service
+from convertly_api.files.digest import parse_content_digest
 from convertly_api.files.schemas import FileOut, file_href
 from convertly_api.files.uploads import check_declared_size, receive_upload
 from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
@@ -58,22 +61,43 @@ _DOWNLOAD_BODY: Final = {
         **error_responses(
             MalformedBodyHttpError,
             MissingFilePartHttpError,
+            InvalidDigestHttpError,
+            DigestMismatchHttpError,
             SessionExpiredHttpError,
             InputTooLargeHttpError,
             InvalidInputHttpError,
         ),
     },
 )
-async def upload_file(
-    request: Request, response: Response, session: SessionDep, redis: RedisDep, storage: StorageDep
+async def upload_file(  # noqa: PLR0913 - the dependencies plus the optional header
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    redis: RedisDep,
+    storage: StorageDep,
+    *,
+    content_digest: Annotated[
+        str | None,
+        Header(
+            alias="Content-Digest",
+            description=(
+                "Optional RFC 9530 digest of the file's bytes (not of the multipart body), "
+                "e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not "
+                "match is refused with `digest_mismatch`."
+            ),
+        ),
+    ] = None,
 ) -> FileOut:
     """Upload a file (``multipart/form-data``, part ``file``), streamed to storage.
 
     The format is detected from the content. The same content uploaded again by this session
     returns the existing file with ``200`` instead of ``201``.
     """
+    expected_sha256 = parse_content_digest(content_digest)
     check_declared_size(request, settings.max_upload_size)
-    upload = await receive_upload(request, storage, settings.max_upload_size)
+    upload = await receive_upload(
+        request, storage, settings.max_upload_size, expected_sha256=expected_sha256
+    )
     record, created = await service.store_upload(redis, storage, upload, owner=session.owner)
     response.status_code = HTTPStatus.CREATED if created else HTTPStatus.OK
     response.headers["Location"] = file_href(record.id)

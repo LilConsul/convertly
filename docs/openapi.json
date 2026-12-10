@@ -265,6 +265,7 @@
           "invalid_request",
           "missing_field",
           "invalid_field",
+          "digest_mismatch",
           "invalid_options",
           "unsupported",
           "batch_not_supported",
@@ -1513,6 +1514,26 @@
       "post": {
         "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``.",
         "operationId": "upload_file_api_v1_files_post",
+        "parameters": [
+          {
+            "description": "Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
+            "in": "header",
+            "name": "Content-Digest",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
+              "title": "Content-Digest"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -1561,7 +1582,7 @@
                 }
               }
             },
-            "description": "`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing."
+            "description": "`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`."
           },
           "401": {
             "content": {

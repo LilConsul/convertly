@@ -16,6 +16,7 @@ from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from convertly_api.common.errors import (
+    DigestMismatchHttpError,
     InputTooLargeHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
@@ -175,11 +176,21 @@ async def _stream_file_part(
     return size
 
 
-async def receive_upload(request: Request, storage: Storage, limit: int) -> Upload:
+def _check_digest(digest: Hash, expected: bytes | None) -> None:
+    if expected is not None and digest.digest() != expected:
+        raise DigestMismatchHttpError
+
+
+async def receive_upload(
+    request: Request, storage: Storage, limit: int, *, expected_sha256: bytes | None = None
+) -> Upload:
     """Stream the ``file`` part to a staged file, hashing and counting as it goes.
+
+    With `expected_sha256` the file's digest must match it once the stream ends.
 
     Raises:
         BadRequestHttpError: ``400`` for a malformed body or no file part.
+        DigestMismatchHttpError: ``400`` when the file does not match `expected_sha256`.
         InputTooLargeHttpError: ``413`` over `limit`.
             The staged file is removed on any error.
     """
@@ -190,6 +201,7 @@ async def receive_upload(request: Request, storage: Storage, limit: int) -> Uplo
     staged = storage.temp_path()
     try:
         size = await _stream_file_part(request, reader, staged, digest, limit)
+        _check_digest(digest, expected_sha256)
     except BaseException:
         await anyio.Path(staged).unlink(missing_ok=True)
         raise

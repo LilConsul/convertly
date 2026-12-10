@@ -38,6 +38,7 @@ def settings(tmp_path):
         storage_dir=tmp_path / "storage",
         cookie_secure=False,
         rate_limits_enabled=False,
+        min_free_space=0,  # never depend on the runner's free disk
         max_active_conversions=LIMIT,
     )
 

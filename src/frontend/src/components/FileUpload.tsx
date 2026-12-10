@@ -103,13 +103,29 @@ const defaultGetRemoveLabel = (file: File) => `Remove ${file.name}`
  *
  * Every part except `FileUploadPreviewContainer` throws outside a `FileUpload`.
  *
- * @example
+ * @example One file
  * <FileUpload maxSize={maxUploadSize} onUpload={setFile}>
  *   {file ? (
  *     <FileUploadPreviewItem file={file} onRemove={() => setFile(null)} />
  *   ) : (
  *     <FileUploadDropzone />
  *   )}
+ *   <FileUploadErrors />
+ * </FileUpload>
+ *
+ * @example Several files
+ * <FileUpload multiple maxFiles={5} maxSize={maxUploadSize} onUpload={setFiles}>
+ *   <FileUploadDropzone />
+ *   <FileUploadPreviewContainer>
+ *     {files.map((file) => (
+ *       <FileUploadPreviewItem
+ *         key={file.name}
+ *         file={file}
+ *         status={statusOf(file)}
+ *         onRemove={() => setFiles(files.filter((f) => f !== file))}
+ *       />
+ *     ))}
+ *   </FileUploadPreviewContainer>
  *   <FileUploadErrors />
  * </FileUpload>
  */

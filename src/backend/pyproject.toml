@@ -122,7 +122,13 @@ runtime-evaluated-base-classes = [
 ]
 runtime-evaluated-decorators = ["pydantic.validate_call"]
 # FastAPI reads endpoint annotations at runtime: the dependency aliases must stay importable.
-exempt-modules = ["typing", "convertly_api.common.dependencies", "convertly_api.sessions.dependencies"]
+exempt-modules = [
+    "typing",
+    "convertly_api.common.dependencies",
+    "convertly_api.sessions.dependencies",
+    "convertly_api.files.openapi",
+    "convertly_api.conversions.openapi",
+]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

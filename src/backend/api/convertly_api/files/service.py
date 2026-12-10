@@ -42,17 +42,6 @@ class Download:
     etag: str
 
 
-def etag_matches(if_none_match: str | None, etag: str) -> bool:
-    """Whether an ``If-None-Match`` value names this tag (weak comparison, ``*`` matches all)."""
-    if if_none_match is None:
-        return False
-    for raw in if_none_match.split(","):
-        candidate = raw.strip()
-        if candidate == "*" or candidate.removeprefix("W/") == etag:
-            return True
-    return False
-
-
 async def in_storage[T](call: Callable[..., T], *args: object) -> T:
     """Run a blocking storage call in a thread.
 

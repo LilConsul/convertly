@@ -1,4 +1,7 @@
-"""OpenAPI tweaks: the error body instead of FastAPI's 422 validation schema."""
+"""OpenAPI tweaks: the error body instead of FastAPI's 422 validation schema.
+
+Also the small pieces the domains' ``openapi.py`` modules build their hand-written parts from.
+"""
 
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -13,13 +16,22 @@ from convertly_api.common.errors import (
     MissingFieldHttpError,
     error_responses,
 )
-from convertly_api.conversions.schemas import ConversionIn
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from fastapi import FastAPI
     from pydantic import BaseModel
 
 _UNUSED_SCHEMAS: Final = ("HTTPValidationError", "ValidationError")
+
+# The schema of a body or part that is raw bytes.
+BINARY: Final = {"type": "string", "format": "binary"}
+
+
+def header(description: str) -> dict[str, object]:
+    """A documented string response header."""
+    return {"description": description, "schema": {"type": "string"}}
 
 
 _MUTATING: Final = ("post", "put", "patch", "delete")
@@ -72,18 +84,13 @@ def _add_schema(
     schemas.setdefault(model.__name__, model_schema)
 
 
-def _add_referenced_schemas(schema: dict[str, Any]) -> None:
-    """Register the models a route refers to by hand rather than by annotation.
+def install(app: FastAPI, *, request_models: Iterable[type[BaseModel]] = ()) -> None:
+    """Build the schema once, with the ``400`` and ``403`` error bodies documented.
 
-    `ErrorResponseOut` is what `error_responses` refers to; `ConversionIn` is the JSON body of
-    `POST /conversions`, which reads its body itself to accept a multipart body as well.
+    `request_models` are request bodies a route refers to by ``$ref`` rather than by an
+    annotation (it reads its body itself); `ErrorResponseOut`, which `error_responses` refers
+    to, is always registered.
     """
-    _add_schema(schema, ErrorResponseOut, "serialization")
-    _add_schema(schema, ConversionIn, "validation")
-
-
-def install(app: FastAPI) -> None:
-    """Build the schema once, with the ``400`` and ``403`` error bodies documented."""
 
     def openapi() -> dict[str, Any]:
         if app.openapi_schema is None:
@@ -94,7 +101,9 @@ def install(app: FastAPI) -> None:
                 description=app.description,
                 routes=app.routes,
             )
-            _add_referenced_schemas(schema)
+            _add_schema(schema, ErrorResponseOut, "serialization")
+            for model in request_models:
+                _add_schema(schema, model, "validation")
             _document_errors(schema)
             app.openapi_schema = schema
         return app.openapi_schema

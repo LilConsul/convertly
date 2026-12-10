@@ -12,6 +12,7 @@ from redis.asyncio import Redis
 from convertly_api.common import errors, openapi
 from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
+from convertly_api.conversions.schemas import ConversionIn
 from convertly_api.events.reader import StreamReader
 from convertly_api.router import api_router
 from convertly_core import __version__
@@ -102,7 +103,8 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)
-    openapi.install(application)
+    # Read by hand, so referred to by `$ref` rather than by an annotation.
+    openapi.install(application, request_models=(ConversionIn,))
     return application
 
 

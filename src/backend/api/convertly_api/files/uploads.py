@@ -24,6 +24,8 @@ from convertly_api.common.errors import (
     MissingFilePartHttpError,
     StorageUnavailableHttpError,
 )
+from convertly_api.files.digest import parse_content_digest
+from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -283,4 +285,34 @@ async def receive_upload(  # noqa: PLR0913 - the request plus the reader's optio
         raise StorageUnavailableHttpError from None
     return Upload(
         staged=named, name=name, size=size, sha256=digest.hexdigest(), fields=reader.fields
+    )
+
+
+async def receive_checked_upload(
+    request: Request,
+    storage: Storage,
+    *,
+    content_digest: str | None,
+    fields: frozenset[str] = frozenset(),
+    before_file: Callable[[Mapping[str, list[str]]], None] | None = None,
+) -> Upload:
+    """An upload route's whole intake: the headers are checked before a byte of the body is read.
+
+    Parses `content_digest` (``Content-Digest``), refuses a declared size over
+    `settings.max_upload_size`, then `receive_upload` with that limit.
+
+    Raises:
+        InvalidDigestHttpError: ``400`` for a malformed ``Content-Digest``.
+        BadRequestHttpError, InputTooLargeHttpError, StorageUnavailableHttpError: as
+            `receive_upload`.
+    """
+    expected_sha256 = parse_content_digest(content_digest)
+    check_declared_size(request, settings.max_upload_size)
+    return await receive_upload(
+        request,
+        storage,
+        settings.max_upload_size,
+        expected_sha256=expected_sha256,
+        fields=fields,
+        before_file=before_file,
     )

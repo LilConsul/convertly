@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import pathlib
 import uuid
 from datetime import datetime
 
@@ -438,11 +439,50 @@ def test_upload_when_saving_fails_is_503_and_leaves_nothing_staged(
     assert list((storage.root / "tmp").iterdir()) == []
 
 
-def test_download_when_storage_fails_is_503(client, png, storage, monkeypatch):
+def _stat_fails_for(sha, monkeypatch):
+    original = pathlib.Path.stat
+
+    def stat(self, *args, **kwargs):
+        if self.name == sha:
+            raise OSError(5, "Input/output error")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "stat", stat)
+
+
+def test_download_when_storage_fails_is_503(client, png, monkeypatch):
     created = upload(client, png).json()
-    monkeypatch.setattr(type(storage), "exists", _no_space)
+    _stat_fails_for(created["sha256"], monkeypatch)
 
     _assert_storage_unavailable(client.get(f"/api/v1/files/{created['id']}/content"))
+
+
+def test_upload_when_renaming_fails_is_503_and_leaves_nothing_staged(
+    client, png, storage, monkeypatch
+):
+    monkeypatch.setattr("anyio.Path.rename", _no_space)
+
+    _assert_storage_unavailable(upload(client, png))
+    assert list((storage.root / "tmp").iterdir()) == []
+
+
+def test_upload_when_finish_save_fails_is_503(client, png, storage, monkeypatch):
+    monkeypatch.setattr(type(storage), "finish_save", _no_space)
+
+    _assert_storage_unavailable(upload(client, png))
+
+
+def test_failing_finish_save_does_not_hide_the_original_error(client, png, storage, monkeypatch):
+    async def down(*_args, **_kwargs):
+        raise RedisConnectionError
+
+    monkeypatch.setattr(repository, "create_upload", down)
+    monkeypatch.setattr(type(storage), "finish_save", _no_space)
+
+    response = upload(client, png)
+
+    assert response.status_code == 503
+    assert response.json()["errors"][0]["code"] == "service_unavailable"
 
 
 def test_missing_blob_is_still_404(client, png, storage):

@@ -92,8 +92,14 @@ async def store_upload(
                 kind="upload",
             ),
         )
-    finally:
-        await in_storage(storage.finish_save, upload.staged, upload.sha256)
+    except BaseException:
+        # The original error wins: a failure of the copy-back is only logged.
+        try:
+            await asyncio.to_thread(storage.finish_save, upload.staged, upload.sha256)
+        except OSError:
+            logger.exception("Putting the staged upload back failed")
+        raise
+    await in_storage(storage.finish_save, upload.staged, upload.sha256)
     return stored
 
 
@@ -118,11 +124,15 @@ async def find_files(redis: Redis, session: Session | None, sha256: str) -> list
 
 
 async def download(storage: Storage, record: FileRecord) -> Download:
-    if not await in_storage(storage.exists, record.sha256):
-        raise NotFoundHttpError("File")
+    path = storage.path(record.sha256)
+    try:
+        # Stat here, not in `FileResponse`, so a storage failure is a 503, not a 500.
+        await in_storage(path.stat)
+    except FileNotFoundError:
+        raise NotFoundHttpError("File") from None
     fmt = FORMATS.get(record.format)
     return Download(
-        path=storage.path(record.sha256),
+        path=path,
         media_type=fmt.mime if fmt else _OCTET_STREAM,
         filename=record.name,
     )

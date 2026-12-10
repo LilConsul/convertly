@@ -39,15 +39,22 @@ TLS_KEY_FILE=/etc/letsencrypt/live/example.com/privkey.pem
 docker compose -f docker-compose.prod.yml up -d --build --wait
 ```
 
-Renew by cron (certbot only renews when the certificate is near expiry), then reload nginx so it
-picks up the new files:
+Renew by cron (certbot only renews when the certificate is near expiry), then recreate the nginx
+container so it picks up the new files:
 
 ```sh
 certbot renew --webroot -w <acme volume path> \
-  --deploy-hook "docker compose -f /path/to/docker-compose.prod.yml exec nginx nginx -s reload"
+  --deploy-hook "docker compose -f /path/to/docker-compose.prod.yml up -d --force-recreate --no-deps nginx"
 ```
 
-The bind mount follows the `live/` symlinks, so no restart is needed, only the reload.
+The two files are single-file bind mounts: Docker resolves the `live/` symlinks once, when the
+container is created, and keeps the old file. certbot writes a new file and repoints the symlink, so
+`nginx -s reload` would reload the old, expiring certificate. Recreating the container remounts the
+current files (a few seconds of downtime). `nginx -s reload` is enough only if you overwrite the
+same files in place.
+
+The host paths must exist before the first start: if `TLS_CERT_FILE` points at a missing path, Docker
+creates a directory there and nginx exits.
 
 ## A self-signed certificate for local checks
 
@@ -66,7 +73,9 @@ Windows, prefix `openssl` with `MSYS_NO_PATHCONV=1`, or it mangles `-subj /CN=lo
 
 If a load balancer or another proxy already terminates TLS, do not mount a certificate. Drop the
 `443` server from `src/nginx/https.conf.template` (and the `443` port and the TLS mounts from the
-compose file), serve the app on port 80, and have nginx trust the proxy's address so that the
+compose file), and in the port-80 server replace the `301` location with
+`include /etc/nginx/conf.d/snippets/api.conf;` and `include /etc/nginx/snippets/frontend.conf;`
+(the same includes the 443 server has). Then have nginx trust the proxy's address so that the
 real client IP, not the proxy's, reaches the API and the rate limits:
 
 ```nginx

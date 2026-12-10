@@ -1,4 +1,4 @@
-"""The one error body of every 4xx/5xx response, and the handlers that produce it.
+"""The one error body of every 4xx/5xx response: its model, error codes and classes.
 
 Every error is ``{trace, status_code, errors: [{code, message, more_info, target}]}``: `trace`
 is the request id (also in ``X-Request-ID``), and each `code` is an `ErrorCode`. Validation
@@ -8,55 +8,31 @@ errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is 
 Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
 status, code and default message. Endpoint code raises them (``raise NotFoundHttpError("File")``),
 a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
-routes document theirs with ``responses=error_responses(...)``.
+routes document theirs with ``responses=error_responses(...)``. The exception handlers that
+turn every error into this body are in `common.handlers`.
 """
 
-import logging
 from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
 from fastapi import HTTPException
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from redis.exceptions import (
-    BusyLoadingError,
-    OutOfMemoryError,
-    ReadOnlyError,
-)
-from redis.exceptions import (
-    ConnectionError as RedisConnectionError,
-)
-from redis.exceptions import (
-    TimeoutError as RedisTimeoutError,
-)
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from convertly_api.common.cookies import SESSION_COOKIE_STATE, clear_cookie_header
-from convertly_core import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
+from convertly_api.common.cookies import clear_cookie_header
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
-    from fastapi import FastAPI, Request
+    from convertly_core import UnsupportedConversionError
 
-logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
 ERROR_DOCS_URL: Final = "/api/docs#errors"
-
-# Redis errors that mean "unavailable right now", not "our bug": answered with 503.
-REDIS_UNAVAILABLE: Final = (
-    RedisConnectionError,
-    RedisTimeoutError,
-    BusyLoadingError,
-    OutOfMemoryError,
-    ReadOnlyError,
-)
 
 
 class ErrorCode(StrEnum):
@@ -85,15 +61,6 @@ class ErrorCode(StrEnum):
     SERVICE_UNAVAILABLE = "service_unavailable"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
-
-
-# Our own errors are `ApiError`s and carry their code. Starlette's (an unknown route, a wrong
-# method) are plain HTTPExceptions: this gives them the `code` the error body needs, which
-# `HTTPStatus` cannot. Any other status falls back to invalid_request / internal_error.
-_STATUS_CODE: Final[Mapping[int, ErrorCode]] = {
-    HTTPStatus.NOT_FOUND: ErrorCode.NOT_FOUND,
-    HTTPStatus.METHOD_NOT_ALLOWED: ErrorCode.METHOD_NOT_ALLOWED,
-}
 
 
 def more_info(code: ErrorCode) -> str:
@@ -284,7 +251,7 @@ class UnsupportedHttpError(BadRequestHttpError):
                 hint = f" {exc.source} converts to: {', '.join(found)}."
         elif exc.suggestions:
             hint = f" Did you mean: {', '.join(exc.suggestions)}?"
-        return cls(f"{_sentence(str(exc))}{hint}")
+        return cls(f"{sentence(str(exc))}{hint}")
 
 
 class BatchNotSupportedHttpError(BadRequestHttpError):
@@ -492,42 +459,10 @@ def error_response(
     return JSONResponse(body.model_dump(mode="json"), status_code=status, headers=headers)
 
 
-def _sentence(text: str) -> str:
+def sentence(text: str) -> str:
+    """`text` stripped, ending in a full stop unless it already ends a sentence."""
     text = text.strip()
     return text if text.endswith((".", "!", "?")) else f"{text}."
-
-
-_LOCATION_TYPE: Final[Mapping[str, Literal["field", "parameter", "header"]]] = {
-    "body": "field",
-    "query": "parameter",
-    "path": "parameter",
-    "cookie": "parameter",
-    "header": "header",
-}
-
-
-def _validation_error(error: Mapping[str, object]) -> ErrorOut:
-    raw_loc = error.get("loc")
-    loc = [str(part) for part in raw_loc] if isinstance(raw_loc, list | tuple) else []
-    kind = _LOCATION_TYPE.get(loc[0], "field") if loc else "field"
-    name = ".".join(loc[1:] if loc and loc[0] in _LOCATION_TYPE else loc)
-    error_type = str(error.get("type", ""))
-    message = str(error.get("msg", "Invalid value"))
-    if error_type == "json_invalid":
-        return error_out(ErrorCode.INVALID_REQUEST, "The request body is not valid JSON.")
-    code = ErrorCode.MISSING_FIELD if error_type == "missing" else ErrorCode.INVALID_FIELD
-    target = ErrorTargetOut(type=kind, name=name) if name else None
-    return error_out(code, _sentence(f"`{name or 'body'}`: {message}"), target)
-
-
-def _option_errors(exc: InvalidOptionsError) -> Iterable[ErrorOut]:
-    for detail in exc.errors:
-        name = ".".join(["options", *(str(part) for part in detail["loc"])])
-        yield error_out(
-            ErrorCode.INVALID_OPTIONS,
-            _sentence(f"`{name}`: {detail['msg']}"),
-            ErrorTargetOut(type="field", name=name),
-        )
 
 
 def core_error_code(code: str) -> ErrorCode:
@@ -536,81 +471,3 @@ def core_error_code(code: str) -> ErrorCode:
         return ErrorCode(code)
     except ValueError:
         return ErrorCode.INTERNAL_ERROR
-
-
-def _keep_session_cookie(request: Request, response: JSONResponse) -> JSONResponse:
-    """Send the session cookie the request set (`sessions.dependencies.set_cookie`) here too.
-
-    An error response is built anew, so without this a session the request created would be
-    lost with it. A response that already sets a cookie (one clearing it) is left as it is.
-    """
-    cookie = getattr(request.state, SESSION_COOKIE_STATE, None)
-    if isinstance(cookie, str) and "set-cookie" not in response.headers:
-        response.headers.append("set-cookie", cookie)
-    return response
-
-
-async def _on_api_error(request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, ApiError)  # noqa: S101 - registered for ApiError only
-    return _keep_session_cookie(request, error_response(exc.status_code, exc.errors, exc.headers))
-
-
-async def _on_validation_error(request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, RequestValidationError)  # noqa: S101 - registered for it only
-    errors = [_validation_error(e) for e in exc.errors()] or [
-        error_out(ErrorCode.INVALID_REQUEST, "The request is not valid.")
-    ]
-    return _keep_session_cookie(request, error_response(HTTPStatus.BAD_REQUEST, errors))
-
-
-async def _on_http_error(request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, StarletteHTTPException)  # noqa: S101 - registered for it only
-    status = exc.status_code
-    fallback = (
-        ErrorCode.INTERNAL_ERROR
-        if status >= HTTPStatus.INTERNAL_SERVER_ERROR
-        else ErrorCode.INVALID_REQUEST
-    )
-    code = _STATUS_CODE.get(status, fallback)
-    detail = exc.detail or HTTPStatus(status).phrase
-    response = error_response(status, [error_out(code, _sentence(detail))], exc.headers)
-    return _keep_session_cookie(request, response)
-
-
-def _core_error_response(exc: ConvertlyError) -> JSONResponse:
-    error = CORE_ERRORS.get(exc.code, ApiError)
-    if isinstance(exc, InvalidOptionsError) and exc.errors:
-        return error_response(error.status_code, list(_option_errors(exc)))
-    if isinstance(exc, UnsupportedConversionError):
-        return error_response(error.status_code, UnsupportedHttpError.of(exc).errors)
-    if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
-        logger.error(f"Core error {exc.code} while handling a request")
-    return error_response(error.status_code, [error_out(error.code, _sentence(str(exc)))])
-
-
-async def _on_core_error(request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, ConvertlyError)  # noqa: S101 - registered for it only
-    return _keep_session_cookie(request, _core_error_response(exc))
-
-
-async def _on_redis_unavailable(request: Request, exc: Exception) -> JSONResponse:
-    logger.warning(f"Redis unavailable: {type(exc).__name__}")
-    error = ServiceUnavailableHttpError()
-    response = error_response(error.status_code, error.errors, error.headers)
-    return _keep_session_cookie(request, response)
-
-
-def internal_error_response() -> JSONResponse:
-    """The ``500`` response for an unexpected exception; never reveals its details."""
-    error = ApiError()
-    return error_response(error.status_code, error.errors)
-
-
-def install(app: FastAPI) -> None:
-    """Register the handlers that turn every error into the error body."""
-    app.add_exception_handler(ApiError, _on_api_error)
-    app.add_exception_handler(RequestValidationError, _on_validation_error)
-    app.add_exception_handler(StarletteHTTPException, _on_http_error)
-    app.add_exception_handler(ConvertlyError, _on_core_error)
-    for exc_type in REDIS_UNAVAILABLE:
-        app.add_exception_handler(exc_type, _on_redis_unavailable)

@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from convertly_api.common import errors, openapi
+from convertly_api.common import handlers, openapi
 from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.conversions.schemas import ConversionIn
@@ -91,7 +91,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         generate_unique_id_function=lambda route: route.name,
     )
-    errors.install(application)
+    handlers.install(application)
     application.add_middleware(CsrfMiddleware)
     application.add_middleware(  # outside the CSRF guard, so its 403 carries the CORS headers
         CORSMiddleware,

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, cast, override
 import click
 import rich_click
 
+from convertly_cli.common.detection import detect_source
 from convertly_cli.common.output import (
     Failure,
     Outcome,
@@ -20,6 +21,7 @@ from convertly_cli.common.output import (
     output_options,
     progress,
 )
+from convertly_cli.completion import values
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.options import (
     converter_options,
@@ -129,15 +131,6 @@ def _flag_names(params: Sequence[click.Parameter]) -> frozenset[str]:
     return frozenset(name for p in params for name in (*p.opts, *p.secondary_opts))
 
 
-def _detect_source(file: str | None) -> str | None:
-    if file is None or not Path(file).is_file():
-        return None
-    try:
-        return detect_format(Path(file))
-    except ConvertlyError, OSError:
-        return None
-
-
 def _converter_class(source: str | None, target: str | None) -> type[Converter] | None:
     if source is None or target is None:
         return None
@@ -154,7 +147,7 @@ class ConvertCommand(rich_click.RichCommand):
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         args = join_dimensions(args)
         scan = prescan(args)
-        cls = _converter_class(_detect_source(scan.file), scan.target)
+        cls = _converter_class(detect_source(scan.file), scan.target)
         ctx.meta[FILE_KEY] = scan.file
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
@@ -345,6 +338,7 @@ EXAMPLES = (
     is_flag=False,
     flag_value=TARGET_MISSING,
     default=None,
+    shell_complete=values.targets,
     help="Target format, e.g. jpg.",
 )
 @click.option("-o", "--output-dir", type=click.Path(path_type=Path), help="Where to write.")

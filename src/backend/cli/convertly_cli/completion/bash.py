@@ -1,0 +1,50 @@
+"""Bash tab completion that can offer paths and words together.
+
+Click's own bash script empties the list when it sees a path item, so `convertly <TAB>` would
+show files but not the subcommands. This one adds the matching paths to the words instead.
+"""
+
+from typing import ClassVar
+
+from click.shell_completion import BashComplete, add_completion_class
+
+_SOURCE = """\
+%(complete_func)s() {
+    local IFS=$'\\n'
+    local response
+
+    response=$(env COMP_WORDS="${COMP_WORDS[*]}" COMP_CWORD=$COMP_CWORD \
+%(complete_var)s=bash_complete $1)
+
+    for completion in $response; do
+        IFS=',' read type value <<< "$completion"
+
+        if [[ $type == 'dir' ]]; then
+            compopt -o filenames
+            COMPREPLY+=($(compgen -d -- "$value"))
+        elif [[ $type == 'file' ]]; then
+            compopt -o filenames
+            COMPREPLY+=($(compgen -f -- "$value"))
+        elif [[ $type == 'plain' ]]; then
+            COMPREPLY+=($value)
+        fi
+    done
+
+    return 0
+}
+
+%(complete_func)s_setup() {
+    complete -o nosort -F %(complete_func)s %(prog_name)s
+}
+
+%(complete_func)s_setup;
+"""
+
+
+class MixedBashComplete(BashComplete):
+    """Click's bash completion, with path items added to the other items rather than replacing them."""
+
+    source_template: ClassVar[str] = _SOURCE
+
+
+add_completion_class(MixedBashComplete)

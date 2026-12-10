@@ -60,6 +60,8 @@ uv run convertly formats                 # what converts to what
 uv run convertly formats video           # look up a category, format, file, .ext or MIME type
 uv run convertly formats image           # a converter's options
 uv run convertly formats --to gif --json # flags and JSON for scripts
+uv run convertly completion install       # tab completion for your shell (bash, zsh, fish, powershell)
+uv run convertly completion show bash     # or print the script and load it yourself
 uv run convertly-api        # API on http://localhost:8000 (docs at /api/docs)
 uv run pytest
 uv run ruff check . && uv run ruff format .

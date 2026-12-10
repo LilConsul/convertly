@@ -30,12 +30,19 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `formats/command.py`   | `formats`: the conversions table; a QUERY (file, format, extension, MIME, category, converter) or flags; `--json`. |
 | `formats/select.py`    | Which rows and converters `formats` shows, from its QUERY or its flags.                             |
 | `formats/render.py`    | The `formats` output: in a terminal, rounded panels styled from rich-click's theme (like `--help`); plain mode is a borderless table that never relies on colour. |
+| `completion/values.py` | The values tab completion offers (`--to` for the typed file, `formats` names, paths), all from core; an error gives no items. |
+| `completion/bash.py`, `completion/powershell.py` | Our bash script (paths and words together) and the PowerShell completion Click lacks; importing `completion` registers both. |
+| `completion/command.py` | `completion show|install [SHELL]`: prints or installs the script; detects the shell. |
+| `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
 | `common/errors.py`     | Renders a core error on stderr and exits with its status.                                           |
 | `common/exit_codes.py` | The exit status for each error code, and the exit-code table in `--help`.                          |
 
 A new command gets its own folder with a `command.py`; a module moves to `common/` once a second command
 needs it.
+
+A parameter with a known set of values gets a `shell_complete=` from `completion/values.py`, so tab
+completion offers only valid values; the values come from core.
 
 The CLI is the only place with terminal code: prints, prompts and colour. Shared lookups (formats, the
 targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and

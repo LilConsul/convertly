@@ -1,5 +1,6 @@
 """`convertly completion`: print or install the tab completion script for a shell."""
 
+import json
 import os
 import sys
 from typing import TYPE_CHECKING
@@ -9,6 +10,7 @@ import rich_click
 from click.shell_completion import get_completion_class
 
 from convertly_cli.common.output import Failure, Printer, choose_mode
+from convertly_cli.completion import install as install_mod
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -77,3 +79,54 @@ def show(ctx: click.Context, shell: str | None) -> None:
     """Print the completion script for SHELL (detected when left out)."""
     name = resolve_shell(shell, printer_for(as_json=False))
     click.echo(script(name, ctx.find_root().command), nl=False)
+
+
+def _report(done: install_mod.Installed) -> None:
+    click.echo(f"Wrote {done.script}")
+    if done.hook_file is not None:
+        if done.hook_added:
+            click.echo(f"Added to {done.hook_file}: {done.hook_line}")
+        else:
+            click.echo(f"{done.hook_file} already loads it")
+    reload = done.hook_line or f"source {done.script}"
+    click.echo(f"Restart your shell or run: {reload}")
+
+
+@completion.command()
+@shell_argument
+@click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
+@click.pass_context
+def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
+    """Install the completion script for SHELL (detected when left out) and load it at start-up."""
+    printer = printer_for(as_json=as_json)
+    name = resolve_shell(shell, printer)
+    try:
+        done = install_mod.install(name, script(name, ctx.find_root().command))
+    except install_mod.HookNotFoundError as err:
+        printer.fail(
+            Failure(
+                "error",
+                str(err),
+                [],
+                [],
+                f"Run 'convertly completion show {name}' and add it to your profile yourself.",
+            )
+        )
+    except OSError as err:
+        where = err.filename or "a completion file"
+        printer.fail(
+            Failure("invalid_input", f"cannot write {where}: {err.strerror}", [], [], None)
+        )
+    if as_json:
+        click.echo(
+            json.dumps(
+                {
+                    "shell": done.shell,
+                    "script": str(done.script),
+                    "hook_file": None if done.hook_file is None else str(done.hook_file),
+                    "hook_added": done.hook_added,
+                }
+            )
+        )
+        return
+    _report(done)

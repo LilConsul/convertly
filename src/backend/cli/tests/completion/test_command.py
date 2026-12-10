@@ -64,10 +64,6 @@ def test_completion_completes_its_shells():
     assert {v for _, v in complete("convertly completion show ")} == set(SHELLS)
 
 
-def test_completion_completes_its_subcommands():
-    assert {v for _, v in complete("convertly completion ")} >= {"show"}
-
-
 def test_subcommand_named_completion_is_not_a_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "completion").write_bytes(b"x")

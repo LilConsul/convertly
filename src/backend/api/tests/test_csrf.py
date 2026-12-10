@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from convertly_api.main import app
+from convertly_api.main import app, create_app
 
 pytestmark = pytest.mark.usefixtures("client")  # the app on fake Redis and storage
 
@@ -94,3 +94,32 @@ def test_get_with_cookie_needs_no_header():
     plain = cookie_client()
 
     assert plain.get("/api/v1/conversions").status_code == 200
+
+
+def test_empty_bearer_does_not_exempt():
+    plain = cookie_client()
+
+    response = plain.post("/api/v1/files", files=PNG_FILES, headers={"Authorization": "Bearer "})
+
+    assert response.status_code == 403
+
+
+def test_empty_header_value_is_refused():
+    plain = cookie_client()
+
+    response = plain.post("/api/v1/files", files=PNG_FILES, headers={"X-Requested-With": ""})
+
+    assert response.status_code == 403
+
+
+def test_refusal_carries_cors_headers(settings, use_settings):
+    use_settings(settings.model_copy(update={"cors_origins": ["https://app.example"]}))
+    cors_client = TestClient(create_app())  # the CORS origins are read when the app is built
+    cors_client.cookies.set("convertly_session", "x", path="/api")
+
+    response = cors_client.post(
+        "/api/v1/files", files=PNG_FILES, headers={"Origin": "https://app.example"}
+    )
+
+    assert response.status_code == 403
+    assert response.headers["access-control-allow-origin"] == "https://app.example"

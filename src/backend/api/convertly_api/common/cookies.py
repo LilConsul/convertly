@@ -11,6 +11,12 @@ COOKIE_PATH: Final = "/api"
 SESSION_COOKIE_STATE: Final = "session_cookie"
 
 
+def bearer_token(authorization: str) -> str | None:
+    """The token of an ``Authorization: Bearer <token>`` header value; None if absent or empty."""
+    scheme, _, value = authorization.partition(" ")
+    return value.strip() or None if scheme.lower() == "bearer" else None
+
+
 def clear_cookie_header() -> str:
     """A ``Set-Cookie`` value that removes the session cookie."""
     secure = "; Secure" if settings.cookie_secure else ""

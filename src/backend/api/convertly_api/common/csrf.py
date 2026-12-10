@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 from starlette.datastructures import Headers
 from starlette.requests import cookie_parser
 
-from convertly_api.common.cookies import COOKIE_NAME
+from convertly_api.common.cookies import COOKIE_NAME, bearer_token
 from convertly_api.common.errors import CsrfHeaderMissingHttpError, error_response
 
 if TYPE_CHECKING:
@@ -40,6 +40,6 @@ class CsrfMiddleware:
         headers = Headers(scope=scope)
         if COOKIE_NAME not in cookie_parser(headers.get("cookie", "")):
             return False
-        if headers.get("authorization", "").lower().startswith("bearer "):
+        if bearer_token(headers.get("authorization", "")) is not None:
             return False
         return not headers.get(CSRF_HEADER, "")

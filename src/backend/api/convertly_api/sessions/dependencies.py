@@ -8,7 +8,12 @@ from typing import Annotated
 
 from fastapi import Depends, Request, Response
 
-from convertly_api.common.cookies import COOKIE_NAME, COOKIE_PATH, SESSION_COOKIE_STATE
+from convertly_api.common.cookies import (
+    COOKIE_NAME,
+    COOKIE_PATH,
+    SESSION_COOKIE_STATE,
+    bearer_token,
+)
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import SessionExpiredHttpError
 from convertly_api.sessions.service import Session, create_session, resume_session
@@ -17,9 +22,8 @@ from convertly_core.settings import settings
 
 def _credential(request: Request) -> tuple[str, bool] | None:
     """The credential and whether it came from the cookie; a bearer header wins."""
-    scheme, _, value = request.headers.get("Authorization", "").partition(" ")
-    if scheme.lower() == "bearer" and value:
-        return value.strip(), False
+    if (token := bearer_token(request.headers.get("Authorization", ""))) is not None:
+        return token, False
     cookie = request.cookies.get(COOKIE_NAME)
     return (cookie, True) if cookie is not None else None
 

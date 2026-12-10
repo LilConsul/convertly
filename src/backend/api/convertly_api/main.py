@@ -91,7 +91,8 @@ def create_app() -> FastAPI:
         generate_unique_id_function=lambda route: route.name,
     )
     errors.install(application)
-    application.add_middleware(
+    application.add_middleware(CsrfMiddleware)
+    application.add_middleware(  # outside the CSRF guard, so its 403 carries the CORS headers
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
@@ -99,7 +100,6 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-ID", "Location", "Retry-After"],
     )
-    application.add_middleware(CsrfMiddleware)
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)
     openapi.install(application)

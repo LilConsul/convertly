@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -247,6 +247,15 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 - **`infra.logs`**: the `request_id` context variable and the log format that prints it, so one
   request id shows up in API and worker log lines. `engine.jobs.CONVERT_TASK` is the queue task name.
 
+**Batches** (`engine/batch.py`, `engine/batch_events.py`) plan many conversions before running any.
+`plan_batch()` returns a `BatchPlan`: one `BatchItem` per input, in order, with its output path and
+options, or an `outcome` saying why it will not run (`Skipped`: unsupported, same format, exists;
+`Failed`: unreadable, invalid). The runner (the CLI's) converts `plan.todo` with `convert()` and emits
+events: `planned_events()` first for the items already decided, then per item started, progress and
+finished, and last `BatchFinished`, whose counts come from `Tally`. Events are Pydantic models so they
+can cross a process boundary; a listener that raises is logged by `guarded_listener()` and never fails
+the batch. They are exported from `convertly_core.engine`, not from `convertly_core`.
+
 ## Files
 
 | Path (under `src/backend/core/convertly_core/`) | Responsibility |
@@ -254,6 +263,8 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 | `__init__.py` | Public API |
 | `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API, `plan_conversion()` for dry runs |
 | `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
+| `engine/batch.py` | `plan_batch()`: turns many inputs and one target into a `BatchPlan` of `BatchItem`s, each either to convert or with an `outcome` (`Skipped` or `Failed`); output names come from a `--name` template |
+| `engine/batch_events.py` | The batch events (`ItemStarted`, `ItemProgress`, `ItemFinished`, `BatchFinished`), `planned_events()`, the `Tally` counter and `guarded_listener()` |
 | `infra/storage.py` | `Storage` abstract base class, `LocalStorage`, `sha256_file` |
 | `infra/keys.py` | Redis key names |
 | `infra/records.py` | `FileRecord`, `ConversionRecord`, `ConversionStatus`: Redis hash encoding |

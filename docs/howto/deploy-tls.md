@@ -47,6 +47,12 @@ certbot renew --webroot -w <acme volume path> \
   --deploy-hook "docker compose -f /path/to/docker-compose.prod.yml up -d --force-recreate --no-deps nginx"
 ```
 
+The hook runs in certbot's environment (cron), which has none of your shell exports and may have a
+short `PATH`. Put `TLS_CERT_FILE`, `TLS_KEY_FILE` and `SESSION_SECRET` in the root `.env` (compose reads
+it from the project directory of the `-f` file), and make sure `docker` is on the hook's `PATH`.
+If the hook fails, the old container keeps serving the expiring certificate, so check the certbot
+log for hook errors.
+
 The two files are single-file bind mounts: Docker resolves the `live/` symlinks once, when the
 container is created, and keeps the old file. certbot writes a new file and repoints the symlink, so
 `nginx -s reload` would reload the old, expiring certificate. Recreating the container remounts the

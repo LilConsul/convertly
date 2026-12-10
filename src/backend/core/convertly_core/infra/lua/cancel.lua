@@ -1,10 +1,10 @@
 -- Cancel a conversion for its owner. Queued (`not_started`): cancelled at once, its source
 -- unpinned, it taken off its pending list and expiring at the new `expires_at` (set before
--- emitting), the owner's index kept at least as long, as FINISH does; returns 'cancelled'. Running:
+-- emitting), kept in the owner's index that long, as FINISH does; returns 'cancelled'. Running:
 -- `cancel` is set for its worker to stop it; returns 'requested'. Finished: nothing changes;
 -- returns its status ('' when the conversion is gone). Only the queued branch emits a `done` /
 -- `cancelled` event; a running one is reported by its worker when it stops.
--- Runs after emit_fn.lua.
+-- Runs after emit_fn.lua and keep_listed_fn.lua.
 -- KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner},
 --       conv:{id}:events, session:{owner}:events, convs:owner:{owner}
 -- ARGV: conv id, now, expires_at (FILE_TTL after now), session TTL (ms)
@@ -22,7 +22,7 @@ redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('ZREM', KEYS[3], ARGV[1])
 redis.call('LREM', KEYS[4], 0, ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], ARGV[3])
-redis.call('PEXPIREAT', KEYS[7], ARGV[3], 'GT')
+keep_listed(KEYS[1], KEYS[7], ARGV[1], ARGV[3])
 emit(KEYS[1], KEYS[5], KEYS[6], ARGV[4],
      {'event', 'done', 'conversion_id', ARGV[1], 'status', 'cancelled', 'errors', '[]'})
 return 'cancelled'

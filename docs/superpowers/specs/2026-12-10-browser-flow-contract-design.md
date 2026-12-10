@@ -166,8 +166,11 @@ Hand-written ids drift. Chosen: `generate_unique_id_function` returning `route.n
   `create_conversion.lua` sets the index's `PEXPIREAT` from the submit-time `expires_at` (`GT`) and prunes entries
   whose `created_at` is older than `FILE_TTL`; a conversion that finishes late would drop out of the list while
   `GET /conversions/{id}` still finds it. Change (decided during review): `SUCCEED`, `FINISH` and `CANCEL` also take
-  the index key and `PEXPIREAT ... GT` it to the new `expires_at`; the prune by `created_at` is removed, and the
-  list walk (item 9) `ZREM`s ids whose `conv:{id}` hash is gone. The index stays bounded by session lifetime.
+  the index key, re-add the conversion's id to it (score `created_at`, since the index may have expired meanwhile)
+  and set the index's expiry to the new `expires_at` (plainly when it has none, `GT` otherwise); the prune by
+  `created_at` is removed, and the list walk (item 9) `ZREM`s ids whose `conv:{id}` hash is gone. The index stays
+  bounded by session lifetime. A conversion still queued or running past `FILE_TTL` with no newer submit may be
+  missing from the list until it finishes (accepted; stuck conversions are out of scope, see below).
 - Until it finishes, `expires_at` keeps its submit-time value and is only reported: `conv:{id}` has no TTL before a
   finishing script runs, as today. Expiring or failing conversions that stay queued or running for too long is
   **not** in this spec (no scheduler path does it today; it belongs with stream C or #48).

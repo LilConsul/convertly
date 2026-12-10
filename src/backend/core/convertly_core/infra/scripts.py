@@ -72,17 +72,22 @@ JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
 # Embedded function: append an event to the conversion's and the session's streams.
 EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
 
+# Embedded function: add a finished conversion back to its owner's index and extend the index.
+_KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
+
 # Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
 START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
 
 # Store the result and mark the conversion succeeded: 1, or 0 without the lease.
-SUCCEED: Final = EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + load_lua(_PACKAGE, "succeed.lua")
+SUCCEED: Final = (
+    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
+)
 
 # Fail or cancel a conversion: 1, or 0 when it may not.
-FINISH: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "finish.lua")
+FINISH: Final = EMIT_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
 
 # Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = EMIT_FN + load_lua(_PACKAGE, "cancel.lua")
+CANCEL: Final = EMIT_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "cancel.lua")
 
 # Put a running conversion back at the front of its session's pending list: 1, or 0 without the
 # lease.

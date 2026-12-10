@@ -199,6 +199,19 @@ def test_late_finished_conversion_is_still_listed(client, redis, owner, make_png
     )
 
 
+def test_finished_conversion_is_listed_again_after_its_index_expired(client, redis, owner):
+    ttl = settings.file_ttl_seconds * 1000
+    old = seed(redis, owner, "old", NOW - 2 * ttl)
+    run(redis.delete(keys.convs_owner(owner)))  # it expired; no newer submit kept it
+
+    script_keys, argv = finish_args(
+        old, ConversionStatus.FAILED, worker=None, errors=[], now=now_ms()
+    )
+    assert run(redis.eval(FINISH, len(script_keys), *script_keys, *argv)) == 1
+
+    assert ids(client.get(LIST).json()) == ["old"]
+
+
 def test_no_session_gives_an_empty_page(client):
     response = client.get(LIST)
 

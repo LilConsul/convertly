@@ -819,3 +819,41 @@ def test_finish_sets_expires_at_before_emitting(redis: fakeredis.FakeRedis) -> N
 
 def test_finished_expiry_is_file_ttl_after_now() -> None:
     assert finished_expiry(NOW) == NOW + TTL
+
+
+def _succeed_late(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
+    assert succeed(redis, conv) == 1
+
+
+def _finish_late(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+
+def _cancel_late(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(created_at=CREATED, expires_at=CREATED + TTL)
+    store(redis, conv)
+    assert cancel(redis, conv) == "cancelled"
+
+
+@pytest.mark.parametrize("finish_late", [_succeed_late, _finish_late, _cancel_late])
+def test_finishing_readds_the_conversion_to_an_expired_owner_index(
+    redis: fakeredis.FakeRedis, finish_late
+) -> None:
+    assert not redis.exists(OWNER_INDEX)  # it expired with the submit-time expires_at
+
+    finish_late(redis)
+
+    assert redis.zscore(OWNER_INDEX, "c1") == CREATED
+    assert redis.pexpiretime(OWNER_INDEX) == NOW + TTL
+
+
+def test_cancel_of_a_running_conversion_leaves_an_expired_index_alone(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
+
+    assert cancel(redis, conv) == "requested"
+
+    assert not redis.exists(OWNER_INDEX)

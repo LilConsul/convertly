@@ -1,4 +1,4 @@
-"""The one error body of every 4xx/5xx response, and the handlers that produce it.
+"""The one error body of every 4xx/5xx response: its model, error codes and classes.
 
 Every error is ``{trace, status_code, errors: [{code, message, more_info, target}]}``: `trace`
 is the request id (also in ``X-Request-ID``), and each `code` is an `ErrorCode`. Validation
@@ -8,7 +8,8 @@ errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is 
 Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
 status, code and default message. Endpoint code raises them (``raise NotFoundHttpError("File")``),
 a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
-routes document theirs with ``responses=error_responses(...)``.
+routes document theirs with ``responses=error_responses(...)``. The exception handlers that
+turn every error into this body are in `common.handlers`.
 """
 
 import logging
@@ -17,45 +18,23 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
 from fastapi import HTTPException
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from redis.exceptions import (
-    BusyLoadingError,
-    OutOfMemoryError,
-    ReadOnlyError,
-)
-from redis.exceptions import (
-    ConnectionError as RedisConnectionError,
-)
-from redis.exceptions import (
-    TimeoutError as RedisTimeoutError,
-)
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from convertly_api.common.cookies import clear_cookie_header
-from convertly_core import ConvertlyError, InvalidOptionsError, UnsupportedConversionError
+from convertly_api.common.urls import API_V1, OPENAPI_URL
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
-    from fastapi import FastAPI, Request
+    from convertly_core import UnsupportedConversionError
 
 logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
-ERROR_DOCS_URL: Final = "/api/docs#errors"
-
-# Redis errors that mean "unavailable right now", not "our bug": answered with 503.
-REDIS_UNAVAILABLE: Final = (
-    RedisConnectionError,
-    RedisTimeoutError,
-    BusyLoadingError,
-    OutOfMemoryError,
-    ReadOnlyError,
-)
+EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
 
 
 class ErrorCode(StrEnum):
@@ -64,6 +43,7 @@ class ErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
     MISSING_FIELD = "missing_field"
     INVALID_FIELD = "invalid_field"
+    DIGEST_MISMATCH = "digest_mismatch"
     INVALID_OPTIONS = "invalid_options"
     UNSUPPORTED = "unsupported"
     BATCH_NOT_SUPPORTED = "batch_not_supported"
@@ -74,50 +54,54 @@ class ErrorCode(StrEnum):
     OUTPUT_EXISTS = "output_exists"
     CONVERSION_FAILED = "conversion_failed"
     SESSION_EXPIRED = "session_expired"
+    CSRF_HEADER_MISSING = "csrf_header_missing"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     FILE_IN_USE = "file_in_use"
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
 
 
-# Our own errors are `ApiError`s and carry their code. Starlette's (an unknown route, a wrong
-# method) are plain HTTPExceptions: this gives them the `code` the error body needs, which
-# `HTTPStatus` cannot. Any other status falls back to invalid_request / internal_error.
-_STATUS_CODE: Final[Mapping[int, ErrorCode]] = {
-    HTTPStatus.NOT_FOUND: ErrorCode.NOT_FOUND,
-    HTTPStatus.METHOD_NOT_ALLOWED: ErrorCode.METHOD_NOT_ALLOWED,
-}
-
-
-def more_info(code: ErrorCode) -> str:
-    """Where `code` is documented."""
-    return f"{ERROR_DOCS_URL}-{code.value}"
+ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"
+"""Where every `ErrorCode` is documented: its schema in the OpenAPI document."""
 
 
 class ErrorTargetOut(BaseModel):
     """What the error is about."""
 
-    type: Literal["field", "parameter", "header"]
-    name: str = Field(description='Dotted path, e.g. "options.quality".')
+    type: Literal["field", "parameter", "header"] = Field(examples=["field"])
+    name: str = Field(
+        description='Dotted path, e.g. "options.quality".', examples=["options.quality"]
+    )
 
 
 class ErrorOut(BaseModel):
     """One problem with the request."""
 
-    code: ErrorCode
-    message: str = Field(description="A complete sentence for developers.")
-    more_info: str = Field(description="Link to the documentation of `code`.")
-    target: ErrorTargetOut | None = None
+    code: ErrorCode = Field(examples=["invalid_field"])
+    message: str = Field(
+        description="A complete sentence for developers.",
+        examples=["`options.quality`: Input should be less than or equal to 100."],
+    )
+    more_info: str = Field(
+        description="Link to the `ErrorCode` schema, which lists every `code`.",
+        examples=[ERROR_CODE_SCHEMA_URL],
+    )
+    target: ErrorTargetOut | None = Field(
+        None, examples=[{"type": "field", "name": "options.quality"}]
+    )
 
 
 class ErrorResponseOut(BaseModel):
     """The body of every 4xx/5xx response."""
 
-    trace: str = Field(description="The request id, as in the X-Request-ID header.")
-    status_code: int
+    trace: str = Field(
+        description="The request id, as in the X-Request-ID header.", examples=[EXAMPLE_TRACE]
+    )
+    status_code: int = Field(examples=[400])
     errors: list[ErrorOut]
 
 
@@ -126,7 +110,7 @@ ERROR_RESPONSE_REF: Final = {"$ref": f"#/components/schemas/{ErrorResponseOut.__
 
 def error_out(code: ErrorCode, message: str, target: ErrorTargetOut | None = None) -> ErrorOut:
     """An `ErrorOut` with its documentation link."""
-    return ErrorOut(code=code, message=message, more_info=more_info(code), target=target)
+    return ErrorOut(code=code, message=message, more_info=ERROR_CODE_SCHEMA_URL, target=target)
 
 
 class ApiError(HTTPException):
@@ -189,6 +173,27 @@ class InvalidFieldHttpError(BadRequestHttpError):
     message = "A field has an invalid value."
 
 
+class InvalidPageTokenHttpError(InvalidFieldHttpError):
+    """``400``: the ``start`` page token is not one a list response gave."""
+
+    message = "The `start` page token is not valid; use a `next` link from a list response."
+    target = ErrorTargetOut(type="parameter", name="start")
+
+
+class InvalidDigestHttpError(InvalidFieldHttpError):
+    """``400``: the ``Content-Digest`` header is not a valid ``sha-256`` digest."""
+
+    message = "The `Content-Digest` header is not a valid `sha-256` digest."
+    target = ErrorTargetOut(type="header", name="Content-Digest")
+
+
+class DigestMismatchHttpError(BadRequestHttpError):
+    """``400``: the uploaded file does not match its ``Content-Digest``."""
+
+    code = ErrorCode.DIGEST_MISMATCH
+    message = "The file does not match its `Content-Digest`."
+
+
 class InvalidOptionsHttpError(BadRequestHttpError):
     """``400``: the converter's options are not valid."""
 
@@ -216,7 +221,7 @@ class UnsupportedHttpError(BadRequestHttpError):
                 hint = f" {exc.source} converts to: {', '.join(found)}."
         elif exc.suggestions:
             hint = f" Did you mean: {', '.join(exc.suggestions)}?"
-        return cls(f"{_sentence(str(exc))}{hint}")
+        return cls(f"{sentence(str(exc))}{hint}")
 
 
 class BatchNotSupportedHttpError(BadRequestHttpError):
@@ -232,11 +237,20 @@ class SessionExpiredHttpError(ApiError):
 
     status_code = HTTPStatus.UNAUTHORIZED
     code = ErrorCode.SESSION_EXPIRED
-    message = "The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+    message = f"The session expired or is not valid. Get a new one from `GET {API_V1}/session`."
 
     def __init__(self, *, clear_cookie: bool = False) -> None:
         """`clear_cookie` removes the session cookie, for a credential that came from it."""
         super().__init__(headers={"Set-Cookie": clear_cookie_header()} if clear_cookie else None)
+
+
+class CsrfHeaderMissingHttpError(ApiError):
+    """``403``: a cookie-authenticated write lacks the `X-Requested-With` header."""
+
+    status_code = HTTPStatus.FORBIDDEN
+    code = ErrorCode.CSRF_HEADER_MISSING
+    message = "State-changing requests need the `X-Requested-With` header."
+    target = ErrorTargetOut(type="header", name="X-Requested-With")
 
 
 class NotFoundHttpError(ApiError):
@@ -341,6 +355,13 @@ class ServiceUnavailableHttpError(ApiError):
         self.errors += [error_out(self.code, m) for m in more if m]
 
 
+class StorageUnavailableHttpError(ServiceUnavailableHttpError):
+    """``503``: the file storage failed (disk full, I/O error); the cause is only logged."""
+
+    code = ErrorCode.STORAGE_UNAVAILABLE
+    message = "File storage is temporarily unavailable. Retry later."
+
+
 class ToolTimeoutHttpError(ApiError):
     """``504``: a tool ran too long (the API never runs tools)."""
 
@@ -365,22 +386,36 @@ CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
 }
 
 
+def error_example(error: type[ApiError]) -> dict[str, Any]:
+    """An example error body for `error`: its default message, traced with `EXAMPLE_TRACE`."""
+    body = ErrorResponseOut(
+        trace=EXAMPLE_TRACE,
+        status_code=error.status_code,
+        errors=[error_out(error.code, error.message, error.target)],
+    )
+    return {"value": body.model_dump(mode="json")}
+
+
 def error_responses(*errors: type[ApiError]) -> dict[int | str, dict[str, Any]]:
     """The OpenAPI `responses` for the errors a route can answer with, each as the error body.
 
-    Each error is documented with its default message; errors that share a status share one
-    entry.
+    Each error is documented with its default message and an example body keyed by its code;
+    errors that share a status share one entry.
     """
     lines: dict[int, list[str]] = {}
+    examples: dict[int, dict[str, Any]] = {}
     for error in errors:
         line = f"`{error.code}`: {error.message}"
         if line not in lines.setdefault(error.status_code, []):
             lines[error.status_code].append(line)
+        examples.setdefault(error.status_code, {}).setdefault(error.code, error_example(error))
     return {
         status: {
             "description": "<br>".join(described),
             # Always JSON, also on a route whose own responses are another media type.
-            "content": {"application/json": {"schema": ERROR_RESPONSE_REF}},
+            "content": {
+                "application/json": {"schema": ERROR_RESPONSE_REF, "examples": examples[status]}
+            },
         }
         for status, described in lines.items()
     }
@@ -394,107 +429,16 @@ def error_response(
     return JSONResponse(body.model_dump(mode="json"), status_code=status, headers=headers)
 
 
-def _sentence(text: str) -> str:
+def sentence(text: str) -> str:
+    """`text` stripped, ending in a full stop unless it already ends a sentence."""
     text = text.strip()
     return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
-_LOCATION_TYPE: Final[Mapping[str, Literal["field", "parameter", "header"]]] = {
-    "body": "field",
-    "query": "parameter",
-    "path": "parameter",
-    "cookie": "parameter",
-    "header": "header",
-}
-
-
-def _validation_error(error: Mapping[str, object]) -> ErrorOut:
-    raw_loc = error.get("loc")
-    loc = [str(part) for part in raw_loc] if isinstance(raw_loc, list | tuple) else []
-    kind = _LOCATION_TYPE.get(loc[0], "field") if loc else "field"
-    name = ".".join(loc[1:] if loc and loc[0] in _LOCATION_TYPE else loc)
-    error_type = str(error.get("type", ""))
-    message = str(error.get("msg", "Invalid value"))
-    if error_type == "json_invalid":
-        return error_out(ErrorCode.INVALID_REQUEST, "The request body is not valid JSON.")
-    code = ErrorCode.MISSING_FIELD if error_type == "missing" else ErrorCode.INVALID_FIELD
-    target = ErrorTargetOut(type=kind, name=name) if name else None
-    return error_out(code, _sentence(f"`{name or 'body'}`: {message}"), target)
-
-
-def _option_errors(exc: InvalidOptionsError) -> Iterable[ErrorOut]:
-    for detail in exc.errors:
-        name = ".".join(["options", *(str(part) for part in detail["loc"])])
-        yield error_out(
-            ErrorCode.INVALID_OPTIONS,
-            _sentence(f"`{name}`: {detail['msg']}"),
-            ErrorTargetOut(type="field", name=name),
-        )
-
-
 def core_error_code(code: str) -> ErrorCode:
-    """The `ErrorCode` for a core error code; unknown ones are internal errors."""
+    """The `ErrorCode` for a core error code; unknown ones are internal errors, logged."""
     try:
         return ErrorCode(code)
     except ValueError:
+        logger.error("Unknown core error code %r answered as internal_error", code)  # noqa: TRY400 - no traceback wanted
         return ErrorCode.INTERNAL_ERROR
-
-
-async def _on_api_error(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, ApiError)  # noqa: S101 - registered for ApiError only
-    return error_response(exc.status_code, exc.errors, exc.headers)
-
-
-async def _on_validation_error(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, RequestValidationError)  # noqa: S101 - registered for it only
-    errors = [_validation_error(e) for e in exc.errors()] or [
-        error_out(ErrorCode.INVALID_REQUEST, "The request is not valid.")
-    ]
-    return error_response(HTTPStatus.BAD_REQUEST, errors)
-
-
-async def _on_http_error(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, StarletteHTTPException)  # noqa: S101 - registered for it only
-    status = exc.status_code
-    fallback = (
-        ErrorCode.INTERNAL_ERROR
-        if status >= HTTPStatus.INTERNAL_SERVER_ERROR
-        else ErrorCode.INVALID_REQUEST
-    )
-    code = _STATUS_CODE.get(status, fallback)
-    detail = exc.detail or HTTPStatus(status).phrase
-    return error_response(status, [error_out(code, _sentence(detail))], exc.headers)
-
-
-async def _on_core_error(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, ConvertlyError)  # noqa: S101 - registered for it only
-    error = CORE_ERRORS.get(exc.code, ApiError)
-    if isinstance(exc, InvalidOptionsError) and exc.errors:
-        return error_response(error.status_code, list(_option_errors(exc)))
-    if isinstance(exc, UnsupportedConversionError):
-        return error_response(error.status_code, UnsupportedHttpError.of(exc).errors)
-    if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
-        logger.error(f"Core error {exc.code} while handling a request")
-    return error_response(error.status_code, [error_out(error.code, _sentence(str(exc)))])
-
-
-async def _on_redis_unavailable(_request: Request, exc: Exception) -> JSONResponse:
-    logger.warning(f"Redis unavailable: {type(exc).__name__}")
-    error = ServiceUnavailableHttpError()
-    return error_response(error.status_code, error.errors, error.headers)
-
-
-def internal_error_response() -> JSONResponse:
-    """The ``500`` response for an unexpected exception; never reveals its details."""
-    error = ApiError()
-    return error_response(error.status_code, error.errors)
-
-
-def install(app: FastAPI) -> None:
-    """Register the handlers that turn every error into the error body."""
-    app.add_exception_handler(ApiError, _on_api_error)
-    app.add_exception_handler(RequestValidationError, _on_validation_error)
-    app.add_exception_handler(StarletteHTTPException, _on_http_error)
-    app.add_exception_handler(ConvertlyError, _on_core_error)
-    for exc_type in REDIS_UNAVAILABLE:
-        app.add_exception_handler(exc_type, _on_redis_unavailable)

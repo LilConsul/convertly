@@ -9,8 +9,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from convertly_api.common import errors, openapi
+from convertly_api.common import docs, handlers, openapi
+from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
+from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
 from convertly_api.events.reader import StreamReader
 from convertly_api.router import api_router
 from convertly_core import __version__
@@ -83,13 +85,15 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="Convertly API",
         version=__version__,
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
-        openapi_url="/api/openapi.json",
+        docs_url=None,  # served by `common.docs`, which adds the CSRF header
+        redoc_url=REDOC_URL,
+        openapi_url=OPENAPI_URL,
         lifespan=lifespan,
+        generate_unique_id_function=lambda route: route.name,
     )
-    errors.install(application)
-    application.add_middleware(
+    handlers.install(application)
+    application.add_middleware(CsrfMiddleware)
+    application.add_middleware(  # outside the CSRF guard, so its 403 carries the CORS headers
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
@@ -99,7 +103,9 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)
+    # Read by hand, so referred to by `$ref` rather than by an annotation.
     openapi.install(application)
+    docs.install(application)
     return application
 
 

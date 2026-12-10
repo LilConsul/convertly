@@ -80,6 +80,22 @@ def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, stor
     assert run(redis.zscore(keys.FILES_EXPIRY, result.id)) == result.expires_at
 
 
+def test_result_file_expires_with_the_finished_conversion(seed, redis, storage):
+    job = seed()
+    submitted = conversion(redis).expires_at
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.finished_at is not None
+    assert conv.expires_at == conv.finished_at + settings.file_ttl_seconds * 1000
+    assert conv.expires_at != submitted
+    assert conv.result_file is not None
+    result = FileRecord.from_hash(conv.result_file, run(redis.hgetall(keys.file(conv.result_file))))
+    assert result.expires_at == conv.expires_at
+    assert run(redis.zscore(keys.FILES_EXPIRY, result.id)) == conv.expires_at
+
+
 def test_success_removes_the_pin_and_the_work_dir(seed, redis, storage):
     job = seed()
 

@@ -10,6 +10,7 @@ from convertly_core.infra.records import (
     FileRecord,
     ProgressStage,
     StoredError,
+    now_ms,
 )
 from convertly_core.infra.scripts import (
     ADVANCE,
@@ -27,6 +28,7 @@ from convertly_core.infra.scripts import (
     cancel_args,
     claim_orphan_args,
     finish_args,
+    finished_expiry,
     flatten,
     progress_args,
     release_file_args,
@@ -38,6 +40,9 @@ from convertly_core.infra.scripts import (
 from convertly_core.settings import settings
 
 SHA = "a" * 64
+# A real time: a finishing script expires the conversion FILE_TTL after it, so it must be ahead.
+NOW = now_ms()
+TTL = settings.file_ttl_seconds * 1000
 
 
 def make_file(file_id: str = "f1", owner: str = "o") -> FileRecord:
@@ -248,9 +253,11 @@ def running(redis: fakeredis.FakeRedis, **changes: object) -> ConversionRecord:
     return conv
 
 
-def succeed(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str = "w1") -> int:
-    result = make_file("r1").model_copy(update={"kind": "result", "created_at": 3_000})
-    script_keys, argv = succeed_args(conv, result, worker=worker, now=3_000)
+def succeed(
+    redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str = "w1", now: int = NOW
+) -> int:
+    result = make_file("r1").model_copy(update={"kind": "result", "created_at": now})
+    script_keys, argv = succeed_args(conv, result, worker=worker, now=now)
     return int(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv))
 
 
@@ -261,7 +268,7 @@ def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.F
 
     done = load(redis)
     assert done.status is ConversionStatus.SUCCEEDED
-    assert (done.result_file, done.finished_at, done.percent) == ("r1", 3_000, 100)
+    assert (done.result_file, done.finished_at, done.percent) == ("r1", NOW, 100)
     assert redis.hget(keys.file("r1"), "kind") == "result"
     assert redis.smembers(keys.file_pins("src")) == set()
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
@@ -294,9 +301,10 @@ def finish(
     status: ConversionStatus,
     *,
     worker: str | None = "w1",
+    now: int = NOW,
 ) -> int:
     error = StoredError(code="conversion_failed", message="Boom.")
-    script_keys, argv = finish_args(conv, status, worker=worker, errors=[error], now=4_000)
+    script_keys, argv = finish_args(conv, status, worker=worker, errors=[error], now=now)
     return int(redis.eval(FINISH, len(script_keys), *script_keys, *argv))
 
 
@@ -308,7 +316,7 @@ def test_finish_sets_a_ttl_and_unpins(redis: fakeredis.FakeRedis) -> None:
     done = load(redis)
     assert done.status is ConversionStatus.FAILED
     assert done.errors == [{"code": "conversion_failed", "message": "Boom."}]
-    assert done.finished_at == 4_000
+    assert done.finished_at == NOW
     assert redis.pttl(keys.conv("c1")) > 0
     assert redis.smembers(keys.file_pins("src")) == set()
     assert redis.zscore(keys.CONVS_RUNNING, "c1") is None
@@ -442,8 +450,8 @@ def test_advance_drops_a_session_with_nothing_left(redis: fakeredis.FakeRedis) -
     assert not redis.exists(keys.pending_sessions("fast"))
 
 
-def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> str:
-    script_keys, argv = cancel_args(conv, now=4_000)
+def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, now: int = NOW) -> str:
+    script_keys, argv = cancel_args(conv, now=now)
     return str(redis.eval(CANCEL, len(script_keys), *script_keys, *argv))
 
 
@@ -456,10 +464,10 @@ def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None
 
     done = load(redis)
     assert done.status is ConversionStatus.CANCELLED
-    assert (done.errors, done.finished_at, done.queue_position) == ([], 4_000, None)
+    assert (done.errors, done.finished_at, done.queue_position) == ([], NOW, None)
     assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["c0"]
     assert redis.smembers(keys.file_pins("src")) == set()
-    assert redis.pexpiretime(keys.conv("c1")) == conv.expires_at
+    assert redis.pexpiretime(keys.conv("c1")) == NOW + TTL
 
 
 def test_cancel_asks_a_running_conversion_to_stop(redis: fakeredis.FakeRedis) -> None:
@@ -729,3 +737,123 @@ def test_cancel_queued_emits_done_running_does_not(redis: fakeredis.FakeRedis) -
     assert cancel(redis, conv) == "requested"
 
     assert (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS)) == (0, 0)
+
+
+OWNER_INDEX = keys.convs_owner("o")
+CREATED = NOW - 10 * TTL  # finished 10 x FILE_TTL after it was submitted
+
+
+def late(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> ConversionRecord:
+    """Store `conv` as submitted at `CREATED`, indexed; a newer submit keeps the index alive."""
+    store(redis, conv)
+    redis.zadd(OWNER_INDEX, {conv.id: CREATED, "newer": NOW - TTL // 2})
+    redis.pexpireat(OWNER_INDEX, NOW + TTL // 2)
+    return conv
+
+
+def assert_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
+    assert redis.hget(keys.conv("c1"), "expires_at") == str(NOW + TTL)
+    assert redis.pexpiretime(keys.conv("c1")) == NOW + TTL
+    assert redis.pexpiretime(OWNER_INDEX) >= NOW + TTL
+
+
+def test_succeed_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, running(redis, created_at=CREATED, expires_at=CREATED + TTL))
+
+    assert succeed(redis, conv) == 1
+
+    assert_expires_from_finish(redis)
+
+
+def test_succeed_with_a_reuse_key_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, running(redis, created_at=CREATED, expires_at=CREATED + TTL, reuse_key="k1"))
+
+    assert succeed(redis, conv) == 1
+
+    assert_expires_from_finish(redis)
+    assert redis.pexpiretime(keys.reuse("o", "k1")) == NOW + TTL
+
+
+def test_finish_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, running(redis, created_at=CREATED, expires_at=CREATED + TTL))
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    assert_expires_from_finish(redis)
+
+
+def test_cancel_of_a_queued_conversion_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, make_conv(created_at=CREATED, expires_at=CREATED + TTL))
+
+    assert cancel(redis, conv) == "cancelled"
+
+    assert_expires_from_finish(redis)
+
+
+def test_cancel_of_a_running_conversion_keeps_its_expiry(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, running(redis, created_at=CREATED, expires_at=NOW + 5 * TTL))
+
+    assert cancel(redis, conv) == "requested"
+
+    assert redis.hget(keys.conv("c1"), "expires_at") == str(NOW + 5 * TTL)
+    assert redis.pexpiretime(keys.conv("c1")) == -1
+    assert redis.pexpiretime(OWNER_INDEX) == NOW + TTL // 2
+
+
+def test_finishing_never_shortens_the_owner_index(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, running(redis))
+    redis.pexpireat(OWNER_INDEX, NOW + 5 * TTL)
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    assert redis.pexpiretime(OWNER_INDEX) == NOW + 5 * TTL
+
+
+def test_finish_sets_expires_at_before_emitting(redis: fakeredis.FakeRedis) -> None:
+    conv = late(redis, running(redis, created_at=CREATED, expires_at=CREATED + TTL))
+
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+    assert redis.pexpiretime(CONV_EVENTS) == NOW + TTL
+
+
+def test_finished_expiry_is_file_ttl_after_now() -> None:
+    assert finished_expiry(NOW) == NOW + TTL
+
+
+def _succeed_late(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
+    assert succeed(redis, conv) == 1
+
+
+def _finish_late(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
+    assert finish(redis, conv, ConversionStatus.FAILED) == 1
+
+
+def _cancel_late(redis: fakeredis.FakeRedis) -> None:
+    conv = make_conv(created_at=CREATED, expires_at=CREATED + TTL)
+    store(redis, conv)
+    assert cancel(redis, conv) == "cancelled"
+
+
+@pytest.mark.parametrize("finish_late", [_succeed_late, _finish_late, _cancel_late])
+def test_finishing_readds_the_conversion_to_an_expired_owner_index(
+    redis: fakeredis.FakeRedis, finish_late
+) -> None:
+    assert not redis.exists(OWNER_INDEX)  # it expired with the submit-time expires_at
+
+    finish_late(redis)
+
+    assert redis.zscore(OWNER_INDEX, "c1") == CREATED
+    assert redis.pexpiretime(OWNER_INDEX) == NOW + TTL
+
+
+def test_cancel_of_a_running_conversion_leaves_an_expired_index_alone(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
+
+    assert cancel(redis, conv) == "requested"
+
+    assert not redis.exists(OWNER_INDEX)

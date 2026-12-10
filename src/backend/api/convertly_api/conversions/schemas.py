@@ -1,14 +1,19 @@
-"""Request and response models of the conversion endpoints."""
+"""Request and response models of the conversion endpoints, their query and their hrefs."""
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Self
+from typing import Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic_core import PydanticCustomError
 
 from convertly_api.common.errors import ErrorOut, core_error_code, error_out
+from convertly_api.common.filtering import FilterQuery
 from convertly_api.common.ids import from_ms
+from convertly_api.common.pagination import Page, PageQuery
+from convertly_api.common.urls import API_V1
 from convertly_api.files.schemas import file_href
+from convertly_core.formats import normalize_format
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -16,9 +21,11 @@ from convertly_core.infra.records import (
     StoredError,
 )
 
+CONVERSIONS_HREF: Final = f"{API_V1}/conversions"
+
 
 def conversion_href(conv_id: str) -> str:
-    return f"/api/v1/conversions/{conv_id}"
+    return f"{CONVERSIONS_HREF}/{conv_id}"
 
 
 class ConversionIn(BaseModel):
@@ -26,12 +33,20 @@ class ConversionIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    file_id: str = Field(min_length=1, description="Id of a file uploaded in this session.")
+    file_id: str = Field(
+        min_length=1,
+        description="Id of a file uploaded in this session.",
+        examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"],
+    )
     targets: list[str] = Field(
-        min_length=1, description='Target formats, e.g. ["webp"]. One target for now.'
+        min_length=1,
+        description='Target formats, e.g. ["webp"]. One target for now.',
+        examples=[["webp"]],
     )
     options: dict[str, JsonValue] = Field(
-        default_factory=dict, description="Converter options, validated before queuing."
+        default_factory=dict,
+        description="Converter options, validated before queuing.",
+        examples=[{"quality": 80}],
     )
 
 
@@ -49,11 +64,13 @@ class StageOut(StrEnum):
 class ProgressOut(BaseModel):
     stage: StageOut = Field(
         description="`queued`, `converting` or `packaging` while unfinished; the final "
-        "`succeeded`, `failed` or `cancelled` once it ended."
+        "`succeeded`, `failed` or `cancelled` once it ended.",
+        examples=["converting"],
     )
     step: str | None = Field(
         description='What the converter is doing, e.g. "encode", if known. A `failed` or '
-        "`cancelled` conversion keeps the last step it reported."
+        "`cancelled` conversion keeps the last step it reported.",
+        examples=["encode"],
     )
     percent: int | None = Field(
         description="0-100 once the conversion runs; null while queued. 100 once `succeeded`; "
@@ -61,6 +78,7 @@ class ProgressOut(BaseModel):
         "never ran).",
         ge=0,
         le=100,
+        examples=[40],
     )
 
     @classmethod
@@ -73,22 +91,26 @@ class ProgressOut(BaseModel):
 
 
 class QueueOut(BaseModel):
-    name: str = Field(description='Queue the conversion runs on, e.g. "fast".')
+    name: str = Field(description='Queue the conversion runs on, e.g. "fast".', examples=["fast"])
     position: int | None = Field(
         description="Place in the queue (1 starts next) while waiting; null once started, "
         "and until the scheduler has placed it.",
         ge=1,
+        examples=[None],
     )
 
 
 class SourceOut(BaseModel):
-    file_id: str
-    format: str
+    file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
+    format: str = Field(examples=["png"])
 
 
 class ResultOut(BaseModel):
-    file_id: str
-    href: str = Field(description="The result file; download from `{href}/content`.")
+    file_id: str = Field(examples=["b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"])
+    href: str = Field(
+        description="The result file; download from `{href}/content`.",
+        examples=[file_href("b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b")],
+    )
 
 
 def result_out(result_file: str | None) -> ResultOut | None:
@@ -108,28 +130,42 @@ def _maybe(ms: int | None) -> datetime | None:
 class ConversionOut(BaseModel):
     """A conversion and where it is."""
 
-    id: str
-    href: str
-    status: ConversionStatus
+    id: str = Field(examples=["c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    href: str = Field(examples=[f"{CONVERSIONS_HREF}/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    status: ConversionStatus = Field(examples=["in_progress"])
     attempts: int = Field(
-        description="How often the conversion has started; above 1 after a retry.", ge=0
+        description="How often the conversion has started; above 1 after a retry.",
+        ge=0,
+        examples=[1],
     )
     cancel_requested: bool = Field(
         description="A cancel was requested while it ran; its worker stops it soon, and then "
-        "`status` is `cancelled`."
+        "`status` is `cancelled`.",
+        examples=[False],
     )
     progress: ProgressOut
     queue: QueueOut
     source: SourceOut
-    target: str
-    converter: str
-    options: dict[str, JsonValue]
-    result: ResultOut | None
-    errors: list[ErrorOut] = Field(description="Why it failed, in the standard error model.")
-    created_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
-    expires_at: datetime
+    target: str = Field(examples=["webp"])
+    converter: str = Field(examples=["image"])
+    options: dict[str, JsonValue] = Field(examples=[{"quality": 80}])
+    result: ResultOut | None = Field(examples=[None])
+    errors: list[ErrorOut] = Field(
+        description="Why it failed, in the standard error model.", examples=[[]]
+    )
+    created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
+    started_at: datetime | None = Field(examples=["2026-12-10T10:00:01Z"])
+    finished_at: datetime | None = Field(examples=[None])
+    expires_at: datetime = Field(
+        description="When it is deleted with its result: until it finishes, the time set at "
+        "submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.",
+        examples=["2026-12-11T10:00:00Z"],
+    )
+    trace: str | None = Field(
+        description="The request id (`X-Request-ID`) of the submit, to follow it through the "
+        "logs; null for conversions stored before it was recorded.",
+        examples=["8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"],
+    )
 
     @classmethod
     def of(cls, record: ConversionRecord) -> Self:
@@ -151,8 +187,49 @@ class ConversionOut(BaseModel):
             started_at=_maybe(record.started_at),
             finished_at=_maybe(record.finished_at),
             expires_at=from_ms(record.expires_at),
+            trace=record.request_id,
         )
 
 
-class ConversionListOut(BaseModel):
-    items: list[ConversionOut] = Field(description="This session's conversions, newest first.")
+class ConversionFilters(FilterQuery):
+    """Which of the session's conversions a list holds."""
+
+    status: list[ConversionStatus] | None = Field(
+        None, description="Only conversions with one of these statuses; may repeat."
+    )
+    target: list[str] | None = Field(
+        None, description='Only conversions to one of these formats, e.g. "webp"; may repeat.'
+    )
+
+    @field_validator("target")
+    @classmethod
+    def _known_targets(cls, targets: list[str] | None) -> list[str] | None:
+        """Canonical format names: aliases and any case match, as at submit."""
+        if targets is None:
+            return None
+        known: list[str] = []
+        unknown: list[str] = []
+        for target in targets:
+            try:
+                known.append(normalize_format(target))
+            except ValueError:
+                unknown.append(target)
+        if unknown:
+            raise PydanticCustomError(
+                "unknown_target",
+                "Unknown target format: {unknown}",
+                {"unknown": ", ".join(sorted(set(unknown)))},
+            )
+        return known
+
+
+class ConversionListQuery(PageQuery, ConversionFilters):
+    """The query of `GET /conversions`: the page and its filters."""
+
+
+class ConversionListOut(Page[ConversionOut]):
+    """One page of this session's conversions."""
+
+    items: list[ConversionOut] = Field(
+        description="This session's conversions that match the filters, newest first."
+    )

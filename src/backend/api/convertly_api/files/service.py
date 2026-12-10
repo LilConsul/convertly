@@ -1,24 +1,36 @@
 """Storing uploads, looking files up for their owner and deleting them."""
 
 import asyncio
+import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from convertly_api.common.errors import FileInUseHttpError, NotFoundHttpError
+from convertly_api.common.errors import (
+    FileInUseHttpError,
+    NotFoundHttpError,
+    StorageUnavailableHttpError,
+)
 from convertly_api.common.ids import new_id
+from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
+from convertly_core.infra import keys
 from convertly_core.infra.records import FileRecord, now_ms
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from redis.asyncio import Redis
 
+    from convertly_api.files.schemas import FileListQuery
     from convertly_api.files.uploads import Upload
     from convertly_api.sessions.service import Session
     from convertly_core.infra.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 # The media type of a download whose format is unknown.
 _OCTET_STREAM: Final = "application/octet-stream"
@@ -31,6 +43,22 @@ class Download:
     path: Path
     media_type: str
     filename: str
+    etag: str
+
+
+async def in_storage[T](call: Callable[..., T], *args: object) -> T:
+    """Run a blocking storage call in a thread.
+
+    A missing file (`FileNotFoundError`) passes through for the caller to judge. Any other
+    `OSError` (disk full, I/O error) is logged and answered with ``503``, never its text.
+    """
+    try:
+        return await asyncio.to_thread(call, *args)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        logger.exception("Storage call %s failed", getattr(call, "__name__", call))
+        raise StorageUnavailableHttpError from None
 
 
 async def store_upload(
@@ -48,8 +76,8 @@ async def store_upload(
         The record and True, or this owner's existing file with the same content and False.
     """
     try:
-        fmt = await asyncio.to_thread(detect_format, upload.staged)
-        await asyncio.to_thread(storage.save_file, upload.staged, upload.sha256)
+        fmt = await in_storage(detect_format, upload.staged)
+        await in_storage(storage.save_file, upload.staged, upload.sha256)
     except BaseException:
         await asyncio.to_thread(upload.staged.unlink, missing_ok=True)
         raise
@@ -69,8 +97,14 @@ async def store_upload(
                 kind="upload",
             ),
         )
-    finally:
-        await asyncio.to_thread(storage.finish_save, upload.staged, upload.sha256)
+    except BaseException:
+        # The original error wins: a failure of the copy-back is only logged.
+        try:
+            await asyncio.to_thread(storage.finish_save, upload.staged, upload.sha256)
+        except OSError:
+            logger.exception("Putting the staged upload back failed")
+        raise
+    await in_storage(storage.finish_save, upload.staged, upload.sha256)
     return stored
 
 
@@ -84,14 +118,90 @@ async def owned_file(redis: Redis, file_id: str, session: Session | None) -> Fil
     return record
 
 
-async def download(storage: Storage, record: FileRecord) -> Download:
-    if not await asyncio.to_thread(storage.exists, record.sha256):
+async def list_owned(
+    redis: Redis, session: Session | None, query: FileListQuery
+) -> Window[FileRecord]:
+    """A page of the session's unexpired files (uploads and results) and where its neighbours start.
+
+    Only ever this session's files. Without a session the list is empty. A query that picks
+    files by ``id`` or ``sha256`` and finds none of them is ``404`` on any page, so another
+    session's file looks exactly like a missing one.
+
+    ``id`` loads the named files directly; ``sha256`` walks the session's index, because
+    ``files:hash`` knows only uploads, not results.
+
+    Raises:
+        NotFoundHttpError: ``id`` or ``sha256`` matches none of the session's files.
+    """
+    start = None if query.start is None else PageStart.decode(query.start)
+    if session is None:
+        if query.picks_files:
+            raise NotFoundHttpError("File")
+        return Window(items=[], next=None, prev=None)
+    now = now_ms()
+
+    def keep(record: FileRecord) -> bool:
+        # An expired file stays indexed until the scheduler's sweep releases it.
+        return (
+            record.owner == session.owner and not record.expired(now=now) and query.matches(record)
+        )
+
+    if query.id is not None:
+        return await _picked_by_id(redis, query.id, start=start, limit=query.limit, keep=keep)
+    walk = partial(
+        walk_index,
+        redis,
+        keys.files_owner(session.owner),
+        load=partial(repository.load_files, redis),
+        keep=keep,
+    )
+    window = await walk(start=start, limit=query.limit)
+    if (
+        not window.items
+        and query.picks_files
+        and (start is None or not (await walk(start=None, limit=1)).items)
+    ):
         raise NotFoundHttpError("File")
+    return window
+
+
+async def _picked_by_id(
+    redis: Redis,
+    file_ids: list[str],
+    *,
+    start: PageStart | None,
+    limit: int,
+    keep: Callable[[FileRecord], bool],
+) -> Window[FileRecord]:
+    """A page of the files named by `file_ids` that `keep` accepts; ``404`` when none is."""
+    loaded = await repository.load_files(redis, list(dict.fromkeys(file_ids)))
+    kept = sorted(
+        (
+            (Cursor(score=record.created_at, id=record.id), record)
+            for record in loaded
+            if record is not None and keep(record)
+        ),
+        key=lambda entry: (entry[0].score, entry[0].id),
+        reverse=True,
+    )
+    if not kept:
+        raise NotFoundHttpError("File")
+    return window_of(kept, start=start, limit=limit)
+
+
+async def download(storage: Storage, record: FileRecord) -> Download:
+    path = storage.path(record.sha256)
+    try:
+        # Stat here, not in `FileResponse`, so a storage failure is a 503, not a 500.
+        await in_storage(path.stat)
+    except FileNotFoundError:
+        raise NotFoundHttpError("File") from None
     fmt = FORMATS.get(record.format)
     return Download(
-        path=storage.path(record.sha256),
+        path=path,
         media_type=fmt.mime if fmt else _OCTET_STREAM,
         filename=record.name,
+        etag=f'"{record.sha256}"',
     )
 
 

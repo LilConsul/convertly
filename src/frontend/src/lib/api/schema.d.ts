@@ -13,15 +13,17 @@ export interface paths {
         };
         /**
          * List Conversions
-         * @description This session's conversions, newest first (at most 100). Empty without a session.
+         * @description A page of this session's conversions, newest first. Empty without a session.
+         *
+         *     Follow `next` and `prev` to move between pages; they keep the filters and `limit`.
          */
-        get: operations["list_conversions_api_v1_conversions_get"];
+        get: operations["list_conversions"];
         put?: never;
         /**
          * Create Conversion
-         * @description Queue a conversion of an uploaded file. Poll ``Location`` for its status.
+         * @description Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.
          */
-        post: operations["create_conversion_api_v1_conversions_post"];
+        post: operations["create_conversion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39,7 +41,7 @@ export interface paths {
          * Get Conversion
          * @description A conversion's status; once it succeeded, `result` links the converted file.
          */
-        get: operations["get_conversion_api_v1_conversions__conversion_id__get"];
+        get: operations["get_conversion"];
         put?: never;
         post?: never;
         /**
@@ -50,7 +52,7 @@ export interface paths {
          *     finished (left unchanged, its result kept). ``202`` when it is running: the cancel is
          *     requested (`cancel_requested`), and polling shows it ``cancelled`` once its worker stops.
          */
-        delete: operations["cancel_conversion_api_v1_conversions__conversion_id__delete"];
+        delete: operations["cancel_conversion"];
         options?: never;
         head?: never;
         patch?: never;
@@ -69,7 +71,7 @@ export interface paths {
          *
          *     A finished conversion gets its snapshot and then `done` at once, even after its events expired.
          */
-        get: operations["conversion_events_api_v1_conversions__conversion_id__events_get"];
+        get: operations["conversion_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -92,7 +94,7 @@ export interface paths {
          *     The snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones
          *     included); each `progress` and `done` names its `conversion_id`.
          */
-        get: operations["session_events_api_v1_events_get"];
+        get: operations["session_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -108,7 +110,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Files
+         * @description This session's files, uploads and results, newest first; never another session's.
+         *
+         *     Without filters: the whole list, a page at a time (empty without a session); follow `next`
+         *     and `prev` to move between pages, they keep the filters and `limit`. ``id`` gets one file's metadata,
+         *     ``sha256`` whether the session already has some content (so a client can skip the upload);
+         *     either one that matches none of the session's files is ``404``.
+         */
+        get: operations["list_files"];
         put?: never;
         /**
          * Upload File
@@ -117,7 +128,7 @@ export interface paths {
          *     The format is detected from the content. The same content uploaded again by this session
          *     returns the existing file with ``200`` instead of ``201``.
          */
-        post: operations["upload_file_api_v1_files_post"];
+        post: operations["upload_file"];
         delete?: never;
         options?: never;
         head?: never;
@@ -131,18 +142,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get File
-         * @description A file's metadata.
-         */
-        get: operations["get_file_api_v1_files__file_id__get"];
+        get?: never;
         put?: never;
         post?: never;
         /**
          * Delete File
          * @description Delete a file. A file a queued or running conversion uses cannot be deleted yet.
          */
-        delete: operations["delete_file_api_v1_files__file_id__delete"];
+        delete: operations["delete_file"];
         options?: never;
         head?: never;
         patch?: never;
@@ -158,8 +165,10 @@ export interface paths {
         /**
          * Download File
          * @description Download a file. Always an attachment, never rendered by the browser.
+         *
+         *     The `ETag` is the content hash, so it never changes for a file.
          */
-        get: operations["download_file_api_v1_files__file_id__content_get"];
+        get: operations["download_file"];
         put?: never;
         post?: never;
         delete?: never;
@@ -181,7 +190,7 @@ export interface paths {
          *
          *     A target's `available` says whether a live worker can run it now; `reason` says why not.
          */
-        get: operations["formats_api_v1_formats_get"];
+        get: operations["formats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -201,7 +210,7 @@ export interface paths {
          * Health
          * @description Liveness only: the API process answers.
          */
-        get: operations["health_api_v1_health_get"];
+        get: operations["health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -221,7 +230,7 @@ export interface paths {
          * Limits
          * @description Limits clients can check before uploading.
          */
-        get: operations["limits_api_v1_limits_get"];
+        get: operations["limits"];
         put?: never;
         post?: never;
         delete?: never;
@@ -241,7 +250,7 @@ export interface paths {
          * Ready
          * @description Ready to take work: Redis answers, storage is writable and a worker is live.
          */
-        get: operations["ready_api_v1_ready_get"];
+        get: operations["ready"];
         put?: never;
         post?: never;
         delete?: never;
@@ -264,7 +273,7 @@ export interface paths {
          *     Call it once at start, before other requests, so parallel first requests never create
          *     several sessions.
          */
-        get: operations["get_session_api_v1_session_get"];
+        get: operations["get_session"];
         put?: never;
         post?: never;
         delete?: never;
@@ -289,7 +298,7 @@ export interface paths {
          *     Only for the CLI and scripts. The browser frontend must not call this endpoint or handle
          *     tokens: its session is the cookie, set automatically by ``GET /session``.
          */
-        post: operations["create_token_session_api_v1_sessions_post"];
+        post: operations["create_token_session"];
         delete?: never;
         options?: never;
         head?: never;
@@ -308,11 +317,15 @@ export interface components {
             /**
              * File Id
              * @description Id of a file uploaded in this session.
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
              */
             file_id: string;
             /**
              * Options
              * @description Converter options, validated before queuing.
+             * @example {
+             *       "quality": 80
+             *     }
              */
             options?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -320,16 +333,46 @@ export interface components {
             /**
              * Targets
              * @description Target formats, e.g. ["webp"]. One target for now.
+             * @example [
+             *       "webp"
+             *     ]
              */
             targets: string[];
         };
-        /** ConversionListOut */
+        /**
+         * ConversionListOut
+         * @description One page of this session's conversions.
+         */
         ConversionListOut: {
             /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
+             */
+            first: string;
+            /**
              * Items
-             * @description This session's conversions, newest first.
+             * @description This session's conversions that match the filters, newest first.
              */
             items: components["schemas"]["ConversionOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             * @example 20
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
+             */
+            next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
+             * @example null
+             */
+            prev: string | null;
         };
         /**
          * ConversionOut
@@ -339,49 +382,86 @@ export interface components {
             /**
              * Attempts
              * @description How often the conversion has started; above 1 after a retry.
+             * @example 1
              */
             attempts: number;
             /**
              * Cancel Requested
              * @description A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.
+             * @example false
              */
             cancel_requested: boolean;
-            /** Converter */
+            /**
+             * Converter
+             * @example image
+             */
             converter: string;
             /**
              * Created At
              * Format: date-time
+             * @example 2026-12-10T10:00:00Z
              */
             created_at: string;
             /**
              * Errors
              * @description Why it failed, in the standard error model.
+             * @example []
              */
             errors: components["schemas"]["ErrorOut"][];
             /**
              * Expires At
              * Format: date-time
+             * @description When it is deleted with its result: until it finishes, the time set at submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
-            /** Finished At */
+            /**
+             * Finished At
+             * @example null
+             */
             finished_at: string | null;
-            /** Href */
+            /**
+             * Href
+             * @example /api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             href: string;
-            /** Id */
+            /**
+             * Id
+             * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             id: string;
-            /** Options */
+            /**
+             * Options
+             * @example {
+             *       "quality": 80
+             *     }
+             */
             options: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
+            /** @example null */
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
-            /** Started At */
+            /**
+             * Started At
+             * @example 2026-12-10T10:00:01Z
+             */
             started_at: string | null;
+            /** @example in_progress */
             status: components["schemas"]["ConversionStatus"];
-            /** Target */
+            /**
+             * Target
+             * @example webp
+             */
             target: string;
+            /**
+             * Trace
+             * @description The request id (`X-Request-ID`) of the submit, to follow it through the logs; null for conversions stored before it was recorded.
+             * @example 8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d
+             */
+            trace: string | null;
         };
         /**
          * ConversionStatus
@@ -397,11 +477,15 @@ export interface components {
             /**
              * Categories
              * @description Categories of the formats it reads.
+             * @example [
+             *       "image"
+             *     ]
              */
             categories: string[];
             /**
              * Name
              * @description Converter name, e.g. "image".
+             * @example image
              */
             name: string;
             /**
@@ -415,11 +499,24 @@ export interface components {
          * @description The conversion ended; nothing follows for it.
          */
         DoneEventOut: {
-            /** Conversion Id */
+            /**
+             * Conversion Id
+             * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             conversion_id: string;
-            /** Errors */
+            /**
+             * Errors
+             * @example []
+             */
             errors: components["schemas"]["ErrorOut"][];
+            /**
+             * @example {
+             *       "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+             *       "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+             *     }
+             */
             result: components["schemas"]["ResultOut"] | null;
+            /** @example succeeded */
             status: components["schemas"]["ConversionStatus"];
         };
         /**
@@ -427,23 +524,32 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "service_unavailable" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
          */
         ErrorOut: {
+            /** @example invalid_field */
             code: components["schemas"]["ErrorCode"];
             /**
              * Message
              * @description A complete sentence for developers.
+             * @example `options.quality`: Input should be less than or equal to 100.
              */
             message: string;
             /**
              * More Info
-             * @description Link to the documentation of `code`.
+             * @description Link to the `ErrorCode` schema, which lists every `code`.
+             * @example /api/openapi.json#/components/schemas/ErrorCode
              */
             more_info: string;
+            /**
+             * @example {
+             *       "name": "options.quality",
+             *       "type": "field"
+             *     }
+             */
             target?: components["schemas"]["ErrorTargetOut"] | null;
         };
         /**
@@ -453,11 +559,15 @@ export interface components {
         ErrorResponseOut: {
             /** Errors */
             errors: components["schemas"]["ErrorOut"][];
-            /** Status Code */
+            /**
+             * Status Code
+             * @example 400
+             */
             status_code: number;
             /**
              * Trace
              * @description The request id, as in the X-Request-ID header.
+             * @example 8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d
              */
             trace: string;
         };
@@ -469,10 +579,12 @@ export interface components {
             /**
              * Name
              * @description Dotted path, e.g. "options.quality".
+             * @example options.quality
              */
             name: string;
             /**
              * Type
+             * @example field
              * @enum {string}
              */
             type: "field" | "parameter" | "header";
@@ -488,6 +600,41 @@ export interface components {
          */
         EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
         /**
+         * FileListOut
+         * @description One page of this session's files.
+         */
+        FileListOut: {
+            /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
+             */
+            first: string;
+            /**
+             * Items
+             * @description This session's files (uploads and results) that match the filters, newest first.
+             */
+            items: components["schemas"]["FileOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             * @example 20
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
+             */
+            next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
+             * @example null
+             */
+            prev: string | null;
+        };
+        /**
          * FileOut
          * @description An uploaded file or a conversion result.
          */
@@ -495,38 +642,48 @@ export interface components {
             /**
              * Category
              * @description What kind of file it is, e.g. "image"; null for a format no longer known.
+             * @example image
              */
             category: string | null;
             /**
              * Created At
              * Format: date-time
+             * @example 2026-12-10T10:00:00Z
              */
             created_at: string;
             /**
              * Expires At
              * Format: date-time
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
             /**
              * Format
              * @description Format detected from the content, e.g. "png".
+             * @example png
              */
             format: string;
-            /** Id */
+            /**
+             * Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
             id: string;
             /**
              * Name
              * @description Sanitised original file name.
+             * @example cat.png
              */
             name: string;
             /**
              * Sha256
              * @description Hex SHA-256 of the content.
+             * @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
              */
             sha256: string;
             /**
              * Size
              * @description Size in bytes.
+             * @example 48213
              */
             size: number;
         };
@@ -538,26 +695,33 @@ export interface components {
             /**
              * Aliases
              * @description Other names accepted for it, e.g. ["jpeg"].
+             * @example []
              */
             aliases: string[];
             /**
              * Category
              * @description What kind of file it is, e.g. "image".
+             * @example image
              */
             category: string;
             /**
              * Extensions
              * @description File extensions, with the dot, e.g. [".jpg"].
+             * @example [
+             *       ".png"
+             *     ]
              */
             extensions: string[];
             /**
              * Format
              * @description Canonical source format, e.g. "jpg".
+             * @example png
              */
             format: string;
             /**
              * Mime
              * @description MIME type, e.g. "image/jpeg".
+             * @example image/png
              */
             mime: string;
             /**
@@ -589,6 +753,7 @@ export interface components {
             /**
              * Status
              * @description "ok" when the API is up.
+             * @example ok
              */
             status: string;
         };
@@ -598,11 +763,13 @@ export interface components {
             /**
              * File Ttl Seconds
              * @description How long uploads and results are kept, in seconds.
+             * @example 86400
              */
             file_ttl_seconds: number;
             /**
              * Max Upload Size
              * @description Largest accepted upload, in bytes.
+             * @example 104857600
              */
             max_upload_size: number;
         };
@@ -614,51 +781,68 @@ export interface components {
             /**
              * Choices
              * @description Allowed values of a choice option.
+             * @example null
              */
             choices: string[] | null;
-            /** @description Default value; null when there is none. */
+            /**
+             * @description Default value; null when there is none.
+             * @example 80
+             */
             default: components["schemas"]["JsonValue"];
             /**
              * Description
              * @description What the option does.
+             * @example Compression quality.
              */
             description: string;
             /**
              * Exclusive Maximum
              * @description The upper bound itself is not allowed.
+             * @example false
              */
             exclusive_maximum: boolean;
             /**
              * Exclusive Minimum
              * @description The lower bound itself is not allowed.
+             * @example false
              */
             exclusive_minimum: boolean;
             /**
              * Has Default
              * @description False when leaving the option out means no value.
+             * @example true
              */
             has_default: boolean;
             /**
              * Maximum
              * @description Upper bound, if any.
+             * @example 100
              */
             maximum: number | null;
             /**
              * Minimum
              * @description Lower bound, if any.
+             * @example 1
              */
             minimum: number | null;
             /**
              * Name
              * @description Field name, the key in a conversion's options: "min_ssim".
+             * @example quality
              */
             name: string;
             /**
              * Targets
              * @description Targets it applies to, e.g. ["jpg"]; null when it applies to every target.
+             * @example [
+             *       "webp"
+             *     ]
              */
             targets?: string[] | null;
-            /** @description Kind of value; text is validated by the converter. */
+            /**
+             * @description Kind of value; text is validated by the converter.
+             * @example integer
+             */
             type: components["schemas"]["OptionType"];
         };
         /** @enum {string} */
@@ -668,17 +852,28 @@ export interface components {
          * @description The conversion moved: a new stage, step or percent, or a new place in the queue.
          */
         ProgressEventOut: {
-            /** Conversion Id */
+            /**
+             * Conversion Id
+             * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
+             */
             conversion_id: string;
-            /** Percent */
+            /**
+             * Percent
+             * @example 40
+             */
             percent: number | null;
             /**
              * Queue Position
              * @description Place in the queue (1 starts next) while waiting; null otherwise.
+             * @example null
              */
             queue_position: number | null;
+            /** @example converting */
             stage: components["schemas"]["StageOut"];
-            /** Step */
+            /**
+             * Step
+             * @example encode
+             */
             step: string | null;
         };
         /** ProgressOut */
@@ -686,13 +881,18 @@ export interface components {
             /**
              * Percent
              * @description 0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).
+             * @example 40
              */
             percent: number | null;
-            /** @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended. */
+            /**
+             * @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.
+             * @example converting
+             */
             stage: components["schemas"]["StageOut"];
             /**
              * Step
              * @description What the converter is doing, e.g. "encode", if known. A `failed` or `cancelled` conversion keeps the last step it reported.
+             * @example encode
              */
             step: string | null;
         };
@@ -701,11 +901,13 @@ export interface components {
             /**
              * Name
              * @description Queue the conversion runs on, e.g. "fast".
+             * @example fast
              */
             name: string;
             /**
              * Position
              * @description Place in the queue (1 starts next) while waiting; null once started, and until the scheduler has placed it.
+             * @example null
              */
             position: number | null;
         };
@@ -714,31 +916,39 @@ export interface components {
             /**
              * Redis
              * @description Redis answers.
+             * @example true
              */
             redis: boolean;
             /**
              * Status
              * @description "ready" when the API can take work.
+             * @example ready
              */
             status: string;
             /**
              * Storage
              * @description Storage is writable.
+             * @example true
              */
             storage: boolean;
             /**
              * Workers
              * @description Live workers in the worker registry.
+             * @example 2
              */
             workers: number;
         };
         /** ResultOut */
         ResultOut: {
-            /** File Id */
+            /**
+             * File Id
+             * @example b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b
+             */
             file_id: string;
             /**
              * Href
              * @description The result file; download from `{href}/content`.
+             * @example /api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b
              */
             href: string;
         };
@@ -748,6 +958,7 @@ export interface components {
              * Expires At
              * Format: date-time
              * @description When the session expires unless used again.
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
         };
@@ -757,11 +968,13 @@ export interface components {
              * Expires At
              * Format: date-time
              * @description When the session expires unless used again.
+             * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
             /**
              * Token
              * @description Send as `Authorization: Bearer <token>`. Shown only once.
+             * @example q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI
              */
             token: string;
         };
@@ -775,9 +988,15 @@ export interface components {
         };
         /** SourceOut */
         SourceOut: {
-            /** File Id */
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
             file_id: string;
-            /** Format */
+            /**
+             * Format
+             * @example png
+             */
             format: string;
         };
         /**
@@ -794,21 +1013,25 @@ export interface components {
             /**
              * Available
              * @description Whether the conversion can run now.
+             * @example true
              */
             available: boolean;
             /**
              * Converter
              * @description Converter that does the conversion, e.g. "image".
+             * @example image
              */
             converter: string;
             /**
              * Format
              * @description Canonical target format, e.g. "jpg".
+             * @example webp
              */
             format: string;
             /**
              * Reason
              * @description What is missing when it cannot run; null otherwise.
+             * @example null
              */
             reason: string | null;
         };
@@ -821,9 +1044,18 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    list_conversions_api_v1_conversions_get: {
+    list_conversions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only conversions with one of these statuses; may repeat. */
+                status?: components["schemas"]["ConversionStatus"][] | null;
+                /** @description Only conversions to one of these formats, e.g. "webp"; may repeat. */
+                target?: string[] | null;
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
+                start?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -837,6 +1069,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversionListOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
@@ -859,7 +1100,7 @@ export interface operations {
             };
         };
     };
-    create_conversion_api_v1_conversions_post: {
+    create_conversion: {
         parameters: {
             query?: never;
             header?: {
@@ -884,7 +1125,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: A field has an invalid value. */
+            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -895,6 +1136,15 @@ export interface operations {
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -949,7 +1199,7 @@ export interface operations {
             };
         };
     };
-    get_conversion_api_v1_conversions__conversion_id__get: {
+    get_conversion: {
         parameters: {
             query?: never;
             header?: never;
@@ -969,7 +1219,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description Invalid request */
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1007,7 +1257,7 @@ export interface operations {
             };
         };
     };
-    cancel_conversion_api_v1_conversions__conversion_id__delete: {
+    cancel_conversion: {
         parameters: {
             query?: never;
             header?: never;
@@ -1036,7 +1286,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description Invalid request */
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1047,6 +1297,15 @@ export interface operations {
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1074,7 +1333,7 @@ export interface operations {
             };
         };
     };
-    conversion_events_api_v1_conversions__conversion_id__events_get: {
+    conversion_events: {
         parameters: {
             query?: never;
             header?: {
@@ -1097,7 +1356,7 @@ export interface operations {
                     "text/event-stream": components["schemas"]["EventOut"];
                 };
             };
-            /** @description Invalid request */
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1135,7 +1394,7 @@ export interface operations {
             };
         };
     };
-    session_events_api_v1_events_get: {
+    session_events: {
         parameters: {
             query?: never;
             header?: {
@@ -1156,7 +1415,7 @@ export interface operations {
                     "text/event-stream": components["schemas"]["EventOut"];
                 };
             };
-            /** @description Invalid request */
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1185,10 +1444,78 @@ export interface operations {
             };
         };
     };
-    upload_file_api_v1_files_post: {
+    list_files: {
+        parameters: {
+            query?: {
+                /** @description Only the files with these ids; may repeat. One file's metadata. */
+                id?: string[] | null;
+                /** @description Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has. */
+                sha256?: string[] | null;
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileListOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    upload_file: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`. */
+                "Content-Digest"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1219,7 +1546,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileOut"];
                 };
             };
-            /** @description `invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing. */
+            /** @description `invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1230,6 +1557,15 @@ export interface operations {
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1264,57 +1600,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-        };
-    };
-    get_file_api_v1_files__file_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FileOut"];
-                };
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `not_found`: Not found. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseOut"];
-                };
-            };
-            /** @description `internal_error`: Something went wrong on our side. */
-            500: {
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1324,7 +1611,7 @@ export interface operations {
             };
         };
     };
-    delete_file_api_v1_files__file_id__delete: {
+    delete_file: {
         parameters: {
             query?: never;
             header?: never;
@@ -1342,7 +1629,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid request */
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1353,6 +1640,15 @@ export interface operations {
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1389,10 +1685,15 @@ export interface operations {
             };
         };
     };
-    download_file_api_v1_files__file_id__content_get: {
+    download_file: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string | null;
+                /** @description A single byte range, e.g. `bytes=0-99`; answered with `206`. */
+                Range?: string;
+            };
             path: {
                 file_id: string;
             };
@@ -1403,13 +1704,51 @@ export interface operations {
             /** @description The file's bytes, as an attachment */
             200: {
                 headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges"?: string;
+                    /** @description `private, no-cache`: cache it, but always revalidate. */
+                    "Cache-Control"?: string;
+                    /** @description `attachment; filename=...`: never rendered by the browser. */
+                    "Content-Disposition"?: string;
+                    /** @description The content hash, quoted: `"<sha256>"`. It never changes for a file. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": string;
                 };
             };
-            /** @description Invalid request */
+            /** @description The part of the file `Range` asked for */
+            206: {
+                headers: {
+                    /** @description Always `bytes`. */
+                    "Accept-Ranges"?: string;
+                    /** @description `private, no-cache`: cache it, but always revalidate. */
+                    "Cache-Control"?: string;
+                    /** @description `attachment; filename=...`: never rendered by the browser. */
+                    "Content-Disposition"?: string;
+                    /** @description `bytes <first>-<last>/<size>`. */
+                    "Content-Range"?: string;
+                    /** @description The content hash, quoted: `"<sha256>"`. It never changes for a file. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description `If-None-Match` matches the file's `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description `private, no-cache`: cache it, but always revalidate. */
+                    "Cache-Control"?: string;
+                    /** @description The content hash, quoted: `"<sha256>"`. It never changes for a file. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1436,6 +1775,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `Range` lies outside the file; no body */
+            416: {
+                headers: {
+                    /** @description `bytes *\/<size>`. */
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1445,9 +1795,18 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
-    formats_api_v1_formats_get: {
+    formats: {
         parameters: {
             query?: never;
             header?: never;
@@ -1465,6 +1824,15 @@ export interface operations {
                     "application/json": components["schemas"]["FormatsOut"];
                 };
             };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1485,7 +1853,7 @@ export interface operations {
             };
         };
     };
-    health_api_v1_health_get: {
+    health: {
         parameters: {
             query?: never;
             header?: never;
@@ -1503,6 +1871,15 @@ export interface operations {
                     "application/json": components["schemas"]["HealthOut"];
                 };
             };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1514,7 +1891,7 @@ export interface operations {
             };
         };
     };
-    limits_api_v1_limits_get: {
+    limits: {
         parameters: {
             query?: never;
             header?: never;
@@ -1532,6 +1909,15 @@ export interface operations {
                     "application/json": components["schemas"]["LimitsOut"];
                 };
             };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
                 headers: {
@@ -1543,7 +1929,7 @@ export interface operations {
             };
         };
     };
-    ready_api_v1_ready_get: {
+    ready: {
         parameters: {
             query?: never;
             header?: never;
@@ -1559,6 +1945,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadyOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
             /** @description `internal_error`: Something went wrong on our side. */
@@ -1581,7 +1976,7 @@ export interface operations {
             };
         };
     };
-    get_session_api_v1_session_get: {
+    get_session: {
         parameters: {
             query?: never;
             header?: never;
@@ -1597,6 +1992,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
@@ -1619,7 +2023,7 @@ export interface operations {
             };
         };
     };
-    create_token_session_api_v1_sessions_post: {
+    create_token_session: {
         parameters: {
             query?: never;
             header?: never;
@@ -1637,8 +2041,26 @@ export interface operations {
                     "application/json": components["schemas"]["SessionTokenOut"];
                 };
             };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

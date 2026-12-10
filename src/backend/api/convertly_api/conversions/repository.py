@@ -19,7 +19,6 @@ from convertly_core.infra.scripts import (
     load_lua,
     session_ttl_ms,
 )
-from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -85,7 +84,6 @@ async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int)
         record.id,
         str(record.created_at),
         str(record.expires_at),
-        str(now - settings.file_ttl_seconds * 1000),
         session_ttl_ms(),
         *flatten(record.to_hash()),
     )
@@ -101,17 +99,17 @@ async def get_conversion(redis: Redis, conv_id: str, *, owner: str) -> Conversio
     return record if record.owner == owner else None
 
 
-async def list_conversions(redis: Redis, *, owner: str, limit: int) -> list[ConversionRecord]:
-    """The owner's newest conversions first, at most `limit`."""
-    ids = [str(i) for i in await redis.zrevrange(keys.convs_owner(owner), 0, limit - 1)]
+async def load_conversions(redis: Redis, conv_ids: list[str]) -> list[ConversionRecord | None]:
+    """The conversions with these ids, in order; None for one whose hash is gone."""
     async with redis.pipeline(transaction=False) as pipe:
-        for conv_id in ids:
+        for conv_id in conv_ids:
             pipe.hgetall(keys.conv(conv_id))
         rows = await pipe.execute()
     return [
         ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in row.items()})
-        for conv_id, row in zip(ids, rows, strict=True)
         if row
+        else None
+        for conv_id, row in zip(conv_ids, rows, strict=True)
     ]
 
 

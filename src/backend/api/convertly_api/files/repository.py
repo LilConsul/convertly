@@ -56,6 +56,18 @@ async def get_file(redis: Redis, file_id: str, *, owner: str, now: int) -> FileR
     return record
 
 
+async def load_files(redis: Redis, file_ids: list[str]) -> list[FileRecord | None]:
+    """The files with these ids, in order; None for one whose hash is gone."""
+    async with redis.pipeline(transaction=False) as pipe:
+        for file_id in file_ids:
+            pipe.hgetall(keys.file(file_id))
+        rows = await pipe.execute()
+    return [
+        FileRecord.from_hash(file_id, {str(k): str(v) for k, v in row.items()}) if row else None
+        for file_id, row in zip(file_ids, rows, strict=True)
+    ]
+
+
 async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:
     """Delete `record`: 1 deleted, 0 already gone, -1 pinned by a conversion."""
     release_keys, argv = release_file_args(

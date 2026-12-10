@@ -5,6 +5,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pytest
+from fastapi.testclient import TestClient
 
 from convertly_core.settings import Settings, get_app_settings
 
@@ -13,6 +14,13 @@ if TYPE_CHECKING:
 
 # convertly_worker.app builds its broker on import and has no default queue.
 os.environ.setdefault("WORKER_QUEUE", "fast")
+
+
+def browser_client() -> TestClient:
+    """A `TestClient` on the API app that sends the CSRF header, as the frontend does."""
+    from convertly_api.main import app
+
+    return TestClient(app, headers={"X-Requested-With": "test"})
 
 
 @pytest.fixture(autouse=True)

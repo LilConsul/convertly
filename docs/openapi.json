@@ -7,6 +7,9 @@
         "properties": {
           "file_id": {
             "description": "Id of a file uploaded in this session.",
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
             "minLength": 1,
             "title": "File Id",
             "type": "string"
@@ -16,11 +19,21 @@
               "$ref": "#/components/schemas/JsonValue"
             },
             "description": "Converter options, validated before queuing.",
+            "examples": [
+              {
+                "quality": 80
+              }
+            ],
             "title": "Options",
             "type": "object"
           },
           "targets": {
             "description": "Target formats, e.g. [\"webp\"]. One target for now.",
+            "examples": [
+              [
+                "webp"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -37,18 +50,71 @@
         "type": "object"
       },
       "ConversionListOut": {
+        "description": "One page of this session's conversions.",
         "properties": {
+          "first": {
+            "description": "The first page, with the same filters and `limit`.",
+            "examples": [
+              "/api/v1/files?limit=20"
+            ],
+            "title": "First",
+            "type": "string"
+          },
           "items": {
-            "description": "This session's conversions, newest first.",
+            "description": "This session's conversions that match the filters, newest first.",
             "items": {
               "$ref": "#/components/schemas/ConversionOut"
             },
             "title": "Items",
             "type": "array"
+          },
+          "limit": {
+            "description": "The most items a page holds.",
+            "examples": [
+              20
+            ],
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "examples": [
+              "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
+            ],
+            "title": "Next"
+          },
+          "prev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.",
+            "examples": [
+              null
+            ],
+            "title": "Prev"
           }
         },
         "required": [
-          "items"
+          "items",
+          "limit",
+          "first",
+          "next",
+          "prev"
         ],
         "title": "ConversionListOut",
         "type": "object"
@@ -58,26 +124,41 @@
         "properties": {
           "attempts": {
             "description": "How often the conversion has started; above 1 after a retry.",
+            "examples": [
+              1
+            ],
             "minimum": 0.0,
             "title": "Attempts",
             "type": "integer"
           },
           "cancel_requested": {
             "description": "A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.",
+            "examples": [
+              false
+            ],
             "title": "Cancel Requested",
             "type": "boolean"
           },
           "converter": {
+            "examples": [
+              "image"
+            ],
             "title": "Converter",
             "type": "string"
           },
           "created_at": {
+            "examples": [
+              "2026-12-10T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
           "errors": {
             "description": "Why it failed, in the standard error model.",
+            "examples": [
+              []
+            ],
             "items": {
               "$ref": "#/components/schemas/ErrorOut"
             },
@@ -85,6 +166,10 @@
             "type": "array"
           },
           "expires_at": {
+            "description": "When it is deleted with its result: until it finishes, the time set at submit; once finished, `FILE_TTL_SECONDS` after `finished_at`.",
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
@@ -99,13 +184,22 @@
                 "type": "null"
               }
             ],
+            "examples": [
+              null
+            ],
             "title": "Finished At"
           },
           "href": {
+            "examples": [
+              "/api/v1/conversions/c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Href",
             "type": "string"
           },
           "id": {
+            "examples": [
+              "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Id",
             "type": "string"
           },
@@ -113,6 +207,11 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
+            "examples": [
+              {
+                "quality": 80
+              }
+            ],
             "title": "Options",
             "type": "object"
           },
@@ -130,6 +229,9 @@
               {
                 "type": "null"
               }
+            ],
+            "examples": [
+              null
             ]
           },
           "source": {
@@ -145,14 +247,38 @@
                 "type": "null"
               }
             ],
+            "examples": [
+              "2026-12-10T10:00:01Z"
+            ],
             "title": "Started At"
           },
           "status": {
-            "$ref": "#/components/schemas/ConversionStatus"
+            "$ref": "#/components/schemas/ConversionStatus",
+            "examples": [
+              "in_progress"
+            ]
           },
           "target": {
+            "examples": [
+              "webp"
+            ],
             "title": "Target",
             "type": "string"
+          },
+          "trace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request id (`X-Request-ID`) of the submit, to follow it through the logs; null for conversions stored before it was recorded.",
+            "examples": [
+              "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+            ],
+            "title": "Trace"
           }
         },
         "required": [
@@ -172,7 +298,8 @@
           "created_at",
           "started_at",
           "finished_at",
-          "expires_at"
+          "expires_at",
+          "trace"
         ],
         "title": "ConversionOut",
         "type": "object"
@@ -194,6 +321,11 @@
         "properties": {
           "categories": {
             "description": "Categories of the formats it reads.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -202,6 +334,9 @@
           },
           "name": {
             "description": "Converter name, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -226,10 +361,16 @@
         "description": "The conversion ended; nothing follows for it.",
         "properties": {
           "conversion_id": {
+            "examples": [
+              "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Conversion Id",
             "type": "string"
           },
           "errors": {
+            "examples": [
+              []
+            ],
             "items": {
               "$ref": "#/components/schemas/ErrorOut"
             },
@@ -244,10 +385,19 @@
               {
                 "type": "null"
               }
+            ],
+            "examples": [
+              {
+                "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                "href": "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+              }
             ]
           },
           "status": {
-            "$ref": "#/components/schemas/ConversionStatus"
+            "$ref": "#/components/schemas/ConversionStatus",
+            "examples": [
+              "succeeded"
+            ]
           }
         },
         "required": [
@@ -265,6 +415,7 @@
           "invalid_request",
           "missing_field",
           "invalid_field",
+          "digest_mismatch",
           "invalid_options",
           "unsupported",
           "batch_not_supported",
@@ -275,12 +426,14 @@
           "output_exists",
           "conversion_failed",
           "session_expired",
+          "csrf_header_missing",
           "not_found",
           "method_not_allowed",
           "file_in_use",
           "idempotency_key_reused",
           "request_in_progress",
           "service_unavailable",
+          "storage_unavailable",
           "internal_error"
         ],
         "title": "ErrorCode",
@@ -290,15 +443,24 @@
         "description": "One problem with the request.",
         "properties": {
           "code": {
-            "$ref": "#/components/schemas/ErrorCode"
+            "$ref": "#/components/schemas/ErrorCode",
+            "examples": [
+              "invalid_field"
+            ]
           },
           "message": {
             "description": "A complete sentence for developers.",
+            "examples": [
+              "`options.quality`: Input should be less than or equal to 100."
+            ],
             "title": "Message",
             "type": "string"
           },
           "more_info": {
-            "description": "Link to the documentation of `code`.",
+            "description": "Link to the `ErrorCode` schema, which lists every `code`.",
+            "examples": [
+              "/api/openapi.json#/components/schemas/ErrorCode"
+            ],
             "title": "More Info",
             "type": "string"
           },
@@ -309,6 +471,12 @@
               },
               {
                 "type": "null"
+              }
+            ],
+            "examples": [
+              {
+                "name": "options.quality",
+                "type": "field"
               }
             ]
           }
@@ -332,11 +500,17 @@
             "type": "array"
           },
           "status_code": {
+            "examples": [
+              400
+            ],
             "title": "Status Code",
             "type": "integer"
           },
           "trace": {
             "description": "The request id, as in the X-Request-ID header.",
+            "examples": [
+              "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+            ],
             "title": "Trace",
             "type": "string"
           }
@@ -354,6 +528,9 @@
         "properties": {
           "name": {
             "description": "Dotted path, e.g. \"options.quality\".",
+            "examples": [
+              "options.quality"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -362,6 +539,9 @@
               "field",
               "parameter",
               "header"
+            ],
+            "examples": [
+              "field"
             ],
             "title": "Type",
             "type": "string"
@@ -389,6 +569,76 @@
         "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the\nstream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)\nand `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload\nprogress is not here: the browser measures it while it sends the file.",
         "title": "EventOut"
       },
+      "FileListOut": {
+        "description": "One page of this session's files.",
+        "properties": {
+          "first": {
+            "description": "The first page, with the same filters and `limit`.",
+            "examples": [
+              "/api/v1/files?limit=20"
+            ],
+            "title": "First",
+            "type": "string"
+          },
+          "items": {
+            "description": "This session's files (uploads and results) that match the filters, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/FileOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "description": "The most items a page holds.",
+            "examples": [
+              20
+            ],
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "examples": [
+              "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
+            ],
+            "title": "Next"
+          },
+          "prev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.",
+            "examples": [
+              null
+            ],
+            "title": "Prev"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "first",
+          "next",
+          "prev"
+        ],
+        "title": "FileListOut",
+        "type": "object"
+      },
       "FileOut": {
         "description": "An uploaded file or a conversion result.",
         "properties": {
@@ -402,39 +652,63 @@
               }
             ],
             "description": "What kind of file it is, e.g. \"image\"; null for a format no longer known.",
+            "examples": [
+              "image"
+            ],
             "title": "Category"
           },
           "created_at": {
+            "examples": [
+              "2026-12-10T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
           "expires_at": {
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
           },
           "format": {
             "description": "Format detected from the content, e.g. \"png\".",
+            "examples": [
+              "png"
+            ],
             "title": "Format",
             "type": "string"
           },
           "id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
             "title": "Id",
             "type": "string"
           },
           "name": {
             "description": "Sanitised original file name.",
+            "examples": [
+              "cat.png"
+            ],
             "title": "Name",
             "type": "string"
           },
           "sha256": {
             "description": "Hex SHA-256 of the content.",
+            "examples": [
+              "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+            ],
             "title": "Sha256",
             "type": "string"
           },
           "size": {
             "description": "Size in bytes.",
+            "examples": [
+              48213
+            ],
             "title": "Size",
             "type": "integer"
           }
@@ -457,6 +731,9 @@
         "properties": {
           "aliases": {
             "description": "Other names accepted for it, e.g. [\"jpeg\"].",
+            "examples": [
+              []
+            ],
             "items": {
               "type": "string"
             },
@@ -465,11 +742,19 @@
           },
           "category": {
             "description": "What kind of file it is, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
             "title": "Category",
             "type": "string"
           },
           "extensions": {
             "description": "File extensions, with the dot, e.g. [\".jpg\"].",
+            "examples": [
+              [
+                ".png"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -478,11 +763,17 @@
           },
           "format": {
             "description": "Canonical source format, e.g. \"jpg\".",
+            "examples": [
+              "png"
+            ],
             "title": "Format",
             "type": "string"
           },
           "mime": {
             "description": "MIME type, e.g. \"image/jpeg\".",
+            "examples": [
+              "image/png"
+            ],
             "title": "Mime",
             "type": "string"
           },
@@ -537,6 +828,9 @@
         "properties": {
           "status": {
             "description": "\"ok\" when the API is up.",
+            "examples": [
+              "ok"
+            ],
             "title": "Status",
             "type": "string"
           }
@@ -552,11 +846,17 @@
         "properties": {
           "file_ttl_seconds": {
             "description": "How long uploads and results are kept, in seconds.",
+            "examples": [
+              86400
+            ],
             "title": "File Ttl Seconds",
             "type": "integer"
           },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
+            "examples": [
+              104857600
+            ],
             "title": "Max Upload Size",
             "type": "integer"
           }
@@ -584,29 +884,47 @@
               }
             ],
             "description": "Allowed values of a choice option.",
+            "examples": [
+              null
+            ],
             "title": "Choices"
           },
           "default": {
             "$ref": "#/components/schemas/JsonValue",
-            "description": "Default value; null when there is none."
+            "description": "Default value; null when there is none.",
+            "examples": [
+              80
+            ]
           },
           "description": {
             "description": "What the option does.",
+            "examples": [
+              "Compression quality."
+            ],
             "title": "Description",
             "type": "string"
           },
           "exclusive_maximum": {
             "description": "The upper bound itself is not allowed.",
+            "examples": [
+              false
+            ],
             "title": "Exclusive Maximum",
             "type": "boolean"
           },
           "exclusive_minimum": {
             "description": "The lower bound itself is not allowed.",
+            "examples": [
+              false
+            ],
             "title": "Exclusive Minimum",
             "type": "boolean"
           },
           "has_default": {
             "description": "False when leaving the option out means no value.",
+            "examples": [
+              true
+            ],
             "title": "Has Default",
             "type": "boolean"
           },
@@ -620,6 +938,9 @@
               }
             ],
             "description": "Upper bound, if any.",
+            "examples": [
+              100
+            ],
             "title": "Maximum"
           },
           "minimum": {
@@ -632,10 +953,16 @@
               }
             ],
             "description": "Lower bound, if any.",
+            "examples": [
+              1
+            ],
             "title": "Minimum"
           },
           "name": {
             "description": "Field name, the key in a conversion's options: \"min_ssim\".",
+            "examples": [
+              "quality"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -652,11 +979,19 @@
               }
             ],
             "description": "Targets it applies to, e.g. [\"jpg\"]; null when it applies to every target.",
+            "examples": [
+              [
+                "webp"
+              ]
+            ],
             "title": "Targets"
           },
           "type": {
             "$ref": "#/components/schemas/OptionType",
-            "description": "Kind of value; text is validated by the converter."
+            "description": "Kind of value; text is validated by the converter.",
+            "examples": [
+              "integer"
+            ]
           }
         },
         "required": [
@@ -688,6 +1023,9 @@
         "description": "The conversion moved: a new stage, step or percent, or a new place in the queue.",
         "properties": {
           "conversion_id": {
+            "examples": [
+              "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
+            ],
             "title": "Conversion Id",
             "type": "string"
           },
@@ -702,6 +1040,9 @@
                 "type": "null"
               }
             ],
+            "examples": [
+              40
+            ],
             "title": "Percent"
           },
           "queue_position": {
@@ -715,10 +1056,16 @@
               }
             ],
             "description": "Place in the queue (1 starts next) while waiting; null otherwise.",
+            "examples": [
+              null
+            ],
             "title": "Queue Position"
           },
           "stage": {
-            "$ref": "#/components/schemas/StageOut"
+            "$ref": "#/components/schemas/StageOut",
+            "examples": [
+              "converting"
+            ]
           },
           "step": {
             "anyOf": [
@@ -728,6 +1075,9 @@
               {
                 "type": "null"
               }
+            ],
+            "examples": [
+              "encode"
             ],
             "title": "Step"
           }
@@ -756,11 +1106,17 @@
               }
             ],
             "description": "0-100 once the conversion runs; null while queued. 100 once `succeeded`; a `failed` or `cancelled` conversion keeps the last percent it reported (null if it never ran).",
+            "examples": [
+              40
+            ],
             "title": "Percent"
           },
           "stage": {
             "$ref": "#/components/schemas/StageOut",
-            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended."
+            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.",
+            "examples": [
+              "converting"
+            ]
           },
           "step": {
             "anyOf": [
@@ -772,6 +1128,9 @@
               }
             ],
             "description": "What the converter is doing, e.g. \"encode\", if known. A `failed` or `cancelled` conversion keeps the last step it reported.",
+            "examples": [
+              "encode"
+            ],
             "title": "Step"
           }
         },
@@ -787,6 +1146,9 @@
         "properties": {
           "name": {
             "description": "Queue the conversion runs on, e.g. \"fast\".",
+            "examples": [
+              "fast"
+            ],
             "title": "Name",
             "type": "string"
           },
@@ -801,6 +1163,9 @@
               }
             ],
             "description": "Place in the queue (1 starts next) while waiting; null once started, and until the scheduler has placed it.",
+            "examples": [
+              null
+            ],
             "title": "Position"
           }
         },
@@ -815,21 +1180,33 @@
         "properties": {
           "redis": {
             "description": "Redis answers.",
+            "examples": [
+              true
+            ],
             "title": "Redis",
             "type": "boolean"
           },
           "status": {
             "description": "\"ready\" when the API can take work.",
+            "examples": [
+              "ready"
+            ],
             "title": "Status",
             "type": "string"
           },
           "storage": {
             "description": "Storage is writable.",
+            "examples": [
+              true
+            ],
             "title": "Storage",
             "type": "boolean"
           },
           "workers": {
             "description": "Live workers in the worker registry.",
+            "examples": [
+              2
+            ],
             "title": "Workers",
             "type": "integer"
           }
@@ -846,11 +1223,17 @@
       "ResultOut": {
         "properties": {
           "file_id": {
+            "examples": [
+              "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+            ],
             "title": "File Id",
             "type": "string"
           },
           "href": {
             "description": "The result file; download from `{href}/content`.",
+            "examples": [
+              "/api/v1/files/b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+            ],
             "title": "Href",
             "type": "string"
           }
@@ -866,6 +1249,9 @@
         "properties": {
           "expires_at": {
             "description": "When the session expires unless used again.",
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
@@ -881,12 +1267,18 @@
         "properties": {
           "expires_at": {
             "description": "When the session expires unless used again.",
+            "examples": [
+              "2026-12-11T10:00:00Z"
+            ],
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
           },
           "token": {
             "description": "Send as `Authorization: Bearer <token>`. Shown only once.",
+            "examples": [
+              "q3Zk1v0m7s2Yw9d4Rj8LxE5uTn6bHcAfPoGiVyKeMlI"
+            ],
             "title": "Token",
             "type": "string"
           }
@@ -918,10 +1310,16 @@
       "SourceOut": {
         "properties": {
           "file_id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
             "title": "File Id",
             "type": "string"
           },
           "format": {
+            "examples": [
+              "png"
+            ],
             "title": "Format",
             "type": "string"
           }
@@ -951,16 +1349,25 @@
         "properties": {
           "available": {
             "description": "Whether the conversion can run now.",
+            "examples": [
+              true
+            ],
             "title": "Available",
             "type": "boolean"
           },
           "converter": {
             "description": "Converter that does the conversion, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
             "title": "Converter",
             "type": "string"
           },
           "format": {
             "description": "Canonical target format, e.g. \"jpg\".",
+            "examples": [
+              "webp"
+            ],
             "title": "Format",
             "type": "string"
           },
@@ -974,6 +1381,9 @@
               }
             ],
             "description": "What is missing when it cannot run; null otherwise.",
+            "examples": [
+              null
+            ],
             "title": "Reason"
           }
         },
@@ -986,6 +1396,19 @@
         "title": "TargetInfo",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "SessionCookie": {
+        "description": "The browser's session cookie, set by `GET /session` or the first write. Writes that use it need an `X-Requested-With` header; `/api/docs` adds one itself.",
+        "in": "cookie",
+        "name": "convertly_session",
+        "type": "apiKey"
+      },
+      "SessionToken": {
+        "description": "The token from `POST /sessions` (CLI and scripts). Exempt from the CSRF header.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -996,8 +1419,84 @@
   "paths": {
     "/api/v1/conversions": {
       "get": {
-        "description": "This session's conversions, newest first (at most 100). Empty without a session.",
-        "operationId": "list_conversions_api_v1_conversions_get",
+        "description": "A page of this session's conversions, newest first. Empty without a session.\n\nFollow `next` and `prev` to move between pages; they keep the filters and `limit`.",
+        "operationId": "list_conversions",
+        "parameters": [
+          {
+            "description": "Only conversions with one of these statuses; may repeat.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversionStatus"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversions with one of these statuses; may repeat.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only conversions to one of these formats, e.g. \"webp\"; may repeat.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversions to one of these formats, e.g. \"webp\"; may repeat.",
+              "title": "Target"
+            }
+          },
+          {
+            "description": "The most items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "The most items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
+              "title": "Start"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1009,9 +1508,77 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid."
+          },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1022,6 +1589,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1030,14 +1612,22 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "List Conversions",
         "tags": [
           "conversions"
         ]
       },
       "post": {
-        "description": "Queue a conversion of an uploaded file. Poll ``Location`` for its status.",
-        "operationId": "create_conversion_api_v1_conversions_post",
+        "description": "Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.",
+        "operationId": "create_conversion",
         "parameters": [
           {
             "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
@@ -1082,16 +1672,120 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "batch_not_supported": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "batch_not_supported",
+                          "message": "Only one target per conversion is supported for now.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "targets",
+                            "type": "field"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_options": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_options",
+                          "message": "The options are not valid for this converter.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "unsupported": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "unsupported",
+                          "message": "This conversion is not supported.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "targets.0",
+                            "type": "field"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`invalid_field`: A field has an invalid value."
+            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1099,9 +1793,53 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
           "404": {
             "content": {
               "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1112,6 +1850,42 @@
           "409": {
             "content": {
               "application/json": {
+                "examples": {
+                  "idempotency_key_reused": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "idempotency_key_reused",
+                          "message": "This Idempotency-Key was already used with a different request body.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "Idempotency-Key",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "request_in_progress": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "request_in_progress",
+                          "message": "A request with this Idempotency-Key is still being processed.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "Idempotency-Key",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1122,6 +1896,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1132,6 +1921,25 @@
           "501": {
             "content": {
               "application/json": {
+                "examples": {
+                  "missing_tool": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_tool",
+                          "message": "No worker can run this conversion right now.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "targets.0",
+                            "type": "field"
+                          }
+                        }
+                      ],
+                      "status_code": 501,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1142,6 +1950,21 @@
           "503": {
             "content": {
               "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1150,6 +1973,14 @@
             "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Create Conversion",
         "tags": [
           "conversions"
@@ -1159,7 +1990,7 @@
     "/api/v1/conversions/{conversion_id}": {
       "delete": {
         "description": "Cancel a conversion.\n\n``200`` with the conversion when it is cancelled now (it was queued) or had already\nfinished (left unchanged, its result kept). ``202`` when it is running: the cancel is\nrequested (`cancel_requested`), and polling shows it ``cancelled`` once its worker stops.",
-        "operationId": "cancel_conversion_api_v1_conversions__conversion_id__delete",
+        "operationId": "cancel_conversion",
         "parameters": [
           {
             "in": "path",
@@ -1195,16 +2026,74 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1212,9 +2101,53 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
           "404": {
             "content": {
               "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1225,6 +2158,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1233,6 +2181,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Cancel Conversion",
         "tags": [
           "conversions"
@@ -1240,7 +2196,7 @@
       },
       "get": {
         "description": "A conversion's status; once it succeeded, `result` links the converted file.",
-        "operationId": "get_conversion_api_v1_conversions__conversion_id__get",
+        "operationId": "get_conversion",
         "parameters": [
           {
             "in": "path",
@@ -1266,16 +2222,74 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1286,6 +2300,21 @@
           "404": {
             "content": {
               "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1296,6 +2325,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1304,6 +2348,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get Conversion",
         "tags": [
           "conversions"
@@ -1313,7 +2365,7 @@
     "/api/v1/conversions/{conversion_id}/events": {
       "get": {
         "description": "Live progress of one conversion, up to its `done`.\n\nA finished conversion gets its snapshot and then `done` at once, even after its events expired.",
-        "operationId": "conversion_events_api_v1_conversions__conversion_id__events_get",
+        "operationId": "conversion_events",
         "parameters": [
           {
             "in": "path",
@@ -1375,16 +2427,74 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1395,6 +2505,21 @@
           "404": {
             "content": {
               "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1405,6 +2530,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1413,6 +2553,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Conversion Events",
         "tags": [
           "events"
@@ -1422,7 +2570,7 @@
     "/api/v1/events": {
       "get": {
         "description": "Live progress of every conversion of this session; creates a session when there is none.\n\nThe snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones\nincluded); each `progress` and `done` names its `conversion_id`.",
-        "operationId": "session_events_api_v1_events_get",
+        "operationId": "session_events",
         "parameters": [
           {
             "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
@@ -1475,16 +2623,74 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1495,6 +2701,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1503,6 +2724,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Session Events",
         "tags": [
           "events"
@@ -1510,9 +2739,261 @@
       }
     },
     "/api/v1/files": {
+      "get": {
+        "description": "This session's files, uploads and results, newest first; never another session's.\n\nWithout filters: the whole list, a page at a time (empty without a session); follow `next`\nand `prev` to move between pages, they keep the filters and `limit`. ``id`` gets one file's metadata,\n``sha256`` whether the session already has some content (so a client can skip the upload);\neither one that matches none of the session's files is ``404``.",
+        "operationId": "list_files",
+        "parameters": [
+          {
+            "description": "Only the files with these ids; may repeat. One file's metadata.",
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the files with these ids; may repeat. One file's metadata.",
+              "title": "Id"
+            }
+          },
+          {
+            "description": "Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has.",
+            "in": "query",
+            "name": "sha256",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only files with one of these content hashes (hex SHA-256, any case); may repeat. Lets a client skip uploading content the session already has.",
+              "title": "Sha256"
+            }
+          },
+          {
+            "description": "The most items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "The most items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the page starts: the token in a `next` or `prev` link. None: the first.",
+              "title": "Start"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "summary": "List Files",
+        "tags": [
+          "files"
+        ]
+      },
       "post": {
         "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``.",
-        "operationId": "upload_file_api_v1_files_post",
+        "operationId": "upload_file",
+        "parameters": [
+          {
+            "description": "Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
+            "in": "header",
+            "name": "Content-Digest",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional RFC 9530 digest of the file's bytes (not of the multipart body), e.g. `sha-256=:<base64>:`. Only `sha-256` is checked; a file that does not match is refused with `digest_mismatch`.",
+              "title": "Content-Digest"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -1556,16 +3037,93 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "digest_mismatch": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "digest_mismatch",
+                          "message": "The file does not match its `Content-Digest`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "The `Content-Digest` header is not a valid `sha-256` digest.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "Content-Digest",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The multipart body is malformed.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "The `file` part is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "file",
+                            "type": "field"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing."
+            "description": "`invalid_request`: The multipart body is malformed.<br>`missing_field`: The `file` part is missing.<br>`invalid_field`: The `Content-Digest` header is not a valid `sha-256` digest.<br>`digest_mismatch`: The file does not match its `Content-Digest`.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1573,9 +3131,53 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
           "413": {
             "content": {
               "application/json": {
+                "examples": {
+                  "input_too_large": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "input_too_large",
+                          "message": "The file is larger than the upload limit.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 413,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1586,6 +3188,21 @@
           "415": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_input": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_input",
+                          "message": "The file is not in a format Convertly can read.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 415,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1596,14 +3213,62 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "storage_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_unavailable",
+                          "message": "File storage is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Upload File",
         "tags": [
           "files"
@@ -1613,7 +3278,7 @@
     "/api/v1/files/{file_id}": {
       "delete": {
         "description": "Delete a file. A file a queued or running conversion uses cannot be deleted yet.",
-        "operationId": "delete_file_api_v1_files__file_id__delete",
+        "operationId": "delete_file",
         "parameters": [
           {
             "in": "path",
@@ -1632,16 +3297,74 @@
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1649,9 +3372,53 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
           "404": {
             "content": {
               "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1662,6 +3429,21 @@
           "409": {
             "content": {
               "application/json": {
+                "examples": {
+                  "file_in_use": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "file_in_use",
+                          "message": "A conversion still uses this file; retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1672,6 +3454,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1680,14 +3477,24 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Delete File",
         "tags": [
           "files"
         ]
-      },
+      }
+    },
+    "/api/v1/files/{file_id}/content": {
       "get": {
-        "description": "A file's metadata.",
-        "operationId": "get_file_api_v1_files__file_id__get",
+        "description": "Download a file. Always an attachment, never rendered by the browser.\n\nThe `ETag` is the content hash, so it never changes for a file.",
+        "operationId": "download_file",
         "parameters": [
           {
             "in": "path",
@@ -1697,77 +3504,31 @@
               "title": "File Id",
               "type": "string"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileOut"
-                }
-              }
-            },
-            "description": "Successful Response"
           },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "Invalid request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`not_found`: Not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseOut"
-                }
-              }
-            },
-            "description": "`internal_error`: Something went wrong on our side."
-          }
-        },
-        "summary": "Get File",
-        "tags": [
-          "files"
-        ]
-      }
-    },
-    "/api/v1/files/{file_id}/content": {
-      "get": {
-        "description": "Download a file. Always an attachment, never rendered by the browser.",
-        "operationId": "download_file_api_v1_files__file_id__content_get",
-        "parameters": [
           {
-            "in": "path",
-            "name": "file_id",
-            "required": true,
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
             "schema": {
-              "title": "File Id",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "A single byte range, e.g. `bytes=0-99`; answered with `206`.",
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -1782,21 +3543,165 @@
                 }
               }
             },
-            "description": "The file's bytes, as an attachment"
+            "description": "The file's bytes, as an attachment",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, no-cache`: cache it, but always revalidate.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`attachment; filename=...`: never rendered by the browser.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The content hash, quoted: `\"<sha256>\"`. It never changes for a file.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The part of the file `Range` asked for",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, no-cache`: cache it, but always revalidate.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`attachment; filename=...`: never rendered by the browser.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "`bytes <first>-<last>/<size>`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The content hash, quoted: `\"<sha256>\"`. It never changes for a file.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the file's `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "`private, no-cache`: cache it, but always revalidate.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The content hash, quoted: `\"<sha256>\"`. It never changes for a file.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
               "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
           },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1807,6 +3712,21 @@
           "404": {
             "content": {
               "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1814,17 +3734,84 @@
             },
             "description": "`not_found`: Not found."
           },
+          "416": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "maxLength": 0,
+                  "type": "string"
+                }
+              }
+            },
+            "description": "`Range` lies outside the file; no body",
+            "headers": {
+              "Content-Range": {
+                "description": "`bytes */<size>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "storage_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_unavailable",
+                          "message": "File storage is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Download File",
         "tags": [
           "files"
@@ -1834,7 +3821,7 @@
     "/api/v1/formats": {
       "get": {
         "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.",
-        "operationId": "formats_api_v1_formats_get",
+        "operationId": "formats",
         "responses": {
           "200": {
             "content": {
@@ -1846,9 +3833,49 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1859,6 +3886,21 @@
           "503": {
             "content": {
               "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1876,7 +3918,7 @@
     "/api/v1/health": {
       "get": {
         "description": "Liveness only: the API process answers.",
-        "operationId": "health_api_v1_health_get",
+        "operationId": "health",
         "responses": {
           "200": {
             "content": {
@@ -1888,9 +3930,49 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1908,7 +3990,7 @@
     "/api/v1/limits": {
       "get": {
         "description": "Limits clients can check before uploading.",
-        "operationId": "limits_api_v1_limits_get",
+        "operationId": "limits",
         "responses": {
           "200": {
             "content": {
@@ -1920,9 +4002,49 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1940,7 +4062,7 @@
     "/api/v1/ready": {
       "get": {
         "description": "Ready to take work: Redis answers, storage is writable and a worker is live.",
-        "operationId": "ready_api_v1_ready_get",
+        "operationId": "ready",
         "responses": {
           "200": {
             "content": {
@@ -1952,9 +4074,49 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1965,6 +4127,21 @@
           "503": {
             "content": {
               "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -1982,7 +4159,7 @@
     "/api/v1/session": {
       "get": {
         "description": "The current session, renewed; creates one (and its cookie) when there is none.\n\nCall it once at start, before other requests, so parallel first requests never create\nseveral sessions.",
-        "operationId": "get_session_api_v1_session_get",
+        "operationId": "get_session",
         "responses": {
           "200": {
             "content": {
@@ -1994,9 +4171,49 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -2007,6 +4224,21 @@
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -2015,6 +4247,14 @@
             "description": "`internal_error`: Something went wrong on our side."
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get Session",
         "tags": [
           "sessions"
@@ -2024,7 +4264,7 @@
     "/api/v1/sessions": {
       "post": {
         "description": "A new session for the CLI and scripts: send the token as ``Authorization: Bearer <token>``.\n\nOnly for the CLI and scripts. The browser frontend must not call this endpoint or handle\ntokens: its session is the cookie, set automatically by ``GET /session``.",
-        "operationId": "create_token_session_api_v1_sessions_post",
+        "operationId": "create_token_session",
         "responses": {
           "201": {
             "content": {
@@ -2036,9 +4276,49 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
           "401": {
             "content": {
               "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }
@@ -2046,9 +4326,53 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
           "500": {
             "content": {
               "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseOut"
                 }

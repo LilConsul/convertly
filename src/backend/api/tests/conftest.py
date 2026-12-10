@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import fakeredis
 import pytest
-from fastapi.testclient import TestClient
 from PIL import Image
 
 from convertly_api import main
@@ -15,10 +14,12 @@ from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
-from integration_tests.conftest import _fresh_settings, use_settings  # noqa: F401 - shared fixtures
+from integration_tests.conftest import _fresh_settings, browser_client, use_settings  # noqa: F401 - shared fixtures
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from fastapi.testclient import TestClient
 
 
 @pytest.fixture
@@ -47,7 +48,7 @@ def client(settings, use_settings, redis_server, storage, monkeypatch) -> Iterat
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:
-        with TestClient(app) as test_client:
+        with browser_client() as test_client:
             yield test_client
     finally:
         app.dependency_overrides.clear()

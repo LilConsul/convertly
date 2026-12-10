@@ -47,6 +47,7 @@ from convertly_core.infra.scripts import (
     START,
     SUCCEED,
     finish_args,
+    finished_expiry,
     requeue_args,
     start_args,
     succeed_args,
@@ -268,7 +269,7 @@ async def _succeed(
         format=fmt,
         sha256=sha,
         created_at=now,
-        expires_at=conv.expires_at,
+        expires_at=finished_expiry(now),  # what SUCCEED sets on the conversion
         kind="result",
     )
     script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now)

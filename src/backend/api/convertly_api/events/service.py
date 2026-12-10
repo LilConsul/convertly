@@ -11,13 +11,14 @@ subscription; one in both is sent once, because the subscription skips every id 
 import json
 import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from fastapi.sse import ServerSentEvent
 
+from convertly_api.common.pagination import walk_index
 from convertly_api.conversions import repository as conversions
 from convertly_api.conversions.schemas import ConversionOut
-from convertly_api.conversions.service import LIST_LIMIT
 from convertly_api.events import repository
 from convertly_api.events.schemas import DoneEventOut, SnapshotOut, done_of, event_of
 from convertly_core.infra import keys
@@ -36,6 +37,8 @@ logger = logging.getLogger(__name__)
 # How long a browser waits before it reconnects, sent with the snapshot.
 RETRY_MS: Final = 3000
 DONE: Final = "done"
+# How many of the session's newest conversions its snapshot holds.
+SNAPSHOT_LIMIT: Final = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,8 +108,14 @@ async def session_events(
     """Every conversion of the session; ends only when the reader drops the subscription."""
 
     async def snapshot() -> SnapshotOut:
-        records = await conversions.list_conversions(redis, owner=owner, limit=LIST_LIMIT)
-        return SnapshotOut(items=[ConversionOut.of(record) for record in records])
+        window = await walk_index(
+            redis,
+            keys.convs_owner(owner),
+            start=None,
+            limit=SNAPSHOT_LIMIT,
+            load=partial(conversions.load_conversions, redis),
+        )
+        return SnapshotOut(items=[ConversionOut.of(record) for record in window.items])
 
     joined = await _join(redis, reader, keys.session_events(owner), last_event_id, snapshot)
     try:

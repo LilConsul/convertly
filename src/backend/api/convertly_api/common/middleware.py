@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from starlette.datastructures import Headers, MutableHeaders
 
-from convertly_api.common.errors import internal_error_response
+from convertly_api.common.handlers import internal_error_response
 from convertly_core.infra.logs import request_id
 
 if TYPE_CHECKING:

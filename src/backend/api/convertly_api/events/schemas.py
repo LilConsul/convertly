@@ -13,6 +13,7 @@ from convertly_api.conversions.schemas import (
     errors_out,
     result_out,
 )
+from convertly_api.files.schemas import file_href
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, StoredError
 
 if TYPE_CHECKING:
@@ -25,22 +26,31 @@ type StreamEntry = tuple[str, dict[str, str]]
 class ProgressEventOut(BaseModel):
     """The conversion moved: a new stage, step or percent, or a new place in the queue."""
 
-    conversion_id: str
-    stage: StageOut
-    step: str | None
-    percent: int | None = Field(ge=0, le=100)
+    conversion_id: str = Field(examples=["c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    stage: StageOut = Field(examples=["converting"])
+    step: str | None = Field(examples=["encode"])
+    percent: int | None = Field(ge=0, le=100, examples=[40])
     queue_position: int | None = Field(
-        description="Place in the queue (1 starts next) while waiting; null otherwise.", ge=1
+        description="Place in the queue (1 starts next) while waiting; null otherwise.",
+        ge=1,
+        examples=[None],
     )
 
 
 class DoneEventOut(BaseModel):
     """The conversion ended; nothing follows for it."""
 
-    conversion_id: str
-    status: ConversionStatus
-    result: ResultOut | None
-    errors: list[ErrorOut]
+    conversion_id: str = Field(examples=["c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"])
+    status: ConversionStatus = Field(examples=["succeeded"])
+    result: ResultOut | None = Field(
+        examples=[
+            {
+                "file_id": "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b",
+                "href": file_href("b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"),
+            }
+        ]
+    )
+    errors: list[ErrorOut] = Field(examples=[[]])
 
 
 class SnapshotOut(BaseModel):

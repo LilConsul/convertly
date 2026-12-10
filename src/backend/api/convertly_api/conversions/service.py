@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import (
@@ -16,10 +17,12 @@ from convertly_api.common.errors import (
     UnsupportedHttpError,
 )
 from convertly_api.common.ids import new_id
+from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -33,12 +36,11 @@ from convertly_core.settings import settings
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-    from convertly_api.conversions.schemas import ConversionIn
+    from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
 
-LIST_LIMIT: Final = 100
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
 IDEMPOTENCY_CLAIM_SECONDS: Final = 60
@@ -92,13 +94,17 @@ def _valid_key(key: str) -> str:
     return key
 
 
-def _body_hash(body: ConversionIn) -> str:
-    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+def _hash_of(value: object) -> str:
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 async def submit(
-    redis: Redis, body: ConversionIn, *, owner: str, idempotency_key: str | None = None
+    redis: Redis,
+    body: ConversionIn,
+    *,
+    owner: str,
+    idempotency_key: str | None = None,
 ) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it for the scheduler.
 
@@ -108,7 +114,7 @@ async def submit(
     if idempotency_key is None:
         return await _create(redis, body, owner=owner)
     key = _valid_key(idempotency_key)
-    body_hash = _body_hash(body)
+    body_hash = _hash_of(body.model_dump(mode="json"))
     while True:
         outcome, conv_id = await repository.claim_idempotency(
             redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
@@ -207,11 +213,25 @@ async def owned_conversion(
     return record
 
 
-async def list_owned(redis: Redis, session: Session | None) -> list[ConversionRecord]:
-    """The session's newest conversions (at most `LIST_LIMIT`); empty without a session."""
+async def list_owned(
+    redis: Redis, session: Session | None, query: ConversionListQuery
+) -> Window[ConversionRecord]:
+    """A page of the session's conversions and where its neighbours start.
+
+    Empty without a session. The ``start`` token is checked either way (the filters were when
+    the query was parsed).
+    """
+    start = None if query.start is None else PageStart.decode(query.start)
     if session is None:
-        return []
-    return await repository.list_conversions(redis, owner=session.owner, limit=LIST_LIMIT)
+        return Window(items=[], next=None, prev=None)
+    return await walk_index(
+        redis,
+        keys.convs_owner(session.owner),
+        start=start,
+        limit=query.limit,
+        load=partial(repository.load_conversions, redis),
+        keep=query.matches,
+    )
 
 
 async def cancel(

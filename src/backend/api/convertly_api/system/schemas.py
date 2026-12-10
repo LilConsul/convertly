@@ -6,7 +6,7 @@ from convertly_core.framework.catalog_schemas import Catalog
 
 
 class HealthOut(BaseModel):
-    status: str = Field(description='"ok" when the API is up.')
+    status: str = Field(description='"ok" when the API is up.', examples=["ok"])
 
 
 class FormatsOut(Catalog):
@@ -17,12 +17,16 @@ class FormatsOut(Catalog):
 
 
 class LimitsOut(BaseModel):
-    max_upload_size: int = Field(description="Largest accepted upload, in bytes.")
-    file_ttl_seconds: int = Field(description="How long uploads and results are kept, in seconds.")
+    max_upload_size: int = Field(
+        description="Largest accepted upload, in bytes.", examples=[104857600]
+    )
+    file_ttl_seconds: int = Field(
+        description="How long uploads and results are kept, in seconds.", examples=[86400]
+    )
 
 
 class ReadyOut(BaseModel):
-    status: str = Field(description='"ready" when the API can take work.')
-    redis: bool = Field(description="Redis answers.")
-    storage: bool = Field(description="Storage is writable.")
-    workers: int = Field(description="Live workers in the worker registry.")
+    status: str = Field(description='"ready" when the API can take work.', examples=["ready"])
+    redis: bool = Field(description="Redis answers.", examples=[True])
+    storage: bool = Field(description="Storage is writable.", examples=[True])
+    workers: int = Field(description="Live workers in the worker registry.", examples=[2])

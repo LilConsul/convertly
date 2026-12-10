@@ -65,7 +65,7 @@ These are **not decided yet**. Do not pick one in passing; raise it in the team 
 
 ## API client
 
-Call the backend through `api` from [`@/lib/api/client`](src/lib/api/client.ts), never through plain `fetch`: `const { data, error } = await api.GET('/api/v1/health')`. It is an [`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/) client typed by `src/lib/api/schema.d.ts`, so paths, parameters and response bodies are checked by `tsc`.
+Call the backend through `api` from [`@/lib/api/client`](src/lib/api/client.ts), never through plain `fetch`: `const { data, error } = await api.GET('/api/v1/health')`. Every cookie-authenticated write needs an `X-Requested-With` header (any value): `api` sends it by default, but a hand-rolled XHR/fetch (e.g. for upload progress) must add it, otherwise the API answers 403 `csrf_header_missing`. It is an [`openapi-fetch`](https://openapi-ts.dev/openapi-fetch/) client typed by `src/lib/api/schema.d.ts`, so paths, parameters and response bodies are checked by `tsc`.
 
 - `schema.d.ts` is generated from [`docs/openapi.json`](../../docs/openapi.json) (the backend's schema) by `bun run api:types`. Never edit it by hand. The pre-commit hooks regenerate it when the backend API changes, and the `[Shared] OpenAPI schema up to date` CI check fails if it is stale.
 - An API change that breaks a call shows up as a `[FE] Type check` error in the same PR. Fix the frontend there, or ask for the API change to be reconsidered.

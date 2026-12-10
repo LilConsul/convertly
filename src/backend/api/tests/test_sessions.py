@@ -2,12 +2,11 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 
 from convertly_api.common.cookies import COOKIE_NAME
-from convertly_api.main import app
 from convertly_api.sessions.service import owner_of, sign, verify
 from convertly_core.settings import DEV_SESSION_SECRET
+from integration_tests.conftest import browser_client
 
 WEEK = 7 * 24 * 60 * 60
 
@@ -92,7 +91,7 @@ def test_post_sessions_returns_a_bearer_token(client):
     assert response.status_code == 201
     assert "set-cookie" not in response.headers
     token = response.json()["token"]
-    fresh = TestClient(app)
+    fresh = browser_client()
     again = fresh.get("/api/v1/session", headers={"Authorization": f"Bearer {token}"})
     assert again.status_code == 200
     assert "set-cookie" not in again.headers

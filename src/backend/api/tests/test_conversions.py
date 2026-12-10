@@ -4,11 +4,10 @@ from datetime import datetime
 
 import fakeredis
 import pytest
-from fastapi.testclient import TestClient
 from redis import exceptions as redis_errors
 
 from convertly_api.conversions import service
-from convertly_api.main import app
+from integration_tests.conftest import browser_client
 
 
 def run(coro):
@@ -129,7 +128,7 @@ def test_missing_file_id_is_400(client):
 
 
 def test_another_sessions_file_is_404(uploaded, redis):
-    response = convert(TestClient(app), uploaded["id"])
+    response = convert(browser_client(), uploaded["id"])
 
     assert response.status_code == 404
     _nothing_created(redis)
@@ -151,9 +150,17 @@ def test_get_conversion(client, uploaded):
     assert response.json() == created
 
 
+def test_conversion_trace_is_the_submit_request_id(client, uploaded):
+    created = convert(client, uploaded["id"], headers={"X-Request-ID": "abc-123"}).json()
+
+    response = client.get(f"/api/v1/conversions/{created['id']}")
+
+    assert response.json()["trace"] == "abc-123"
+
+
 def test_get_conversion_of_another_session_is_404(client, uploaded):
     created = convert(client, uploaded["id"]).json()
-    assert TestClient(app).get(f"/api/v1/conversions/{created['id']}").status_code == 404
+    assert browser_client().get(f"/api/v1/conversions/{created['id']}").status_code == 404
 
 
 def test_get_unknown_conversion_is_404(client):
@@ -214,16 +221,17 @@ def test_list_conversions_newest_first(client, uploaded):
 def test_list_without_a_session_is_empty_and_sets_no_cookie(client):
     response = client.get("/api/v1/conversions")
 
-    assert response.json() == {"items": []}
+    assert response.json()["items"] == []
+    assert response.json()["next"] is None
     assert "set-cookie" not in response.headers
 
 
 def test_list_shows_only_this_sessions_conversions(client, uploaded):
     convert(client, uploaded["id"])
-    other = TestClient(app)
+    other = browser_client()
     other.get("/api/v1/session")
 
-    assert other.get("/api/v1/conversions").json() == {"items": []}
+    assert other.get("/api/v1/conversions").json()["items"] == []
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -259,13 +267,13 @@ def test_submit_queues_nothing_in_the_broker(client, uploaded, redis):
     assert run(redis.exists("queue:fast")) == 0
 
 
-def test_submit_sets_the_owner_index_expiry_and_drops_old_entries(client, uploaded, redis):
+def test_submit_sets_the_owner_index_expiry_and_keeps_old_entries(client, uploaded, redis):
     owner = _owner(redis, uploaded["id"])
     run(redis.zadd(f"convs:owner:{owner}", {"old": 1}))
 
     conv = convert(client, uploaded["id"]).json()
 
-    assert run(redis.zscore(f"convs:owner:{owner}", "old")) is None
+    assert run(redis.zscore(f"convs:owner:{owner}", "old")) == 1
     expires_at = int(run(redis.hget(f"conv:{conv['id']}", "expires_at")))
     assert run(redis.pexpiretime(f"convs:owner:{owner}")) == expires_at
 
@@ -341,7 +349,7 @@ def test_delete_leaves_a_finished_conversion_and_its_result(client, uploaded, re
 def test_delete_of_another_session_is_404(client, uploaded, redis):
     conv = convert(client, uploaded["id"]).json()
 
-    assert TestClient(app).delete(f"/api/v1/conversions/{conv['id']}").status_code == 404
+    assert browser_client().delete(f"/api/v1/conversions/{conv['id']}").status_code == 404
     assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
 
 
@@ -415,7 +423,7 @@ def test_failed_submit_frees_the_key(client, uploaded, redis):
 
 def test_keys_are_per_session(client, uploaded, make_png, redis):
     first = convert(client, uploaded["id"], headers=_idem())
-    other = TestClient(app)
+    other = browser_client()
     other_file = other.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
     second = convert(other, other_file["id"], headers=_idem())
 
@@ -531,7 +539,7 @@ def test_reuse_completes_the_idempotency_key(client, uploaded, redis):
 def test_no_reuse_across_sessions(client, uploaded, make_png, redis):
     first = convert(client, uploaded["id"]).json()
     _succeed(redis, first["id"])
-    other = TestClient(app)
+    other = browser_client()
     other_file = other.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
 
     second = convert(other, other_file["id"])
@@ -737,3 +745,13 @@ def test_progress_of_a_succeeded_record_is_100():
 
     assert progress.stage == "succeeded"
     assert progress.percent == 100
+
+
+def test_submit_refuses_a_multipart_body(client):
+    response = client.post(
+        "/api/v1/conversions",
+        files={"file": ("cat.png", b"PNGDATA", "image/png")},
+        data={"targets": "jpg"},
+    )
+
+    assert response.status_code == 400

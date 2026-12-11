@@ -1,0 +1,54 @@
+# Prod HTTP and HTTPS servers. Rendered to /etc/nginx/conf.d/https.conf (the prod stage uses this
+# instead of http.conf.template). The certificate and key are bind-mounted by docker-compose.prod.yml
+# at /etc/nginx/tls/. The API locations come from snippets/api.conf, how `/` is served from
+# /etc/nginx/snippets/frontend.conf (the static build). Zones and the upstream are in zones.conf.
+# Both servers log with the masked format: the redirect logs URIs, including share paths.
+
+server {
+    listen 80;
+    server_tokens off;
+    access_log /var/log/nginx/access.log masked;
+
+    # Health check of the container (and of load balancers): plain HTTP, never redirected.
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # HTTP-01 challenge files written by certbot into the acme-webroot volume.
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_tokens off;
+    access_log /var/log/nginx/access.log masked;
+
+    ssl_certificate     /etc/nginx/tls/cert.pem;
+    ssl_certificate_key /etc/nginx/tls/key.pem;
+
+    # Mozilla "intermediate" profile.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    include /etc/nginx/snippets/hsts.conf;
+
+    # Uploads: allow up to MAX_UPLOAD_SIZE (+ multipart headroom) and stream the body to the API.
+    client_max_body_size ${CLIENT_MAX_BODY_SIZE};
+
+    include /etc/nginx/conf.d/snippets/api.conf;
+    include /etc/nginx/snippets/frontend.conf;
+}

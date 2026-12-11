@@ -97,8 +97,12 @@ class Settings(BaseSettings):
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
     cancel_poll_seconds: float = Field(default=1, gt=0)  # how often a job checks its cancel flag
+    # Longest a whole conversion may run in the worker; at least core.tool_timeout_seconds (below).
+    conversion_timeout_seconds: float = Field(default=900, gt=0)
     # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.
     idempotency_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)
+    # How long a conversion may wait in a queue before the scheduler fails it as a timeout.
+    queue_timeout_seconds: float = Field(default=86400, gt=0)
     # How often the scheduler sweeps: lost jobs, expiry, stale pins, orphan blobs.
     cleanup_interval_seconds: float = Field(default=60, gt=0)
     # How often the scheduler checks the disk against Redis (unknown blobs, leaked orphans, tmp/).
@@ -144,6 +148,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"max_upload_size ({self.max_upload_size}) exceeds "
                 f"CONVERTLY_MAX_INPUT_SIZE ({self.core.max_input_size})"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _conversion_outlasts_a_tool(self) -> Self:
+        if self.conversion_timeout_seconds < self.core.tool_timeout_seconds:
+            raise ValueError(
+                f"conversion_timeout_seconds ({self.conversion_timeout_seconds}) must be at least "
+                f"CONVERTLY_TOOL_TIMEOUT_SECONDS ({self.core.tool_timeout_seconds})"
             )
         return self
 

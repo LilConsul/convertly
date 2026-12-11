@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-11 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -164,7 +164,7 @@ Pydantic `ValidationError`s never escape, and option values are never echoed in 
 | `output_exists` | `OutputExistsError` | 3 |
 | `missing_tool` | `MissingToolError` | 5 |
 | `conversion_failed` | `ConversionFailedError` | 6 |
-| `timeout` | `ToolTimeoutError` (an external program ran past `tool_timeout_seconds`) | 6 |
+| `timeout` | `ToolTimeoutError` (an external program ran past `tool_timeout_seconds` or its CPU budget); the worker also records it when a conversion passes its whole-conversion deadline (`CONVERSION_TIMEOUT_SECONDS`), and the scheduler when one waits in the queue past `QUEUE_TIMEOUT_SECONDS` | 6 |
 
 ## Jobs, progress and external programs
 
@@ -206,7 +206,13 @@ called synchronously and every time: throttling is the worker's job, not the cor
 `run_tool(args, *, timeout=None, cwd=None) -> CompletedProcess[bytes]` instead of
 `subprocess`. It runs an argument list (never a shell) with no stdin and captured output, in a
 new process group. After `timeout` (default `tool_timeout_seconds`) it kills the whole
-process tree (`killpg` on POSIX, `taskkill /T` on Windows) and raises `ToolTimeoutError`. A
+process tree (`killpg` on POSIX, `taskkill /T` on Windows) and raises `ToolTimeoutError`. Each
+call runs with a private `HOME` and `TMPDIR` inside a temporary directory under `cwd` (or the
+system temp dir), removed afterwards. On Linux, when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the
+worker sets it), the program starts under `prlimit` with an address-space limit and a CPU limit
+equal to the timeout; the CPU limit counts all of the program's threads, so a multithreaded tool
+can hit it before the wall timeout. A tool killed for memory fails with a message naming the limit;
+elsewhere (Windows, macOS: the CLI) no limits apply. A
 program that is not installed raises `MissingToolError`; a non-zero exit raises
 `ConversionFailedError` with the end of its stderr.
 

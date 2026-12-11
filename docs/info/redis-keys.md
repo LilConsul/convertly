@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-11 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the API, the worker and the scheduler keep in Redis, and why, for the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys. Keys and readers marked *(planned)* are designed but not built yet; everything else matches the code.
 
@@ -193,6 +193,8 @@ The state of every job. `GET /v1/conversions/{id}` reads from here (#47, #51).
 | `batch:{id}:items` *(planned)* | `LIST` | Conversion ids of the batch, in order | API | API, scheduler | Together with the batch |
 
 `status` moves `not_started` → `in_progress` → `succeeded` / `failed` / `cancelled`, only through the compare-and-set Lua scripts in `convertly_core.infra.scripts` (`START`, `SUCCEED`, `FINISH`, `CANCEL`, `REQUEUE`), and never leaves a finished status. The one move back is a retry: `REQUEUE` moves `in_progress` → `not_started` (keeping `attempts`) after a crash or a lost worker, until `JOB_MAX_ATTEMPTS` starts; then the conversion fails (#48). The scheduler's `recover_lost_jobs` (every `CLEANUP_INTERVAL_SECONDS`) does this for every `convs:running` member whose `worker:{id}` key has expired: it requeues (clearing `worker`, `step`, `percent` and `started_at` and setting `stage` back to `queued`, so no stale progress is reported), fails it with `conversion_failed` once `attempts` reached `JOB_MAX_ATTEMPTS`, or cancels it when `cancel` is set. It does the same for a conversion whose worker is still alive but no longer runs it (a Redis call that failed or was retried left the lease behind): the worker's last beat came after the start (`beat_at` > `started_at`), the start is more than two heartbeats old, and `current_jobs` does not list it.
+
+A conversion does not wait in a queue forever (for instance when no worker serves it): every `CLEANUP_INTERVAL_SECONDS` the scheduler's `fail_waiting_too_long` walks both queues' `pending:{queue}:sessions` and each session's `pending:{queue}:{owner}` (in chunks of 500) and fails every `not_started` conversion whose `created_at` is `QUEUE_TIMEOUT_SECONDS` (24 hours) or more ago with `FINISH` (`failed`, code `timeout`): unpinned, taken off its pending list and left to expire like any finished conversion.
 
 Cancelling (`DELETE /v1/conversions/{id}`, #47) runs `CANCEL`: a `not_started` conversion becomes `cancelled` at once (unpinned, taken off `pending:{queue}:{owner}`, `expires_at` set to `FILE_TTL_SECONDS` after now and `PEXPIREAT` to it); an `in_progress` one only gets `cancel = 1`, and its worker, which polls the flag every `CANCEL_POLL_SECONDS`, kills the running program and finishes it `cancelled` with `FINISH`; a finished one is left as it is. `START` returns `-1` (cancel) only for a `not_started` conversion with `cancel = 1`; a copy of a running attempt is skipped as usual.
 

@@ -1,0 +1,13 @@
+# Access-log format shared by every server block. Rendered to /etc/nginx/conf.d/00-log.conf (http
+# context; the 00- prefix loads it before the server blocks that use the format).
+# Share links carry their token in the path, so the token must never be logged: the `masked`
+# format logs $masked_uri instead of $request. Server blocks opt in with
+#   access_log /var/log/nginx/access.log masked;
+# (a server-level access_log replaces the stock http-level `main` one, which logs the raw URI).
+map $request_uri $masked_uri {
+    ~^(/api/v1/shared/)[^/?]+(.*)$ $1***$2;
+    default                        $request_uri;
+}
+
+log_format masked '$remote_addr - [$time_local] "$request_method $masked_uri $server_protocol" '
+                  '$status $body_bytes_sent "$http_referer" "$http_user_agent" $request_id';

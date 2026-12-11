@@ -7,7 +7,9 @@
 -- holds_fn.lua and keep_listed_fn.lua. The conversion leaves the owner's active set.
 -- KEYS: conv:{id}, file:{source}:pins, convs:running, pending:{queue}:{owner},
 --       conv:{id}:events, session:{owner}:events, convs:owner:{owner}, convs:active:{owner}
--- ARGV: conv id, status, worker or '', errors (JSON), now, expires_at, session TTL (ms)
+-- ARGV: conv id, status, worker or '', errors (JSON), now, expires_at, session TTL (ms),
+--       required status or '' (finish only a conversion that is still in that status)
+if ARGV[8] ~= '' and redis.call('HGET', KEYS[1], 'status') ~= ARGV[8] then return 0 end
 if ARGV[3] == '' then
   local status = redis.call('HGET', KEYS[1], 'status')
   if status ~= 'not_started' and status ~= 'in_progress' then return 0 end

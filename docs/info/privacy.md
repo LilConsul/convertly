@@ -32,9 +32,10 @@ The `image` converter (PNG, JPEG, GIF, BMP, TIFF and WebP in; PNG, JPEG, GIF, BM
 
 - **API access log** (uvicorn): client IP, method, path and status of each request. The token in a share link's path (`/api/v1/shared/{token}`) is replaced by `***`.
 - **Application logs** (API, worker, scheduler): each line carries the request id, so one request can be followed from the API to the worker. They name files and conversions by id. They never contain session tokens, share tokens, `Authorization` or `Cookie` values, or file names; a test captures the API's logs while a file is uploaded, converted (the worker step is faked), shared and downloaded and checks them; the worker's and the scheduler's log calls were audited by hand.
-- **nginx access log**: nginx's default format, with the client IP, time, request line, status, response size, referrer and user agent. Its request line is not masked, so it holds the share token of a shared download.
+- **nginx access log**: the client IP, time, method, path, protocol, status, response size, referrer, user agent and request id. The token in a share link's path is replaced by `***` (`/api/v1/shared/***`). The client IP is the address that connected to nginx; a client-sent `X-Forwarded-For` is ignored.
+- **nginx error log**: rate-limit refusals (with the client IP and request line) for every route except share links, whose refusals are not logged. nginx cannot mask its error log, so a line about the API failing to answer a share-link download (`connect() failed`, `upstream timed out`) still holds that link's token; keep error-log retention short (see [Deploy with TLS](../howto/deploy-tls.md)).
 - Logs go to the containers' standard output; how long they are kept depends on the Docker logging setup of the host, not on Convertly.
 
 ## IP addresses
 
-Client IPs are kept only in the access logs above and in the rate-limit counters, whose Redis key names hold the IP (an IPv6 address as its `/64`) for at most one minute. They are not written to any file, conversion or session record.
+Client IPs are kept only in the logs above and in the rate-limit counters, whose Redis key names hold the IP (an IPv6 address as its `/64`) for at most one minute. They are not written to any file, conversion or session record.

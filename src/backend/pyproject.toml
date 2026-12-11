@@ -147,6 +147,10 @@ max-complexity = 10
     "SLF001",  # the isolation fixture resets the registry's private state
     "F811",    # fixtures imported from integration_tests/conftest.py are then taken as parameters
 ]
+"worker/sandbox_check.py" = [
+    "INP001",  # a script run by path inside the image, not an importable package
+    "T201",    # its output is print: one line per check
+]
 
 [tool.ruff.format]
 quote-style = "double"

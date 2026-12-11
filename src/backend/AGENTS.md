@@ -142,6 +142,14 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 - API: `fastapi.testclient.TestClient(app)`; the `client` fixture in `api/tests/conftest.py` installs test settings (`use_settings`) and overrides `common.dependencies` with fake Redis (`fakeredis`, Lua included) and a temporary `LocalStorage`. CI has no Redis, so never need a real one. CLI: `click.testing.CliRunner`.
 - Mark tests that need real system tools with `@pytest.mark.integration`, and slow ones with `@pytest.mark.slow`. Unknown markers fail (`--strict-markers`).
 
+## Worker sandbox
+
+The worker runs untrusted input through system tools, so its container is locked down (`docker-compose*.yml`, `worker/Dockerfile`):
+
+- It runs as UID 10001 with a read-only root filesystem; only `/data` (the shared volume) and the tmpfs `/tmp` (also `HOME`) are writable. It sits on the `internal` network only, so it has no egress, and its CPU, memory and `pids` are capped.
+- `run_tool` gives each program a private `HOME`/`TMPDIR` inside the job's work dir, and on Linux, when `CONVERTLY_TOOL_MEMORY_LIMIT` is set, starts it under `prlimit --as=<bytes> --cpu=<soft>:<soft+5> --`. A tool killed for memory fails with a message naming the memory limit; one past its CPU time or timeout raises `ToolTimeoutError`. The CPU limit equals the timeout but counts the CPU time of all the tool's threads together (`RLIMIT_CPU`), so a tool using N cores is stopped after about `timeout / N` wall seconds with "used more than N s of CPU".
+- `worker/sandbox_check.py` verifies all of this from inside the image (`make sandbox-check`; CI runs it in the worker image build with `docker run`, where `--network none` stands in for the internal network). Add a check there when you add a sandbox rule.
+
 ## Adding a converter
 
 Follow [`docs/howto/extend-core.md`](../../docs/howto/extend-core.md): a converter is a Pydantic `Converter` subclass in `core/convertly_core/converters/`, decorated with `@register`, whose fields are its options. In short:

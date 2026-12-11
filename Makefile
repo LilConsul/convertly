@@ -47,9 +47,10 @@ Setup
 
 Docker
   up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
-  up-prod        Production stack on http://localhost/ (docker-compose.prod.yml)
+  up-prod        Production stack on https://localhost/ (docker-compose.prod.yml)
   down           Stop all services (dev or prod)
   logs           Follow logs of all services (dev or prod)
+  sandbox-check  Build the prod worker and check its sandbox holds (user, read-only root, no egress, limits)
 
 Quality
   check          Everything CI runs: lint, typecheck, test
@@ -122,7 +123,7 @@ up: check-docker env-file
 	docker compose watch --no-up
 
 up-prod: check-docker env-file
-	$(info Starting the prod stack: app on http://localhost/, API on http://localhost/api/)
+	$(info Starting the prod stack (needs TLS_CERT_FILE and TLS_KEY_FILE, see docs/howto/deploy-tls.md): app on https://localhost/, API on https://localhost/api/)
 	docker compose -f docker-compose.prod.yml up --build
 
 down: check-docker
@@ -130,6 +131,16 @@ down: check-docker
 
 logs: check-docker
 	docker compose logs -f
+
+# Runs src/backend/worker/sandbox_check.py in the prod worker container. The three variables only
+# satisfy the compose file's required-variable checks: --no-deps means nginx and Redis never start.
+# Target-specific exports, because the recipes avoid shell syntax such as VAR=value prefixes.
+.PHONY: sandbox-check
+sandbox-check: export TLS_CERT_FILE := /dev/null
+sandbox-check: export TLS_KEY_FILE := /dev/null
+sandbox-check: export SESSION_SECRET := sandbox-check-not-a-secret-000000000000
+sandbox-check: check-docker env-file
+	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker python /app/worker/sandbox_check.py
 
 # --- Quality ----------------------------------------------------------------------------------
 

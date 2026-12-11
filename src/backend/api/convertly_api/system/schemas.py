@@ -23,6 +23,13 @@ class LimitsOut(BaseModel):
     file_ttl_seconds: int = Field(
         description="How long uploads and results are kept, in seconds.", examples=[86400]
     )
+    session_storage_quota: int = Field(
+        description="Bytes one session's uploads and results may take together.",
+        examples=[2000000000],
+    )
+    max_active_conversions: int = Field(
+        description="Conversions one session may have queued or running at once.", examples=[10]
+    )
 
 
 class ReadyOut(BaseModel):

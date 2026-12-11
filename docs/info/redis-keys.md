@@ -8,7 +8,7 @@ What the API, the worker and the scheduler keep in Redis, and why, for the API a
 
 > [!NOTE]
 > **Built:** `session:{owner}`, `file:{id}`, `file:{id}:pins`, `files:owner:{owner}`, `files:hash:{owner}:{sha256}`, `quota:{owner}`, `files:expiry`, `blob:{sha256}`, `blobs:orphan`, `conv:{id}`, `convs:owner:{owner}`, `convs:active:{owner}`, `convs:running`, `reuse:{owner}:{hash}`, `idem:{owner}:{key}`, `pending:{queue}:{owner}`, `pending:{queue}:sessions`, `queue:fast`, `queue:slow`, `worker:{id}`, `scheduler:lock` and `ratelimit:{scope}:{id}:{bucket}:{window}` (plus taskiq-redis's own `autoclaim:workers:queue:{queue}`). **Planned:** `secret:{conv_id}`, `batch:{id}`, `batch:{id}:items`, the event streams of section 8 and `metrics:{name}`. The API queues a submitted conversion on `pending:{queue}:{owner}` (and puts the session on `pending:{queue}:sessions`); the scheduler's dispatcher moves jobs from there into `queue:fast` or `queue:slow` round-robin across sessions, as many as the workers have free slots, and writes each waiting conversion's `queue_position`. Key names are built in `convertly_core.infra.keys` and hash fields encoded by `convertly_core.infra.records`; all times are Unix epoch **milliseconds** (UTC), both in hash fields and in sorted-set scores.
-For the overall design, see [Project design](initial-project-design.md).
+For the overall design, see [Project design](initial-project-design.md). What is stored and logged, from a user's side, is in [Privacy](privacy.md).
 
 > [!NOTE]
 > Redis has no tables. It has keys, and each key has its own data type. To make it read like tables, keys follow the pattern `entity:{id}`: everything starting with `file:` is about files, `conv:` about conversions, and so on.

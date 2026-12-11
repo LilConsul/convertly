@@ -296,7 +296,7 @@ export interface paths {
          * @description The current session, renewed; creates one (and its cookie) when there is none.
          *
          *     Call it once at start, before other requests, so parallel first requests never create
-         *     several sessions.
+         *     several sessions. Also reports what the session uses of its quotas.
          */
         get: operations["get_session"];
         put?: never;
@@ -815,11 +815,23 @@ export interface components {
              */
             file_ttl_seconds: number;
             /**
+             * Max Active Conversions
+             * @description Conversions one session may have queued or running at once.
+             * @example 10
+             */
+            max_active_conversions: number;
+            /**
              * Max Upload Size
              * @description Largest accepted upload, in bytes.
              * @example 104857600
              */
             max_upload_size: number;
+            /**
+             * Session Storage Quota
+             * @description Bytes one session's uploads and results may take together.
+             * @example 2000000000
+             */
+            session_storage_quota: number;
         };
         /**
          * OptionInfo
@@ -1003,12 +1015,24 @@ export interface components {
         /** SessionOut */
         SessionOut: {
             /**
+             * Active Conversions
+             * @description Conversions queued or running, against `max_active_conversions` in `GET /limits`.
+             * @example 1
+             */
+            active_conversions: number;
+            /**
              * Expires At
              * Format: date-time
              * @description When the session expires unless used again.
              * @example 2026-12-11T10:00:00Z
              */
             expires_at: string;
+            /**
+             * Storage Used
+             * @description Bytes the session's unexpired uploads and results take, against `session_storage_quota` in `GET /limits`.
+             * @example 1048576
+             */
+            storage_used: number;
         };
         /** SessionTokenOut */
         SessionTokenOut: {

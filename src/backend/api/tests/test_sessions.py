@@ -152,3 +152,12 @@ def test_non_ascii_cookie_is_401(client):
 
 def test_verify_rejects_a_non_ascii_signature():
     assert verify("token.é", DEV_SESSION_SECRET) is None
+
+
+def test_session_reports_usage(client):
+    assert client.post("/api/v1/files", files={"file": ("a.txt", b"123456")}).status_code == 201
+
+    body = client.get("/api/v1/session").json()
+
+    assert body["storage_used"] == 6
+    assert body["active_conversions"] == 0

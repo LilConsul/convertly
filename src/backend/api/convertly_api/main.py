@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from convertly_api.common import docs, handlers, openapi
+from convertly_api.common import docs, handlers, logfilter, openapi
 from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.common.ratelimit import RateLimitMiddleware
@@ -92,6 +92,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         generate_unique_id_function=lambda route: route.name,
     )
+    logfilter.install()  # share tokens never reach the access log
     handlers.install(application)
     application.add_middleware(RateLimitMiddleware)  # inside the CSRF guard: its 403 is not counted
     application.add_middleware(CsrfMiddleware)

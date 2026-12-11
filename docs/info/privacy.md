@@ -1,0 +1,40 @@
+# Convertly: privacy
+
+| Status | Updated | Design by |
+|:--|:--|:--|
+| Current | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
+What Convertly keeps about the files you convert and about you, for how long, and what it writes to its logs. The Redis side of it, key by key, is in [Redis keys](redis-keys.md). Durations below are the defaults; an operator can change them in `.env`.
+
+## What is stored
+
+- **Uploads and results.** The file contents, on the shared storage volume. Contents are stored once per distinct file (by their SHA-256), so two sessions that upload the same bytes share one copy on disk; neither can see the other's file.
+- **File records** (`file:{id}`): the file name you uploaded, its size, format, SHA-256, kind (upload or result) and when it was created and expires.
+- **Conversion records** (`conv:{id}`): the source file id, source and target formats, converter, the options you chose, status and progress, error messages (without storage paths), the request id and which worker ran it.
+- **Your session**: only the SHA-256 of the session token, with when it was created and last used. The token itself is never stored; it lives in your browser's `convertly_session` cookie (or with the script that asked for a bearer token).
+- **Usage counters per session**: the bytes your files take (`quota:{owner}`) and your queued or running conversions (`convs:active:{owner}`), for the quotas in `GET /api/v1/limits`.
+- **Share links** are not stored. A link is a signed token that names the result and its expiry; it works until it expires (`SHARE_LINK_TTL_SECONDS`, 10 minutes, never past the result's own expiry) or until the result is deleted. It cannot be revoked otherwise.
+
+## How long
+
+| What | Kept for |
+|:--|:--|
+| Uploads, results, file and conversion records | `FILE_TTL_SECONDS` (24 hours) after upload, or after the conversion finished; or until you delete the file. File contents leave the disk once no file record refers to them. |
+| Session | 7 days (`SESSION_TTL_SECONDS`) from its last use; every request renews it. |
+| Result reuse (`reuse:{owner}:{hash}`) | As long as the result. Reuse never crosses sessions: the same file, target and options give a finished result at once only within the session that converted them. |
+| Rate-limit counters | One minute (the rest of the current window). |
+
+## Metadata in converted files
+
+The `image` converter (PNG, JPEG, GIF, BMP, TIFF and WebP in; PNG, JPEG, GIF, BMP and TIFF out) strips EXIF metadata, such as camera details and GPS position, by default. Its `strip_metadata` option set to `false` keeps the EXIF in PNG, JPEG and TIFF output. The colour profile is kept: it is colour data, not metadata. It is the only converter today; no other converter claims to strip metadata.
+
+## What is logged
+
+- **API access log** (uvicorn): client IP, method, path and status of each request. The token in a share link's path (`/api/v1/shared/{token}`) is replaced by `***`.
+- **Application logs** (API, worker, scheduler): each line carries the request id, so one request can be followed from the API to the worker. They name files and conversions by id. They never contain session tokens, share tokens, `Authorization` or `Cookie` values, or file names; a test checks this over a whole upload, convert, share and download.
+- **nginx access log**: nginx's default format, with the client IP, time, request line, status, response size, referrer and user agent. Its request line is not masked, so it holds the share token of a shared download.
+- Logs go to the containers' standard output; how long they are kept depends on the Docker logging setup of the host, not on Convertly.
+
+## IP addresses
+
+Client IPs are kept only in the access logs above and in the rate-limit counters, whose Redis key names hold the IP (an IPv6 address as its `/64`) for at most one minute. They are not written to any file, conversion or session record.

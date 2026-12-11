@@ -33,10 +33,12 @@ def test_unversioned_paths_are_gone(client):
     assert_error(client.get("/api/health"), 404, "not_found")
 
 
-def test_limits_report_settings(client, settings):
+def test_limits_report_quotas(client, settings):
     assert client.get("/api/v1/limits").json() == {
         "max_upload_size": settings.max_upload_size,
         "file_ttl_seconds": settings.file_ttl_seconds,
+        "session_storage_quota": settings.session_storage_quota,
+        "max_active_conversions": settings.max_active_conversions,
     }
 
 

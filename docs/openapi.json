@@ -857,6 +857,14 @@
             "title": "File Ttl Seconds",
             "type": "integer"
           },
+          "max_active_conversions": {
+            "description": "Conversions one session may have queued or running at once.",
+            "examples": [
+              10
+            ],
+            "title": "Max Active Conversions",
+            "type": "integer"
+          },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
             "examples": [
@@ -864,11 +872,21 @@
             ],
             "title": "Max Upload Size",
             "type": "integer"
+          },
+          "session_storage_quota": {
+            "description": "Bytes one session's uploads and results may take together.",
+            "examples": [
+              2000000000
+            ],
+            "title": "Session Storage Quota",
+            "type": "integer"
           }
         },
         "required": [
           "max_upload_size",
-          "file_ttl_seconds"
+          "file_ttl_seconds",
+          "session_storage_quota",
+          "max_active_conversions"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -1252,6 +1270,14 @@
       },
       "SessionOut": {
         "properties": {
+          "active_conversions": {
+            "description": "Conversions queued or running, against `max_active_conversions` in `GET /limits`.",
+            "examples": [
+              1
+            ],
+            "title": "Active Conversions",
+            "type": "integer"
+          },
           "expires_at": {
             "description": "When the session expires unless used again.",
             "examples": [
@@ -1260,10 +1286,20 @@
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
+          },
+          "storage_used": {
+            "description": "Bytes the session's unexpired uploads and results take, against `session_storage_quota` in `GET /limits`.",
+            "examples": [
+              1048576
+            ],
+            "title": "Storage Used",
+            "type": "integer"
           }
         },
         "required": [
-          "expires_at"
+          "expires_at",
+          "storage_used",
+          "active_conversions"
         ],
         "title": "SessionOut",
         "type": "object"
@@ -5164,7 +5200,7 @@
     },
     "/api/v1/session": {
       "get": {
-        "description": "The current session, renewed; creates one (and its cookie) when there is none.\n\nCall it once at start, before other requests, so parallel first requests never create\nseveral sessions.",
+        "description": "The current session, renewed; creates one (and its cookie) when there is none.\n\nCall it once at start, before other requests, so parallel first requests never create\nseveral sessions. Also reports what the session uses of its quotas.",
         "operationId": "get_session",
         "responses": {
           "200": {

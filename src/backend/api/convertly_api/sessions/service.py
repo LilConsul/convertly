@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from convertly_api.common.ids import from_ms
+from convertly_api.conversions import repository as conversions
+from convertly_api.files import repository as files
 from convertly_api.sessions import repository
 from convertly_core.infra.records import now_ms
 from convertly_core.settings import settings
@@ -61,6 +63,14 @@ class Session:
     token: str | None = None  # the signed credential; only set when the session was just made
 
 
+@dataclass(frozen=True, slots=True)
+class Usage:
+    """What a session uses of its quotas now."""
+
+    storage_used: int
+    active_conversions: int
+
+
 def _ttl_ms() -> int:
     return settings.session_ttl_seconds * 1000
 
@@ -88,3 +98,11 @@ async def resume_session(redis: Redis, credential: str) -> Session | None:
     if not await repository.touch(redis, owner, now=now, ttl_ms=_ttl_ms()):
         return None
     return Session(owner=owner, expires_at=from_ms(now + _ttl_ms()))
+
+
+async def usage(redis: Redis, session: Session) -> Usage:
+    """The bytes the session's files take and how many of its conversions are active."""
+    return Usage(
+        storage_used=await files.storage_used(redis, session.owner),
+        active_conversions=await conversions.active_count(redis, session.owner),
+    )

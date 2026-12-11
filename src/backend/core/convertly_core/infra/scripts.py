@@ -235,13 +235,14 @@ def succeed_args(
     return script_keys, argv
 
 
-def finish_args(
+def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
     conv: ConversionRecord,
     status: ConversionStatus,
     *,
     worker: str | None,
     errors: list[StoredError],
     now: int,
+    required_status: ConversionStatus | None = None,
 ) -> tuple[list[str], list[str]]:
     """``(KEYS, ARGV)`` for `FINISH`.
 
@@ -252,6 +253,8 @@ def finish_args(
         errors: Why it failed (stored as JSON).
         now: Epoch milliseconds, the ``finished_at``; the conversion expires
             `finished_expiry` of it.
+        required_status: Finish only a conversion still in this status (None: any unfinished
+            one); a stale view of a conversion that has since moved on then changes nothing.
 
     Raises:
         ValueError: `status` is not ``failed`` or ``cancelled``.
@@ -274,6 +277,7 @@ def finish_args(
         str(now),
         str(finished_expiry(now)),
         session_ttl_ms(),
+        required_status or "",
     ]
     return script_keys, argv
 

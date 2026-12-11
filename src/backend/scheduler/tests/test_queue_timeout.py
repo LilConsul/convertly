@@ -3,6 +3,7 @@ import asyncio
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.settings import settings
+from convertly_scheduler import queue_timeout
 from convertly_scheduler.queue_timeout import fail_waiting_too_long
 
 NOW = 1_800_000_000_000  # epoch ms
@@ -121,5 +122,27 @@ def test_a_missing_record_is_skipped(redis):
         await queue_conv(redis, "c1")
 
         assert await fail_waiting_too_long(redis, now=NOW) == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_conversion_started_after_collection_is_not_failed(redis, monkeypatch):
+    async def scenario():
+        await queue_conv(redis, "c1")
+        real = queue_timeout.fail_waiting
+
+        async def start_then_fail(redis, conv, error):
+            # A worker starts it between the walk and the failing.
+            await redis.hset(keys.conv("c1"), "status", "in_progress")
+            await redis.zadd(keys.CONVS_RUNNING, {"c1": 1})
+            return await real(redis, conv, error)
+
+        monkeypatch.setattr(queue_timeout, "fail_waiting", start_then_fail)
+
+        assert await fail_waiting_too_long(redis, now=NOW) == 0
+
+        assert await status_of(redis, "c1") == "in_progress"
+        assert await redis.smembers(keys.file_pins("f1")) == {"c1"}
+        assert await redis.zscore(keys.CONVS_RUNNING, "c1") == 1
 
     asyncio.run(scenario())

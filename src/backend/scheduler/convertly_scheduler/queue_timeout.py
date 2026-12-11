@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Final
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionStatus, StoredError
 from convertly_core.settings import settings
-from convertly_scheduler.dispatcher import _load, fail_waiting
+from convertly_scheduler.dispatcher import fail_waiting, load_conversion
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -41,23 +41,26 @@ async def fail_waiting_too_long(redis: Redis, *, now: int) -> int:
     `now` is epoch milliseconds. Returns the number failed.
 
     Every overdue id is collected before any is failed: failing one takes it off its pending
-    list, which would shift the entries behind it and make an index walk skip them. (The
-    sessions list is not touched by failing, and the single scheduler is the only one that
-    removes from it.)
+    list, which would shift the entries behind it and make an index walk skip them. The
+    dispatcher rotates the sessions list while this walks it, so a session may be seen twice or
+    missed in one pass; that is harmless, the next pass gets it. A conversion a worker started
+    since it was collected is left alone: `fail_waiting` finishes only a ``not_started`` one.
     """
     cutoff = now - int(settings.queue_timeout_seconds * 1000)
     overdue = []
     for queue in QUEUES:
         async for owner in _chunks(redis, keys.pending_sessions(queue)):
             async for conv_id in _chunks(redis, keys.pending(queue, owner)):
-                conv = await _load(redis, conv_id)
+                conv = await load_conversion(redis, conv_id)
                 if (
                     conv is not None
                     and conv.status is ConversionStatus.NOT_STARTED
                     and conv.created_at <= cutoff
                 ):
                     overdue.append(conv)
+    failed = 0
     for conv in overdue:
-        await fail_waiting(redis, conv, TIMED_OUT)
-        logger.warning(f"Conversion {conv.id} waited too long in the {conv.queue} queue; failed it")
-    return len(overdue)
+        if await fail_waiting(redis, conv, TIMED_OUT):
+            failed += 1
+            logger.warning(f"Conversion {conv.id} waited too long in the {conv.queue} queue")
+    return failed

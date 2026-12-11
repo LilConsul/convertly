@@ -93,7 +93,7 @@ async def free_slots(redis: Redis, queue: str) -> int:
     return max(await _capacity(redis, queue) - await _in_flight(redis, queue), 0)
 
 
-async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
+async def load_conversion(redis: Redis, conv_id: str) -> ConversionRecord | None:
     fields = await redis.hgetall(keys.conv(conv_id))
     if not fields:
         return None
@@ -127,12 +127,20 @@ async def _kick(broker: AsyncBroker, job: Job) -> None:
     )
 
 
-async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError) -> None:
-    """Fail a queued conversion that cannot run: unpin, take it off its list, let it expire."""
+async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError) -> bool:
+    """Fail a queued conversion that cannot run: unpin, take it off its list, let it expire.
+
+    False when it is no longer ``not_started`` (a worker started it, or it finished): untouched.
+    """
     script_keys, argv = finish_args(
-        conv, ConversionStatus.FAILED, worker=None, errors=[error], now=now_ms()
+        conv,
+        ConversionStatus.FAILED,
+        worker=None,
+        errors=[error],
+        now=now_ms(),
+        required_status=ConversionStatus.NOT_STARTED,  # never fail one a worker has started
     )
-    await redis.eval(FINISH, len(script_keys), *script_keys, *argv)
+    return bool(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
 
 
 async def _advance(redis: Redis, queue: str, owner: str, conv_id: str | None) -> None:
@@ -148,7 +156,7 @@ async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str)
     owner = str(owner)
     head = await redis.lindex(keys.pending(queue, owner), 0)
     conv_id = None if head is None else str(head)
-    conv = None if conv_id is None else await _load(redis, conv_id)
+    conv = None if conv_id is None else await load_conversion(redis, conv_id)
     kicked = False
     if conv is not None and conv.status is ConversionStatus.NOT_STARTED:
         kicked = await _dispatch_one(redis, storage, broker, conv)

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from convertly_api.main import app
 
-PUBLIC = {"health", "ready", "limits", "formats", "create_token_session"}
+PUBLIC = {"health", "ready", "limits", "formats", "create_token_session", "download_shared"}
 SESSION_SECURITY = [{"SessionToken": []}, {"SessionCookie": []}]
 
 pytestmark = pytest.mark.usefixtures("client")  # the app on fake Redis and storage

@@ -33,10 +33,12 @@ def test_unversioned_paths_are_gone(client):
     assert_error(client.get("/api/health"), 404, "not_found")
 
 
-def test_limits_report_settings(client, settings):
+def test_limits_report_quotas(client, settings):
     assert client.get("/api/v1/limits").json() == {
         "max_upload_size": settings.max_upload_size,
         "file_ttl_seconds": settings.file_ttl_seconds,
+        "session_storage_quota": settings.session_storage_quota,
+        "max_active_conversions": settings.max_active_conversions,
     }
 
 
@@ -171,8 +173,9 @@ class _Body(BaseModel):
 
 
 @pytest.fixture
-def mini():
+def mini(settings, use_settings):
     """A fresh app with the API's error handling and a few routes that fail on purpose."""
+    use_settings(settings)  # rate limits off: this app runs no lifespan, so it has no Redis
     test_app = create_app()
 
     @test_app.post("/api/v1/echo")

@@ -30,7 +30,13 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def stack(tmp_path, use_settings, monkeypatch):
-    settings = Settings(_env_file=None, storage_dir=tmp_path / "storage", cookie_secure=False)
+    settings = Settings(
+        _env_file=None,
+        storage_dir=tmp_path / "storage",
+        cookie_secure=False,
+        rate_limits_enabled=False,
+        min_free_space=0,  # never depend on the runner's free disk
+    )
     server = fakeredis.FakeServer()
     storage = LocalStorage(settings.storage_dir)
 

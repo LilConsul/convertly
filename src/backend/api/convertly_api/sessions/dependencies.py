@@ -21,6 +21,7 @@ from convertly_api.common.cookies import (
 )
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import SessionExpiredHttpError
+from convertly_api.common.ratelimit import count_new_session
 from convertly_api.sessions.service import Session, create_session, resume_session
 from convertly_core.settings import settings
 
@@ -96,6 +97,7 @@ async def session_or_new(
     """The caller's session, or a new one sent as a cookie (state-changing requests)."""
     if current is not None:
         return current
+    await count_new_session(redis, request.client.host if request.client else None)
     session = await create_session(redis)
     if session.token is not None:
         set_cookie(request, response, session.token)

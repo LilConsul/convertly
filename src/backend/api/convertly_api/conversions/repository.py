@@ -6,10 +6,11 @@ file and queues it on its session's pending list in the same Lua script, so Redi
 all at once.
 """
 
+from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord
+from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.scripts import (
     CANCEL,
     EMIT_FN,
@@ -23,7 +24,7 @@ from convertly_core.infra.scripts import (
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-# Pin the file, create the conversion and queue it; 1 created, 0 file gone.
+# Pin the file, create the conversion and queue it; returns a `CreateOutcome` code.
 _CREATE_CONVERSION: Final = (
     JOIN_ROTATION_FN + EMIT_FN + load_lua("convertly_api.conversions", "create_conversion.lua")
 )
@@ -66,11 +67,26 @@ async def get_reuse(redis: Redis, owner: str, reuse_key: str) -> str | None:
     return None if conv_id is None else str(conv_id)
 
 
-async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> bool:
-    """Pin the source file and store `record`; False when the source is gone or expired."""
-    created = await redis.eval(
-        _CREATE_CONVERSION,
-        8,
+class CreateOutcome(IntEnum):
+    """What `create_conversion` did; the values are the codes ``create_conversion.lua`` returns."""
+
+    CREATED = 1
+    SOURCE_GONE = 0
+    TOO_MANY_ACTIVE = -2
+
+
+async def create_conversion(
+    redis: Redis, record: ConversionRecord, *, now: int, limit: int
+) -> CreateOutcome:
+    """Pin the source file and store `record`.
+
+    Returns:
+        `CreateOutcome.CREATED`, `SOURCE_GONE` when the source is gone or expired, or
+        `TOO_MANY_ACTIVE` when the owner already has `limit` conversions queued or running
+        (then nothing is stored).
+    """
+    members = sorted(await redis.smembers(keys.convs_active(record.owner)))
+    fixed_keys = (
         keys.file(record.source_file),
         keys.file_pins(record.source_file),
         keys.conv(record.id),
@@ -79,15 +95,41 @@ async def create_conversion(redis: Redis, record: ConversionRecord, *, now: int)
         keys.pending_sessions(record.queue),
         keys.conv_events(record.id),
         keys.session_events(record.owner),
+        keys.convs_active(record.owner),
+    )
+    outcome = await redis.eval(
+        _CREATE_CONVERSION,
+        len(fixed_keys) + len(members),
+        *fixed_keys,
+        *(keys.conv(str(member)) for member in members),
         record.owner,
         str(now),
         record.id,
         str(record.created_at),
         str(record.expires_at),
         session_ttl_ms(),
+        str(limit),
+        str(len(members)),
+        *(str(member) for member in members),
         *flatten(record.to_hash()),
     )
-    return bool(created)
+    return CreateOutcome(int(outcome))
+
+
+async def active_count(redis: Redis, owner: str) -> int:
+    """How many conversions the owner has queued or running.
+
+    A member whose conversion is gone or finished (a lost removal) is not counted; read-only.
+    """
+    members = [str(m) for m in await redis.smembers(keys.convs_active(owner))]
+    if not members:
+        return 0
+    async with redis.pipeline(transaction=False) as pipe:
+        for member in members:
+            pipe.hget(keys.conv(member), "status")
+        statuses = await pipe.execute()
+    live = {ConversionStatus.NOT_STARTED.value, ConversionStatus.IN_PROGRESS.value}
+    return sum(1 for status in statuses if status in live)
 
 
 async def get_conversion(redis: Redis, conv_id: str, *, owner: str) -> ConversionRecord | None:

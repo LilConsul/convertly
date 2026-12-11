@@ -24,7 +24,13 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def settings(tmp_path):
-    return Settings(_env_file=None, storage_dir=tmp_path / "storage", cookie_secure=False)
+    return Settings(
+        _env_file=None,
+        storage_dir=tmp_path / "storage",
+        cookie_secure=False,
+        rate_limits_enabled=False,  # tests of the limits turn them on
+        min_free_space=0,  # never depend on the runner's free disk
+    )
 
 
 @pytest.fixture
@@ -45,6 +51,7 @@ def make_redis(server):
 def client(settings, use_settings, redis_server, storage, monkeypatch) -> Iterator[TestClient]:
     use_settings(settings)
     monkeypatch.setattr(main, "reader_client", lambda _config: make_redis(redis_server))
+    monkeypatch.setattr(main, "redis_client", lambda _config: make_redis(redis_server))
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:

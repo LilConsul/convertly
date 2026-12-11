@@ -9,9 +9,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from convertly_api.common import docs, handlers, openapi
+from convertly_api.common import docs, handlers, logfilter, openapi
 from convertly_api.common.csrf import CsrfMiddleware
 from convertly_api.common.middleware import RequestIdMiddleware
+from convertly_api.common.ratelimit import RateLimitMiddleware
 from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
 from convertly_api.events.reader import StreamReader
 from convertly_api.router import api_router
@@ -91,7 +92,9 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         generate_unique_id_function=lambda route: route.name,
     )
+    logfilter.install()  # share tokens never reach the access log
     handlers.install(application)
+    application.add_middleware(RateLimitMiddleware)  # inside the CSRF guard: its 403 is not counted
     application.add_middleware(CsrfMiddleware)
     application.add_middleware(  # outside the CSRF guard, so its 403 carries the CORS headers
         CORSMiddleware,
@@ -99,7 +102,14 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID", "Location", "Retry-After"],
+        expose_headers=[
+            "X-Request-ID",
+            "Location",
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+        ],
     )
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)

@@ -79,8 +79,8 @@ UNEXPECTED: Final = StoredError(
 )
 
 
-class _DeadlineError(Exception):
-    """The conversion ran past `conversion_timeout_seconds`; raised by `_run_cancellable` only."""
+class DeadlineError(Exception):
+    """The conversion ran past `conversion_timeout_seconds`; the worker finishes it `failed`/`timeout`."""
 
 
 async def process(
@@ -189,7 +189,7 @@ async def _convert(
         result = await _run_cancellable(job, redis, reporter)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
-    except _DeadlineError:
+    except DeadlineError:
         seconds = settings.conversion_timeout_seconds
         logger.warning(f"Conversion {conv.id} ran past the {seconds:g} s conversion timeout")
         error = StoredError(
@@ -211,7 +211,7 @@ async def _convert(
 async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -> ConversionResult:
     """Run `job` in a thread while a poller watches its cancel flag; the core polls the event.
 
-    Raises `_DeadlineError` once the deadline has passed, whatever the thread did meanwhile.
+    Raises `DeadlineError` once the deadline has passed, whatever the thread did meanwhile.
     """
     cancelled = threading.Event()
     timed_out = asyncio.Event()
@@ -226,7 +226,7 @@ async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -
             await asyncio.wait([work, deadline], return_when=asyncio.FIRST_COMPLETED)
             if timed_out.is_set():
                 await _await_grace(work, job.conversion_id)
-                raise _DeadlineError
+                raise DeadlineError
             return work.result()
         finally:
             await reporter.flush()  # writes queued by the thread land before what follows

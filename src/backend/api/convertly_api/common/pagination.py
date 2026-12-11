@@ -7,7 +7,6 @@ before it (the page a `prev` link names). The client gets it as an opaque ``star
 ``limit`` and ``start`` replaced, so whatever filters the request had carry over.
 """
 
-import base64
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self
 from urllib.parse import urlencode
@@ -15,6 +14,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, Field
 from starlette.datastructures import QueryParams
 
+from convertly_api.common import signing
 from convertly_api.common.errors import InvalidPageTokenHttpError
 from convertly_api.common.urls import API_V1
 
@@ -48,7 +48,7 @@ class PageStart:
     def encode(self) -> str:
         """The opaque ``start`` token: URL-safe base64 of ``[~]<score>:<id>``, no padding."""
         raw = f"{_BEFORE if self.before else ''}{self.cursor.score}:{self.cursor.id}".encode()
-        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        return signing.b64encode(raw)
 
     @classmethod
     def decode(cls, token: str) -> Self:
@@ -58,7 +58,7 @@ class PageStart:
             InvalidPageTokenHttpError: The token is not one `encode` made.
         """
         try:
-            raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
+            raw = signing.b64decode(token).decode()
             score, entry_id = raw.removeprefix(_BEFORE).split(":", 1)
         except ValueError:  # binascii.Error and UnicodeError included
             raise InvalidPageTokenHttpError from None

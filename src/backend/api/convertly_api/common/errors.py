@@ -49,6 +49,7 @@ class ErrorCode(StrEnum):
     BATCH_NOT_SUPPORTED = "batch_not_supported"
     INVALID_INPUT = "invalid_input"
     INPUT_TOO_LARGE = "input_too_large"
+    STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
     MISSING_TOOL = "missing_tool"
     TIMEOUT = "timeout"
     OUTPUT_EXISTS = "output_exists"
@@ -60,7 +61,11 @@ class ErrorCode(StrEnum):
     FILE_IN_USE = "file_in_use"
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
+    RESULT_NOT_READY = "result_not_ready"
+    RATE_LIMITED = "rate_limited"
+    ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
 
@@ -290,6 +295,14 @@ class RequestInProgressHttpError(ApiError):
     target = ErrorTargetOut(type="header", name="Idempotency-Key")
 
 
+class ResultNotReadyHttpError(ApiError):
+    """``409``: the conversion has not succeeded, so there is no result to share."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.RESULT_NOT_READY
+    message = "The conversion has no result yet."
+
+
 class OutputExistsHttpError(ApiError):
     """``409``: the output exists and overwrite is off (the API and worker never turn it off)."""
 
@@ -313,12 +326,42 @@ class InputTooLargeHttpError(ApiError):
         )
 
 
+class StorageQuotaExceededHttpError(ApiError):
+    """``413``: the upload would take the session past its storage quota."""
+
+    status_code = HTTPStatus.CONTENT_TOO_LARGE
+    code = ErrorCode.STORAGE_QUOTA_EXCEEDED
+    message = "This session's storage is full; delete files or wait for them to expire."
+
+
 class InvalidInputHttpError(ApiError):
     """``415``: the file is not one Convertly can read."""
 
     status_code = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
     code = ErrorCode.INVALID_INPUT
     message = "The file is not in a format Convertly can read."
+
+
+class RateLimitedHttpError(ApiError):
+    """``429``: too many requests in this minute; ``Retry-After`` says when the window ends."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.RATE_LIMITED
+    message = "Too many requests; slow down."
+
+    def __init__(self, retry_after: int, headers: Mapping[str, str] | None = None) -> None:
+        super().__init__(headers={**(headers or {}), "Retry-After": str(retry_after)})
+
+
+class ActiveConversionsLimitHttpError(ApiError):
+    """``429``: the session already has its limit of queued and running conversions."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.ACTIVE_CONVERSIONS_LIMIT
+    message = "Too many conversions are queued or running; wait for one to finish."
+
+    def __init__(self) -> None:
+        super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
 
 
 class ConversionFailedHttpError(ApiError):
@@ -353,6 +396,13 @@ class ServiceUnavailableHttpError(ApiError):
         first, *more = messages or (None,)
         super().__init__(first, headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
         self.errors += [error_out(self.code, m) for m in more if m]
+
+
+class StorageFullHttpError(ServiceUnavailableHttpError):
+    """``503``: too little free disk space to take an upload; the file is never read."""
+
+    code = ErrorCode.STORAGE_FULL
+    message = "The server is low on disk space; try again later."
 
 
 class StorageUnavailableHttpError(ServiceUnavailableHttpError):

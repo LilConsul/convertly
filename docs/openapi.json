@@ -421,6 +421,7 @@
           "batch_not_supported",
           "invalid_input",
           "input_too_large",
+          "storage_quota_exceeded",
           "missing_tool",
           "timeout",
           "output_exists",
@@ -432,7 +433,11 @@
           "file_in_use",
           "idempotency_key_reused",
           "request_in_progress",
+          "result_not_ready",
+          "rate_limited",
+          "active_conversions_limit",
           "service_unavailable",
+          "storage_full",
           "storage_unavailable",
           "internal_error"
         ],
@@ -852,6 +857,14 @@
             "title": "File Ttl Seconds",
             "type": "integer"
           },
+          "max_active_conversions": {
+            "description": "Conversions one session may have queued or running at once.",
+            "examples": [
+              10
+            ],
+            "title": "Max Active Conversions",
+            "type": "integer"
+          },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
             "examples": [
@@ -859,11 +872,21 @@
             ],
             "title": "Max Upload Size",
             "type": "integer"
+          },
+          "session_storage_quota": {
+            "description": "Bytes one session's uploads and results may take together.",
+            "examples": [
+              2000000000
+            ],
+            "title": "Session Storage Quota",
+            "type": "integer"
           }
         },
         "required": [
           "max_upload_size",
-          "file_ttl_seconds"
+          "file_ttl_seconds",
+          "session_storage_quota",
+          "max_active_conversions"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -1247,6 +1270,14 @@
       },
       "SessionOut": {
         "properties": {
+          "active_conversions": {
+            "description": "Conversions queued or running, against `max_active_conversions` in `GET /limits`.",
+            "examples": [
+              1
+            ],
+            "title": "Active Conversions",
+            "type": "integer"
+          },
           "expires_at": {
             "description": "When the session expires unless used again.",
             "examples": [
@@ -1255,10 +1286,20 @@
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
+          },
+          "storage_used": {
+            "description": "Bytes the session's unexpired uploads and results take, against `session_storage_quota` in `GET /limits`.",
+            "examples": [
+              1048576
+            ],
+            "title": "Storage Used",
+            "type": "integer"
           }
         },
         "required": [
-          "expires_at"
+          "expires_at",
+          "storage_used",
+          "active_conversions"
         ],
         "title": "SessionOut",
         "type": "object"
@@ -1288,6 +1329,53 @@
           "expires_at"
         ],
         "title": "SessionTokenOut",
+        "type": "object"
+      },
+      "ShareIn": {
+        "additionalProperties": false,
+        "description": "How long a share link lives; the body is optional.",
+        "properties": {
+          "ttl_seconds": {
+            "default": 600,
+            "description": "Seconds the link lives, 60 to 86400; `SHARE_LINK_TTL_SECONDS` (600 by default) when left out. Never longer than the result itself.",
+            "examples": [
+              600
+            ],
+            "maximum": 86400.0,
+            "minimum": 60.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "ShareIn",
+        "type": "object"
+      },
+      "ShareOut": {
+        "description": "A link anyone can download the result from, without a session, until it expires.",
+        "properties": {
+          "expires_at": {
+            "description": "When the link stops working: the requested ttl, or the result's own expiry when that comes first. Deleting the result ends it at once.",
+            "examples": [
+              "2026-12-10T10:10:00Z"
+            ],
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "description": "The download path; `GET` it from any client, no session needed.",
+            "examples": [
+              "/api/v1/shared/YzBmZmVlLjE4MDAwMDAwMDAwMDA.q7Vd2d0m1Yx9fQ"
+            ],
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "ShareOut",
         "type": "object"
       },
       "SnapshotOut": {
@@ -1586,6 +1674,58 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -1610,6 +1750,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -1893,6 +2059,71 @@
             },
             "description": "`idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "active_conversions_limit": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "active_conversions_limit",
+                          "message": "Too many conversions are queued or running; wait for one to finish.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2155,6 +2386,58 @@
             },
             "description": "`not_found`: Not found."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2179,6 +2462,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -2322,6 +2631,58 @@
             },
             "description": "`not_found`: Not found."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2346,6 +2707,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -2527,6 +2914,58 @@
             },
             "description": "`not_found`: Not found."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2551,6 +2990,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -2564,6 +3029,324 @@
         "summary": "Conversion Events",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/v1/conversions/{conversion_id}/share": {
+      "post": {
+        "description": "Make a link anyone can download this conversion's result from, until it expires.\n\nOnly a `succeeded` conversion has a result to share (else ``409``). The link lives\n`ttl_seconds`, never longer than the result; it cannot be revoked, but deleting the result\nends it. Without a body the link lives `SHARE_LINK_TTL_SECONDS`.",
+        "operationId": "share_conversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversion_id",
+            "required": true,
+            "schema": {
+              "title": "Conversion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ShareIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_field`: A field has an invalid value.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "result_not_ready": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "result_not_ready",
+                          "message": "The conversion has no result yet.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`result_not_ready`: The conversion has no result yet."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "summary": "Share Conversion",
+        "tags": [
+          "shares"
         ]
       }
     },
@@ -2698,6 +3481,58 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2722,6 +3557,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -2932,6 +3793,58 @@
             },
             "description": "`not_found`: Not found."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2956,6 +3869,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -2972,7 +3911,7 @@
         ]
       },
       "post": {
-        "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``.",
+        "description": "Upload a file (``multipart/form-data``, part ``file``), streamed to storage.\n\nThe format is detected from the content. The same content uploaded again by this session\nreturns the existing file with ``200`` instead of ``201``. A new file that would take the\nsession past its storage quota is refused with ``413``.",
         "operationId": "upload_file",
         "parameters": [
           {
@@ -3176,6 +4115,19 @@
                       "status_code": 413,
                       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
                     }
+                  },
+                  "storage_quota_exceeded": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_quota_exceeded",
+                          "message": "This session's storage is full; delete files or wait for them to expire.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 413,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
                   }
                 },
                 "schema": {
@@ -3183,7 +4135,7 @@
                 }
               }
             },
-            "description": "`input_too_large`: The file is larger than the upload limit."
+            "description": "`input_too_large`: The file is larger than the upload limit.<br>`storage_quota_exceeded`: This session's storage is full; delete files or wait for them to expire."
           },
           "415": {
             "content": {
@@ -3209,6 +4161,58 @@
               }
             },
             "description": "`invalid_input`: The file is not in a format Convertly can read."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -3239,6 +4243,33 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "storage_full": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_full",
+                          "message": "The server is low on disk space; try again later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "storage_unavailable": {
                     "value": {
                       "errors": [
@@ -3258,7 +4289,7 @@
                 }
               }
             },
-            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
+            "description": "`storage_full`: The server is low on disk space; try again later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later.<br>`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -3451,6 +4482,58 @@
             },
             "description": "`file_in_use`: A conversion still uses this file; retry later."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -3475,6 +4558,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -3753,6 +4862,58 @@
               }
             }
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -3782,6 +4943,20 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "storage_unavailable": {
                     "value": {
                       "errors": [
@@ -3801,7 +4976,7 @@
                 }
               }
             },
-            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later."
+            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later.<br>`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -3857,6 +5032,58 @@
               }
             },
             "description": "`invalid_request`: The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -4027,6 +5254,58 @@
             },
             "description": "`invalid_request`: The request is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -4051,6 +5330,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "summary": "Limits",
@@ -4158,7 +5463,7 @@
     },
     "/api/v1/session": {
       "get": {
-        "description": "The current session, renewed; creates one (and its cookie) when there is none.\n\nCall it once at start, before other requests, so parallel first requests never create\nseveral sessions.",
+        "description": "The current session, renewed; creates one (and its cookie) when there is none.\n\nCall it once at start, before other requests, so parallel first requests never create\nseveral sessions. Also reports what the session uses of its quotas.",
         "operationId": "get_session",
         "responses": {
           "200": {
@@ -4221,6 +5526,58 @@
             },
             "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -4245,6 +5602,32 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "security": [
@@ -4355,6 +5738,58 @@
             },
             "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -4379,11 +5814,415 @@
               }
             },
             "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
           }
         },
         "summary": "Create Token Session",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/api/v1/shared/{token}": {
+      "get": {
+        "description": "Download a shared result. No session: never reads or sets the session cookie.\n\nLike `GET /files/{file_id}/content` (attachment, `ETag`, ``304``, Range), but never cached\nand never sent as a referrer. A forged, expired or dead link is ``404``.",
+        "operationId": "download_shared",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "A single byte range, e.g. `bytes=0-99`; answered with `206`.",
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file's bytes, as an attachment",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, no-store`: never kept by a cache.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`attachment; filename=...`: never rendered by the browser.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The content hash, quoted: `\"<sha256>\"`. It never changes for a file.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "`no-referrer`: the link never leaks to another site.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The part of the file `Range` asked for",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "Always `bytes`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, no-store`: never kept by a cache.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`attachment; filename=...`: never rendered by the browser.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "`bytes <first>-<last>/<size>`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The content hash, quoted: `\"<sha256>\"`. It never changes for a file.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "`no-referrer`: the link never leaks to another site.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the file's `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "`private, no-store`: never kept by a cache.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The content hash, quoted: `\"<sha256>\"`. It never changes for a file.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "`no-referrer`: the link never leaks to another site.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "416": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "maxLength": 0,
+                  "type": "string"
+                }
+              }
+            },
+            "description": "`Range` lies outside the file; no body",
+            "headers": {
+              "Content-Range": {
+                "description": "`bytes */<size>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "storage_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "storage_unavailable",
+                          "message": "File storage is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`storage_unavailable`: File storage is temporarily unavailable. Retry later.<br>`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "Download Shared",
+        "tags": [
+          "shares"
         ]
       }
     }

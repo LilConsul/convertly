@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final
 from convertly_api.common.errors import (
     FileInUseHttpError,
     NotFoundHttpError,
+    StorageQuotaExceededHttpError,
     StorageUnavailableHttpError,
 )
 from convertly_api.common.ids import new_id
@@ -61,6 +62,11 @@ async def in_storage[T](call: Callable[..., T], *args: object) -> T:
         raise StorageUnavailableHttpError from None
 
 
+async def storage_used(redis: Redis, owner: str) -> int:
+    """The bytes the owner's files take now, for the storage quota check before an upload."""
+    return await repository.storage_used(redis, owner)
+
+
 async def store_upload(
     redis: Redis, storage: Storage, upload: Upload, *, owner: str
 ) -> tuple[FileRecord, bool]:
@@ -74,6 +80,11 @@ async def store_upload(
 
     Returns:
         The record and True, or this owner's existing file with the same content and False.
+
+    Raises:
+        StorageQuotaExceededHttpError: ``413``, the new file does not fit in the session's
+            storage quota; the staged copy is removed and nothing is recorded (a blob no
+            file references waits on ``blobs:orphan`` for the cleanup).
     """
     try:
         fmt = await in_storage(detect_format, upload.staged)
@@ -82,21 +93,7 @@ async def store_upload(
         await asyncio.to_thread(upload.staged.unlink, missing_ok=True)
         raise
     try:
-        now = now_ms()
-        stored = await repository.create_upload(
-            redis,
-            FileRecord(
-                id=new_id(),
-                owner=owner,
-                name=upload.name,
-                size=upload.size,
-                format=fmt,
-                sha256=upload.sha256,
-                created_at=now,
-                expires_at=now + settings.file_ttl_seconds * 1000,
-                kind="upload",
-            ),
-        )
+        stored = await _record_upload(redis, upload, fmt=fmt, owner=owner)
     except BaseException:
         # The original error wins: a failure of the copy-back is only logged.
         try:
@@ -105,6 +102,30 @@ async def store_upload(
             logger.exception("Putting the staged upload back failed")
         raise
     await in_storage(storage.finish_save, upload.staged, upload.sha256)
+    return stored
+
+
+async def _record_upload(
+    redis: Redis, upload: Upload, *, fmt: str, owner: str
+) -> tuple[FileRecord, bool]:
+    """Record the upload (or find the same content); ``413`` when it does not fit in the quota."""
+    now = now_ms()
+    stored = await repository.create_upload(
+        redis,
+        FileRecord(
+            id=new_id(),
+            owner=owner,
+            name=upload.name,
+            size=upload.size,
+            format=fmt,
+            sha256=upload.sha256,
+            created_at=now,
+            expires_at=now + settings.file_ttl_seconds * 1000,
+            kind="upload",
+        ),
+    )
+    if stored is None:
+        raise StorageQuotaExceededHttpError
     return stored
 
 

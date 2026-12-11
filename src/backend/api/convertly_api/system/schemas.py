@@ -18,10 +18,18 @@ class FormatsOut(Catalog):
 
 class LimitsOut(BaseModel):
     max_upload_size: int = Field(
-        description="Largest accepted upload, in bytes.", examples=[104857600]
+        description="Largest accepted upload, in bytes.",
+        examples=[100 * 1024 * 1024],  # 100 MiB
     )
     file_ttl_seconds: int = Field(
         description="How long uploads and results are kept, in seconds.", examples=[86400]
+    )
+    session_storage_quota: int = Field(
+        description="Bytes one session's uploads and results may take together.",
+        examples=[2000000000],
+    )
+    max_active_conversions: int = Field(
+        description="Conversions one session may have queued or running at once.", examples=[10]
     )
 
 

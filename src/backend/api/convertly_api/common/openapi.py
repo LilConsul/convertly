@@ -14,6 +14,8 @@ from convertly_api.common.errors import (
     ErrorResponseOut,
     InvalidFieldHttpError,
     MissingFieldHttpError,
+    RateLimitedHttpError,
+    ServiceUnavailableHttpError,
     error_responses,
 )
 
@@ -33,6 +35,12 @@ def header(description: str) -> dict[str, object]:
 
 
 _MUTATING: Final = ("post", "put", "patch", "delete")
+_UNLIMITED: Final = frozenset({"health", "ready"})
+_RATE_LIMIT_HEADERS: Final = {
+    "X-RateLimit-Limit": "Requests allowed per minute by the bucket with the fewest left.",
+    "X-RateLimit-Remaining": "Requests left in that bucket this minute.",
+    "X-RateLimit-Reset": "Seconds until the minute ends and the bucket resets.",
+}
 
 
 def _merge(responses: dict[str, Any], documented: dict[int | str, dict[str, Any]]) -> None:
@@ -50,8 +58,20 @@ def _merge(responses: dict[str, Any], documented: dict[int | str, dict[str, Any]
             content.setdefault("examples", {}).setdefault(key, example)
 
 
+def _document_rate_limit(operation: dict[str, Any]) -> None:
+    """Add the `429` (with its headers) and the `503` (Redis down) to an operation the limits apply to."""
+    if operation.get("operationId") in _UNLIMITED:
+        return
+    responses = operation["responses"]
+    _merge(responses, error_responses(RateLimitedHttpError, ServiceUnavailableHttpError))
+    responses["429"]["headers"] = {
+        **{name: header(text) for name, text in _RATE_LIMIT_HEADERS.items()},
+        "Retry-After": header("Seconds to wait before retrying."),
+    }
+
+
 def _document_errors(schema: dict[str, object]) -> None:
-    """Replace every ``422`` by the ``400`` error body and add the ``403`` to the writes."""
+    """Replace every ``422`` by the ``400`` error body and add the ``403`` to the writes and the ``429`` to every limited route."""
     paths = schema.get("paths")
     if not isinstance(paths, dict):
         return
@@ -63,6 +83,7 @@ def _document_errors(schema: dict[str, object]) -> None:
             _merge(responses, error_responses(BadRequestHttpError))
             if method in _MUTATING:
                 _merge(responses, error_responses(CsrfHeaderMissingHttpError))
+            _document_rate_limit(operation)
     components = schema.get("components")
     if isinstance(components, dict) and isinstance(components.get("schemas"), dict):
         for name in _UNUSED_SCHEMAS:

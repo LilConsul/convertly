@@ -21,6 +21,8 @@ OPERATION_IDS = {
     "list_conversions",
     "get_conversion",
     "cancel_conversion",
+    "share_conversion",
+    "download_shared",
     "session_events",
     "conversion_events",
 }
@@ -75,6 +77,26 @@ def test_mutating_operations_document_403():
         assert "csrf_header_missing" in entry["description"], name
         example = entry["content"]["application/json"]["examples"]["csrf_header_missing"]
         assert example["value"]["errors"][0]["code"] == "csrf_header_missing", name
+    assert seen
+
+
+def test_every_limited_operation_documents_429_and_503():
+    seen = 0
+    for name, _, operation in operations():
+        if operation["operationId"] in ("health", "ready"):
+            assert "429" not in operation["responses"], name
+            continue
+        seen += 1
+        entry = operation["responses"]["429"]
+        assert set(entry["headers"]) == {
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "Retry-After",
+        }, name
+        assert "rate_limited" in entry["content"]["application/json"]["examples"], name
+        unavailable = operation["responses"]["503"]["content"]["application/json"]["examples"]
+        assert "service_unavailable" in unavailable, name
     assert seen
 
 

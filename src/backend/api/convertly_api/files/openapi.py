@@ -6,7 +6,7 @@ statuses and headers are declared here. The header aliases are read by FastAPI a
 """
 
 from http import HTTPStatus
-from typing import Annotated, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from fastapi import Header
 
@@ -21,9 +21,14 @@ from convertly_api.common.errors import (
     MissingFilePartHttpError,
     NotFoundHttpError,
     SessionExpiredHttpError,
+    StorageFullHttpError,
+    StorageQuotaExceededHttpError,
     StorageUnavailableHttpError,
 )
 from convertly_api.common.openapi import BINARY, header
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 # What every route on one file can answer with.
 FILE_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
@@ -42,7 +47,9 @@ UPLOAD_ERRORS: Final = (
     DigestMismatchHttpError,
     SessionExpiredHttpError,
     InputTooLargeHttpError,
+    StorageQuotaExceededHttpError,
     InvalidInputHttpError,
+    StorageFullHttpError,
     StorageUnavailableHttpError,
 )
 
@@ -85,38 +92,50 @@ _FILE_HEADERS: Final = {
     "ETag": header('The content hash, quoted: `"<sha256>"`. It never changes for a file.'),
     "Accept-Ranges": header("Always `bytes`."),
     "Content-Disposition": header("`attachment; filename=...`: never rendered by the browser."),
-    "Cache-Control": header("`private, no-cache`: cache it, but always revalidate."),
 }
 
-# The body is the file itself, served as its format's MIME type (octet-stream when unknown).
-DOWNLOAD_RESPONSES: Final = {
-    HTTPStatus.OK: {
-        "description": "The file's bytes, as an attachment",
-        "headers": _FILE_HEADERS,
-        "content": {"*/*": {"schema": BINARY}},
-    },
-    HTTPStatus.PARTIAL_CONTENT: {
-        "description": "The part of the file `Range` asked for",
-        "headers": {
-            **_FILE_HEADERS,
-            "Content-Range": header("`bytes <first>-<last>/<size>`."),
+
+def download_responses(
+    *, cache_control: str, extra: Mapping[str, dict[str, object]] | None = None
+) -> dict[int | str, dict[str, Any]]:
+    """The documented answers of a download: the file, a part of it, ``304`` or ``416``.
+
+    `cache_control` describes its `Cache-Control` header; `extra` adds headers that every
+    answer but the ``416`` carries.
+    """
+    sent = {"Cache-Control": header(cache_control), **(extra or {})}
+    file_headers = {**_FILE_HEADERS, **sent}
+    # The body is the file itself, served as its format's MIME type (octet-stream when unknown).
+    return {
+        HTTPStatus.OK: {
+            "description": "The file's bytes, as an attachment",
+            "headers": file_headers,
+            "content": {"*/*": {"schema": BINARY}},
         },
-        "content": {"*/*": {"schema": BINARY}},
-    },
-    HTTPStatus.NOT_MODIFIED: {
-        "description": "`If-None-Match` matches the file's `ETag`; no body",
-        "headers": {
-            "ETag": _FILE_HEADERS["ETag"],
-            "Cache-Control": _FILE_HEADERS["Cache-Control"],
+        HTTPStatus.PARTIAL_CONTENT: {
+            "description": "The part of the file `Range` asked for",
+            "headers": {
+                **file_headers,
+                "Content-Range": header("`bytes <first>-<last>/<size>`."),
+            },
+            "content": {"*/*": {"schema": BINARY}},
         },
-    },
-    # Starlette answers this itself: no error body, just the size in `Content-Range`.
-    HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE: {
-        "description": "`Range` lies outside the file; no body",
-        "headers": {"Content-Range": header("`bytes */<size>`.")},
-        "content": {"text/plain": {"schema": {"type": "string", "maxLength": 0}}},
-    },
-}
+        HTTPStatus.NOT_MODIFIED: {
+            "description": "`If-None-Match` matches the file's `ETag`; no body",
+            "headers": {"ETag": _FILE_HEADERS["ETag"], **sent},
+        },
+        # Starlette answers this itself: no error body, just the size in `Content-Range`.
+        HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE: {
+            "description": "`Range` lies outside the file; no body",
+            "headers": {"Content-Range": header("`bytes */<size>`.")},
+            "content": {"text/plain": {"schema": {"type": "string", "maxLength": 0}}},
+        },
+    }
+
+
+DOWNLOAD_RESPONSES: Final = download_responses(
+    cache_control="`private, no-cache`: cache it, but always revalidate."
+)
 
 # Starlette's `FileResponse` reads `Range` itself, so it is no parameter of the route.
 DOWNLOAD_PARAMETERS: Final = {

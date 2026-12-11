@@ -6,6 +6,7 @@ Prints ``ok <check>`` per passed check and stops at the first failure with ``FAI
 (exit 1). Needs ``CONVERTLY_TOOL_MEMORY_LIMIT`` in the environment, like the compose files set it.
 """
 
+import errno
 import os
 import socket
 import sys
@@ -39,11 +40,25 @@ def check_user() -> None:
 
 
 def check_read_only_root() -> None:
-    """The root filesystem, including the code directory, is read-only."""
-    for probe in (Path("/probe"), Path("/app/probe")):
+    """The root filesystem, including the code directory, is mounted read-only.
+
+    Writing as a non-root user also fails with EACCES on a writable root, so only EROFS counts, and
+    the mount flag is checked too.
+    """
+    if sys.platform == "win32":
+        raise CheckFailedError("this check runs inside the Linux worker image")
+    for directory in (Path("/"), Path("/app")):
+        if not os.statvfs(directory).f_flag & os.ST_RDONLY:
+            raise CheckFailedError(f"{directory} is not mounted read-only")
+        probe = directory / "probe"
         try:
             probe.write_text("x")
-        except OSError:
+        except OSError as exc:
+            if exc.errno != errno.EROFS:
+                raise CheckFailedError(
+                    f"writing {probe} failed with {errno.errorcode.get(exc.errno or 0, exc.errno)}, "
+                    "expected EROFS"
+                ) from exc
             continue
         probe.unlink(missing_ok=True)
         raise CheckFailedError(f"could write {probe}")
@@ -110,6 +125,9 @@ def main() -> int:
             check()
         except CheckFailedError as exc:
             print(f"FAIL {name}: {exc}")
+            return 1
+        except Exception as exc:  # noqa: BLE001 - a script's boundary: report any failure as a FAIL line
+            print(f"FAIL {name}: {type(exc).__name__}: {exc}")
             return 1
         print(f"ok {name}")
     return 0

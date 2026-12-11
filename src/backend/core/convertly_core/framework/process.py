@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 _STDERR_TAIL = 500  # characters of stderr kept in a failure message
 _REAP_SECONDS = 5  # how long to wait for a killed tree to release its pipes
+_CPU_HARD_MARGIN = 5  # seconds between the CPU soft limit (SIGXCPU) and the hard one (SIGKILL)
 _POLL_SECONDS = 0.25  # how often a running program's cancel check is polled
 _NEW_GROUP_FLAGS = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
 
@@ -91,7 +92,9 @@ def limited_argv(
     """
     if memory is None or not platform.startswith("linux"):
         return argv
-    return ["prlimit", f"--as={memory}", f"--cpu={math.ceil(cpu_seconds)}", "--", *argv]
+    soft = math.ceil(cpu_seconds)
+    # soft:hard, so SIGXCPU arrives first; equal limits would make the kernel send SIGKILL.
+    return ["prlimit", f"--as={memory}", f"--cpu={soft}:{soft + _CPU_HARD_MARGIN}", "--", *argv]
 
 
 def _on_path(program: str, cwd: Path | None) -> bool:

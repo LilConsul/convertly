@@ -105,7 +105,7 @@ def test_limited_argv_linux():
     argv = limited_argv(
         ["ffmpeg", "-i", "a"], memory=1_000_000_000, cpu_seconds=299.5, platform="linux"
     )
-    assert argv == ["prlimit", "--as=1000000000", "--cpu=300", "--", "ffmpeg", "-i", "a"]
+    assert argv == ["prlimit", "--as=1000000000", "--cpu=300:305", "--", "ffmpeg", "-i", "a"]
 
 
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
@@ -159,3 +159,18 @@ def test_cpu_limit_death_is_a_timeout(monkeypatch):
     code = "import os, signal; os.kill(os.getpid(), signal.SIGXCPU)"
     with pytest.raises(ToolTimeoutError):
         run_tool([PY, "-c", code])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="prlimit")
+def test_cpu_limit_kill_is_a_timeout_not_out_of_memory(use_core_settings, monkeypatch):
+    use_core_settings(CoreSettings(tool_memory_limit=ByteSize(2_000_000_000)))
+    original = process.limited_argv
+    # A 1 s CPU limit with the default 300 s wall timeout, so only the CPU limit can fire.
+
+    def one_cpu_second(argv: list[str], *, memory: int | None, **_: object) -> list[str]:
+        return original(argv, memory=memory, cpu_seconds=1)
+
+    monkeypatch.setattr(process, "limited_argv", one_cpu_second)
+    with pytest.raises(ToolTimeoutError, match="of CPU") as exc:
+        run_tool([PY, "-c", "while True: pass"])
+    assert "memory" not in str(exc.value)

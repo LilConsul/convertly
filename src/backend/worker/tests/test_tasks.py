@@ -9,6 +9,7 @@ import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from taskiq import BrokerMessage, InMemoryBroker
 
+from convertly_core.core_settings import CoreSettings
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.errors import ConversionCancelledError
 from convertly_core.framework.cancel import cancel_scope, raise_if_cancelled
@@ -466,3 +467,160 @@ def test_conversion_reports_packaging_then_done(seed, redis, storage):
     assert stages.index("converting") < stages.index("packaging")
     assert entries[-1]["event"] == "done"
     assert entries[-1]["status"] == "succeeded"
+
+
+def deadline_settings(timeout=0.2):
+    return Settings(
+        _env_file=None,
+        conversion_timeout_seconds=timeout,
+        cancel_poll_seconds=0.05,
+        core=CoreSettings(tool_timeout_seconds=0.1),
+    )
+
+
+def run_with_cancel(job, redis, storage, *, cancel_after=None):
+    """Process `job`; set the cancel flag `cancel_after` seconds after the job started."""
+
+    async def scenario():
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(
+                tasks.process(
+                    job.model_dump(mode="json"),
+                    redis=redis,
+                    storage=storage,
+                    worker_id="w1",
+                    broker=RecordingBroker(),
+                )
+            )
+            if cancel_after is not None:
+                await asyncio.sleep(cancel_after)
+                await redis.hset(keys.conv("conv1"), "cancel", "1")
+
+    run(scenario())
+
+
+def sleeper(seconds):
+    """A `run_job` that ignores the cancel check and sleeps."""
+
+    def fake_run_job(_job, **_kwargs):
+        time.sleep(seconds)
+        raise AssertionError("not reached when the grace is short")
+
+    return fake_run_job
+
+
+def assert_timed_out(redis, seconds):
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.FAILED
+    assert [(e["code"], e["message"]) for e in conv.errors] == [
+        ("timeout", f"The conversion took longer than {seconds} seconds.")
+    ]
+    assert run(redis.smembers(keys.file_pins("src1"))) == set()
+
+
+def test_deadline_fails_with_timeout(seed, redis, storage, monkeypatch):
+    job = seed()
+    monkeypatch.setattr(tasks, "run_job", stop_when_cancelled(threading.Event()))
+    monkeypatch.setattr(tasks, "settings", deadline_settings(0.2))
+
+    begun = time.monotonic()
+    run_with_cancel(job, redis, storage)
+
+    assert time.monotonic() - begun < 5
+    assert_timed_out(redis, 0.2)
+
+
+def test_timeout_message_prints_whole_seconds_without_a_fraction(seed, redis, storage, monkeypatch):
+    job = seed()
+    monkeypatch.setattr(tasks, "run_job", stop_when_cancelled(threading.Event()))
+    monkeypatch.setattr(tasks, "settings", deadline_settings(1.0))
+
+    run_with_cancel(job, redis, storage)
+
+    assert_timed_out(redis, 1)
+
+
+def test_cancel_before_deadline_is_cancelled(seed, redis, storage, monkeypatch):
+    job = seed()
+    started = threading.Event()
+    monkeypatch.setattr(tasks, "run_job", stop_when_cancelled(started))
+    monkeypatch.setattr(tasks, "settings", deadline_settings(30))
+
+    run_with_cancel(job, redis, storage, cancel_after=0.1)
+
+    conv = conversion(redis)
+    assert (conv.status, conv.errors) == (ConversionStatus.CANCELLED, [])
+
+
+def test_cancel_after_deadline_is_timeout(seed, redis, storage, monkeypatch):
+    job = seed()
+
+    def late_cancel_run_job(_job, *, cancelled=None, **_kwargs):
+        with cancel_scope(cancelled):
+            time.sleep(0.5)  # the deadline fires at 0.2 s and sets the flag; we ignore it
+            raise ConversionCancelledError("stopped")
+
+    monkeypatch.setattr(tasks, "run_job", late_cancel_run_job)
+    monkeypatch.setattr(tasks, "settings", deadline_settings(0.2))
+
+    run_with_cancel(job, redis, storage, cancel_after=0.35)
+
+    assert_timed_out(redis, 0.2)
+    assert run(redis.zscore(keys.CONVS_RUNNING, "conv1")) is None
+
+
+def test_a_result_after_the_deadline_is_still_a_timeout(seed, redis, storage, monkeypatch):
+    job = seed()
+    real = tasks.run_job
+
+    def slow_success(job_, **kwargs):
+        time.sleep(0.4)
+        return real(job_, **kwargs)
+
+    monkeypatch.setattr(tasks, "run_job", slow_success)
+    monkeypatch.setattr(tasks, "settings", deadline_settings(0.2))
+
+    run_with_cancel(job, redis, storage)
+
+    assert_timed_out(redis, 0.2)
+
+
+def test_another_error_after_the_deadline_is_a_timeout(seed, redis, storage, monkeypatch):
+    job = seed()
+
+    def late_crash(*_args, **_kwargs):
+        time.sleep(0.4)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(tasks, "run_job", late_crash)
+    monkeypatch.setattr(tasks, "settings", deadline_settings(0.2))
+
+    run_with_cancel(job, redis, storage)
+
+    assert_timed_out(redis, 0.2)
+
+
+def test_stuck_thread_finished_after_grace(seed, redis, storage, monkeypatch, caplog):
+    job = seed()
+    monkeypatch.setattr(tasks, "run_job", sleeper(1.5))
+    monkeypatch.setattr(tasks, "settings", deadline_settings(0.2))
+    monkeypatch.setattr(tasks, "_DEADLINE_GRACE_SECONDS", 0.1)
+
+    async def timed():
+        begun = time.monotonic()
+        await tasks.process(
+            job.model_dump(mode="json"),
+            redis=redis,
+            storage=storage,
+            worker_id="w1",
+            broker=RecordingBroker(),
+        )
+        return time.monotonic() - begun
+
+    with caplog.at_level(logging.ERROR, logger="convertly_worker.tasks"):
+        elapsed = run(timed())
+
+    assert elapsed < 1.2  # did not wait for the 1.5 s thread
+    assert_timed_out(redis, 0.2)
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    assert run(redis.zscore(keys.CONVS_RUNNING, "conv1")) is None

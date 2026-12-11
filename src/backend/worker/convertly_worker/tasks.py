@@ -15,6 +15,11 @@ runs) and the job ends ``cancelled``.
 A message with a `schema_version` newer than this worker knows is not failed: after a short pause
 it goes back on the same queue unchanged, so a worker that knows it can take it (mixed versions
 during a deploy lose nothing).
+
+A conversion also has a deadline, `CONVERSION_TIMEOUT_SECONDS`. When it passes, the cancel flag is
+set so the core stops, and the conversion ends ``failed`` with the error code ``timeout``, whatever
+the thread then does (a later user cancel included). A thread that has not ended `_DEADLINE_GRACE_SECONDS`
+after the deadline is left running and the conversion is finished without it.
 """
 
 import asyncio
@@ -67,10 +72,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 REQUEUE_DELAY_SECONDS: Final = 5  # pause before an unknown-version message goes back on the queue
+_DEADLINE_GRACE_SECONDS: Final = 30  # how long a thread may take to stop once the deadline passed
 
 UNEXPECTED: Final = StoredError(
     code="conversion_failed", message="The conversion failed unexpectedly."
 )
+
+
+class _DeadlineError(Exception):
+    """The conversion ran past `conversion_timeout_seconds`; raised by `_run_cancellable` only."""
 
 
 async def process(
@@ -179,6 +189,13 @@ async def _convert(
         result = await _run_cancellable(job, redis, reporter)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
+    except _DeadlineError:
+        seconds = settings.conversion_timeout_seconds
+        logger.warning(f"Conversion {conv.id} ran past the {seconds:g} s conversion timeout")
+        error = StoredError(
+            code="timeout", message=f"The conversion took longer than {seconds:g} seconds."
+        )
+        await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
     except ConversionCancelledError:
         logger.info(f"Conversion {conv.id} was cancelled while it ran")
         await _finish(redis, conv, ConversionStatus.CANCELLED, worker=worker_id, errors=[])
@@ -192,20 +209,55 @@ async def _convert(
 
 
 async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -> ConversionResult:
-    """Run `job` in a thread while a poller watches its cancel flag; the core polls the event."""
+    """Run `job` in a thread while a poller watches its cancel flag; the core polls the event.
+
+    Raises `_DeadlineError` once the deadline has passed, whatever the thread did meanwhile.
+    """
     cancelled = threading.Event()
+    timed_out = asyncio.Event()
     poller = asyncio.create_task(_watch_cancel(redis, job.conversion_id, cancelled))
+    deadline = asyncio.create_task(_watch_deadline(timed_out, cancelled))
     try:
         try:
-            return await asyncio.to_thread(
-                run_job, job, cancelled=cancelled.is_set, progress=reporter
+            work = asyncio.ensure_future(
+                asyncio.to_thread(run_job, job, cancelled=cancelled.is_set, progress=reporter)
             )
+            work.add_done_callback(_consume)
+            await asyncio.wait([work, deadline], return_when=asyncio.FIRST_COMPLETED)
+            if timed_out.is_set():
+                await _await_grace(work, job.conversion_id)
+                raise _DeadlineError
+            return work.result()
         finally:
             await reporter.flush()  # writes queued by the thread land before what follows
     finally:
         poller.cancel()
-        # Waits for the poller to end without swallowing a cancellation of this task.
-        await asyncio.wait([poller])
+        deadline.cancel()
+        # Waits for both to end without swallowing a cancellation of this task.
+        await asyncio.wait([poller, deadline])
+
+
+def _consume[T](work: asyncio.Future[T]) -> None:
+    """Mark the outcome of `work` as seen, so an abandoned thread's error is not logged twice."""
+    if not work.cancelled():
+        work.exception()
+
+
+async def _await_grace[T](work: asyncio.Future[T], conv_id: str) -> None:
+    """Give the thread `_DEADLINE_GRACE_SECONDS` to end after the deadline; then leave it."""
+    done, _ = await asyncio.wait([work], timeout=_DEADLINE_GRACE_SECONDS)
+    if not done:
+        logger.error(
+            f"Conversion {conv_id} did not stop {_DEADLINE_GRACE_SECONDS:g} s after its deadline; "
+            "leaving its thread running"
+        )
+
+
+async def _watch_deadline(timed_out: asyncio.Event, cancelled: threading.Event) -> None:
+    """After `conversion_timeout_seconds`, mark the conversion timed out and ask the core to stop."""
+    await asyncio.sleep(settings.conversion_timeout_seconds)
+    timed_out.set()
+    cancelled.set()
 
 
 async def _watch_cancel(redis: Redis, conv_id: str, cancelled: threading.Event) -> None:

@@ -263,7 +263,11 @@ are listed in their own panel, titled after the converter (`Image options`).
   (`ToolTimeoutError`, code `timeout`), and turns a missing program into `MissingToolError`
   and a non-zero exit into `ConversionFailedError`. Each call gets a private `HOME` and
   `TMPDIR` under its working directory, removed afterwards, and on Linux a memory limit
-  when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the worker sets it).
+  when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the worker sets it). The same `prlimit` also caps the
+  program's CPU time at the timeout. That limit counts the CPU time of all of its threads together, so
+  a tool that keeps N cores busy is stopped after about `timeout / N` seconds of wall time with
+  "used more than N s of CPU", not after `timeout`; give a multithreaded tool (ffmpeg, LibreOffice) a
+  `timeout=` of its expected CPU time, not its expected wall time.
 - **Progress**: call `self.report_progress(fraction, stage)` at the steps of `_convert`
   (e.g. `0.1, "decode"`, `0.5, "encode"`). It is a no-op unless the caller asked for progress.
   The engine already reports `start` (0.0) and `done` (1.0); do not throttle, the worker does.

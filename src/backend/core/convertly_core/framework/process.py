@@ -89,6 +89,9 @@ def limited_argv(
 
     Only on Linux and only when a memory limit is set; elsewhere (Windows, macOS: the CLI) the
     program runs without limits.
+
+    ``RLIMIT_CPU`` counts the CPU time of all the program's threads, so a tool that keeps N cores busy
+    reaches ``--cpu`` (= the timeout) after about ``timeout / N`` wall seconds.
     """
     if memory is None or not platform.startswith("linux"):
         return argv

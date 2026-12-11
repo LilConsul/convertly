@@ -78,7 +78,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
-      CONVERTLY_TOOL_MEMORY_LIMIT: 1GB
+      CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_TOOL_MEMORY_LIMIT:-1GB}
     volumes:
       - storage:/data
     # Sandbox for the converters, which run untrusted input through system tools: nothing is writable
@@ -114,7 +114,7 @@ services:
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
-      CONVERTLY_TOOL_MEMORY_LIMIT: 2GB
+      CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_SLOW_TOOL_MEMORY_LIMIT:-2GB}
     volumes:
       - storage:/data
     # Sandbox for the converters, which run untrusted input through system tools: nothing is writable

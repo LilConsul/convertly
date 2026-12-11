@@ -139,7 +139,7 @@ logs: check-docker
 sandbox-check: export TLS_CERT_FILE := /dev/null
 sandbox-check: export TLS_KEY_FILE := /dev/null
 sandbox-check: export SESSION_SECRET := sandbox-check-not-a-secret-000000000000
-sandbox-check: check-docker
+sandbox-check: check-docker env-file
 	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker python /app/worker/sandbox_check.py
 
 # --- Quality ----------------------------------------------------------------------------------

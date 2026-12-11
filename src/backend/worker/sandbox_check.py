@@ -24,6 +24,20 @@ _UID = 10001
 _WORK_DIR = Path("/data/work")
 _EGRESS_HOST = ("1.1.1.1", 443)
 _MEMORY_HOG = "bytearray(4 * 1024**3)"
+# Four threads hashing a buffer (hashlib releases the GIL) burn about four cores. RLIMIT_CPU counts all
+# threads, so with --cpu equal to the timeout the CPU limit fires at about timeout/4 wall seconds, well
+# before the wall timeout: the only honest way to see the CPU limit, since one busy thread always
+# reaches the wall timeout first.
+_CPU_HOG = (
+    "import hashlib, threading\n"
+    "buf = bytes(16 * 1024**2)\n"
+    "def spin():\n"
+    "    while True:\n"
+    "        hashlib.sha256(buf).digest()\n"
+    "for _ in range(4):\n"
+    "    threading.Thread(target=spin, daemon=True).start()\n"
+    "threading.Event().wait()\n"
+)
 
 
 class CheckFailedError(Exception):
@@ -107,6 +121,19 @@ def check_tool_timeout() -> None:
     raise CheckFailedError("sleep 5 was not stopped at a 1 s timeout")
 
 
+def check_cpu_limit() -> None:
+    """A tool that burns more CPU time than its budget is stopped by the CPU limit, not the wall clock."""
+    try:
+        run_tool([sys.executable, "-c", _CPU_HOG], timeout=6)
+    except ToolTimeoutError as exc:
+        if "of CPU" not in str(exc):
+            raise CheckFailedError(
+                f"stopped by the wall timeout, not the CPU limit: {exc}"
+            ) from exc
+        return
+    raise CheckFailedError("a CPU-bound tool was not stopped")
+
+
 CHECKS: tuple[FunctionType, ...] = (
     check_user,
     check_read_only_root,
@@ -114,6 +141,7 @@ CHECKS: tuple[FunctionType, ...] = (
     check_no_egress,
     check_memory_limit,
     check_tool_timeout,
+    check_cpu_limit,
 )
 
 

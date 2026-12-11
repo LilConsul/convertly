@@ -27,7 +27,8 @@ src/
   components/      app components built from them (PascalCase.tsx)
   hooks/           custom hooks (useThing.ts); `@/hooks` alias, create when needed
   lib/             framework-free helpers; utils.ts holds cn()
-  lib/api/         typed API client (client.ts) and generated types (schema.d.ts, do not edit)
+  lib/api/         typed API client and query hooks (client.ts), the query cache (queryClient.ts)
+                   and generated types (schema.d.ts, do not edit)
   test/            shared test setup
   App.tsx, main.tsx
 tools/api-types/  the type generator, a separate package (see "API client")
@@ -56,7 +57,6 @@ Import across folders with the `@/` alias (`@/components/ui/button`), and use re
 These are **not decided yet**. Do not pick one in passing; raise it in the team discussion and update this file once it is agreed:
 
 - **Routing**: TanStack Router, React Router, or none while the app is a single page.
-- **Server state**: TanStack Query (with `openapi-react-query` on top of the typed client) or plain calls to `api`. How requests are typed is decided, see "API client".
 - **Forms and validation**: react-hook-form + zod, or something else. Also the file-upload and progress UI pattern.
 - **Client state**: whether we need a store at all (Zustand, ...) or React state and context are enough.
 - **Theming**: the `.dark` tokens exist, but there is no toggle yet (system preference, a toggle, or both).
@@ -70,6 +70,17 @@ Call the backend through `api` from [`@/lib/api/client`](src/lib/api/client.ts),
 - `schema.d.ts` is generated from [`docs/openapi.json`](../../docs/openapi.json) (the backend's schema) by `bun run api:types`. Never edit it by hand. The pre-commit hooks regenerate it when the backend API changes, and the `[Shared] OpenAPI schema up to date` CI check fails if it is stale.
 - An API change that breaks a call shows up as a `[FE] Type check` error in the same PR. Fix the frontend there, or ask for the API change to be reconsidered.
 - The generator lives in [`tools/api-types/`](tools/api-types/package.json) with its own lockfile, because `openapi-typescript` needs the TypeScript 5 compiler API and the app uses TypeScript 7 ([openapi-ts/openapi-typescript#2841](https://github.com/openapi-ts/openapi-typescript/issues/2841)). `api:types` installs it on first use. Once upstream supports TypeScript 7, move it back into the main `package.json`.
+
+## Server state
+
+Server data goes through [TanStack Query](https://tanstack.com/query/v5/docs/framework/react/quick-start), with [`openapi-react-query`](https://openapi-ts.dev/openapi-react-query/) on top of the typed client. In components, read with `$api` from [`@/lib/api/client`](src/lib/api/client.ts), not with `api` inside `useEffect`: `const { data, isPending, isError } = $api.useQuery('get', '/api/v1/limits')`. Paths, parameters and `data` are typed from `schema.d.ts` like `api`, and the query key is `[method, path]` (plus the parameters, when there are any). Keep `api` for one-off calls outside React.
+
+- `$api` wraps `api`, so both share one client. Every failure arrives as an `ErrorResponseOut`: in `isError`/`error` for `$api`, in `{ error }` for `api`. FastAPI's error bodies pass through unchanged. A middleware in `client.ts` synthesizes one (empty `trace`) for nginx's HTML error pages, error responses without a JSON body and network failures. An aborted request stays a rejection.
+- The cache is the single `queryClient` in [`src/lib/api/queryClient.ts`](src/lib/api/queryClient.ts), provided in `main.tsx`. It keeps TanStack's [defaults](https://tanstack.com/query/v5/docs/framework/react/guides/important-defaults) (data is stale at once and refetched on mount, window focus and reconnect) except retries: a 5xx or network failure is retried 3 times before `isError`, a 4xx fails at once because it would answer the same again. For data that rarely changes, set `staleTime` on that query rather than changing the defaults.
+- Server data the whole app needs (health, limits, formats) comes from `useAppContext()` in [`src/lib/api/AppContext.tsx`](src/lib/api/AppContext.tsx), whose provider runs those three queries once, in `main.tsx` inside `QueryClientProvider`. It returns only the raw query results `{ health, limits, formats }`; components shape the data they need themselves with `useMemo`. Health and formats are polled every 5 min (and refetched on window focus), since formats' `available` follows the live workers; limits have a 5 min `staleTime`. Everything else uses `$api.useQuery` in the component. Tests render through `renderWithClient`/`renderHookWithClient`, which add the provider.
+- React Query Devtools render in `main.tsx`. They are only bundled in development.
+- `@tanstack/react-query`, `@tanstack/react-query-devtools` and `openapi-react-query` are pinned to exact versions on purpose: TanStack [recommends](https://tanstack.com/query/v5/docs/framework/react/typescript) locking to a patch release because types can change in any release. Bump them together.
+- TanStack's ESLint plugin is replaced by Biome's ports of its rules (see "Linting and formatting").
 
 ## Linting and formatting
 
@@ -106,6 +117,7 @@ All rules are errors. The base is Biome's `recommended` preset, plus these:
 | nursery     | `noFloatingPromises`, `noMisusedPromises`                                                                                      | Await promises or handle them with `.catch()`. Use `void` only when ignoring one on purpose. |
 | nursery     | `useExhaustiveSwitchCases`                                                                                                     | `switch` over a union must handle every member.                                              |
 | nursery     | `useTailwindSortedClasses`                                                                                                     | Canonical Tailwind class order. Its fix is marked safe, so `bun run format` sorts classes.   |
+| nursery     | the TanStack Query rules (`noTanstackQuery*`, `useTanstackQuery*`; see `biome.json`)                                           | Ports of TanStack's ESLint plugin. They check direct TanStack imports, not `$api` calls.     |
 
 `complexity/useLiteralKeys` is turned off. It conflicts with TypeScript's `noPropertyAccessFromIndexSignature` (see below), which requires `process.env['API_URL']` rather than `process.env.API_URL`.
 
@@ -153,5 +165,6 @@ Vitest with Testing Library, running in `jsdom`. Config: the `test` block in [`v
 - Vitest globals are off. Import `describe`, `it`, `expect` and `vi` from `vitest`.
 - Query the way a user would: `getByRole` or `getByText` before `getByTestId`. Use `findBy…` for anything that appears after an async update.
 - Drive interactions with `userEvent.setup()`, not `fireEvent`.
+- Render anything that uses `$api` with the helpers in [`src/test/queryClient.tsx`](src/test/queryClient.tsx): `renderWithClient(<X />)` or `renderHookWithClient(useX)`. Each call gets a fresh query client with retries off, so tests do not share a cache and a failing query errors at once; pass a client as the second argument when the test needs a handle on it. Build error bodies with `errorBody` from `src/test/stubApi.ts`.
 - Never call the real network. Stub `fetch` with `vi.stubGlobal('fetch', vi.fn<typeof fetch>())`. Mocks and stubbed globals are restored after each test (`restoreMocks`, `unstubGlobals`). The `api` client calls `fetch` with a `Request` object, so assert on `new URL(request.url).pathname`, not on a URL string (see `src/App.test.tsx`).
 - Coverage skips `src/main.tsx`, the test files and `src/components/ui/` (shadcn-generated code).

@@ -280,21 +280,21 @@ async def receive_checked_upload(
 ) -> Upload:
     """An upload route's whole intake: the headers are checked before a byte of the body is read.
 
-    Parses `content_digest` (``Content-Digest``), refuses a declared size over
-    `settings.max_upload_size` and an upload that cannot fit next to the `used` bytes of the
-    session's storage quota and an upload that would leave the disk below
+    First refuses an upload that cannot fit next to the `used` bytes of the session's storage
+    quota, then parses `content_digest` (``Content-Digest``), refuses a declared size over
+    `settings.max_upload_size` and an upload that would leave the disk below
     `settings.min_free_space`, then `receive_upload` with that limit.
 
     Raises:
-        InvalidDigestHttpError: ``400`` for a malformed ``Content-Digest``.
         StorageQuotaExceededHttpError: ``413`` when the upload cannot fit in the quota.
+        InvalidDigestHttpError: ``400`` for a malformed ``Content-Digest``.
         StorageFullHttpError: ``503`` when the disk is too full for the upload.
         BadRequestHttpError, InputTooLargeHttpError, StorageUnavailableHttpError: as
             `receive_upload`.
     """
+    check_quota(request, used)
     expected_sha256 = parse_content_digest(content_digest)
     check_declared_size(request, settings.max_upload_size)
-    check_quota(request, used)
     await check_free_space(request, storage)
     return await receive_upload(
         request,

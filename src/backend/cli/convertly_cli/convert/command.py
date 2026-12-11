@@ -1,5 +1,6 @@
 """`convertly convert`: convert files. Converter options are generated from the converter's fields."""
 
+import json as json_module
 import logging
 import os
 import sys
@@ -7,7 +8,7 @@ import time
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, NoReturn, cast, override
+from typing import TYPE_CHECKING, cast, override
 
 import click
 import rich_click
@@ -15,6 +16,7 @@ import rich_click
 from convertly_cli.common.detection import detect_source
 from convertly_cli.common.output import (
     Failure,
+    Mode,
     Outcome,
     Printer,
     choose_mode,
@@ -24,22 +26,26 @@ from convertly_cli.common.output import (
 )
 from convertly_cli.completion import values
 from convertly_cli.convert import prompts, runner, suggest
-from convertly_cli.convert.inputs import InputsError, expand, is_batch
+from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
     join_dimensions,
     takes_value,
     user_set,
 )
+from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
+from convertly_core.framework.models import ConversionResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from convertly_core.engine import ExistingPolicy
+    from convertly_core.engine.conversion import ConversionPlan
     from convertly_core.framework.converter import Converter
 
 logger = logging.getLogger(__name__)
@@ -47,6 +53,7 @@ TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
 BATCH_KEY = "convertly.batch"
+TYPO_KEY = "convertly.typo"  # an unknown option among several FILE words
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
 
@@ -57,12 +64,19 @@ class Scan:
 
     `target_given` is True for a bare `-t` (no value). `unknown_option` is True when an option
     neither `convert` nor any converter has was typed (a typo, whose value may look like a FILE).
+    `typo_values` counts the FILE words right after such an option, which may be its value.
     """
 
     files: tuple[str, ...]
     target: str | None
     target_given: bool
     unknown_option: bool = False
+    typo_values: int = 0
+
+    @property
+    def several_beside_typos(self) -> bool:
+        """An unknown option, and several FILE words even if each typo took the word after it."""
+        return self.unknown_option and len(self.files) - self.typo_values > 1
 
 
 def _is_option_like(arg: str) -> bool:
@@ -134,6 +148,8 @@ def prescan(args: Sequence[str]) -> Scan:
     target: str | None = None
     target_given = False
     unknown = False
+    typo_values = 0
+    after_typo = False
     i = 0
     positional_only = False
     while i < len(args):
@@ -141,16 +157,25 @@ def prescan(args: Sequence[str]) -> Scan:
         i += 1
         if positional_only or not _is_option_like(arg):
             files.append(arg)
+            typo_values += after_typo
         elif arg == "--":
             positional_only = True
         elif (spec := _value_option(arg)) is None:
-            unknown = unknown or _is_unknown(arg)
+            typo = _is_unknown(arg)
+            unknown = unknown or typo
+            after_typo = typo and "=" not in arg
+            continue
         elif spec[0] in _TARGET_OPTIONS:
             target, target_given, i = _target(args, i, spec[1])
         elif spec[1] is None:
             i += 1
+        after_typo = False
     return Scan(
-        files=tuple(files), target=target, target_given=target_given, unknown_option=unknown
+        files=tuple(files),
+        target=target,
+        target_given=target_given,
+        unknown_option=unknown,
+        typo_values=typo_values,
     )
 
 
@@ -211,6 +236,7 @@ class ConvertCommand(rich_click.RichCommand):
         cls = _converter_class(detect_source(one), scan.target)
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch
+        ctx.meta[TYPO_KEY] = scan.several_beside_typos
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
             # Parse leniently: the core reports the unsupported pair, which comes first.
@@ -461,9 +487,9 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     skip_existing: bool,
     update: bool,
     recursive: bool,
-    jobs: int | None,  # noqa: ARG001 - for the batch run; None means os.process_cpu_count()
-    name_template: str | None,  # noqa: ARG001 - for the batch run
-    fail_fast: bool,  # noqa: ARG001 - for the batch run
+    jobs: int | None,
+    name_template: str | None,
+    fail_fast: bool,
     dry_run: bool,
     keep_times: bool,
     open_: bool,
@@ -495,38 +521,68 @@ def convert(  # noqa: PLR0913 - one parameter per flag
                 "invalid_input", f"cannot open log file {log_file}: {err.strerror}", [], [], None
             )
         )
-    _exclusive(printer, overwrite=overwrite, skip_existing=skip_existing, update=update)
-    if ctx.meta.get(BATCH_KEY):
-        _batch_not_wired(files, recursive=recursive, printer=printer)
-    path = _input(ctx, files[0], printer)
+    existing = _existing_policy(
+        printer, overwrite=overwrite, skip_existing=skip_existing, update=update
+    )
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json
+    if ctx.meta.get(BATCH_KEY):
+        from convertly_cli.convert.batch import BatchRequest, run_batch_command
+
+        request = BatchRequest(
+            files=files,
+            target=target,
+            output_dir=output_dir,
+            existing=existing,
+            recursive=recursive,
+            jobs=jobs,
+            name=name_template,
+            fail_fast=fail_fast,
+            dry_run=dry_run,
+            keep_times=keep_times,
+            open_=open_,
+            reveal=reveal,
+            verbose=verbose,
+            log_file=log_file,
+            can_prompt=can_prompt,
+        )
+        run_batch_command(ctx, printer, request)
+    if ctx.meta.get(TYPO_KEY):
+        _report_typo(ctx, files, printer)
+    path = _input(ctx, files[0], printer)
     _no_strays(ctx, printer)
-    name, cls = _converter(path, target, printer, can_prompt=can_prompt, args=ctx.args)
+    target, cls = _converter(path, target, printer, can_prompt=can_prompt, args=ctx.args)
     options = _options(ctx, cls, printer)
+    file_name = _file_name(name_template, path, target, printer)
+    replace = _replace_output(
+        path, target, options, printer, existing=existing, out_dir=output_dir, name=file_name
+    )
     if dry_run:
         try:
-            plan = plan_conversion(path, name, options, out_dir=output_dir, overwrite=overwrite)
+            plan = plan_conversion(
+                path, target, options, out_dir=output_dir, overwrite=replace, name=file_name
+            )
         except ConvertlyError as err:
-            printer.fail(suggest.failure_from(err, file_name=path.name, typed=name))
+            printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
         printer.plan(plan)
         return
-    logger.debug("converting %s to %s with %s", path, name, cls.__name__)
+    logger.debug("converting %s to %s with %s", path, target, cls.__name__)
     input_size = path.stat().st_size
     with progress(mode) as recorder:
         started = time.perf_counter()
         try:
             result = core_convert(
                 path,
-                name,
+                target,
                 options=options,
                 out_dir=output_dir,
-                overwrite=overwrite,
+                overwrite=replace,
                 options_are_strings=False,
                 progress=recorder,
+                name=file_name,
             )
         except ConvertlyError as err:
-            printer.fail(suggest.failure_from(err, file_name=path.name, typed=name))
+            printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
         seconds = time.perf_counter() - started
     logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
     if keep_times:
@@ -546,19 +602,82 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         click.launch(str(result.output), locate=reveal)
 
 
-def _exclusive(printer: Printer, *, overwrite: bool, skip_existing: bool, update: bool) -> None:
-    """`--overwrite`, `--skip-existing` and `--update` each say what to do with an existing output."""
+def _existing_policy(
+    printer: Printer, *, overwrite: bool, skip_existing: bool, update: bool
+) -> ExistingPolicy:
+    """What to do with an output that exists; `--overwrite`, `--skip-existing`, `--update` exclude."""
     if overwrite + skip_existing + update > 1:
         message = "--overwrite, --skip-existing and --update cannot be combined"
         printer.fail(Failure("usage", message, [], [], None))
+    if overwrite:
+        return "overwrite"
+    if skip_existing:
+        return "skip"
+    return "update" if update else "fail"
 
 
-def _batch_not_wired(files: Sequence[Path], *, recursive: bool, printer: Printer) -> NoReturn:
-    """Several files are accepted but not converted yet: check the inputs, then stop."""
-    names = [str(f) for f in files]
+def _report_typo(ctx: click.Context, files: Sequence[Path], printer: Printer) -> None:
+    """An unknown option among several FILE words: report it with "did you mean" first.
+
+    Whether its value or the next word is a file cannot be told, so the words are not checked
+    as files before the typo is: a stray file would only hide the real mistake.
+    """
+    for word in [*map(str, files), *ctx.args]:
+        if _is_option_like(word) and _is_unknown(word):
+            printer.fail(suggest.unknown_option(None, _flag_of(word), _outer_flags(ctx)))
+
+
+def _file_name(template: str | None, path: Path, target: str, printer: Printer) -> str | None:
+    """`--name` for one file: the template filled in, or None for the default name."""
+    if template is None:
+        return None
     try:
-        expand(names, recursive=recursive, exclude=None)
-    except InputsError as err:
-        printer.fail(Failure("invalid_input", err.message, [], [], err.hint))
-    message = f"converting several files is not wired yet: {', '.join(names)}"
-    printer.fail(Failure("usage", message, [], [], None))
+        check_name_template(template)
+    except ConvertlyError as err:
+        printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
+    return render_name(template, src=path, target_ext=target, n=1)
+
+
+def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
+    path: Path,
+    target: str,
+    options: dict[str, object],
+    printer: Printer,
+    *,
+    existing: ExistingPolicy,
+    out_dir: Path | None,
+    name: str | None,
+) -> bool:
+    """Whether to replace the output of one file; a skip is reported and exits 0."""
+    if existing in ("fail", "overwrite"):
+        return existing == "overwrite"
+    try:
+        plan = plan_conversion(path, target, options, out_dir=out_dir, overwrite=True, name=name)
+    except ConvertlyError as err:
+        printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
+    output = plan.output
+    if not output.exists():
+        return False
+    if existing == "update" and output.stat().st_mtime < path.stat().st_mtime:
+        return True
+    reason, said = ("exists", "exists") if existing == "skip" else ("up_to_date", "is up to date")
+    _print_skip(printer.mode, plan, reason, f"skipped {path.name}: {output.name} {said}")
+    sys.exit(0)
+
+
+def _print_skip(mode: Mode, plan: ConversionPlan, reason: str, line: str) -> None:
+    """One skipped file: its line, or today's result object with `skipped` and `reason`."""
+    match mode:
+        case Mode.QUIET:
+            return
+        case Mode.JSON:
+            result = ConversionResult(
+                output=plan.output,
+                source_format=plan.source_format,
+                target_format=plan.target_format,
+                converter=plan.converter,
+            )
+            body = {**result.model_dump(mode="json"), "skipped": True, "reason": reason}
+            click.echo(json_module.dumps(body))
+        case _:
+            click.echo(line)

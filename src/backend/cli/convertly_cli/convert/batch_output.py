@@ -28,7 +28,7 @@ from rich.progress import (
 )
 from rich.text import Text
 
-from convertly_cli.common.output import Mode, human_size
+from convertly_cli.common.output import Mode, _option_value, human_size
 from convertly_core.engine import (
     BatchEvent,
     BatchFinished,
@@ -36,6 +36,7 @@ from convertly_core.engine import (
     ItemFinished,
     ItemProgress,
     ItemStarted,
+    Skipped,
     Tally,
 )
 from convertly_core.framework.options import kebab
@@ -537,3 +538,51 @@ def batch_output(mode: Mode, plan: BatchPlan, *, verbose: bool) -> BatchOutput:
             return JsonOutput(plan, verbose=verbose)
         case Mode.QUIET:
             return QuietOutput(plan, verbose=verbose)
+
+
+def _plan_line(item: BatchItem, root: Path | None) -> str:
+    """One dry-run line, ASCII only: `a.png -> a.webp  (image, quality=80)`, or why not."""
+    src = shorten(item.src, root, _UNBOUNDED, ascii_only=True)
+    if item.outcome is not None:
+        status = "skipped" if isinstance(item.outcome, Skipped) else "failed"
+        return f"{status} {src}  {item.outcome.message}"
+    output = item.output.name if item.output is not None else ""
+    details = [
+        str(item.converter),
+        *(f"{k}={_option_value(v)}" for k, v in item.options.items() if v is not None),
+    ]
+    return f"{src} -> {output}  ({', '.join(details)})"
+
+
+def _plan_entry(item: BatchItem) -> dict[str, object]:
+    outcome = item.outcome
+    match outcome:
+        case None:
+            status = "planned"
+        case Skipped():
+            status = "skipped"
+        case _:
+            status = "failed"
+    return {
+        "source": str(item.src),
+        "output": str(item.output) if item.output is not None else None,
+        "status": status,
+        "converter": item.converter,
+        "options": item.options,
+        "code": outcome.code if outcome is not None else None,
+        "message": outcome.message if outcome is not None else None,
+    }
+
+
+def print_plan(mode: Mode, plan: BatchPlan) -> None:
+    """`--dry-run` for a batch: one line per item, or one JSON object; nothing when quiet."""
+    match mode:
+        case Mode.QUIET:
+            return
+        case Mode.JSON:
+            body = {"target": plan.target, "items": [_plan_entry(item) for item in plan.items]}
+            click.echo(json.dumps(body, default=str))
+        case _:
+            root = shared_root([item.src for item in plan.items])
+            for item in plan.items:
+                _echo(_plan_line(item, root))

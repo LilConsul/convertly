@@ -168,12 +168,6 @@ def test_flags_exclusive(png, flags):
     assert "--overwrite, --skip-existing and --update cannot be combined" in r.stderr
 
 
-def test_several_files_are_not_converted_yet(png):
-    r = run(png, png.with_name("other.png"), "-t", "jpg")
-    assert r.exit_code == 2
-    assert "several files" in r.stderr
-
-
 def test_only_user_set_options_reach_core(png, monkeypatch):
     spy = Mock(wraps=convert_mod.core_convert)
     monkeypatch.setattr(convert_mod, "core_convert", spy)

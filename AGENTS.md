@@ -50,6 +50,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | `make up`          | dev stack in Docker on http://localhost/, started detached and recreated, then hot reload (Compose Watch) until Ctrl+C |
 | `make up-prod`     | production stack (`docker-compose.prod.yml`) on https://localhost/ (needs `TLS_CERT_FILE`/`TLS_KEY_FILE`) |
 | `make down` / `logs` | stop / follow logs of either stack                            |
+| `make sandbox-check` | builds the prod worker and checks its sandbox: UID 10001, read-only root, no egress, memory and time limits (CI runs the same script) |
 | `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |

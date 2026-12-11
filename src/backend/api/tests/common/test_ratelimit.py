@@ -174,6 +174,14 @@ def test_request_without_session_counted_by_ip():
     assert anonymous.get("/api/v1/formats").status_code == 429
 
 
+def test_shared_download_counted_by_ip_only(limited, redis):
+    limited.get("/api/v1/shared/nope")
+
+    counted = counters(redis)
+    assert [key for key in counted if key.startswith("ratelimit:session:")] == []
+    assert [key for key in counted if key.startswith("ratelimit:ip:") and ":read:" in key]
+
+
 @pytest.mark.usefixtures("limited")
 def test_forged_cookie_counted_by_ip(redis):
     forged = TestClient(app)

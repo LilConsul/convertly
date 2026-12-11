@@ -1218,6 +1218,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     create_conversion: {
@@ -1409,6 +1418,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     cancel_conversion: {
@@ -1502,6 +1520,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     conversion_events: {
@@ -1573,6 +1600,15 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1677,6 +1713,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     session_events: {
@@ -1737,6 +1782,15 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1819,6 +1873,15 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1936,7 +1999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `storage_full`: The server is low on disk space; try again later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            /** @description `storage_full`: The server is low on disk space; try again later.<br>`storage_unavailable`: File storage is temporarily unavailable. Retry later.<br>`service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2029,6 +2092,15 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2165,7 +2237,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later.<br>`service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2331,6 +2403,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     ready: {
@@ -2442,6 +2523,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
         };
     };
     create_token_session: {
@@ -2508,6 +2598,15 @@ export interface operations {
             };
             /** @description `internal_error`: Something went wrong on our side. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2641,7 +2740,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later. */
+            /** @description `storage_unavailable`: File storage is temporarily unavailable. Retry later.<br>`service_unavailable`: The service is temporarily unavailable. Retry later. */
             503: {
                 headers: {
                     [name: string]: unknown;

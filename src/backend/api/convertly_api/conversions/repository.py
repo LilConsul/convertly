@@ -9,7 +9,7 @@ all at once.
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord
+from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.scripts import (
     CANCEL,
     EMIT_FN,
@@ -108,8 +108,19 @@ async def create_conversion(
 
 
 async def active_count(redis: Redis, owner: str) -> int:
-    """How many conversions the owner has queued or running (as last counted by a create)."""
-    return int(await redis.scard(keys.convs_active(owner)))
+    """How many conversions the owner has queued or running.
+
+    A member whose conversion is gone or finished (a lost removal) is not counted; read-only.
+    """
+    members = [str(m) for m in await redis.smembers(keys.convs_active(owner))]
+    if not members:
+        return 0
+    async with redis.pipeline(transaction=False) as pipe:
+        for member in members:
+            pipe.hget(keys.conv(member), "status")
+        statuses = await pipe.execute()
+    live = {ConversionStatus.NOT_STARTED.value, ConversionStatus.IN_PROGRESS.value}
+    return sum(1 for status in statuses if status in live)
 
 
 async def get_conversion(redis: Redis, conv_id: str, *, owner: str) -> ConversionRecord | None:

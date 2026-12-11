@@ -180,6 +180,19 @@ def test_stale_member_pruned(client, uploaded, redis, owner):
     assert run(redis.smembers(keys.convs_active(owner))) == {response.json()["id"]}
 
 
+def test_active_count_ignores_finished_and_missing_members(client, uploaded, redis, owner):
+    first, second = fill(client, uploaded)
+    run(redis.sadd(keys.convs_active(owner), "gone"))
+    assert client.get("/api/v1/session").json()["active_conversions"] == 2
+    start(redis, second)
+    assert client.get("/api/v1/session").json()["active_conversions"] == 2
+
+    run(redis.hset(keys.conv(first), "status", "succeeded"))
+
+    assert client.get("/api/v1/session").json()["active_conversions"] == 1
+    assert run(redis.scard(keys.convs_active(owner))) == 3  # read-only: nothing pruned
+
+
 def test_reuse_hit_and_idempotent_replay_pass_at_limit(client, uploaded, redis):
     earlier = convert(client, uploaded["id"], quality=80).json()
     succeed(redis, earlier["id"])

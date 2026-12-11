@@ -41,7 +41,7 @@ async def share(redis: Redis, session: Session, conversion_id: str, ttl_seconds:
     now = now_ms()
     result = await files.get_file(redis, conv.result_file, owner=conv.owner, now=now)
     if result is None:
-        raise NotFoundHttpError("Conversion")
+        raise NotFoundHttpError("File")
     expires_at = min(now + ttl_seconds * 1000, result.expires_at)
     token = tokens.make(conv.id, expires_at)
     return ShareOut(url=shared_href(token), expires_at=from_ms(expires_at))

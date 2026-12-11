@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 What Convertly keeps about the files you convert and about you, for how long, and what it writes to its logs. The Redis side of it, key by key, is in [Redis keys](redis-keys.md). Durations below are the defaults; an operator can change them in `.env`.
 
@@ -31,7 +31,7 @@ The `image` converter (PNG, JPEG, GIF, BMP, TIFF and WebP in; PNG, JPEG, GIF, BM
 ## What is logged
 
 - **API access log** (uvicorn): client IP, method, path and status of each request. The token in a share link's path (`/api/v1/shared/{token}`) is replaced by `***`.
-- **Application logs** (API, worker, scheduler): each line carries the request id, so one request can be followed from the API to the worker. They name files and conversions by id. They never contain session tokens, share tokens, `Authorization` or `Cookie` values, or file names; a test checks this over a whole upload, convert, share and download.
+- **Application logs** (API, worker, scheduler): each line carries the request id, so one request can be followed from the API to the worker. They name files and conversions by id. They never contain session tokens, share tokens, `Authorization` or `Cookie` values, or file names; a test captures the API's logs while a file is uploaded, converted (the worker step is faked), shared and downloaded and checks them; the worker's and the scheduler's log calls were audited by hand.
 - **nginx access log**: nginx's default format, with the client IP, time, request line, status, response size, referrer and user agent. Its request line is not masked, so it holds the share token of a shared download.
 - Logs go to the containers' standard output; how long they are kept depends on the Docker logging setup of the host, not on Convertly.
 

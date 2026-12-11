@@ -15,6 +15,7 @@ from convertly_api.common.errors import (
     InvalidFieldHttpError,
     MissingFieldHttpError,
     RateLimitedHttpError,
+    ServiceUnavailableHttpError,
     error_responses,
 )
 
@@ -58,11 +59,11 @@ def _merge(responses: dict[str, Any], documented: dict[int | str, dict[str, Any]
 
 
 def _document_rate_limit(operation: dict[str, Any]) -> None:
-    """Add the `429` (with its headers) to an operation the limits apply to."""
+    """Add the `429` (with its headers) and the `503` (Redis down) to an operation the limits apply to."""
     if operation.get("operationId") in _UNLIMITED:
         return
     responses = operation["responses"]
-    _merge(responses, error_responses(RateLimitedHttpError))
+    _merge(responses, error_responses(RateLimitedHttpError, ServiceUnavailableHttpError))
     responses["429"]["headers"] = {
         **{name: header(text) for name, text in _RATE_LIMIT_HEADERS.items()},
         "Retry-After": header("Seconds to wait before retrying."),

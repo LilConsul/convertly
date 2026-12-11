@@ -41,6 +41,8 @@ _ROUTES: Final[dict[tuple[str, str], Bucket]] = {
     ("POST", f"{API_V1}/sessions"): "session",
     ("POST", f"{API_V1}/files"): "upload",
 }
+# A share token, not a session, is the credential there: counted by IP only.
+_SHARED_PREFIX: Final = f"{API_V1}/shared/"
 _MULTIPART_UPLOADS: Final = frozenset({("POST", f"{API_V1}/conversions")})
 
 
@@ -180,7 +182,11 @@ class RateLimitMiddleware:
         client = scope.get("client")
         ip = client_key(client[0] if client else None)
         buckets = [(keys.ratelimit("ip", ip, bucket, window), limit_for(bucket, "ip"))]
-        if bucket != "session" and (owner := _owner(headers)) is not None:
+        if (
+            bucket != "session"
+            and not scope["path"].startswith(_SHARED_PREFIX)
+            and (owner := _owner(headers)) is not None
+        ):
             buckets.append(
                 (keys.ratelimit("session", owner, bucket, window), limit_for(bucket, "session"))
             )

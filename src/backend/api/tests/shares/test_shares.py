@@ -187,6 +187,18 @@ def test_session_token_is_not_a_share_token(client):
     assert response.json()["errors"][0]["code"] == "not_found"
 
 
+def test_share_with_result_gone_is_404_file(client, succeeded_conversion, redis):
+    result_id = client.get(succeeded_conversion["href"]).json()["result"]["file_id"]
+    run(redis.delete(keys.file(result_id)))
+
+    response = share(client, succeeded_conversion["id"])
+
+    assert response.status_code == 404
+    error = response.json()["errors"][0]
+    assert error["code"] == "not_found"
+    assert "File" in error["message"]
+
+
 def test_not_succeeded_is_409(client, png):
     conv = _convert(client, png)
 

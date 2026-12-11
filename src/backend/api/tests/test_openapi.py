@@ -80,7 +80,7 @@ def test_mutating_operations_document_403():
     assert seen
 
 
-def test_every_limited_operation_documents_429():
+def test_every_limited_operation_documents_429_and_503():
     seen = 0
     for name, _, operation in operations():
         if operation["operationId"] in ("health", "ready"):
@@ -95,6 +95,8 @@ def test_every_limited_operation_documents_429():
             "Retry-After",
         }, name
         assert "rate_limited" in entry["content"]["application/json"]["examples"], name
+        unavailable = operation["responses"]["503"]["content"]["application/json"]["examples"]
+        assert "service_unavailable" in unavailable, name
     assert seen
 
 

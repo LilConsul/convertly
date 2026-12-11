@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 The production stack (`docker-compose.prod.yml`) serves HTTPS with HTTP/2 on port 443. Port 80
 only answers `/nginx-health`, the ACME challenge under `/.well-known/acme-challenge/` and a
@@ -23,21 +23,55 @@ Never commit them or bake them into an image. Without them,
 ## A real certificate with certbot
 
 The compose file has an `acme-webroot` volume, served by nginx at
-`http://<domain>/.well-known/acme-challenge/` on port 80. Point the domain's DNS at the host,
-then get the certificate once with the stack's own webroot. Find the volume path on the host with
-`docker volume inspect <project>_acme-webroot` (the `Mountpoint`), then:
+`http://<domain>/.well-known/acme-challenge/` on port 80. Point the domain's DNS at the host first.
+
+On a first deploy there is a chicken-and-egg problem: the stack will not start without a
+certificate, and the webroot volume exists only once the stack has run. Two ways out:
+
+**Standalone, before the first start.** If port 80 is free, let certbot run its own temporary web
+server, then start the stack with the result (see below):
+
+```sh
+certbot certonly --standalone -d example.com
+```
+
+**Bootstrap with a self-signed pair, then switch.** Start the stack once with the self-signed
+certificate from the recipe [below](#a-self-signed-certificate-for-local-checks), but make the files
+survive a reboot (not `/tmp`) and put the two variables in the root `.env`:
+
+```sh
+TLS_CERT_FILE=/srv/convertly-tls/cert.pem
+TLS_KEY_FILE=/srv/convertly-tls/key.pem
+docker compose -f docker-compose.prod.yml up -d --build --wait
+```
+
+The stack now runs and serves the challenge directory. Run certbot against its volume. Find the
+volume's path on the host with `docker volume inspect <project>_acme-webroot` (the `Mountpoint`) and
+use it as `-w`, or, if you cannot read the Docker data directory (Docker Desktop), run certbot in a
+container that mounts the volume and keeps its state in a named volume:
 
 ```sh
 certbot certonly --webroot -w <acme volume path> -d example.com
+# or, without host access to the volume:
+docker run --rm -v <project>_acme-webroot:/var/www/acme -v letsencrypt:/etc/letsencrypt \
+  certbot/certbot certonly --webroot -w /var/www/acme -d example.com
 ```
 
-Set the two variables to the files certbot wrote and start the stack:
+Then point the two variables in the root `.env` at the files certbot wrote and recreate nginx, the
+only service that reads them (the container mounts the new files only when it is created):
 
 ```sh
 TLS_CERT_FILE=/etc/letsencrypt/live/example.com/fullchain.pem
 TLS_KEY_FILE=/etc/letsencrypt/live/example.com/privkey.pem
-docker compose -f docker-compose.prod.yml up -d --build --wait
+docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps nginx
 ```
+
+With the container variant, `/etc/letsencrypt` lives in a Docker volume, so set the two variables to
+that volume's `Mountpoint` (`docker volume inspect letsencrypt`) plus `live/example.com/...`, or
+bind-mount a host directory instead of the named volume.
+
+For the standalone route, set the two variables to the files certbot wrote and start the stack as
+usual with `docker compose -f docker-compose.prod.yml up -d --build --wait`.
 
 Renew by cron (certbot only renews when the certificate is near expiry), then recreate the nginx
 container so it picks up the new files:

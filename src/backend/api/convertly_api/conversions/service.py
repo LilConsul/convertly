@@ -186,9 +186,9 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     match await repository.create_conversion(
         redis, record, now=now, limit=settings.max_active_conversions
     ):
-        case 1:
+        case repository.CreateOutcome.CREATED:
             return record
-        case -2:
+        case repository.CreateOutcome.TOO_MANY_ACTIVE:
             raise ActiveConversionsLimitHttpError
         case _:
             raise NotFoundHttpError("File")

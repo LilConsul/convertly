@@ -6,11 +6,13 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field
 
 from convertly_api.common.urls import API_V1
-from convertly_core.settings import settings
+from convertly_core.settings import Settings, settings
 
 SHARED_HREF: Final = f"{API_V1}/shared"
 MIN_TTL_SECONDS: Final = 60
 MAX_TTL_SECONDS: Final = 24 * 60 * 60
+# The setting's own default, shown in the schema; the live value can differ.
+DEFAULT_TTL_SECONDS: Final = Settings.model_fields["share_link_ttl_seconds"].default
 
 
 def shared_href(token: str) -> str:
@@ -23,7 +25,9 @@ class ShareIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ttl_seconds: int = Field(
+        # A factory, so the value follows the running settings; the schema still shows one.
         default_factory=lambda: settings.share_link_ttl_seconds,
+        json_schema_extra={"default": DEFAULT_TTL_SECONDS},
         ge=MIN_TTL_SECONDS,
         le=MAX_TTL_SECONDS,
         description="Seconds the link lives, 60 to 86400; `SHARE_LINK_TTL_SECONDS` (600 by "

@@ -12,7 +12,7 @@ class SessionOut(BaseModel):
     storage_used: int = Field(
         description="Bytes the session's unexpired uploads and results take, against "
         "`session_storage_quota` in `GET /limits`.",
-        examples=[1048576],
+        examples=[1024 * 1024],  # 1 MiB
     )
     active_conversions: int = Field(
         description="Conversions queued or running, against `max_active_conversions` in "

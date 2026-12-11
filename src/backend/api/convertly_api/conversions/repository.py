@@ -6,6 +6,7 @@ file and queues it on its session's pending list in the same Lua script, so Redi
 all at once.
 """
 
+from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
@@ -23,8 +24,7 @@ from convertly_core.infra.scripts import (
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-# Pin the file, create the conversion and queue it; 1 created, 0 file gone, -2 over the
-# active-conversions limit.
+# Pin the file, create the conversion and queue it; returns a `CreateOutcome` code.
 _CREATE_CONVERSION: Final = (
     JOIN_ROTATION_FN + EMIT_FN + load_lua("convertly_api.conversions", "create_conversion.lua")
 )
@@ -67,7 +67,12 @@ async def get_reuse(redis: Redis, owner: str, reuse_key: str) -> str | None:
     return None if conv_id is None else str(conv_id)
 
 
-type CreateOutcome = Literal[1, 0, -2]
+class CreateOutcome(IntEnum):
+    """What `create_conversion` did; the values are the codes ``create_conversion.lua`` returns."""
+
+    CREATED = 1
+    SOURCE_GONE = 0
+    TOO_MANY_ACTIVE = -2
 
 
 async def create_conversion(
@@ -76,13 +81,12 @@ async def create_conversion(
     """Pin the source file and store `record`.
 
     Returns:
-        1 when created, 0 when the source is gone or expired, -2 when the owner already has
-        `limit` conversions queued or running (then nothing is stored).
+        `CreateOutcome.CREATED`, `SOURCE_GONE` when the source is gone or expired, or
+        `TOO_MANY_ACTIVE` when the owner already has `limit` conversions queued or running
+        (then nothing is stored).
     """
     members = sorted(await redis.smembers(keys.convs_active(record.owner)))
-    created = await redis.eval(
-        _CREATE_CONVERSION,
-        9 + len(members),
+    fixed_keys = (
         keys.file(record.source_file),
         keys.file_pins(record.source_file),
         keys.conv(record.id),
@@ -92,6 +96,11 @@ async def create_conversion(
         keys.conv_events(record.id),
         keys.session_events(record.owner),
         keys.convs_active(record.owner),
+    )
+    outcome = await redis.eval(
+        _CREATE_CONVERSION,
+        len(fixed_keys) + len(members),
+        *fixed_keys,
         *(keys.conv(str(member)) for member in members),
         record.owner,
         str(now),
@@ -104,7 +113,7 @@ async def create_conversion(
         *(str(member) for member in members),
         *flatten(record.to_hash()),
     )
-    return cast("CreateOutcome", int(created))
+    return CreateOutcome(int(outcome))
 
 
 async def active_count(redis: Redis, owner: str) -> int:

@@ -1336,6 +1336,7 @@
         "description": "How long a share link lives; the body is optional.",
         "properties": {
           "ttl_seconds": {
+            "default": 600,
             "description": "Seconds the link lives, 60 to 86400; `SHARE_LINK_TTL_SECONDS` (600 by default) when left out. Never longer than the result itself.",
             "examples": [
               600

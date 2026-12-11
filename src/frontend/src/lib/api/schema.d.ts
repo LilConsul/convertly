@@ -1058,9 +1058,10 @@ export interface components {
             /**
              * Ttl Seconds
              * @description Seconds the link lives, 60 to 86400; `SHARE_LINK_TTL_SECONDS` (600 by default) when left out. Never longer than the result itself.
+             * @default 600
              * @example 600
              */
-            ttl_seconds?: number;
+            ttl_seconds: number;
         };
         /**
          * ShareOut

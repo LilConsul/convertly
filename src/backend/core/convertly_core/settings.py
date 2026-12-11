@@ -85,6 +85,8 @@ class Settings(BaseSettings):
     conversion_timeout_seconds: float = Field(default=900, gt=0)
     # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.
     idempotency_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)
+    # How long a conversion may wait in a queue before the scheduler fails it as a timeout.
+    queue_timeout_seconds: float = Field(default=86400, gt=0)
     # How often the scheduler sweeps: lost jobs, expiry, stale pins, orphan blobs.
     cleanup_interval_seconds: float = Field(default=60, gt=0)
     # How often the scheduler checks the disk against Redis (unknown blobs, leaked orphans, tmp/).

@@ -127,7 +127,7 @@ async def _kick(broker: AsyncBroker, job: Job) -> None:
     )
 
 
-async def _fail(redis: Redis, conv: ConversionRecord, error: StoredError) -> None:
+async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError) -> None:
     """Fail a queued conversion that cannot run: unpin, take it off its list, let it expire."""
     script_keys, argv = finish_args(
         conv, ConversionStatus.FAILED, worker=None, errors=[error], now=now_ms()
@@ -170,14 +170,14 @@ async def _dispatch_one(
         job = await _job(redis, storage, conv)
         if job is None:
             logger.error(f"Conversion {conv.id} lost its source file; failing it")
-            await _fail(redis, conv, SOURCE_GONE)
+            await fail_waiting(redis, conv, SOURCE_GONE)
             return False
         await _kick(broker, job)
     except RedisError, OSError, SendTaskError:
         raise
     except Exception:  # anything else is this conversion's own fault
         logger.exception(f"Conversion {conv.id} cannot be dispatched; failing it")
-        await _fail(redis, conv, NOT_DISPATCHED)
+        await fail_waiting(redis, conv, NOT_DISPATCHED)
         return False
     logger.info(f"Dispatched {conv.id} attempt {job.attempt} to {conv.queue}")
     return True

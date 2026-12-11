@@ -54,7 +54,19 @@ def test_waiting_too_long_fails_and_unpins(redis):
         ]
         assert await redis.smembers(keys.file_pins("f1")) == set()
         assert await redis.lrange(keys.pending("fast", "o"), 0, -1) == []
-        # The active slot (`convs:active:{owner}`) is released by FINISH in the API plan.
+
+    asyncio.run(scenario())
+
+
+def test_waiting_too_long_frees_the_active_slot(redis):
+    async def scenario():
+        await queue_conv(redis, "c1")
+        await queue_conv(redis, "c2", created_at=FRESH)
+        await redis.sadd(keys.convs_active("o"), "c1", "c2")
+
+        assert await fail_waiting_too_long(redis, now=NOW) == 1
+
+        assert await redis.smembers(keys.convs_active("o")) == {"c2"}
 
     asyncio.run(scenario())
 
@@ -129,6 +141,7 @@ def test_a_missing_record_is_skipped(redis):
 def test_a_conversion_started_after_collection_is_not_failed(redis, monkeypatch):
     async def scenario():
         await queue_conv(redis, "c1")
+        await redis.sadd(keys.convs_active("o"), "c1")
         real = queue_timeout.fail_waiting
 
         async def start_then_fail(redis, conv, error):
@@ -144,5 +157,6 @@ def test_a_conversion_started_after_collection_is_not_failed(redis, monkeypatch)
         assert await status_of(redis, "c1") == "in_progress"
         assert await redis.smembers(keys.file_pins("f1")) == {"c1"}
         assert await redis.zscore(keys.CONVS_RUNNING, "c1") == 1
+        assert await redis.smembers(keys.convs_active("o")) == {"c1"}  # it keeps its slot
 
     asyncio.run(scenario())

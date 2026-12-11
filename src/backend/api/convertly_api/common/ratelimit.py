@@ -154,7 +154,7 @@ def _owner(headers: Headers) -> str | None:
     ).get(COOKIE_NAME)
     if credential is None:
         return None
-    token = verify(credential, settings.session_secret.get_secret_value())
+    token = verify(credential)
     return owner_of(token) if token is not None else None
 
 

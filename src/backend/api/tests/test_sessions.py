@@ -5,7 +5,6 @@ import pytest
 
 from convertly_api.common.cookies import COOKIE_NAME
 from convertly_api.sessions.service import owner_of, sign, verify
-from convertly_core.settings import DEV_SESSION_SECRET
 from integration_tests.conftest import browser_client
 
 WEEK = 7 * 24 * 60 * 60
@@ -45,7 +44,7 @@ def test_the_same_cookie_keeps_the_same_session(client, redis):
 
 def test_the_owner_is_a_hash_of_the_token_never_the_token(client, redis):
     client.get("/api/v1/session")
-    token = verify(client.cookies[COOKIE_NAME], DEV_SESSION_SECRET)
+    token = verify(client.cookies[COOKIE_NAME])
     assert token is not None
 
     [key] = session_keys(redis)
@@ -103,14 +102,13 @@ def test_bad_bearer_token_is_401(client):
     assert response.status_code == 401
 
 
-@pytest.mark.parametrize("value", ["", "no-dot", "a.b.c", "x."])
+@pytest.mark.parametrize("value", ["", "no-dot", "a.b.c", "x.", "token.é"])
 def test_verify_rejects_malformed_values(value):
-    assert verify(value, "s" * 32) is None
+    assert verify(value) is None
 
 
 def test_sign_then_verify_round_trips():
-    assert verify(sign("tok", "s" * 32), "s" * 32) == "tok"
-    assert verify(sign("tok", "s" * 32), "t" * 32) is None
+    assert verify(sign("tok")) == "tok"
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -148,10 +146,6 @@ def test_non_ascii_cookie_is_401(client):
 
     assert response.status_code == 401
     assert response.json()["errors"][0]["code"] == "session_expired"
-
-
-def test_verify_rejects_a_non_ascii_signature():
-    assert verify("token.é", DEV_SESSION_SECRET) is None
 
 
 def test_session_reports_usage(client):

@@ -234,6 +234,13 @@ def test_target_alias_is_normalized(make_image):
     assert plan.todo == (0,)
 
 
+def test_clash_between_relative_and_absolute_paths(tmp_path, make_image, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    make_image("a.jpg")
+    plan = plan_batch(batch(make_image("A.png"), Path("a.jpg")), "webp", {})
+    assert [i.output for i in plan.items] == [tmp_path / "A.webp", Path("a-1.webp")]
+
+
 @pytest.mark.parametrize("existing", ["fail", "overwrite", "skip", "update"])
 def test_output_never_lands_on_its_input(tmp_path, make_image, existing):
     src = make_image("a.png")

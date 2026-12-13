@@ -329,7 +329,8 @@ def _planned_path(
 
 
 def _key(path: Path) -> str:
-    return str(path).casefold()
+    """The same key for every spelling of a path: absolute, and case-folded."""
+    return str(path.absolute()).casefold()
 
 
 def _name_outputs(

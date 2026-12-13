@@ -35,26 +35,137 @@ def test_generated_option_anywhere(png, monkeypatch, args):
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["photo.png", "-t", "png"], Scan(file="photo.png", target="png", target_given=False)),
-        (["photo.png", "-tpng"], Scan(file="photo.png", target="png", target_given=False)),
-        (["--to", "png", "photo.png"], Scan(file="photo.png", target="png", target_given=False)),
-        (["--to=png", "photo.png"], Scan(file="photo.png", target="png", target_given=False)),
-        (["photo.png", "-t"], Scan(file="photo.png", target=None, target_given=True)),
+        (["photo.png", "-t", "png"], Scan(files=("photo.png",), target="png", target_given=False)),
+        (["photo.png", "-tpng"], Scan(files=("photo.png",), target="png", target_given=False)),
+        (
+            ["--to", "png", "photo.png"],
+            Scan(files=("photo.png",), target="png", target_given=False),
+        ),
+        (["--to=png", "photo.png"], Scan(files=("photo.png",), target="png", target_given=False)),
+        (["photo.png", "-t"], Scan(files=("photo.png",), target=None, target_given=True)),
         (
             ["-t", "--quality", "80", "photo.png"],
-            Scan(file="photo.png", target=None, target_given=True),
+            Scan(files=("photo.png",), target=None, target_given=True),
         ),
-        (["-o", "out", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
-        (["--quality", "80", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
-        (["--", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
+        (["-o", "out", "photo.png"], Scan(files=("photo.png",), target=None, target_given=False)),
+        (
+            ["--quality", "80", "photo.png"],
+            Scan(files=("photo.png",), target=None, target_given=False),
+        ),
+        (["--", "photo.png"], Scan(files=("photo.png",), target=None, target_given=False)),
         # short clusters: a value option ends the cluster and takes the rest or the next arg
-        (["-vo", "out", "photo.png"], Scan(file="photo.png", target=None, target_given=False)),
-        (["-vtjpg", "photo.png"], Scan(file="photo.png", target="jpg", target_given=False)),
-        (["-qv", "photo.png", "-t"], Scan(file="photo.png", target=None, target_given=True)),
+        (["-vo", "out", "photo.png"], Scan(files=("photo.png",), target=None, target_given=False)),
+        (["-vtjpg", "photo.png"], Scan(files=("photo.png",), target="jpg", target_given=False)),
+        (["-qv", "photo.png", "-t"], Scan(files=("photo.png",), target=None, target_given=True)),
     ],
 )
 def test_prescan(args, expected):
     assert prescan(args) == expected
+
+
+def test_prescan_collects_every_file():
+    assert prescan(["a.png", "-t", "webp", "b.jpg"]).files == ("a.png", "b.jpg")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["a.png", "-j", "2", "--name", "{stem}-x.{ext}", "b.jpg"],
+        ["a.png", "--overwrite", "-r", "--skip-existing", "b.jpg"],
+        ["a.png", "--quality", "80", "b.jpg"],
+    ],
+)
+def test_prescan_skips_option_values(args):
+    assert prescan(args).files == ("a.png", "b.jpg")
+
+
+@pytest.mark.parametrize(
+    ("args", "unknown"),
+    [
+        (["a.png", "--qualty", "80"], True),
+        (["-Q", "80", "a.png"], True),
+        (["-vx", "a.png"], True),
+        (["-ox", "a.png", "--quality=80", "--no-strip-metadata", "-rv"], False),
+    ],
+)
+def test_prescan_notes_an_unknown_option(args, unknown):
+    assert prescan(args).unknown_option is unknown
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (
+            ["--overwritee", "{png}", "-t", "jpg"],
+            "No such option '--overwritee'. Did you mean '--overwrite'?",
+        ),
+        (["{png}", "-t", "jpg", "-Q", "80"], "No such option '-Q'."),
+        (
+            ["--qualty", "80", "{png}", "-t", "jpg"],
+            "No such option '--qualty'. Did you mean '--quality'?",
+        ),
+    ],
+)
+def test_unknown_option_with_one_file_keeps_its_error(png, args, expected):
+    """A typo whose value (or the file after it) looks like a second FILE is still one file."""
+    r = run_main(*(str(png) if a == "{png}" else a for a in args))
+    assert r.exit_code == 2
+    assert expected in r.stderr
+    assert "several files" not in r.stderr
+
+
+def _parsed(*args):
+    return convert_mod.convert.make_context("convert", [str(a) for a in args])
+
+
+def test_several_files_parse_leniently(png):
+    other = png.with_name("other.png")
+    ctx = _parsed(png, "-t", "jpg", "--quality", "80", other, "--json")
+    assert ctx.params["files"] == (png, other)
+    assert ctx.args == ["--quality", "80"]
+    assert convert_mod.converter_of(ctx) is None
+    assert ctx.params["json"] is True
+
+
+def test_recursive_single_file_parses_leniently(png):
+    ctx = _parsed("-vr", png, "-t", "jpg", "--quality", "80")
+    assert ctx.params["files"] == (png,)
+    assert ctx.args == ["--quality", "80"]
+    assert convert_mod.converter_of(ctx) is None
+
+
+def test_single_file_keeps_its_converter(png):
+    ctx = _parsed(png, "-t", "jpg", "--quality", "80")
+    assert ctx.params["files"] == (png,)
+    assert ctx.args == []
+    assert convert_mod.converter_of(ctx) is not None
+
+
+def test_batch_flags_parse(png):
+    ctx = _parsed(png, "-t", "jpg", "-j", "3", "--name", "{stem}.{ext}", "--update", "--fail-fast")
+    assert (ctx.params["jobs"], ctx.params["name_template"]) == (3, "{stem}.{ext}")
+    assert ctx.params["update"]
+    assert ctx.params["fail_fast"]
+    assert not ctx.params["skip_existing"]
+
+
+def test_jobs_must_be_positive(png):
+    r = run(png, "-t", "jpg", "-j", "0")
+    assert r.exit_code == 2
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--update", "--overwrite"],
+        ["--skip-existing", "--update"],
+        ["--overwrite", "--skip-existing"],
+    ],
+)
+def test_flags_exclusive(png, flags):
+    r = run(png, "-t", "jpg", *flags)
+    assert r.exit_code == 2
+    assert "--overwrite, --skip-existing and --update cannot be combined" in r.stderr
 
 
 def test_only_user_set_options_reach_core(png, monkeypatch):

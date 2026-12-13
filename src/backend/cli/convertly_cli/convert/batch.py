@@ -1,0 +1,221 @@
+"""The batch path of `convert`: several files, globs or folders, converted in one run (spec 5).
+
+Inputs are expanded, a target picked, the typed options parsed for every converter of the
+batch and the batch planned in core before any work starts; every mistake found so far stops
+the command with today's usage errors. Then the runner converts the plan while one output
+listener shows it, and the exit status says how it went (spec 5.8).
+"""
+
+import os
+import sys
+from collections import Counter
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, NoReturn
+
+import click
+
+from convertly_cli.common.detection import detect_source
+from convertly_cli.common.exit_codes import exit_status
+from convertly_cli.common.output import Failure, Mode
+from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert.batch_options import options_by_converter
+from convertly_cli.convert.batch_output import batch_output, print_plan
+from convertly_cli.convert.command import TARGET_MISSING, converter_class
+from convertly_cli.convert.inputs import InputsError, expand
+from convertly_cli.convert.runner import run_batch
+from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
+from convertly_core.errors import ConvertlyError
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from convertly_cli.common.output import Printer
+    from convertly_cli.convert.batch_output import BatchOutput
+    from convertly_core.engine import (
+        BatchEvent,
+        BatchFinished,
+        BatchInput,
+        BatchPlan,
+        ExistingPolicy,
+    )
+
+_NOTHING_TO_DO = frozenset({"unsupported", "same_format", "unknown_format"})
+"""Skip reasons that mean the user's request could not happen for that file (exit 2 if all)."""
+
+
+@dataclass(frozen=True, slots=True)
+class BatchRequest:
+    """What the user asked of a batch: `convert`'s flags, after the single-file checks."""
+
+    files: tuple[Path, ...]
+    target: str | None
+    output_dir: Path | None
+    existing: ExistingPolicy
+    recursive: bool
+    jobs: int | None
+    name: str | None
+    fail_fast: bool
+    in_place: bool
+    dry_run: bool
+    keep_times: bool
+    open_: bool
+    reveal: bool
+    verbose: bool
+    log_file: Path | None
+    can_prompt: bool
+
+
+def run_batch_command(ctx: click.Context, printer: Printer, request: BatchRequest) -> NoReturn:
+    """Convert every input of `request`, then exit with the batch's status."""
+    if request.open_:
+        printer.fail(Failure("usage", "--open works with one file; use --reveal", [], [], None))
+    inputs = _inputs(request, printer)
+    sources = [detect_source(item.src) for item in inputs]
+    target = _target(request, inputs, sources, printer)
+    classes = {cls for source in sources if (cls := converter_class(source, target)) is not None}
+    options = options_by_converter(ctx.args, classes)
+    if isinstance(options, Failure):
+        printer.fail(options)
+    try:
+        plan = plan_batch(
+            inputs,
+            target,
+            options,
+            out_dir=request.output_dir,
+            name=request.name,
+            existing=request.existing,
+            in_place=request.in_place,
+        )
+    except ConvertlyError as err:
+        printer.fail(suggest.failure_from(err, file_name=None, typed=target))
+    if request.dry_run:
+        print_plan(printer.mode, plan, out_dir=request.output_dir)
+        sys.exit(_status(plan, failed=sum(isinstance(i.outcome, Failed) for i in plan.items)))
+    finished, first = _run(plan, request, printer.mode)
+    if request.reveal and first is not None:
+        click.launch(str(first), locate=True)
+    sys.exit(_status(plan, failed=finished.failed))
+
+
+def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
+    """The input files; stops with a usage error when there are none.
+
+    A folder without `-r` and a glob without a match are usage errors too.
+    """
+    names = [str(f) for f in request.files]
+    try:
+        inputs = expand(names, recursive=request.recursive, exclude=request.output_dir)
+    except InputsError as err:
+        printer.fail(Failure("usage", err.message, [], [], err.hint))
+    if not inputs:
+        printer.fail(Failure("usage", f"no files to convert in {' '.join(names)}", [], [], None))
+    return inputs
+
+
+def _target(
+    request: BatchRequest,
+    inputs: Sequence[BatchInput],
+    sources: Sequence[str | None],
+    printer: Printer,
+) -> str:
+    """The canonical target: the one typed (checked, with the name template), or one picked.
+
+    Without a terminal a missing target is today's `missing_target` error, for the first file
+    whose format is known.
+    """
+    if request.target is not None and request.target != TARGET_MISSING:
+        try:  # no inputs: only the target and the name template are checked
+            return plan_batch([], request.target, {}, name=request.name).target
+        except ConvertlyError as err:
+            printer.fail(suggest.failure_from(err, file_name=None, typed=request.target))
+    counts = Counter(
+        target
+        for source in sources
+        if source is not None
+        for target in suggest.available_targets(source)
+        if target != source or request.in_place  # own format: skipped, unless re-encoded in place
+    )
+    if not request.can_prompt or not counts:
+        printer.fail(_missing_target(inputs, sources))
+    return prompts.pick_batch_target(counts, len(inputs))
+
+
+def _missing_target(inputs: Sequence[BatchInput], sources: Sequence[str | None]) -> Failure:
+    for item, source in zip(inputs, sources, strict=True):
+        if source is not None:
+            return suggest.missing_target(item.src.name, source)
+    return Failure("usage", "--to needs a format", [], [], None)
+
+
+class _FirstOutput:
+    """Passes events on to the output, and keeps the first converted output in plan order."""
+
+    def __init__(self, output: BatchOutput) -> None:
+        self._output = output
+        self._first: tuple[int, Path] | None = None
+
+    def __call__(self, event: BatchEvent) -> None:
+        self._output(event)
+        if (
+            isinstance(event, ItemFinished)
+            and event.status == "converted"
+            and event.output is not None
+            and (self._first is None or event.index < self._first[0])
+        ):
+            self._first = (event.index, event.output)
+
+    @property
+    def path(self) -> Path | None:
+        return None if self._first is None else self._first[1]
+
+
+def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinished, Path | None]:
+    """Run the plan with the output of `mode`; returns how it ended and the first output.
+
+    The output is closed whatever happens, so its live display never stays up. After Ctrl+C
+    the summary is printed and the KeyboardInterrupt goes on to `app.main` ("Interrupted.",
+    130); with --json, whose one object is already printed, the command exits 130 silently.
+    """
+    output = batch_output(mode, plan, verbose=request.verbose)  # times the batch from here
+    listener = _FirstOutput(output)
+    finished: BatchFinished | None = None
+    try:
+        finished = run_batch(
+            plan,
+            jobs=request.jobs or os.process_cpu_count() or 1,
+            fail_fast=request.fail_fast,
+            keep_times=request.keep_times,
+            verbose=request.verbose,
+            log_file=request.log_file,
+            on_event=listener,
+        )
+    except KeyboardInterrupt:
+        if mode is not Mode.JSON:
+            raise
+    finally:
+        output.close(_command())
+    if finished is None:  # interrupted with --json
+        sys.exit(exit_status("interrupted"))
+    return finished, listener.path
+
+
+def _command() -> list[str]:
+    """The user's command words, for the rerun hint."""
+    return ["convertly", *sys.argv[1:]]
+
+
+def _status(plan: BatchPlan, *, failed: int) -> int:
+    """Any failed item: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8).
+
+    A dry run passes the items that failed at planning, so it exits as the real run would
+    for what planning alone decides.
+    """
+    if failed:
+        return exit_status("batch_failed")
+    if all(
+        isinstance(item.outcome, Skipped) and item.outcome.code in _NOTHING_TO_DO
+        for item in plan.items
+    ):
+        return exit_status("usage")
+    return 0

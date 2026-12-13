@@ -22,7 +22,7 @@ from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Mapping
 
     from convertly_core.framework.converter import Converter
 
@@ -64,6 +64,18 @@ def pick_target(file_name: str, source: str, only: Collection[str] | None = None
         f"Convert {file_name} ({source}) to:", choices=_target_choices(source, only)
     )
     return _answer(question.ask())
+
+
+def pick_batch_target(counts: Mapping[str, int], total: int) -> str:
+    """Ask which format to convert a batch of `total` files to; `counts` says how many can become each.
+
+    The formats most files can become come first (`webp: 47 of 50 files`).
+    """
+    ranked = sorted(counts.items(), key=lambda pair: -pair[1])
+    choices = [
+        questionary.Choice(f"{fmt}: {count} of {total} files", value=fmt) for fmt, count in ranked
+    ]
+    return _answer(questionary.select(f"Convert {total} files to:", choices=choices).ask())
 
 
 def _label(opt: click.Option) -> str:

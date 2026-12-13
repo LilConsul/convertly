@@ -74,6 +74,12 @@ CASES = [
     # A bare "-" is a value, not an option: `-t -` takes it as the target.
     "convertly -t - ",
     "convertly --to - c",
+    # FILE... takes more words: Tab keeps offering paths, and a batch offers no converter options.
+    "convertly photo.png no",
+    "convertly photo.png notes.md ",
+    "convertly photo.png notes.md -t jpg --q",
+    "convertly photo.png -r -t jpg --q",
+    "convertly photo.png notes.md -t ",
 ]
 
 # Cases the fast path hands to Click: it must answer None, never a different text.
@@ -177,3 +183,13 @@ def test_default_command_matches_the_app():
     from convertly_cli.completion import fast
 
     assert cli.default_command == fast.DEFAULT_COMMAND
+
+
+@pytest.mark.usefixtures("files")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_tab_after_second_file_completes_paths(shell):
+    line = "convertly photo.png notes.md "
+    fast = answer(f"{shell}_complete", _env(shell, line))
+    assert fast is not None, "the fast path should answer this case"
+    assert fast == full_output(shell, line)
+    assert fast == answer(f"{shell}_complete", _env(shell, "convertly photo.png "))

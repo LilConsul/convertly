@@ -59,8 +59,9 @@ def _converter_names() -> list[str]:
 
 @safe
 def targets(ctx: click.Context, _param: click.Parameter, incomplete: str) -> list[CompletionItem]:
-    """`convert --to`: what the typed file can become, or every target when it is not known."""
-    source = detect_source(ctx.params.get("file"))
+    """`convert --to`: what the first typed file can become, or every target when it is not known."""
+    files = ctx.params.get("files") or ()
+    source = detect_source(files[0] if files else None)
     if source is None:
         return _matching((t for cls in registry.classes() for t in cls.targets), incomplete)
     found = [t for t in targets_for(source) if t.available]

@@ -56,6 +56,10 @@ uv run convertly photo.png -t jpg                # short form: FILE and -t, no `
 uv run convertly photo.png -t jpg --dry-run      # show what would be written
 uv run convertly photo.png -t jpg --json         # the result as JSON on stdout
 uv run convertly convert photo.png --to jpg --quality 80
+uv run convertly a.png "shots/*.png" photos/ -r -t webp   # a batch: files, globs and folders (-r)
+uv run convertly photos/ -r -t webp -o out/ -j 4          # four files at a time, results under out/
+uv run convertly photos/ -r -t webp --skip-existing       # rerun: convert only what is missing
+uv run convertly "photos/*.jpg" -t jpg --quality 70 --replace  # in place; originals to the trash
 uv run convertly formats                 # what converts to what
 uv run convertly formats video           # look up a category, format, file, .ext or MIME type
 uv run convertly formats image           # a converter's options
@@ -64,6 +68,30 @@ uv run convertly completion install       # tab completion for your shell (bash,
 uv run convertly completion show bash     # or print the script and load it yourself
 uv run convertly completion uninstall     # remove the scripts, their start-up lines and Tab's cache
 ```
+
+A batch is taken when you give several files, a glob, a folder or `-r`; one plain file works as before.
+A folder needs `-r`, and hidden files are left out. Quote globs (`"*.png"`) so every shell passes them
+on. Files convert in parallel (`-j/--jobs`, default one per CPU). Output names are `<stem>.<target>`
+next to the input, or in `-o DIR` keeping the folder structure; `--name "{stem}-small.{ext}"` sets the
+name (`{stem}`, `{ext}`, `{source_ext}`, `{n}`; a template with no dot gets `.{ext}` added, so
+`--name "{n}_{stem}"` writes `1_photo.webp`), and two files that would clash are numbered (`a-1.webp`).
+An output never replaces an input, whatever the flags: one that would land on an input is numbered too.
+The exception is `--replace`, which converts in place: once a file's result is written, its original
+goes to the system trash (never deleted), and a file already in the target format is re-encoded under
+its own name. It works for one file too, cannot be combined with `-o` or `--name`, and if the trash
+fails both files stay and that file counts as failed. That includes a drive Windows has no Recycle Bin
+for (a USB stick, a network share) or a file too big for it: convertly checks that the trash kept the
+file, and puts it back if Windows deleted it instead.
+A file whose output exists fails, unless you pass `--overwrite`, `--skip-existing` or `--update` (only
+when the input is newer); the three exclude each other. `--fail-fast` stops starting files after the
+first failure, `--dry-run` prints the plan (and exits `4` or `2` when planning alone already fails or
+finds nothing to do), and `--json` prints one object with every file.
+An option only some converters have is used where it fits and dropped elsewhere; the summary says where.
+
+Exit codes: `0` converted (or nothing left to do), `1` unexpected error, `2` usage (unknown or unsupported
+format, invalid option, a folder without `-r`, an empty batch, or every file skipped as unsupported),
+`3` input problem, `4` some files in a batch failed, `5` a required tool is missing, `6` the conversion
+failed or timed out, `130` interrupted (Ctrl+C: the summary still prints what finished).
 
 Tab answers from a small catalog cached per Python environment, which refreshes itself after a
 `convert` or `formats` run: if a new converter or option does not show up on Tab, run

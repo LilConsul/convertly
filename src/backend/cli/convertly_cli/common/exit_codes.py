@@ -8,6 +8,7 @@ EXIT_CODES: dict[str, int] = {
     "invalid_input": 3,
     "input_too_large": 3,
     "output_exists": 3,
+    "batch_failed": 4,
     "missing_tool": 5,
     "conversion_failed": 6,
     "timeout": 6,
@@ -18,8 +19,9 @@ EXIT_CODES: dict[str, int] = {
 MEANINGS: dict[int, str] = {
     0: "converted",
     1: "unexpected error",
-    2: "usage: unknown or unsupported format, invalid option",
+    2: "usage: bad format or option, folder without -r, nothing to convert",
     3: "input problem: missing, unreadable, too large, output exists",
+    4: "some files in a batch failed",
     5: "a required tool is missing",
     6: "the conversion failed or timed out",
     130: "interrupted",

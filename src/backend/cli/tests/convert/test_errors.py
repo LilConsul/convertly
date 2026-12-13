@@ -22,9 +22,11 @@ def test_missing_file_suggests_similar(png):
     assert "photo.png" in r.stderr
 
 
-def test_directory_as_file(tmp_path):  # Review Focus 1
+def test_directory_as_file(tmp_path):  # Review Focus 1; a folder needs -r (R6)
     r = run(tmp_path, "-t", "jpg")
-    assert r.exit_code == 3
+    assert r.exit_code == 2
+    assert "is a folder, not a file" in r.stderr
+    assert "add -r to convert the files in it" in r.stderr
     assert "Traceback" not in r.output
 
 

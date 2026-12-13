@@ -9,6 +9,7 @@ dependencies = [
     "questionary==2.1.1",
     "rich==15.0.0",
     "rich-click==1.9.9",
+    "send2trash==2.2.0",
 ]
 
 [project.scripts]

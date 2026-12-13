@@ -7,6 +7,15 @@ import rich_click.rich_click
 from click.testing import CliRunner
 
 from convertly_cli.app import cli
+from convertly_cli.common.output import close_logging
+
+
+@pytest.fixture(autouse=True)
+def _reset_logging():
+    """Undo what `configure_logging` did: a test that leaves a handler or DEBUG level behind
+    would print into later tests that run in the same worker."""
+    yield
+    close_logging()
 
 
 @pytest.fixture(autouse=True)

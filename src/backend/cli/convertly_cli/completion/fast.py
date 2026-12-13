@@ -41,7 +41,8 @@ class Scope:
         self.subcommands = subcommands  # set when completing a group's command name
         self.root = root  # the `convertly` group, which also offers paths
         self.given: set[str] = set()  # params given on the line
-        self.values: dict[str, str] = {}  # argument name -> its word
+        self.values: dict[str, str] = {}  # argument name -> its (first) word
+        self.repeated: set[str] = set()  # arguments given more than one word (`nargs=-1`)
 
 
 def answer(instruction: str, env: Mapping[str, str]) -> str | None:
@@ -117,11 +118,16 @@ def _resolve(data: cache.Catalog, args: list[str]) -> Scope:
 
 
 def _convert_params(data: cache.Catalog, params: list[Param], words: list[str]) -> list[Param]:
-    """`convert`'s params, plus the converter's once FILE and `--to` name a pair (`ConvertCommand`)."""
+    """`convert`'s params, plus the converter's once FILE and `--to` name a pair (`ConvertCommand`).
+
+    Several FILEs or `-r` make a batch, which `ConvertCommand` parses without converter options.
+    """
     every = [*params, *(p for opts in data["converters"].values() for p in opts)]
     scan = _parse(every, words, lenient=True)
-    file, target = scan.values.get("file"), scan.values.get("target")
-    source = detect_source(file)
+    if "files" in scan.repeated or "recursive" in scan.given:
+        return params
+    source = detect_source(scan.values.get("files"))
+    target = scan.values.get("target")
     if source is None or target is None:
         return params
     try:
@@ -146,14 +152,25 @@ def _parse(params: list[Param], words: list[str], *, lenient: bool = False) -> S
         if _is_option_like(word):
             i = _take_option(flags, scope, words, i, lenient=lenient)
         elif arguments:
-            argument = arguments.pop(0)
-            scope.given.add(argument["name"])
-            scope.values[argument["name"]] = word
+            _take_argument(arguments, scope, word)
         elif not lenient:
             raise Unsure  # an extra word: Click's handling depends on the command
     if any(p["dims"] for p in params if p["name"] in scope.given):
         raise Unsure  # `join_dimensions` rejoins values the shell split
     return scope
+
+
+def _take_argument(arguments: list[Param], scope: Scope, word: str) -> None:
+    """Give `word` to the first argument still open; one with `nargs=-1` stays open for more."""
+    argument = arguments[0]
+    name = argument["name"]
+    if argument["nargs"] != -1:
+        arguments.pop(0)
+    if name in scope.given:
+        scope.repeated.add(name)
+        return
+    scope.given.add(name)
+    scope.values[name] = word
 
 
 def _take_option(
@@ -244,7 +261,7 @@ def _values(data: cache.Catalog, scope: Scope, param: Param, incomplete: str) ->
 
 def _targets(data: cache.Catalog, scope: Scope, incomplete: str) -> list[Item]:
     """`values.targets`: what FILE can become, with the converter as help, or every target."""
-    source = detect_source(scope.values.get("file"))
+    source = detect_source(scope.values.get("files"))
     if source is None:
         return _matching(data["all_targets"], incomplete)
     found = cast("dict[str, str]", data["targets"].get(source, {}))  # narrows Any for strict ty

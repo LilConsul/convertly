@@ -383,3 +383,100 @@ def test_one_slow_at_a_time(tmp_path, slow_converter):
 
     assert finished.converted == 3
     assert slow_converter["most"] == 1
+
+
+def _in_place(paths, target="jpg"):
+    return plan_batch([BatchInput(p, None) for p in paths], target, {}, in_place=True)
+
+
+def _finished(events):
+    return {e.index: e for e in events if isinstance(e, ItemFinished)}
+
+
+@pytest.mark.usefixtures("thread_pool")
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_in_place_other_format_trashes_original(tmp_path, fake_trash, jobs):
+    (src,) = _pngs(tmp_path, 1)
+    events = []
+    _run(_in_place([src]), events, jobs=jobs)
+
+    (done,) = _finished(events).values()
+    assert (done.status, done.trashed, done.output) == ("converted", True, tmp_path / "img0.jpg")
+    assert fake_trash.names() == ["img0.png"]
+    assert not src.exists()
+
+
+def test_in_place_same_format_takes_the_name(tmp_path, fake_trash):
+    (src,) = _pngs(tmp_path, 1)
+    events = []
+    _run(_in_place([src], target="png"), events)
+
+    (done,) = _finished(events).values()
+    assert (done.status, done.trashed, done.output) == ("converted", True, src)
+    assert fake_trash.names() == ["img0.png"]
+    assert src.exists()
+    assert not list(tmp_path.glob(".*.convertly-replace"))
+
+
+@pytest.mark.parametrize(
+    ("target", "kept"), [("jpg", "img0.jpg"), ("png", ".img0.png.convertly-replace")]
+)
+def test_in_place_trash_failure_fails_item(tmp_path, fake_trash, target, kept):
+    (src,) = _pngs(tmp_path, 1)
+    fake_trash.error = OSError("no trash on this drive")
+    events = []
+    _run(_in_place([src], target=target), events)
+
+    (done,) = _finished(events).values()
+    assert (done.status, done.code, done.trashed) == ("failed", "trash_failed", False)
+    assert "could not move img0.png to the trash" in done.message
+    assert (target == "jpg") or kept in done.message
+    assert src.exists()
+    assert (tmp_path / kept).exists()
+
+
+def test_in_place_failed_conversion_keeps_original(tmp_path, fake_trash):
+    (good,) = _pngs(tmp_path, 1)
+    bad = tmp_path / "zz.png"
+    bad.write_bytes(b"\x89PNG broken")
+    events = []
+    _run(_in_place([good, bad]), events)
+
+    assert fake_trash.names() == ["img0.png"]
+    assert bad.exists()
+
+
+def test_in_place_interrupt_trashes_nothing_unfinished(tmp_path, fake_trash):
+    paths = _pngs(tmp_path, 3)
+    events = []
+
+    def listener(event):
+        events.append(event)
+        if isinstance(event, ItemProgress) and event.index == 1:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_batch(
+            _in_place(paths),
+            jobs=1,
+            fail_fast=False,
+            keep_times=False,
+            verbose=False,
+            log_file=None,
+            on_event=listener,
+        )
+
+    assert fake_trash.names() == ["img0.png"]
+    assert paths[1].exists()
+    assert paths[2].exists()
+
+
+def test_in_place_fail_fast_keeps_later_originals(tmp_path, fake_trash):
+    bad = tmp_path / "a.png"
+    bad.write_bytes(b"\x89PNG broken")
+    paths = _pngs(tmp_path, 2)
+    events = []
+    _run(_in_place([bad, *paths]), events, fail_fast=True)
+
+    assert fake_trash.names() == []
+    assert all(p.exists() for p in paths)

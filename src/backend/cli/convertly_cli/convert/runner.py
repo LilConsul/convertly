@@ -21,11 +21,12 @@ import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from multiprocessing import Manager
 from typing import TYPE_CHECKING, Any, Protocol
 
 from convertly_cli.common.output import configure_logging
+from convertly_cli.convert import trash
 from convertly_core.engine import (
     ItemFinished,
     ItemProgress,
@@ -58,6 +59,7 @@ logger = logging.getLogger(__name__)
 _POLL_SECONDS = 0.1  # how often a waiting pool run passes on progress and notices Ctrl+C
 _STOP_GRACE_SECONDS = 5.0  # how long running children may finish after Ctrl+C before they end
 _UNEXPECTED = "error"  # the code of an item that failed with an error core did not expect
+_TRASH_FAILED = "trash_failed"  # --replace: converted, but the original could not go to the trash
 
 
 class _Sink(Protocol):
@@ -76,6 +78,7 @@ class ItemTask:
     options: dict[str, object]
     output: Path
     replace: bool
+    in_place: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +91,7 @@ class ItemResult:
     seconds: float | None
     code: str | None
     message: str | None
+    trashed: bool = False
 
 
 def run_batch(  # noqa: PLR0913 - everything is keyword-only
@@ -220,6 +224,7 @@ class _Batch:
             options=item.options,
             output=item.output,
             replace=item.replace,
+            in_place=item.in_place,
         )
 
     def started(self, index: int) -> ItemStarted:
@@ -230,6 +235,8 @@ class _Batch:
         item = self.plan.items[result.index]
         if self.keep_times:
             result = _with_times(item.src, result)
+        if item.in_place and result.code is None:
+            result = _with_trash(item.src, result)
         self.reported.add(result.index)
         emitter.put(_finished(item, result))
         if result.code is not None and self.fail_fast:
@@ -361,14 +368,17 @@ def _run_item(task: ItemTask, events: _Sink) -> ItemResult:
     def report(progress: Progress) -> None:
         events.put(ItemProgress(index=task.index, fraction=progress.fraction, stage=progress.stage))
 
+    # --replace into the same format: write next to the original under a hidden name, which
+    # takes the original's place once the original is in the trash (`_with_trash`).
+    output = trash.staging_path(task.src) if task.in_place and task.output == task.src else None
     try:
         result = convert(
             task.src,
             task.target,
             task.options,
             out_dir=task.output.parent,
-            name=task.output.name,
-            overwrite=task.replace,
+            name=(output or task.output).name,
+            overwrite=task.replace or output is not None,
             progress=report,
         )
     except ConvertlyError as err:
@@ -394,6 +404,20 @@ def _with_times(src: Path, result: ItemResult) -> ItemResult:
     return result
 
 
+def _with_trash(src: Path, result: ItemResult) -> ItemResult:
+    """`--replace`: move `src` to the trash after its result is written; failed if impossible."""
+    if result.output is None:
+        return result
+    try:
+        final = trash.replace_original(src, result.output)
+    except OSError as exc:
+        message = f"converted, but could not move {src.name} to the trash: {exc}"
+        if result.output == trash.staging_path(src):
+            message += f" (result kept as {result.output.name})"
+        return replace(result, code=_TRASH_FAILED, message=message)
+    return replace(result, output=final, trashed=True)
+
+
 def _finished(item: BatchItem, result: ItemResult) -> ItemFinished:
     return ItemFinished(
         index=result.index,
@@ -404,6 +428,7 @@ def _finished(item: BatchItem, result: ItemResult) -> ItemFinished:
         input_size=item.input_size,
         output_size=result.output_size,
         seconds=result.seconds,
+        trashed=result.trashed,
     )
 
 

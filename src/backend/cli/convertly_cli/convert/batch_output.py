@@ -399,7 +399,8 @@ class RichOutput(_Listener):
             TimeElapsedColumn(),
             console=self._console,
         )
-        todo_bytes = sum(plan.items[i].input_size or 0 for i in plan.todo)
+        self._todo = frozenset(plan.todo)  # `plan.todo` walks every item: read it once
+        todo_bytes = sum(plan.items[i].input_size or 0 for i in self._todo)
         self._total_id = self._overall.add_task(
             "all",
             total=max(todo_bytes, 1),
@@ -484,7 +485,7 @@ class RichOutput(_Listener):
             self._counts[event.status] += 1
         if event.status != "not_started":
             self._finished_items += 1
-            if event.index in self.plan.todo:
+            if event.index in self._todo:
                 self._done_bytes += self.plan.items[event.index].input_size or 0
         self._refresh()
         if self.should_show(event):

@@ -482,3 +482,21 @@ def test_hint_fallback_follows_the_existing_flag(capsys, monkeypatch):
     assert _failed_hint(["convertly", "x" * 60, "--overwrite"], capsys).endswith(
         ": the same command with --skip-existing instead of --overwrite"
     )
+
+
+def test_rich_reads_the_todo_list_once(monkeypatch):
+    plan = _plan([_item(f"a{n}.png") for n in range(20)])
+    todo = BatchPlan.todo.fget
+    calls = []
+
+    def counted(self):
+        calls.append(1)
+        return todo(self)
+
+    monkeypatch.setattr(BatchPlan, "todo", property(counted))
+    events = [_converted(n, plan) for n in range(20)]
+    events.append(
+        BatchFinished(converted=20, skipped=0, failed=0, not_started=0, interrupted=False)
+    )
+    _feed(_rich(plan, Console(file=io.StringIO())), events)
+    assert len(calls) == 1

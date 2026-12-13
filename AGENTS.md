@@ -15,6 +15,7 @@ src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
 docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
                 info/: design and architecture (incl. redis-keys.md, completion-cache.md), howto/: guides
+                (incl. development.md), cli/: the CLI guide, one page per command, GIFs in cli/img/
 .github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-config.yaml, .gitmessage
@@ -64,10 +65,12 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 - The API contract is `docs/openapi.json` (exported from FastAPI) and `src/frontend/src/lib/api/schema.d.ts` (generated from it). Both are committed and never edited by hand. Pre-commit hooks regenerate them, `make api-types` does it by hand, and CI fails if they are stale. Dependabot does not run the hooks, so [`.github/workflows/dependabot-api-types.yml`](.github/workflows/dependabot-api-types.yml) regenerates both files on Dependabot PRs and pushes them to the branch (commit marked `[dependabot skip]`). CI starts on that commit only if the Dependabot secret `API_TYPES_PUSH_TOKEN` is set; without it, close and reopen the PR.
 - Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
 - All files use LF line endings and UTF-8. On Windows, do not let tools write CRLF.
-- Every page in `docs/info/` and `docs/howto/` starts with its `#` title, then one header table:
+- Every page in `docs/info/`, `docs/howto/` and `docs/cli/` starts with its `#` title, then one header table:
   `| Status | Updated | Design by |`. Status is `Draft`, `Planned` (not built yet), `Current` (matches the
   code) or `Outdated`; Updated is the date of the last real content change (`YYYY-MM-DD`); Design by links the
   designer's GitHub profile. Change Status and Updated in the same PR as the content.
+- The root `README.md` stays short: what convertly is, how to start, and links into `docs/`. Details go into a
+  docs page, not the README.
 
 ## Commits and PRs
 

@@ -243,5 +243,15 @@ jobs:
           file: ${{ matrix.file }}
           build-contexts: ${{ matrix.build-contexts }}
           push: false
+          # Only the worker is loaded into the local daemon, for the sandbox check below.
+          load: ${{ matrix.image == 'worker' }}
+          tags: ${{ matrix.image == 'worker' && 'convertly-worker:ci' || '' }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,scope=${{ matrix.image }},mode=max
+      # --network none stands in for the compose internal network: same check, no egress.
+      - name: Check the worker sandbox
+        if: matrix.image == 'worker'
+        run: >
+          docker run --rm --read-only --tmpfs /tmp --network none --memory 2g --pids-limit 512
+          -e CONVERTLY_TOOL_MEMORY_LIMIT=1GB -v sandbox-data:/data
+          convertly-worker:ci python /app/worker/sandbox_check.py

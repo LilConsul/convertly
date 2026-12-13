@@ -1,23 +1,24 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { requestedPaths, stubApi } from '@/test/stubApi'
+import { renderWithClient } from '@/test/queryClient'
+import { requestsTo, stubApi } from '@/test/stubApi'
 import { ApiStatus } from './ApiStatus'
 
 describe('ApiStatus', () => {
   it('shows the status from /api/v1/health', async () => {
     const fetchMock = stubApi({ '/api/v1/health': () => Response.json({ status: 'ok' }) })
 
-    render(<ApiStatus />)
+    renderWithClient(<ApiStatus />)
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/health'])
+    expect(requestsTo(fetchMock, '/api/v1/health')).toEqual(['/api/v1/health'])
   })
 
   it('shows "unreachable" when the API returns an error status', async () => {
     stubApi({ '/api/v1/health': () => new Response(null, { status: 503 }) })
 
-    render(<ApiStatus />)
+    renderWithClient(<ApiStatus />)
 
     expect(await screen.findByText('unreachable')).toBeInTheDocument()
   })
@@ -25,7 +26,7 @@ describe('ApiStatus', () => {
   it('shows "unreachable" when the request fails', async () => {
     stubApi({ '/api/v1/health': () => Promise.reject(new TypeError('Failed to fetch')) })
 
-    render(<ApiStatus />)
+    renderWithClient(<ApiStatus />)
 
     expect(await screen.findByText('unreachable')).toBeInTheDocument()
   })
@@ -42,12 +43,12 @@ describe('ApiStatus', () => {
       },
     })
 
-    render(<ApiStatus />)
+    renderWithClient(<ApiStatus />)
     expect(await screen.findByText('unreachable')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Check again' }))
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
-    expect(requestedPaths(fetchMock)).toEqual(['/api/v1/health', '/api/v1/health'])
+    expect(requestsTo(fetchMock, '/api/v1/health')).toEqual(['/api/v1/health', '/api/v1/health'])
   })
 })

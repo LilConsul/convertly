@@ -51,13 +51,15 @@ def load_lua(package: str, name: str) -> str:
     return (files(package) / "lua" / name).read_text(encoding="utf-8")
 
 
-# Embedded function: create the file record, index it and take a blob reference.
+# Embedded function: create the file record, index it, take a blob reference and count its size
+# against the owner's storage quota.
 TAKE_FILE_FN: Final = load_lua(_PACKAGE, "take_file_fn.lua")
 
 # Take a file reference (never touches files:hash).
 TAKE_FILE: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_file.lua")
 
-# Release a file reference: 1 released, 0 gone or not the owner's, -1 pinned by a conversion.
+# Release a file reference (and its size from the owner's storage quota): 1 released, 0 gone or
+# not the owner's, -1 pinned by a conversion.
 RELEASE_FILE: Final = load_lua(_PACKAGE, "release_file.lua")
 
 # Claim a blob for deletion from disk: 1 claimed, 0 still in use or not due.
@@ -72,17 +74,22 @@ JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
 # Embedded function: append an event to the conversion's and the session's streams.
 EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
 
+# Embedded function: add a finished conversion back to its owner's index and extend the index.
+_KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
+
 # Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
 START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
 
 # Store the result and mark the conversion succeeded: 1, or 0 without the lease.
-SUCCEED: Final = EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + load_lua(_PACKAGE, "succeed.lua")
+SUCCEED: Final = (
+    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
+)
 
 # Fail or cancel a conversion: 1, or 0 when it may not.
-FINISH: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "finish.lua")
+FINISH: Final = EMIT_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
 
 # Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = EMIT_FN + load_lua(_PACKAGE, "cancel.lua")
+CANCEL: Final = EMIT_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "cancel.lua")
 
 # Put a running conversion back at the front of its session's pending list: 1, or 0 without the
 # lease.
@@ -114,6 +121,7 @@ def take_file_args(record: FileRecord) -> tuple[list[str], list[str]]:
         keys.blob(record.sha256),
         keys.FILES_EXPIRY,
         keys.BLOBS_ORPHAN,
+        keys.quota(record.owner),
     ]
     argv = [
         record.id,
@@ -142,7 +150,7 @@ def release_file_args(
             scheduler's expiry sweep).
         sha256: The file's blob.
         now: Epoch milliseconds, the score in ``blobs:orphan``.
-        file_owner: Whose indexes hold the file, for the key names. Defaults to `owner`; the
+        file_owner: Whose indexes and storage quota hold the file, for the key names. Defaults to `owner`; the
             scheduler, which has no `owner`, passes the record's owner.
 
     Raises:
@@ -159,6 +167,7 @@ def release_file_args(
         keys.files_hash(index_owner, sha256),
         keys.blob(sha256),
         keys.BLOBS_ORPHAN,
+        keys.quota(index_owner),
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
 
@@ -185,6 +194,11 @@ def session_ttl_ms() -> str:
     return str(settings.session_ttl_seconds * 1000)
 
 
+def finished_expiry(now: int) -> int:
+    """When a conversion finished at `now` (epoch ms) expires, with its result: FILE_TTL later."""
+    return now + settings.file_ttl_seconds * 1000
+
+
 def start_args(
     conv: ConversionRecord, *, attempt: int, worker: str, now: int
 ) -> tuple[list[str], list[str]]:
@@ -205,7 +219,10 @@ def progress_args(
 def succeed_args(
     conv: ConversionRecord, result: FileRecord, *, worker: str, now: int
 ) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `SUCCEED`: `worker` stores `result` as `conv`'s result at `now`."""
+    """``(KEYS, ARGV)`` for `SUCCEED`: `worker` stores `result` as `conv`'s result at `now`.
+
+    The conversion then expires `finished_expiry` of `now`, its result should too.
+    """
     file_keys, file_argv = take_file_args(result)
     script_keys = [
         keys.conv(conv.id),
@@ -213,20 +230,24 @@ def succeed_args(
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         *event_keys(conv),
+        keys.convs_active(conv.owner),
     ]
     if conv.reuse_key is not None:
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
-    argv = [conv.id, worker, str(now), str(conv.expires_at), session_ttl_ms(), *file_argv]
+    script_keys.append(keys.convs_owner(conv.owner))
+    expires_at = str(finished_expiry(now))
+    argv = [conv.id, worker, str(now), expires_at, session_ttl_ms(), *file_argv]
     return script_keys, argv
 
 
-def finish_args(
+def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
     conv: ConversionRecord,
     status: ConversionStatus,
     *,
     worker: str | None,
     errors: list[StoredError],
     now: int,
+    required_status: ConversionStatus | None = None,
 ) -> tuple[list[str], list[str]]:
     """``(KEYS, ARGV)`` for `FINISH`.
 
@@ -235,7 +256,10 @@ def finish_args(
         status: ``failed`` or ``cancelled``.
         worker: The worker that must hold the lease; None for the API and the scheduler.
         errors: Why it failed (stored as JSON).
-        now: Epoch milliseconds, the ``finished_at``.
+        now: Epoch milliseconds, the ``finished_at``; the conversion expires
+            `finished_expiry` of it.
+        required_status: Finish only a conversion still in this status (None: any unfinished
+            one); a stale view of a conversion that has since moved on then changes nothing.
 
     Raises:
         ValueError: `status` is not ``failed`` or ``cancelled``.
@@ -248,6 +272,8 @@ def finish_args(
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
         *event_keys(conv),
+        keys.convs_owner(conv.owner),
+        keys.convs_active(conv.owner),
     ]
     argv = [
         conv.id,
@@ -255,22 +281,28 @@ def finish_args(
         worker or "",
         json.dumps(errors),
         str(now),
-        str(conv.expires_at),
+        str(finished_expiry(now)),
         session_ttl_ms(),
+        required_status or "",
     ]
     return script_keys, argv
 
 
 def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `CANCEL`: cancel `conv` at `now` (epoch ms)."""
+    """``(KEYS, ARGV)`` for `CANCEL`: cancel `conv` at `now` (epoch ms).
+
+    A queued conversion is cancelled then and expires `finished_expiry` of `now`.
+    """
     script_keys = [
         keys.conv(conv.id),
         keys.file_pins(conv.source_file),
         keys.CONVS_RUNNING,
         keys.pending(conv.queue, conv.owner),
         *event_keys(conv),
+        keys.convs_owner(conv.owner),
+        keys.convs_active(conv.owner),
     ]
-    return script_keys, [conv.id, str(now), str(conv.expires_at), session_ttl_ms()]
+    return script_keys, [conv.id, str(now), str(finished_expiry(now)), session_ttl_ms()]
 
 
 def drop_stale_running_args(conv_id: str) -> tuple[list[str], list[str]]:

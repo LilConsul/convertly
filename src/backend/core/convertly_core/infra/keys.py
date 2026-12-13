@@ -5,7 +5,7 @@ holds, who writes it and how long it lives is in ``docs/info/redis-keys.md``; ch
 together. ``owner`` is always the hash of a session token, never the token.
 """
 
-from typing import Final
+from typing import Final, Literal
 
 FILES_EXPIRY: Final = "files:expiry"
 BLOBS_ORPHAN: Final = "blobs:orphan"
@@ -22,6 +22,11 @@ def session(owner: str) -> str:
     return f"session:{owner}"
 
 
+def ratelimit(scope: Literal["ip", "session"], ident: str, bucket: str, window: int) -> str:
+    """A request counter: `ident` is the IP (IPv6 as its /64) or the owner, `window` the epoch minute."""
+    return f"ratelimit:{scope}:{ident}:{bucket}:{window}"
+
+
 def file(file_id: str) -> str:
     return f"file:{file_id}"
 
@@ -32,6 +37,11 @@ def file_pins(file_id: str) -> str:
 
 def files_owner(owner: str) -> str:
     return f"files:owner:{owner}"
+
+
+def quota(owner: str) -> str:
+    """The bytes a session's files take (field ``bytes``), for the storage quota."""
+    return f"quota:{owner}"
 
 
 def files_hash(owner: str, sha256: str) -> str:
@@ -56,6 +66,11 @@ def session_events(owner: str) -> str:
 
 def convs_owner(owner: str) -> str:
     return f"convs:owner:{owner}"
+
+
+def convs_active(owner: str) -> str:
+    """A session's queued and running conversions (a SET of ids), for the active-conversions limit."""
+    return f"convs:active:{owner}"
 
 
 def reuse(owner: str, reuse_key: str) -> str:

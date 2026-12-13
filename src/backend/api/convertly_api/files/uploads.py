@@ -2,10 +2,11 @@
 
 FastAPI's ``UploadFile`` parses the whole body before the endpoint runs, so the size limit
 could only be checked afterwards. Instead the endpoint reads ``request.stream()`` itself and
-feeds it to `MultipartFileReader`, which hands back only the bytes of the ``file`` part.
+feeds it to `MultipartFileReader`, which hands back the bytes of the ``file`` part.
 """
 
 import hashlib
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -16,10 +17,17 @@ from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser, parse_options_header
 
 from convertly_api.common.errors import (
+    DigestMismatchHttpError,
     InputTooLargeHttpError,
     MalformedBodyHttpError,
     MissingFilePartHttpError,
+    StorageFullHttpError,
+    StorageQuotaExceededHttpError,
+    StorageUnavailableHttpError,
 )
+from convertly_api.files.digest import parse_content_digest
+from convertly_api.files.service import in_storage
+from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from hashlib import _Hash as Hash
@@ -28,6 +36,8 @@ if TYPE_CHECKING:
     from fastapi import Request
 
     from convertly_core.infra.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 FILE_FIELD: Final = "file"
 # Room for the multipart framing around the file when checking Content-Length up front.
@@ -62,10 +72,10 @@ def sanitize_filename(raw: str) -> str:
 
 
 class MultipartFileReader:
-    """Push parser for a ``multipart/form-data`` body that keeps only the ``file`` part.
+    """Push parser for a ``multipart/form-data`` body: the bytes of its ``file`` part.
 
     Feed it the body chunk by chunk; each `feed` returns the file bytes found in that chunk.
-    Other fields are skipped. Only the first ``file`` part counts.
+    Only the first ``file`` part counts; other parts are skipped.
     """
 
     def __init__(self, content_type: str) -> None:
@@ -110,10 +120,11 @@ class MultipartFileReader:
 
     def _headers_finished(self) -> None:
         _, params = parse_options_header(self._headers.get(b"content-disposition", b""))
-        is_file = params.get(b"name") == FILE_FIELD.encode() and not self.found
-        self._in_file = is_file
-        if is_file:
-            self.found = True
+        name = params.get(b"name", b"").decode("utf-8", "replace")
+        if name == FILE_FIELD:
+            if self.found:
+                return
+            self._in_file = self.found = True
             self.filename = params.get(b"filename", b"").decode("utf-8", "replace")
 
     def _part_data(self, data: bytes, start: int, end: int) -> None:
@@ -156,6 +167,36 @@ def check_declared_size(request: Request, limit: int) -> None:
         raise InputTooLargeHttpError(limit)
 
 
+def check_quota(request: Request, used: int) -> None:
+    """Refuse an upload that cannot fit in the session's storage quota, before reading it.
+
+    The expected size is the ``Content-Length`` (with the same room for the multipart framing
+    as `check_declared_size`), else `settings.max_upload_size`. `create_upload` checks again
+    with the real size once the body is in.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit():
+        over = used + int(declared) > settings.session_storage_quota + MULTIPART_OVERHEAD
+    else:
+        over = used + settings.max_upload_size > settings.session_storage_quota
+    if over:
+        raise StorageQuotaExceededHttpError
+
+
+async def check_free_space(request: Request, storage: Storage) -> None:
+    """Refuse an upload that would leave the disk with less than `settings.min_free_space`.
+
+    The expected size is the ``Content-Length``, else `settings.max_upload_size`. Checked before
+    the body is read; nothing is cached, ``statvfs`` is cheap next to an upload.
+    """
+    declared = request.headers.get("content-length", "")
+    expected = int(declared) if declared.isdigit() else settings.max_upload_size
+    free = await in_storage(storage.free_space)
+    if free - expected < settings.min_free_space:
+        logger.warning("Refusing an upload: %d bytes free on the storage disk", free)
+        raise StorageFullHttpError
+
+
 async def _stream_file_part(
     request: Request, reader: MultipartFileReader, staged: Path, digest: Hash, limit: int
 ) -> int:
@@ -175,12 +216,27 @@ async def _stream_file_part(
     return size
 
 
-async def receive_upload(request: Request, storage: Storage, limit: int) -> Upload:
+def _check_digest(digest: Hash, expected: bytes | None) -> None:
+    if expected is not None and digest.digest() != expected:
+        raise DigestMismatchHttpError
+
+
+async def receive_upload(
+    request: Request,
+    storage: Storage,
+    limit: int,
+    *,
+    expected_sha256: bytes | None = None,
+) -> Upload:
     """Stream the ``file`` part to a staged file, hashing and counting as it goes.
+
+    With `expected_sha256` the file's digest must match it once the stream ends.
 
     Raises:
         BadRequestHttpError: ``400`` for a malformed body or no file part.
+        DigestMismatchHttpError: ``400`` when the file does not match `expected_sha256`.
         InputTooLargeHttpError: ``413`` over `limit`.
+        StorageUnavailableHttpError: ``503`` when staging fails (disk full, I/O error).
             The staged file is removed on any error.
     """
     import anyio
@@ -190,11 +246,59 @@ async def receive_upload(request: Request, storage: Storage, limit: int) -> Uplo
     staged = storage.temp_path()
     try:
         size = await _stream_file_part(request, reader, staged, digest, limit)
+        _check_digest(digest, expected_sha256)
+    except FileNotFoundError:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        raise
+    except OSError:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        logger.exception("Staging an upload failed")
+        raise StorageUnavailableHttpError from None
     except BaseException:
         await anyio.Path(staged).unlink(missing_ok=True)
         raise
     name = sanitize_filename(reader.filename or "")
     # Text formats are confirmed by extension, so the staged file keeps the name's suffix.
     named = staged.with_suffix(PurePath(name).suffix)
-    await anyio.Path(staged).rename(named)
+    try:
+        await anyio.Path(staged).rename(named)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        await anyio.Path(staged).unlink(missing_ok=True)
+        logger.exception("Renaming a staged upload failed")
+        raise StorageUnavailableHttpError from None
     return Upload(staged=named, name=name, size=size, sha256=digest.hexdigest())
+
+
+async def receive_checked_upload(
+    request: Request,
+    storage: Storage,
+    *,
+    content_digest: str | None,
+    used: int,
+) -> Upload:
+    """An upload route's whole intake: the headers are checked before a byte of the body is read.
+
+    First refuses an upload that cannot fit next to the `used` bytes of the session's storage
+    quota, then parses `content_digest` (``Content-Digest``), refuses a declared size over
+    `settings.max_upload_size` and an upload that would leave the disk below
+    `settings.min_free_space`, then `receive_upload` with that limit.
+
+    Raises:
+        StorageQuotaExceededHttpError: ``413`` when the upload cannot fit in the quota.
+        InvalidDigestHttpError: ``400`` for a malformed ``Content-Digest``.
+        StorageFullHttpError: ``503`` when the disk is too full for the upload.
+        BadRequestHttpError, InputTooLargeHttpError, StorageUnavailableHttpError: as
+            `receive_upload`.
+    """
+    check_quota(request, used)
+    expected_sha256 = parse_content_digest(content_digest)
+    check_declared_size(request, settings.max_upload_size)
+    await check_free_space(request, storage)
+    return await receive_upload(
+        request,
+        storage,
+        settings.max_upload_size,
+        expected_sha256=expected_sha256,
+    )

@@ -4,13 +4,13 @@ version = "0.1.0"
 description = "Conversion engine: converters and format registry. No web dependencies."
 requires-python = "==3.14.*"
 dependencies = [
-    "pydantic>=2.14.4",
-    "pydantic-settings>=2.16.4",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
 ]
 
 [project.optional-dependencies]
 image = [
-    "pillow>=13.0.0",
+    "pillow==13.0.0",
 ]
 all = ["convertly-core[image]"]
 

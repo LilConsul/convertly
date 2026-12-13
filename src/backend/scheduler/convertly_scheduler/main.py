@@ -19,7 +19,7 @@ from convertly_core.infra.logs import configure_logging
 from convertly_core.infra.records import now_ms
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_scheduler import cleanup, dispatcher, loop, recovery
+from convertly_scheduler import cleanup, dispatcher, loop, queue_timeout, recovery
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -86,12 +86,13 @@ def recover_job(redis: Redis) -> loop.Periodic:
 
 
 def cleanup_job(redis: Redis, storage: Storage) -> loop.Periodic:
-    """Every cleanup interval: release expired files, delete orphan blobs, drop dead work dirs.
+    """Every cleanup interval: fail overdue queued work, release expired files, delete orphans.
 
     In this order, so a blob whose grace has passed goes in the same run as its last file.
     """
 
     async def run() -> None:
+        await queue_timeout.fail_waiting_too_long(redis, now=now_ms())
         await cleanup.sweep_expired_files(redis, now=now_ms())
         await cleanup.delete_orphan_blobs(redis, storage, now=now_ms())
         await cleanup.remove_dead_work_dirs(redis, storage, now=now_ms())

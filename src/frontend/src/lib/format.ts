@@ -1,17 +1,39 @@
-const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'petabyte'] as const
 
-const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 })
+type ByteFormatOptions = Pick<
+  Intl.NumberFormatOptions,
+  'minimumFractionDigits' | 'maximumFractionDigits' | 'roundingMode'
+>
 
-/** Human-readable size in binary units: `formatBytes(104857600)` is `"100 MB"`. */
-export function formatBytes(bytes: number): string {
+/**
+ * Human-readable size in decimal units (1 kB = 1000 B): `formatBytes(2e8)` is `"200 MB"`.
+ * `options` tune the number as in `Intl.NumberFormat`; by default one decimal at most.
+ */
+export function formatBytes(bytes: number, options: ByteFormatOptions = {}): string {
   let value = bytes
   let unit = 0
-  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
-    value /= 1024
+  while (value >= 1000 && unit < BYTE_UNITS.length - 1) {
+    value /= 1000
     unit += 1
   }
-  return `${decimal.format(value)} ${BYTE_UNITS[unit]}`
+  return new Intl.NumberFormat('en', {
+    style: 'unit',
+    unit: BYTE_UNITS[unit],
+    unitDisplay: 'short',
+    // Intl throws when the minimum exceeds the maximum, so the default maximum yields to it.
+    maximumFractionDigits: Math.max(1, options.minimumFractionDigits ?? 0),
+    ...options,
+  }).format(value)
 }
+
+const alternatives = new Intl.ListFormat('en', { type: 'disjunction' })
+
+/** Items as an "or" list: `formatOr(['PNG', 'JPG', 'GIF'])` is `"PNG, JPG, or GIF"`. */
+export function formatOr(items: readonly string[]): string {
+  return alternatives.format(items)
+}
+
+const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 })
 
 const DURATION_UNITS = [
   ['day', 86_400],

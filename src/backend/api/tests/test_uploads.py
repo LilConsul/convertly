@@ -1,6 +1,9 @@
 import pytest
 
-from convertly_api.common.errors import MalformedBodyHttpError, MissingFilePartHttpError
+from convertly_api.common.errors import (
+    MalformedBodyHttpError,
+    MissingFilePartHttpError,
+)
 from convertly_api.files.uploads import MultipartFileReader, sanitize_filename
 
 

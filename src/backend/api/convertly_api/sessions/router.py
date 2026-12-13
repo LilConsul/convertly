@@ -8,19 +8,24 @@ from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import SessionExpiredHttpError, error_responses
 from convertly_api.sessions.dependencies import SessionDep
 from convertly_api.sessions.schemas import SessionOut, SessionTokenOut
-from convertly_api.sessions.service import create_session
+from convertly_api.sessions.service import create_session, usage
 
 router = APIRouter(tags=["sessions"], responses=error_responses(SessionExpiredHttpError))
 
 
 @router.get("/session")
-async def get_session(session: SessionDep) -> SessionOut:
+async def get_session(session: SessionDep, redis: RedisDep) -> SessionOut:
     """The current session, renewed; creates one (and its cookie) when there is none.
 
     Call it once at start, before other requests, so parallel first requests never create
-    several sessions.
+    several sessions. Also reports what the session uses of its quotas.
     """
-    return SessionOut(expires_at=session.expires_at)
+    found = await usage(redis, session)
+    return SessionOut(
+        expires_at=session.expires_at,
+        storage_used=found.storage_used,
+        active_conversions=found.active_conversions,
+    )
 
 
 @router.post("/sessions", status_code=HTTPStatus.CREATED)

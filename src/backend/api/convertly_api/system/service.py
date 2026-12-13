@@ -72,4 +72,6 @@ def limits() -> LimitsOut:
     return LimitsOut(
         max_upload_size=settings.max_upload_size,
         file_ttl_seconds=settings.file_ttl_seconds,
+        session_storage_quota=settings.session_storage_quota,
+        max_active_conversions=settings.max_active_conversions,
     )

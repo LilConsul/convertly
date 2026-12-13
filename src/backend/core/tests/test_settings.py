@@ -175,3 +175,14 @@ def test_engine_does_not_load_service_settings():
         "assert 'convertly_core.settings' not in sys.modules, 'service settings loaded'"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_timeout_shorter_than_tool_timeout_rejected():
+    core = CoreSettings(tool_timeout_seconds=300)
+    with pytest.raises(ValidationError, match="conversion_timeout_seconds"):
+        Settings(_env_file=None, conversion_timeout_seconds=10, core=core)
+    assert Settings(_env_file=None, conversion_timeout_seconds=300, core=core)
+
+
+def test_conversion_timeout_default():
+    assert Settings(_env_file=None).conversion_timeout_seconds == 900

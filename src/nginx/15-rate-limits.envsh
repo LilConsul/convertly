@@ -1,0 +1,29 @@
+#!/bin/sh
+# Named 15- so it runs before 20-envsubst-on-templates.sh renders the templates.
+# Sourced by the nginx image entrypoint before templates are rendered.
+# Validates the per-IP rate-limit settings and exports their defaults.
+rate="${NGINX_API_RATE:-50r/s}"
+burst="${NGINX_API_BURST:-100}"
+conn="${NGINX_API_CONN:-50}"
+case "$rate" in
+    [0-9]*r/[sm]) ;;
+    *)
+        echo "NGINX_API_RATE must look like 50r/s or 600r/m, got '$rate'" >&2
+        exit 1
+        ;;
+esac
+case "${rate%r/*}" in
+    *[!0-9]*)
+        echo "NGINX_API_RATE must look like 50r/s or 600r/m, got '$rate'" >&2
+        exit 1
+        ;;
+esac
+for pair in "NGINX_API_BURST=$burst" "NGINX_API_CONN=$conn"; do
+    case "${pair#*=}" in
+        '' | *[!0-9]*)
+            echo "${pair%%=*} must be a whole number, got '${pair#*=}'" >&2
+            exit 1
+            ;;
+    esac
+done
+export NGINX_API_RATE="$rate" NGINX_API_BURST="$burst" NGINX_API_CONN="$conn"

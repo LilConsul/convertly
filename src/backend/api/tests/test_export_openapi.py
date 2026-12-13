@@ -41,4 +41,9 @@ def test_responses_use_named_models():
         "available",
         "reason",
     }
-    assert set(schemas["LimitsOut"]["properties"]) == {"max_upload_size", "file_ttl_seconds"}
+    assert set(schemas["LimitsOut"]["properties"]) == {
+        "max_upload_size",
+        "file_ttl_seconds",
+        "session_storage_quota",
+        "max_active_conversions",
+    }

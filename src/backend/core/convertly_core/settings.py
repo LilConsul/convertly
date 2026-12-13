@@ -69,6 +69,22 @@ class Settings(BaseSettings):
     # Send the session cookie with `Secure`. Turn off only for local testing over plain HTTP.
     cookie_secure: bool = True
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
+    # Requests per minute and bucket; a session gets each number, an IP twice it (a NAT or an
+    # office shares one IP). `session` (creating sessions) is counted per IP only, at its number.
+    rate_limits_enabled: bool = True
+    rate_limit_session_per_minute: int = Field(default=10, gt=0)
+    rate_limit_upload_per_minute: int = Field(default=30, gt=0)
+    rate_limit_write_per_minute: int = Field(default=60, gt=0)
+    rate_limit_read_per_minute: int = Field(default=600, gt=0)
+    # Bytes one session's unexpired files (uploads and results) may take; an upload over it is
+    # refused, a result never is.
+    session_storage_quota: int = Field(default=2_000_000_000, gt=0)
+    # Conversions one session may have queued or running at once; a submit over it is refused.
+    max_active_conversions: int = Field(default=10, gt=0)
+    # Free disk bytes that must remain after an upload; below it an upload is refused (503).
+    min_free_space: int = Field(default=1_000_000_000, ge=0)
+    # Seconds a share link of a result lives unless its request asks otherwise (60 to 86400).
+    share_link_ttl_seconds: int = Field(default=600, ge=60, le=86_400)
     # Input bytes from which a conversion goes to the slow queue, whatever its converter.
     slow_queue_min_size: int = Field(default=50_000_000, gt=0)
     # The queue this worker process serves. No default on purpose: a worker without it refuses to
@@ -81,8 +97,12 @@ class Settings(BaseSettings):
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
     cancel_poll_seconds: float = Field(default=1, gt=0)  # how often a job checks its cancel flag
+    # Longest a whole conversion may run in the worker; at least core.tool_timeout_seconds (below).
+    conversion_timeout_seconds: float = Field(default=900, gt=0)
     # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.
     idempotency_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)
+    # How long a conversion may wait in a queue before the scheduler fails it as a timeout.
+    queue_timeout_seconds: float = Field(default=86400, gt=0)
     # How often the scheduler sweeps: lost jobs, expiry, stale pins, orphan blobs.
     cleanup_interval_seconds: float = Field(default=60, gt=0)
     # How often the scheduler checks the disk against Redis (unknown blobs, leaked orphans, tmp/).
@@ -128,6 +148,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"max_upload_size ({self.max_upload_size}) exceeds "
                 f"CONVERTLY_MAX_INPUT_SIZE ({self.core.max_input_size})"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _conversion_outlasts_a_tool(self) -> Self:
+        if self.conversion_timeout_seconds < self.core.tool_timeout_seconds:
+            raise ValueError(
+                f"conversion_timeout_seconds ({self.conversion_timeout_seconds}) must be at least "
+                f"CONVERTLY_TOOL_TIMEOUT_SECONDS ({self.core.tool_timeout_seconds})"
             )
         return self
 

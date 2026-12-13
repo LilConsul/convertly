@@ -120,3 +120,18 @@ def test_guarded_listener_swallows(caplog):
 
     assert seen == [event]
     assert "item_started" in caplog.text
+
+
+def test_item_finished_trashed_defaults_false():
+    event = ItemFinished(
+        index=0,
+        status="converted",
+        output=Path("a.jpg"),
+        code=None,
+        message=None,
+        input_size=1,
+        output_size=1,
+        seconds=0.1,
+    )
+    assert event.trashed is False
+    assert event.model_dump(mode="json")["trashed"] is False

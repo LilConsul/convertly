@@ -50,6 +50,7 @@ class ItemFinished(BaseModel):
     input_size: int | None
     output_size: int | None
     seconds: float | None
+    trashed: bool = False  # --replace: the original was moved to the system trash
 
 
 class BatchFinished(BaseModel):

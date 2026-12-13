@@ -258,7 +258,10 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 options, or an `outcome` saying why it will not run (`Skipped`: unsupported, same format, unknown
 format, exists, up to date; `Failed`: unreadable, invalid, too large, a missing tool, or an existing
 output without a flag, `output_exists`). An output never lands on an input: it is numbered like a
-clash. The runner (the CLI's) converts `plan.todo` with `convert()` and emits
+clash. With `in_place=True` (`--replace`) every planned item has `in_place` set, and a file already
+in the target format is re-encoded rather than skipped, its output being the file itself; the CLI
+writes it elsewhere first and moves the original to the trash (`ItemFinished.trashed`), core never
+removes an input. The runner (the CLI's) converts `plan.todo` with `convert()` and emits
 events: `planned_events()` first for the items already decided, then per item started, progress and
 finished, and last `BatchFinished`, whose counts come from `Tally`. Events are Pydantic models so they
 can cross a process boundary; a listener that raises is logged by `guarded_listener()` and never fails

@@ -44,7 +44,10 @@ class BatchInput:
 
 @dataclass(frozen=True, slots=True)
 class Skipped:
-    """Why an item is not converted: unsupported, same_format, exists, up_to_date, unknown_format."""
+    """Why an item is not converted: unsupported, same_format, exists, up_to_date, unknown_format.
+
+    `same_format` is never used for an `in_place` plan, which re-encodes such a file instead.
+    """
 
     code: str
     message: str
@@ -73,6 +76,7 @@ class BatchItem:
     replace: bool
     renamed_from: Path | None
     outcome: Skipped | Failed | None
+    in_place: bool = False  # --replace: the original goes to the trash once this is converted
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +85,7 @@ class BatchPlan:
 
     target: str
     items: tuple[BatchItem, ...]
+    in_place: bool = False
 
     @property
     def todo(self) -> tuple[int, ...]:
@@ -147,12 +152,17 @@ def plan_batch(  # noqa: PLR0913 - public API; everything after `options` is key
     out_dir: Path | None = None,
     name: str | None = None,
     existing: ExistingPolicy = "fail",
+    in_place: bool = False,
 ) -> BatchPlan:
     """Plan converting every input to `target`, without converting anything.
 
     `options` maps a converter name to the typed options the user gave for it. Inputs are
     planned in the order of `str(src)`. A file that cannot or need not be converted is recorded
     on its item (`Skipped` or `Failed`), never raised.
+
+    `in_place` (`--replace`) plans each original to be replaced: a file already in `target` is
+    re-encoded rather than skipped, and its output is the file itself. The caller writes it
+    elsewhere first and moves the original out of the way; core never removes an input.
 
     Raises:
         UnsupportedConversionError: `target` is not a known format.
@@ -164,14 +174,22 @@ def plan_batch(  # noqa: PLR0913 - public API; everything after `options` is key
     target = _target_format(target)
     ordered = sorted(inputs, key=lambda i: str(i.src))
     classes: dict[str, tuple[type[Converter], str]] = {}
-    items = [_classify(i.src, target, classes) for i in ordered]
+    items = [_classify(i.src, target, classes, in_place=in_place) for i in ordered]
     fits = _fit_options(classes, target, options)
     items = [
         item if item.outcome is not None or item.converter is None else _with_fit(item, fits)
         for item in items
     ]
-    items = _name_outputs(items, ordered, target, out_dir=out_dir, name=name)
-    return BatchPlan(target, tuple(_apply_existing(item, existing) for item in items))
+    items = _name_outputs(items, ordered, target, out_dir=out_dir, name=name, in_place=in_place)
+    planned = (_apply_existing(item, existing) for item in items)
+    return BatchPlan(
+        target,
+        tuple(
+            replace(item, in_place=True) if in_place and item.outcome is None else item
+            for item in planned
+        ),
+        in_place=in_place,
+    )
 
 
 def _target_format(target: str) -> str:
@@ -236,12 +254,14 @@ def _unreadable(src: Path, exc: OSError) -> Failed:
     return Failed(InvalidInputError.code, f"Cannot read {src.name}: {exc.strerror or exc}")
 
 
-def _classify(src: Path, target: str, classes: dict[str, tuple[type[Converter], str]]) -> BatchItem:
+def _classify(
+    src: Path, target: str, classes: dict[str, tuple[type[Converter], str]], *, in_place: bool
+) -> BatchItem:
     """Find the converter for one input, or why it is skipped or fails."""
     size, read = _read(src)
     if not isinstance(read, str):
         return _item(src, size, read)
-    if read == target:
+    if read == target and not in_place:
         return _item(src, size, Skipped("same_format", f"already {target}"), source=read)
     try:
         cls = registry.find(read, target)
@@ -339,23 +359,28 @@ def _key(path: Path) -> str:
     return str(path.absolute()).casefold()
 
 
-def _name_outputs(
+def _name_outputs(  # noqa: PLR0913 - everything after `target` is keyword-only
     items: list[BatchItem],
     ordered: list[BatchInput],
     target: str,
     *,
     out_dir: Path | None,
     name: str | None,
+    in_place: bool,
 ) -> list[BatchItem]:
     """Set each planned item's output; a later item that clashes gets the first free `-N`.
 
-    An output never lands on an input, whatever the existing-output policy: such an output is
-    numbered too, so no original is ever replaced.
+    An output never lands on another input, whatever the existing-output policy: such an output
+    is numbered too, so no original is ever replaced. The one exception is `in_place`: a file
+    already in `target` keeps its own path, which `--replace` takes over after the original is
+    moved to the trash.
     """
     planned = [
-        _planned_path(entry, target, n, out_dir=out_dir, name=name)
-        if item.outcome is None
-        else None
+        None
+        if item.outcome is not None
+        else entry.src
+        if in_place and item.source_format == target
+        else _planned_path(entry, target, n, out_dir=out_dir, name=name)
         for n, (entry, item) in enumerate(zip(ordered, items, strict=True), start=1)
     ]
     inputs = {_key(entry.src) for entry in ordered}
@@ -365,6 +390,8 @@ def _name_outputs(
     for item, path in zip(items, planned, strict=True):
         if path is None:
             named.append(item)
+        elif in_place and item.source_format == target:
+            named.append(replace(item, output=path))
         elif _key(path) not in claimed:
             claimed.add(_key(path))
             named.append(replace(item, output=path))
@@ -385,7 +412,7 @@ def _numbered(path: Path, blocked: set[str]) -> Path:
 def _apply_existing(item: BatchItem, policy: ExistingPolicy) -> BatchItem:
     """Apply `policy` to an item whose output already exists on disk."""
     output = item.output
-    if output is None or not output.exists():
+    if output is None or output == item.src or not output.exists():
         return item
     match policy:
         case "overwrite":

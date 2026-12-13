@@ -265,3 +265,52 @@ def test_skipped_input_is_not_an_output(tmp_path, make_image):
     by = {i.src.name: i for i in plan.items}
     assert by["a.png"].output == tmp_path / "a-1.webp"
     assert by["a.png"].outcome is None
+
+
+@pytest.fixture
+def reencoder(make_converter):
+    registry.register(make_converter("re", {"png", "jpg"}, {"png"}))
+
+
+@pytest.mark.usefixtures("reencoder")
+def test_in_place_keeps_same_format_items(make_image):
+    src = make_image("a.png")
+    (item,) = plan_batch(batch(src), "png", {}, in_place=True).items
+    assert (item.outcome, item.output, item.in_place) == (None, src, True)
+    (kept,) = plan_batch(batch(src), "png", {}).items
+    assert kept.outcome == Skipped("same_format", "already png")
+    assert kept.in_place is False
+
+
+def test_in_place_other_format_goes_next_to_input(tmp_path, make_image):
+    plan = plan_batch(batch(make_image("a.png")), "webp", {}, in_place=True)
+    (item,) = plan.items
+    assert (item.outcome, item.output, item.in_place) == (None, tmp_path / "a.webp", True)
+    assert plan.in_place is True
+
+
+@pytest.mark.usefixtures("reencoder")
+def test_in_place_numbers_around_other_inputs(tmp_path, make_image):
+    plan = plan_batch(batch(make_image("a.jpg"), make_image("a.png")), "png", {}, in_place=True)
+    by = {i.src.name: i for i in plan.items}
+    assert (by["a.png"].output, by["a.png"].renamed_from) == (tmp_path / "a.png", None)
+    assert (by["a.jpg"].output, by["a.jpg"].renamed_from) == (
+        tmp_path / "a-1.png",
+        tmp_path / "a.png",
+    )
+
+
+@pytest.mark.usefixtures("reencoder")
+def test_in_place_existing_policy_ignores_own_input(make_image):
+    (item,) = plan_batch(batch(make_image("a.png")), "png", {}, in_place=True).items
+    assert (item.outcome, item.replace) == (None, False)
+
+
+@pytest.mark.parametrize(("existing", "code"), [("skip", "exists"), ("fail", "output_exists")])
+def test_in_place_existing_output_of_other_format_follows_policy(make_image, existing, code):
+    (webp := make_image("a.png").parent / "a.webp").write_bytes(b"old")
+    (item,) = plan_batch(
+        batch(webp.with_suffix(".png")), "webp", {}, in_place=True, existing=existing
+    ).items
+    assert item.outcome is not None
+    assert item.outcome.code == code

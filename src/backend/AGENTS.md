@@ -52,6 +52,10 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 A new command gets its own folder with a `command.py`; a module moves to `common/` once a second command
 needs it.
 
+The user guide is [`docs/cli/`](../../docs/cli/README.md), one page per command. A change to a command's
+flags, output or exit codes updates its page in the same PR: the flag tables copy `--help` word for word,
+and every example shows the output of a real run. A new command gets its own page and a row in the index.
+
 A parameter with a known set of values gets a `shell_complete=` from `completion/values.py`, so tab
 completion offers only valid values; the values come from core.
 

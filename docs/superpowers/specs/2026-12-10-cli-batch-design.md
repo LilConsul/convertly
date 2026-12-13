@@ -158,7 +158,8 @@ How the pieces split:
 - **`--name TEMPLATE`:** placeholders `{stem}`, `{ext}` (the target's extension),
   `{source_ext}` and `{n}` (1-based position in the sorted batch). It names a file, not a
   path: a template with a path separator, an unknown placeholder or an empty result is a
-  usage error before any work. Core's `convert()` and `plan_conversion()` gain an optional
+  usage error before any work. A template with no dot names no extension, so the
+  target's is added (`{n}_{stem}` gives `1_photo.jpg`). Core's `convert()` and `plan_conversion()` gain an optional
   `name: str | None`, so the plan's name is the one written.
 - **A single plain file** keeps today's path and JSON, and accepts `--name`, `--skip-existing`
   and `--update` too **[builder's call, made in design]**. A skip prints

@@ -471,7 +471,7 @@ EXAMPLES = (
     "--name",
     "name_template",
     metavar="TEMPLATE",
-    help="Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}.",
+    help="Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added.",
 )
 @click.option("--fail-fast", is_flag=True, help="Stop starting files after the first failure.")
 @click.option("--dry-run", is_flag=True, help="Show what would be written, without writing it.")

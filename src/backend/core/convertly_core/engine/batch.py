@@ -89,7 +89,13 @@ class BatchPlan:
 
 
 def render_name(template: str, *, src: Path, target_ext: str, n: int) -> str:
-    """Fill a `--name` template for one input."""
+    """Fill a `--name` template for one input.
+
+    A template with no dot names no extension, so the target's is added: `{n}_{stem}` gives
+    `1_photo.jpg`, not a file `1_photo` that nothing opens.
+    """
+    if template and "." not in template:
+        template += ".{ext}"
     return template.format(
         stem=src.stem, ext=target_ext, source_ext=src.suffix.removeprefix("."), n=n
     )

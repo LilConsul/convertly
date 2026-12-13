@@ -72,7 +72,8 @@ A batch is taken when you give several files, a glob, a folder or `-r`; one plai
 A folder needs `-r`, and hidden files are left out. Quote globs (`"*.png"`) so every shell passes them
 on. Files convert in parallel (`-j/--jobs`, default one per CPU). Output names are `<stem>.<target>`
 next to the input, or in `-o DIR` keeping the folder structure; `--name "{stem}-small.{ext}"` sets the
-name (`{stem}`, `{ext}`, `{source_ext}`, `{n}`), and two files that would clash are numbered (`a-1.webp`).
+name (`{stem}`, `{ext}`, `{source_ext}`, `{n}`; a template with no dot gets `.{ext}` added, so
+`--name "{n}_{stem}"` writes `1_photo.webp`), and two files that would clash are numbered (`a-1.webp`).
 An output never replaces an input, whatever the flags: one that would land on an input is numbered too.
 A file whose output exists fails, unless you pass `--overwrite`, `--skip-existing` or `--update` (only
 when the input is newer); the three exclude each other. `--fail-fast` stops starting files after the

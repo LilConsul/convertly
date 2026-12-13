@@ -17,8 +17,29 @@ def test_render_name():
     )
 
 
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [
+        ("{n}_{stem}", "7_photo.webp"),
+        ("{stem}-small", "photo-small.webp"),
+        ("{stem}_{ext}", "photo_webp.webp"),
+        ("thumb", "thumb.webp"),
+    ],
+)
+def test_template_without_a_dot_gets_the_target_extension(template, expected):
+    assert render_name(template, src=Path("a/photo.PNG"), target_ext="webp", n=7) == expected
+
+
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [("{stem}.bak", "photo.bak"), ("{stem}.{source_ext}", "photo.PNG")],
+)
+def test_template_with_a_dot_is_kept(template, expected):
+    assert render_name(template, src=Path("photo.PNG"), target_ext="webp", n=1) == expected
+
+
 def test_source_ext_keeps_case():
-    assert render_name("{source_ext}", src=Path("a.PNG"), target_ext="webp", n=1) == "PNG"
+    assert render_name("x.{source_ext}", src=Path("a.PNG"), target_ext="webp", n=1) == "x.PNG"
 
 
 @pytest.mark.parametrize(

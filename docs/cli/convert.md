@@ -308,6 +308,15 @@ What changes with `--replace`:
 - **The trash comes last.** If the original cannot go to the trash, both files stay, that file
   fails with `converted, but could not move a.png to the trash: ...`, and the run exits `4`. Ctrl+C
   and `--fail-fast` never trash a file whose conversion did not finish.
+- **On Windows, convertly checks that the trash kept the file.** Where Windows has no Recycle Bin
+  (a USB stick, a network share) or the file is too big for it, Windows would delete the original
+  for good without saying so. convertly notices, puts the original back and fails that file. On a
+  drive without hard links (FAT, some network shares) it cannot check, so it moves nothing there:
+  each file fails with `cannot tell whether the trash on this drive keeps files (...)`.
+- **If the original went to the trash but the re-encoded result cannot take its name** (a locked
+  file, say), the file fails with code `rename_failed` and the message tells you where the result
+  is: `a.jpg was moved to the trash, but the result could not take its name (...); it is at
+  .a.jpg.convertly-replace`.
 - **It cannot be combined with `-o` or `--name`** (exit `2`):
   `Error: --replace converts in place, so it cannot be combined with -o or --name`.
 
@@ -325,6 +334,22 @@ a.png -> a-1.jpg  (image, strip_metadata=true)  (original to trash)
 
 With `--json`, each item gets `"trashed": true` once its original is in the trash, and a dry run
 marks the items as `"in_place": true`.
+
+After a failure or a stop, the usual hint to rerun with `--skip-existing` would re-encode the files
+that were already done, since their output is the file itself. So a run that re-encoded files in
+place says so instead, and you convert only the files that are left:
+
+```sh
+convertly "*.jpg" -t jpg --quality 70 --replace
+```
+
+```text
+✗ broken.jpg  Cannot tell what kind of file broken.jpg is
+✓ good.jpg   → good.jpg  -6%
+1 converted, 0 skipped, 1 failed in 0.4 s · 718 kB → 677 kB (-6%) · 1 original moved to trash
+  failed   broken.jpg  Cannot tell what kind of file broken.jpg is
+1 failed. A rerun would re-encode the 1 file already done again; convert only the files not converted.
+```
 
 ## Preview with --dry-run
 

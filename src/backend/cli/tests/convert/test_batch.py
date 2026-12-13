@@ -395,3 +395,17 @@ def test_single_file_name_never_replaces_its_input(png):
     assert r.exit_code == 0, r.output
     assert png.read_bytes() == before
     assert Image.open(png.with_name(f"{png.stem}-1.png")).format == "GIF"
+
+
+def test_dry_run_exits_4_when_an_item_fails_at_planning(tmp_path):
+    a, _ = _pngs(tmp_path, 2)
+    a.write_bytes(b"\x89PNG garbage")
+    r = run(tmp_path / "*.png", "-t", "jpg", "--dry-run")
+    assert r.exit_code == 4, r.output
+    assert not list(tmp_path.glob("*.jpg"))
+
+
+def test_dry_run_exits_2_when_nothing_can_happen(tmp_path):
+    a, b = _pngs(tmp_path, 2)
+    r = run(a, b, "-t", "mp3", "--dry-run")
+    assert r.exit_code == 2, r.output

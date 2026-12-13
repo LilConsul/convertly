@@ -392,7 +392,8 @@ type BatchListener = Callable[[BatchEvent], None]
   today's JSON.
 - **Quiet:** nothing on success; the failed and skipped lines on stderr if anything failed.
 - **`--dry-run`:** the plan, one line per item (`a.png → a.webp  (image, quality=80)`), or
-  the JSON object with `status: "planned"`.
+  the JSON object with `status: "planned"`. It exits with what planning alone decides (5.8):
+  `4` if an item already failed, `2` if every item is skipped as unsupported, else `0`.
 
 ### 5.8 Exit codes
 

@@ -23,7 +23,7 @@ from convertly_cli.convert.batch_output import batch_output, print_plan
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
-from convertly_core.engine import ItemFinished, Skipped, plan_batch
+from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
 from convertly_core.errors import ConvertlyError
 
 if TYPE_CHECKING:
@@ -89,11 +89,11 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
         printer.fail(suggest.failure_from(err, file_name=None, typed=target))
     if request.dry_run:
         print_plan(printer.mode, plan, out_dir=request.output_dir)
-        sys.exit(0)
+        sys.exit(_status(plan, failed=sum(isinstance(i.outcome, Failed) for i in plan.items)))
     finished, first = _run(plan, request, printer.mode)
     if request.reveal and first is not None:
         click.launch(str(first), locate=True)
-    sys.exit(_status(plan, finished))
+    sys.exit(_status(plan, failed=finished.failed))
 
 
 def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
@@ -203,9 +203,13 @@ def _command() -> list[str]:
     return ["convertly", *sys.argv[1:]]
 
 
-def _status(plan: BatchPlan, finished: BatchFinished) -> int:
-    """Any failed item: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8)."""
-    if finished.failed:
+def _status(plan: BatchPlan, *, failed: int) -> int:
+    """Any failed item: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8).
+
+    A dry run passes the items that failed at planning, so it exits as the real run would
+    for what planning alone decides.
+    """
+    if failed:
         return exit_status("batch_failed")
     if all(
         isinstance(item.outcome, Skipped) and item.outcome.code in _NOTHING_TO_DO

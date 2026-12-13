@@ -75,7 +75,8 @@ next to the input, or in `-o DIR` keeping the folder structure; `--name "{stem}-
 name (`{stem}`, `{ext}`, `{source_ext}`, `{n}`), and two files that would clash are numbered (`a-1.webp`).
 A file whose output exists fails, unless you pass `--overwrite`, `--skip-existing` or `--update` (only
 when the input is newer); the three exclude each other. `--fail-fast` stops starting files after the
-first failure, `--dry-run` prints the plan, and `--json` prints one object with every file.
+first failure, `--dry-run` prints the plan (and exits `4` or `2` when planning alone already fails or
+finds nothing to do), and `--json` prints one object with every file.
 An option only some converters have is used where it fits and dropped elsewhere; the summary says where.
 
 Exit codes: `0` converted (or nothing left to do), `1` unexpected error, `2` usage (unknown or unsupported

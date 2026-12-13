@@ -20,7 +20,7 @@ from convertly_cli.common.output import Failure, Mode
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.batch_options import options_by_converter
 from convertly_cli.convert.batch_output import batch_output, print_plan
-from convertly_cli.convert.command import TARGET_MISSING, _converter_class
+from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import ItemFinished, Skipped, plan_batch
@@ -72,7 +72,7 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     inputs = _inputs(request, printer)
     sources = [detect_source(item.src) for item in inputs]
     target = _target(request, inputs, sources, printer)
-    classes = {cls for source in sources if (cls := _converter_class(source, target)) is not None}
+    classes = {cls for source in sources if (cls := converter_class(source, target)) is not None}
     options = options_by_converter(ctx.args, classes)
     if isinstance(options, Failure):
         printer.fail(options)
@@ -88,7 +88,7 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     except ConvertlyError as err:
         printer.fail(suggest.failure_from(err, file_name=None, typed=target))
     if request.dry_run:
-        print_plan(printer.mode, plan)
+        print_plan(printer.mode, plan, out_dir=request.output_dir)
         sys.exit(0)
     finished, first = _run(plan, request, printer.mode)
     if request.reveal and first is not None:
@@ -97,13 +97,18 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
 
 
 def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
-    """The input files; a folder without `-r` or a glob without a match is a usage error."""
+    """The input files; stops with a usage error when there are none.
+
+    A folder without `-r` and a glob without a match are usage errors too.
+    """
+    names = [str(f) for f in request.files]
     try:
-        return expand(
-            [str(f) for f in request.files], recursive=request.recursive, exclude=request.output_dir
-        )
+        inputs = expand(names, recursive=request.recursive, exclude=request.output_dir)
     except InputsError as err:
         printer.fail(Failure("usage", err.message, [], [], err.hint))
+    if not inputs:
+        printer.fail(Failure("usage", f"no files to convert in {' '.join(names)}", [], [], None))
+    return inputs
 
 
 def _target(

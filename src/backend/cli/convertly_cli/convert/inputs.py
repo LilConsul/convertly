@@ -50,30 +50,41 @@ def _walk(root: Path, pattern: str) -> Iterator[BatchInput]:
             yield BatchInput(path, folder if folder != Path() else None)
 
 
-def _expand_arg(arg: str, *, recursive: bool) -> Iterator[BatchInput]:
+def _expand_arg(arg: str, *, recursive: bool) -> list[BatchInput]:
+    """The files `arg` names: itself, or those found in a folder or by a glob."""
     path = Path(arg)
     if path.is_dir():
         if not recursive:
             raise InputsError(f"{arg} is a folder, not a file", "add -r to convert the files in it")
-        yield from _walk(path, "**/*")
-    elif path.exists() or not _is_glob(arg):
-        yield BatchInput(path, None)
-    else:
-        root, rest = _split_glob(arg)
-        found = list(_walk(root, rest))
-        if not found:
-            raise InputsError(f"no files match {arg}")
-        yield from found
+        return list(_walk(path, "**/*"))
+    if path.exists() or not _is_glob(arg):
+        return [BatchInput(path, None)]
+    root, rest = _split_glob(arg)
+    found = list(_walk(root, rest))
+    if not found:
+        raise InputsError(f"no files match {arg}")
+    return found
+
+
+def _is_literal(arg: str) -> bool:
+    """Whether `arg` names one file itself, rather than a folder or a glob."""
+    path = Path(arg)
+    return not path.is_dir() and (path.exists() or not _is_glob(arg))
 
 
 def expand(files: Sequence[str], *, recursive: bool, exclude: Path | None) -> list[BatchInput]:
-    """Every input file: literal paths first, then globs and folders; deduplicated and sorted."""
+    """Every input file: literal paths first, then globs and folders; deduplicated and sorted.
+
+    Files found in a folder or by a glob under `exclude` (the output folder) are left out; a file
+    named on its own is kept wherever it is.
+    """
     skip = exclude.resolve() if exclude is not None else None
     unique: dict[Path, BatchInput] = {}
     for arg in files:
+        literal = _is_literal(arg)
         for item in _expand_arg(arg, recursive=recursive):
             resolved = item.src.resolve()
-            if skip is not None and (resolved == skip or skip in resolved.parents):
+            if not literal and skip is not None and (resolved == skip or skip in resolved.parents):
                 continue
             unique.setdefault(resolved, item)
     return sorted(unique.values(), key=lambda item: str(item.src))

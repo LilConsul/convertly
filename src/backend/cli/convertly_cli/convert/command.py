@@ -23,6 +23,7 @@ from convertly_cli.common.output import (
     configure_logging,
     output_options,
     progress,
+    safe_echo,
 )
 from convertly_cli.completion import values
 from convertly_cli.convert import prompts, runner, suggest
@@ -53,7 +54,7 @@ TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
 BATCH_KEY = "convertly.batch"
-TYPO_KEY = "convertly.typo"  # an unknown option among several FILE words
+TYPO_KEY = "convertly.typo"  # an unknown option in what would be a batch
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
 
@@ -207,7 +208,7 @@ def _flag_names(params: Sequence[click.Parameter]) -> frozenset[str]:
     return frozenset(name for p in params for name in (*p.opts, *p.secondary_opts))
 
 
-def _converter_class(source: str | None, target: str | None) -> type[Converter] | None:
+def converter_class(source: str | None, target: str | None) -> type[Converter] | None:
     if source is None or target is None:
         return None
     try:
@@ -231,12 +232,16 @@ class ConvertCommand(rich_click.RichCommand):
         """
         args = join_dimensions(args)
         scan = prescan(args)
-        batch = not scan.unknown_option and is_batch(scan.files, recursive=self._recursive(args))
+        recursive = self._recursive(args)
+        batch = not scan.unknown_option and is_batch(scan.files, recursive=recursive)
         one = None if batch or not scan.files else scan.files[0]
-        cls = _converter_class(detect_source(one), scan.target)
+        cls = converter_class(detect_source(one), scan.target)
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch
-        ctx.meta[TYPO_KEY] = scan.several_beside_typos
+        # A typo with several files, or with a folder, glob or -r: report it before the inputs.
+        ctx.meta[TYPO_KEY] = scan.several_beside_typos or (
+            scan.unknown_option and any(is_batch([f], recursive=recursive) for f in scan.files)
+        )
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
             # Parse leniently: the core reports the unsupported pair, which comes first.
@@ -617,7 +622,7 @@ def _existing_policy(
 
 
 def _report_typo(ctx: click.Context, files: Sequence[Path], printer: Printer) -> None:
-    """An unknown option among several FILE words: report it with "did you mean" first.
+    """An unknown option in what would be a batch: report it with "did you mean" first.
 
     Whether its value or the next word is a file cannot be told, so the words are not checked
     as files before the typo is: a stray file would only hide the real mistake.
@@ -680,4 +685,4 @@ def _print_skip(mode: Mode, plan: ConversionPlan, reason: str, line: str) -> Non
             body = {**result.model_dump(mode="json"), "skipped": True, "reason": reason}
             click.echo(json_module.dumps(body))
         case _:
-            click.echo(line)
+            safe_echo(line)

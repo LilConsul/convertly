@@ -28,7 +28,7 @@ from rich.progress import (
 )
 from rich.text import Text
 
-from convertly_cli.common.output import Mode, _option_value, human_size
+from convertly_cli.common.output import Mode, human_size, option_value, safe_echo
 from convertly_core.engine import (
     BatchEvent,
     BatchFinished,
@@ -110,13 +110,6 @@ def _percent_text(pct: int | None) -> str:
     if pct is None:
         return ""
     return "0%" if pct == 0 else f"{pct:+d}%"
-
-
-def _echo(text: str, *, err: bool = False) -> None:
-    """Print ASCII-safe-ish text: characters the stream cannot encode become `?`."""
-    stream = sys.stderr if err else sys.stdout
-    encoding = getattr(stream, "encoding", None) or "utf-8"
-    click.echo(text.encode(encoding, "replace").decode(encoding), err=err)
 
 
 def _command_text(command: Sequence[str], width: int) -> str:
@@ -268,20 +261,20 @@ class PlainOutput(_Listener):
         path = self.name(item.src, ascii_only=True)
         if event.status == "converted" and event.output is not None:
             change = _percent_text(_percent(event.input_size, event.output_size))
-            _echo(f"converted {path} -> {event.output.name}  {change}".rstrip())
+            safe_echo(f"converted {path} -> {event.output.name}  {change}".rstrip())
         else:
-            _echo(f"{event.status} {path}  {event.message or event.code or ''}")
+            safe_echo(f"{event.status} {path}  {event.message or event.code or ''}")
 
     @override
     def close(self, command: Sequence[str]) -> None:
-        _echo(self.summary_text(ascii_only=True))
+        safe_echo(self.summary_text(ascii_only=True))
         for _, line in self.problem_lines(ascii_only=True):
-            _echo(line)
+            safe_echo(line)
         for line in self.note_lines(ascii_only=True):
-            _echo(line)
+            safe_echo(line)
         width = shutil.get_terminal_size().columns
         if (hint := self.hint(command, width)) is not None:
-            _echo(hint)
+            safe_echo(hint)
 
 
 class QuietOutput(_Listener):
@@ -292,7 +285,7 @@ class QuietOutput(_Listener):
         if not self.summary.failed:
             return
         for _, line in self.problem_lines(ascii_only=True):
-            _echo(line, err=True)
+            safe_echo(line, err=True)
 
 
 class JsonOutput(_Listener):
@@ -540,16 +533,20 @@ def batch_output(mode: Mode, plan: BatchPlan, *, verbose: bool) -> BatchOutput:
             return QuietOutput(plan, verbose=verbose)
 
 
-def _plan_line(item: BatchItem, root: Path | None) -> str:
-    """One dry-run line, ASCII only: `a.png -> a.webp  (image, quality=80)`, or why not."""
+def _plan_line(item: BatchItem, root: Path | None, out_root: Path | None) -> str:
+    """One dry-run line, ASCII only: `a.png -> a.webp  (image, quality=80)`, or why not.
+
+    The source is shown under `root`, the output under `out_root`, so `sub/x.png -> sub/x.jpg`
+    and `x.png -> x.jpg` never look like the same output.
+    """
     src = shorten(item.src, root, _UNBOUNDED, ascii_only=True)
     if item.outcome is not None:
         status = "skipped" if isinstance(item.outcome, Skipped) else "failed"
         return f"{status} {src}  {item.outcome.message}"
-    output = item.output.name if item.output is not None else ""
+    output = "" if item.output is None else shorten(item.output, out_root, _UNBOUNDED)
     details = [
         str(item.converter),
-        *(f"{k}={_option_value(v)}" for k, v in item.options.items() if v is not None),
+        *(f"{k}={option_value(v)}" for k, v in item.options.items() if v is not None),
     ]
     return f"{src} -> {output}  ({', '.join(details)})"
 
@@ -574,8 +571,11 @@ def _plan_entry(item: BatchItem) -> dict[str, object]:
     }
 
 
-def print_plan(mode: Mode, plan: BatchPlan) -> None:
-    """`--dry-run` for a batch: one line per item, or one JSON object; nothing when quiet."""
+def print_plan(mode: Mode, plan: BatchPlan, *, out_dir: Path | None = None) -> None:
+    """`--dry-run` for a batch: one line per item, or one JSON object; nothing when quiet.
+
+    Outputs are shown relative to `out_dir` (`-o`), else to the folder the inputs share.
+    """
     match mode:
         case Mode.QUIET:
             return
@@ -585,4 +585,4 @@ def print_plan(mode: Mode, plan: BatchPlan) -> None:
         case _:
             root = shared_root([item.src for item in plan.items])
             for item in plan.items:
-                _echo(_plan_line(item, root))
+                safe_echo(_plan_line(item, root, root if out_dir is None else out_dir))

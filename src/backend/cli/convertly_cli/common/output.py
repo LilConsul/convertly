@@ -243,13 +243,20 @@ def _field_line(e: ErrorDetail) -> str:
 def _plan_options(options: Mapping[str, object]) -> str:
     if not options:
         return "(none)"
-    return ", ".join(f"{k}={_option_value(v)}" for k, v in options.items())
+    return ", ".join(f"{k}={option_value(v)}" for k, v in options.items())
 
 
-def _option_value(value: object) -> str:
+def option_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     return str(value)
+
+
+def safe_echo(text: str, *, err: bool = False) -> None:
+    """Echo `text`; characters the stream cannot encode become `?` instead of raising."""
+    stream = sys.stderr if err else sys.stdout
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    click.echo(text.encode(encoding, "replace").decode(encoding), err=err)
 
 
 class ProgressRecorder:

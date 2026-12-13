@@ -85,6 +85,14 @@ def test_output_dir_excluded(tmp_path):
     assert out not in result[0].src.parents
 
 
+def test_named_file_under_output_dir_kept(tmp_path):
+    touch(tmp_path, "photos/a.png", "photos/out/a.png")
+    out = tmp_path / "photos" / "out"
+    named = str(out / "a.png")
+    result = expand([named, str(tmp_path / "photos")], recursive=True, exclude=out)
+    assert sorted(item.src for item in result) == sorted([out / "a.png", tmp_path / "photos/a.png"])
+
+
 def test_duplicates_removed(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     touch(tmp_path, "a.png", "b.png")

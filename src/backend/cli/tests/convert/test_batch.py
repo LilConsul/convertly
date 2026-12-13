@@ -1,10 +1,13 @@
 import json
+import os
 from unittest.mock import Mock
 
 import pytest
+from click.testing import CliRunner
 
 import convertly_cli.convert.runner as runner_mod
 from cli.tests.conftest import run, run_main
+from convertly_cli.app import cli
 from convertly_cli.convert import prompts
 from convertly_cli.convert.command import prescan
 
@@ -224,8 +227,6 @@ def test_single_file_update_skips_a_newer_output(png):
 
 
 def test_single_file_update_replaces_an_older_output(png):
-    import os
-
     output = png.with_suffix(".jpg")
     output.write_bytes(b"old")
     old = png.stat().st_mtime - 100
@@ -307,3 +308,61 @@ def test_pool_run(tmp_path):
 )
 def test_prescan_tells_a_batch_with_a_typo(args, several):
     assert prescan(args).several_beside_typos is several
+
+
+@pytest.mark.parametrize("recursive", [["-r"], []])
+def test_typo_with_a_folder_gets_did_you_mean(tmp_path, monkeypatch, recursive):
+    folder = tmp_path / "in"
+    _pngs(folder, 2)
+    spy = _spy_convert(monkeypatch)
+    r = run_main(folder, *recursive, "--qualty", "80", "-t", "jpg")
+    assert r.exit_code == 2
+    assert "Did you mean '--quality'?" in r.stderr
+    assert "is a folder" not in r.stderr
+    assert not spy.called
+
+
+def test_typo_with_a_glob_gets_did_you_mean(tmp_path):
+    _pngs(tmp_path, 2)
+    r = run_main(tmp_path / "*.png", "--qualty", "80")
+    assert r.exit_code == 2
+    assert "Did you mean '--quality'?" in r.stderr
+
+
+def test_empty_batch_is_a_usage_error(tmp_path):
+    folder = tmp_path / "in"
+    _pngs(folder / ".hidden", 1)
+    r = run(folder, "-r")
+    assert r.exit_code == 2
+    assert f"no files to convert in {folder}" in r.stderr
+    assert "--to needs a format" not in r.stderr
+
+
+def test_named_file_under_the_output_dir_is_kept(tmp_path):
+    out = tmp_path / "out"
+    (kept,) = _pngs(out, 1, prefix="kept")
+    a, _ = _pngs(tmp_path, 2)
+    r = run(a, kept, tmp_path / "*.png", "-t", "jpg", "-o", out, "--dry-run", "--json")
+    assert r.exit_code == 0, r.output
+    sources = {item["source"] for item in json.loads(r.stdout)["items"]}
+    assert str(kept) in sources
+    assert len(sources) == 3
+
+
+def test_dry_run_shows_outputs_under_the_output_dir(tmp_path):
+    _pngs(tmp_path / "in", 1, prefix="x")
+    _pngs(tmp_path / "in" / "sub", 1, prefix="x")
+    out = tmp_path / "out"
+    r = run(tmp_path / "in", "-r", "-t", "jpg", "-o", out, "--dry-run")
+    assert r.exit_code == 0, r.output
+    lines = [line.split("  (")[0] for line in r.stdout.splitlines()]
+    assert lines == ["sub/x_000.png -> sub/x_000.jpg", "x_000.png -> x_000.jpg"]
+
+
+def test_single_file_skip_line_survives_a_narrow_encoding(tmp_path):
+    src = tmp_path / "\u65e5\u672c.png"
+    Image.new("RGB", (8, 8), "red").save(src)
+    src.with_suffix(".jpg").write_bytes(b"old")
+    r = CliRunner(charset="cp1252").invoke(cli, [str(src), "-t", "jpg", "--skip-existing"])
+    assert r.exit_code == 0, r.output
+    assert r.stdout.strip() == "skipped ??.png: ??.jpg exists"

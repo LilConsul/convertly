@@ -23,9 +23,14 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | ---------------------- | -------------------------------------------------------------------------------------------------- |
 | `app.py`               | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
 | `main.py`              | The console script's `main`: answers a Tab from the cached catalog (`completion/fast.py`) before importing the app, else runs `app.main`; `cli` loads on first use. |
-| `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. |
+| `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. Several files, a glob, a folder or `-r` hand over to `convert/batch.py`. |
 | `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; the values the user typed. |
 | `convert/prompts.py`   | The only module that imports questionary: the file browser, target picker, option questions and the wizard. |
+| `convert/inputs.py`    | Batch inputs: `is_batch` (what was typed, not how much matched), and `expand`, which turns files, globs and folders (`-r`) into sorted, deduplicated `BatchInput`s with their relative paths; hidden files and everything under `-o DIR` are left out. |
+| `convert/batch_options.py` | Parses the typed converter options once per converter of the batch, so an option applies where it fits (core records where it was dropped); an option no converter has is the usual "did you mean" error. |
+| `convert/runner.py`    | `run_batch`: runs a `BatchPlan` in this process (`--jobs 1`, or one item left) or in a process pool, with at most one slow converter at a time; emits batch events only; handles `--fail-fast` and Ctrl+C (items not started are reported, exit 130). |
+| `convert/batch_output.py` | One listener per output mode (rich bars, plain lines, JSON, quiet) over the batch events, the summary and the next-step hint, plus `print_plan` for `--dry-run`. Plain output is ASCII only. |
+| `convert/batch.py`     | `run_batch_command`: the batch flow: expand inputs, pick the target, parse options, `plan_batch`, run, print, exit with the batch's status (0, 2 when nothing could happen, 4 when a file failed). |
 | `convert/suggest.py`   | Smart errors: unknown options, missing targets, and "did you mean" suggestions.                    |
 | `formats/command.py`   | `formats`: the conversions table; a QUERY (file, format, extension, MIME, category, converter) or flags; `--json`. |
 | `formats/select.py`    | Which rows and converters `formats` shows, from its QUERY or its flags.                             |

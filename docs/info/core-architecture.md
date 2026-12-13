@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -249,7 +249,7 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 
 **Batches** (`engine/batch.py`, `engine/batch_events.py`) plan many conversions before running any.
 `plan_batch()` returns a `BatchPlan`: one `BatchItem` per input, in order, with its output path and
-options, or an `outcome` saying why it will not run (`Skipped`: unsupported, same format, exists;
+options, or an `outcome` saying why it will not run (`Skipped`: unsupported, same format, unknown format, exists, up to date;
 `Failed`: unreadable, invalid). The runner (the CLI's) converts `plan.todo` with `convert()` and emits
 events: `planned_events()` first for the items already decided, then per item started, progress and
 finished, and last `BatchFinished`, whose counts come from `Tally`. Events are Pydantic models so they

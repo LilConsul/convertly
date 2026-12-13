@@ -56,6 +56,7 @@ class BatchRequest:
     jobs: int | None
     name: str | None
     fail_fast: bool
+    in_place: bool
     dry_run: bool
     keep_times: bool
     open_: bool
@@ -84,6 +85,7 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
             out_dir=request.output_dir,
             name=request.name,
             existing=request.existing,
+            in_place=request.in_place,
         )
     except ConvertlyError as err:
         printer.fail(suggest.failure_from(err, file_name=None, typed=target))
@@ -132,7 +134,7 @@ def _target(
         for source in sources
         if source is not None
         for target in suggest.available_targets(source)
-        if target != source  # a file's own format is skipped in a batch
+        if target != source or request.in_place  # own format: skipped, unless re-encoded in place
     )
     if not request.can_prompt or not counts:
         printer.fail(_missing_target(inputs, sources))

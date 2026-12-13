@@ -254,6 +254,7 @@ def test_json_shape(capsys):
         "input_size",
         "output_size",
         "seconds",
+        "trashed",
     }
 
 
@@ -500,3 +501,37 @@ def test_rich_reads_the_todo_list_once(monkeypatch):
     )
     _feed(_rich(plan, Console(file=io.StringIO())), events)
     assert len(calls) == 1
+
+
+def _trashed_run(count):
+    plan = _plan([_item(f"a{n}.png") for n in range(2)])
+    events = []
+    for n in range(2):
+        done = _converted(n, plan)
+        events.append(done.model_copy(update={"trashed": n < count}))
+    events.append(BatchFinished(converted=2, skipped=0, failed=0, not_started=0, interrupted=False))
+    return plan, events
+
+
+def test_summary_counts_trashed(capsys):
+    for count, text in [(2, " - 2 originals moved to trash"), (1, " - 1 original moved to trash")]:
+        plan, events = _trashed_run(count)
+        _feed(batch_output(Mode.PLAIN, plan, verbose=False), events)
+        summary = next(
+            line for line in capsys.readouterr().out.splitlines() if " converted, " in line
+        )
+        assert summary.endswith(text)
+
+
+def test_summary_without_trash_says_nothing_about_it(capsys):
+    plan, events = _trashed_run(0)
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events)
+    assert "trash" not in capsys.readouterr().out
+
+
+def test_rich_summary_counts_trashed():
+    plan, events = _trashed_run(2)
+    console = Console(record=True, force_terminal=True, width=100)
+    out = RichOutput(plan, verbose=False, console=console, out=console, delay=0)
+    _feed(out, events)
+    assert "· 2 originals moved to trash" in console.export_text()

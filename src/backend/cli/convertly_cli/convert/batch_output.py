@@ -151,6 +151,7 @@ class _Listener:
         self._done = 0
         self._in_bytes = 0
         self._out_bytes = 0
+        self._trashed = 0
         self.problems: list[_Problem] = []
         self.results: dict[int, ItemFinished] = {}
 
@@ -180,6 +181,7 @@ class _Listener:
         if event.status == "converted":
             self._in_bytes += event.input_size or 0
             self._out_bytes += event.output_size or 0
+            self._trashed += event.trashed
         elif event.status in ("skipped", "failed"):
             src = self.plan.items[event.index].src
             self.problems.append(_Problem(event.status, src, event.message or event.code or ""))
@@ -215,6 +217,9 @@ class _Listener:
             )
         if done.not_started:
             text += f", {done.not_started} not started"
+        if self._trashed:
+            originals = "original" if self._trashed == 1 else "originals"
+            text += f" {dot} {self._trashed} {originals} moved to trash"
         return text
 
     def problem_lines(self, *, ascii_only: bool) -> list[tuple[str, str]]:
@@ -337,6 +342,7 @@ class JsonOutput(_Listener):
             else item.input_size,
             "output_size": result.output_size if result else None,
             "seconds": result.seconds if result else None,
+            "trashed": result.trashed if result else False,
         }
 
     @override
@@ -560,7 +566,8 @@ def _plan_line(item: BatchItem, root: Path | None, out_root: Path | None) -> str
         str(item.converter),
         *(f"{k}={option_value(v)}" for k, v in item.options.items() if v is not None),
     ]
-    return f"{src} -> {output}  ({', '.join(details)})"
+    line = f"{src} -> {output}  ({', '.join(details)})"
+    return f"{line}  (original to trash)" if item.in_place else line
 
 
 def _plan_entry(item: BatchItem) -> dict[str, object]:
@@ -580,6 +587,7 @@ def _plan_entry(item: BatchItem) -> dict[str, object]:
         "options": item.options,
         "code": outcome.code if outcome is not None else None,
         "message": outcome.message if outcome is not None else None,
+        "in_place": item.in_place,
     }
 
 

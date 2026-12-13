@@ -43,7 +43,7 @@ from convertly_core.framework import registry
 from convertly_core.framework.models import ConversionResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from convertly_core.engine import ExistingPolicy
     from convertly_core.engine.conversion import ConversionPlan
@@ -232,8 +232,11 @@ class ConvertCommand(rich_click.RichCommand):
         """
         args = join_dimensions(args)
         scan = prescan(args)
-        recursive = self._recursive(args)
-        batch = not scan.unknown_option and is_batch(scan.files, recursive=recursive)
+        flags = self._flags(args)
+        recursive = flags.get("recursive") is True
+        # --replace always runs the batch flow, so one file gets the same trash handling.
+        in_place = flags.get("in_place") is True
+        batch = not scan.unknown_option and (in_place or is_batch(scan.files, recursive=recursive))
         one = None if batch or not scan.files else scan.files[0]
         cls = converter_class(detect_source(one), scan.target)
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
@@ -254,8 +257,8 @@ class ConvertCommand(rich_click.RichCommand):
         ctx.args = [*extra, *ctx.args]
         return ctx.args
 
-    def _recursive(self, args: Sequence[str]) -> bool:
-        """Whether `-r` is among `args`, found by Click itself (short clusters, option values)."""
+    def _flags(self, args: Sequence[str]) -> Mapping[str, object]:
+        """This command's own options in `args`, found by Click itself (clusters, values)."""
         own: list[click.Parameter] = [p for p in self.params if isinstance(p, click.Option)]
         probe = click.Command(self.name, params=own).make_context(
             self.name,
@@ -264,7 +267,7 @@ class ConvertCommand(rich_click.RichCommand):
             ignore_unknown_options=True,
             allow_extra_args=True,
         )
-        return probe.params.get("recursive") is True
+        return probe.params
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -474,6 +477,12 @@ EXAMPLES = (
     help="Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added.",
 )
 @click.option("--fail-fast", is_flag=True, help="Stop starting files after the first failure.")
+@click.option(
+    "--replace",
+    "in_place",
+    is_flag=True,
+    help="Convert in place; each original goes to the trash, never deleted.",
+)
 @click.option("--dry-run", is_flag=True, help="Show what would be written, without writing it.")
 @click.option(
     "--keep-times", is_flag=True, help="Give the result the source's access and modification times."
@@ -495,6 +504,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     jobs: int | None,
     name_template: str | None,
     fail_fast: bool,
+    in_place: bool,
     dry_run: bool,
     keep_times: bool,
     open_: bool,
@@ -529,6 +539,9 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     existing = _existing_policy(
         printer, overwrite=overwrite, skip_existing=skip_existing, update=update
     )
+    if in_place and (output_dir is not None or name_template is not None):
+        message = "--replace converts in place, so it cannot be combined with -o or --name"
+        printer.fail(Failure("usage", message, [], [], None))
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json
     if ctx.meta.get(BATCH_KEY):
@@ -543,6 +556,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             jobs=jobs,
             name=name_template,
             fail_fast=fail_fast,
+            in_place=in_place,
             dry_run=dry_run,
             keep_times=keep_times,
             open_=open_,

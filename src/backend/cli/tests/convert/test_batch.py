@@ -409,3 +409,85 @@ def test_dry_run_exits_2_when_nothing_can_happen(tmp_path):
     a, b = _pngs(tmp_path, 2)
     r = run(a, b, "-t", "mp3", "--dry-run")
     assert r.exit_code == 2, r.output
+
+
+def test_replace_single_file_other_format(tmp_path, fake_trash):
+    (src,) = _pngs(tmp_path, 1)
+    r = run(src, "-t", "jpg", "--replace")
+    assert r.exit_code == 0, r.output
+    assert src.with_suffix(".jpg").exists()
+    assert fake_trash.names() == [src.name]
+    assert "1 original moved to trash" in r.stdout
+
+
+def test_replace_same_format_batch(tmp_path, fake_trash):
+    paths = _pngs(tmp_path, 2)
+    r = run(tmp_path / "*.png", "-t", "png", "--replace", "-j", "1")
+    assert r.exit_code == 0, r.output
+    assert "already png" not in r.stdout
+    assert fake_trash.names() == sorted(p.name for p in paths)
+    assert all(p.exists() for p in paths)
+    assert not list(tmp_path.glob(".*.convertly-replace"))
+
+
+@pytest.mark.parametrize("flag", [("-o", "out"), ("--name", "{stem}-x")])
+def test_replace_with_output_dir_or_name_is_usage_error(tmp_path, fake_trash, flag):
+    (src,) = _pngs(tmp_path, 1)
+    r = run(src, "-t", "jpg", "--replace", *flag)
+    assert r.exit_code == 2, r.output
+    assert "--replace" in r.output
+    assert src.exists()
+    assert not src.with_suffix(".jpg").exists()
+    assert fake_trash.names() == []
+
+
+def test_replace_skip_existing_keeps_original(tmp_path, fake_trash):
+    (src,) = _pngs(tmp_path, 1)
+    src.with_suffix(".jpg").write_bytes(b"older result")
+    r = run(src, "-t", "jpg", "--replace", "--skip-existing")
+    assert r.exit_code == 0, r.output
+    assert src.exists()
+    assert fake_trash.names() == []
+
+
+def test_replace_dry_run_trashes_nothing(tmp_path, fake_trash):
+    (src,) = _pngs(tmp_path, 1)
+    r = run(src, "-t", "jpg", "--replace", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert r.stdout.splitlines()[0].endswith("(original to trash)")
+    assert src.exists()
+    assert not src.with_suffix(".jpg").exists()
+    assert fake_trash.names() == []
+
+
+def test_replace_dry_run_json_marks_in_place(tmp_path, fake_trash):  # noqa: ARG001 - no real trash
+    (src,) = _pngs(tmp_path, 1)
+    r = run(src, "-t", "jpg", "--replace", "--dry-run", "--json")
+    (item,) = json.loads(r.stdout)["items"]
+    assert item["in_place"] is True
+
+
+def test_replace_json_items_have_trashed(tmp_path, fake_trash):  # noqa: ARG001 - no real trash
+    (src,) = _pngs(tmp_path, 1)
+    r = run(src, "-t", "jpg", "--replace", "--json")
+    assert r.exit_code == 0, r.output
+    (item,) = json.loads(r.stdout)["items"]
+    assert item["trashed"] is True
+
+
+def test_replace_trash_failure_exits_4(tmp_path, fake_trash):
+    (src,) = _pngs(tmp_path, 1)
+    fake_trash.error = OSError("no trash on this drive")
+    r = run(src, "-t", "jpg", "--replace")
+    assert r.exit_code == 4, r.output
+    assert src.exists()
+    assert src.with_suffix(".jpg").exists()
+    assert "could not move" in r.stdout
+
+
+def test_staging_file_is_not_an_input(tmp_path):
+    _pngs(tmp_path, 1)
+    Image.new("RGB", (8, 8)).save(tmp_path / ".img_000.png.convertly-replace", format="PNG")
+    r = run(tmp_path, "-r", "-t", "jpg", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert "convertly-replace" not in r.stdout

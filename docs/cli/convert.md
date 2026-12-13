@@ -1,0 +1,480 @@
+# convertly convert
+
+| Status | Updated | Design by |
+|:--|:--|:--|
+| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+
+`convert` turns files into another format. Give it one file for a single conversion, or several
+files, globs or folders for a batch that runs in parallel.
+
+`convert` is the default command, so `convertly photo.png -t jpg` and
+`convertly convert photo.png -t jpg` do the same thing. The pages use the short form. Write
+`convert` out only when a file has the same name as a command (`convertly convert formats -t jpg`).
+
+> [!NOTE]
+> On Windows, a bare `convert` runs the system `convert.exe` (a FAT to NTFS disk tool).
+> Always start the command with `convertly`.
+
+The examples below were run in the demo folder described in the [CLI overview](README.md#the-examples).
+
+- [Convert one file](#convert-one-file)
+- [Converter options](#converter-options)
+- [Choose where the result goes](#choose-where-the-result-goes)
+- [Convert many files at once](#convert-many-files-at-once)
+- [Name the results](#name-the-results)
+- [When the result already exists](#when-the-result-already-exists)
+- [Preview with --dry-run](#preview-with---dry-run)
+- [Failures and --fail-fast](#failures-and---fail-fast)
+- [Output modes](#output-modes)
+- [Errors and exit codes](#errors-and-exit-codes)
+- [All flags](#all-flags)
+
+## Convert one file
+
+Name the file and the target format with `-t` (or `--to`):
+
+```sh
+convertly photo.png -t jpg
+```
+
+```text
+✓ photo.png → photo.jpg  102 kB → 641 kB (+529%)  0.2 s
+```
+
+![Converting one file](img/convert.gif)
+
+The result is written next to the input as `<stem>.<target>`. The line shows the input and output
+sizes, the change in size and how long it took.
+
+Leave `-t` out in a terminal and convertly asks for the target: see
+[The wizard and the target picker](wizard.md#pick-the-target). Outside a terminal (a script, a pipe)
+it stops with the list of targets instead:
+
+```text
+Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff
+```
+
+To find out what a file can become before converting it, use
+[`convertly formats photo.png`](formats.md#look-one-thing-up).
+
+## Converter options
+
+Each converter adds its own options, such as `--quality` or `--resize` for images. They work like
+any other flag:
+
+```sh
+convertly photo.png -t jpg --resize 1600x1600 --quality 85
+```
+
+```text
+✓ photo.png → photo.jpg  102 kB → 397 kB (+290%)  0.1 s
+```
+
+To list them, ask `--help` with a file and a target: the options of that converter show up in their
+own panel, `Image options` here.
+
+```sh
+convertly photo.png -t jpg --help
+```
+
+[`convertly formats image`](formats.md#see-a-converters-options) lists them too. An option that does
+not apply to the target is an error, and a typo gets a "did you mean":
+
+```text
+PS> convertly photo.png -t png --quality 80
+Error: Invalid options for image
+  --quality: Value error, quality only applies to jpg output
+
+PS> convertly photo.png -t jpg --qualty 80
+Error: No such option '--qualty'. (Did you mean one of: '--quality', '--quiet', '--update'?)
+Options for image: --resize, --quality, --strip-metadata/--no-strip-metadata
+Try 'convertly convert -h' for help.
+```
+
+Converting a single file to its own format (`-t png` for a png) re-encodes it with new options,
+such as a smaller size. The result is `photo-1.png`, because an output never replaces its input.
+In a batch, files already in the target format are skipped instead.
+
+## Choose where the result goes
+
+`-o DIR` (`--output-dir`) writes the result into another folder, creating it when needed:
+
+```sh
+convertly photo.png -t jpg --resize 800x800 -o small
+```
+
+Three more flags act on the result:
+
+- `--keep-times` gives the result the input's access and modification times.
+- `--open` opens the result in its default app when the conversion is done.
+- `--reveal` shows it in the file manager instead.
+
+## Convert many files at once
+
+Several files, a glob, a folder with `-r`, or any mix of them make a batch:
+
+```sh
+convertly a.png A.bmp -t jpg               # several files
+convertly "photos/*.png" -t jpg -o out     # a glob
+convertly photos -r -t jpg -o thumbs       # a folder and every folder in it
+convertly "*.png" icons -r -t jpg -o out   # a mix
+```
+
+![A batch conversion](img/batch.gif)
+
+```sh
+convertly photos -r -t jpg -o thumbs --resize 320x320 --quality 80
+```
+
+```text
+↷ 2025/trip_1.jpg  already jpg
+↷ 2025/trip_2.jpg  already jpg
+↷ 2025/trip_3.jpg  already jpg
+↷ 2025/trip_4.jpg  already jpg
+↷ 2025/trip_5.jpg  already jpg
+✓ img_04.png      → img_04.jpg  -90%
+✓ img_10.png      → img_10.jpg  -93%
+...
+✓ img_03.png      → img_03.jpg  -89%
+12 converted, 5 skipped, 0 failed in 2.9 s · 1.2 MB → 110 kB (-91%)
+  skipped  2025/trip_1.jpg  already jpg
+  skipped  2025/trip_2.jpg  already jpg
+  skipped  2025/trip_3.jpg  already jpg
+  skipped  2025/trip_4.jpg  already jpg
+  skipped  2025/trip_5.jpg  already jpg
+```
+
+While it runs, a terminal shows a bar for the whole batch and one for each file in progress. Each
+file gets a line when it ends, in the order they finish, then a summary lists what was skipped or
+failed.
+
+What goes into a batch:
+
+- **Quote globs** (`"*.png"`, `"photos/**/*.jpg"`), so every shell hands them to convertly as typed.
+  A glob that matches nothing is an error: `Error: no files match *.zzz`.
+- **A folder needs `-r`** (`--recursive`), which takes every file in it and in its subfolders.
+  Without it: `Error: photos is a folder, not a file` and `add -r to convert the files in it`.
+- **Hidden files are left out** (names starting with `.`, and everything in hidden folders). A file
+  you name on its own is always kept.
+- **Earlier results are left out**: a folder or glob never picks up files inside the `-o` folder,
+  so `convertly . -r -t jpg -o out` can run again without converting its own output.
+- **Files already in the target format are skipped** (`already jpg`), and so are files that cannot
+  become it (`txt -> jpg is not supported`). Skipped files do not make the batch fail.
+- **An option applies where it fits.** An option that does nothing for some files is dropped for
+  those files, and the summary says so. `convertly icons -r -t png --quality 80 -o q` converts
+  `arrow.bmp` and `banner.gif` and ends with `--quality not used for: arrow.bmp, banner.gif`.
+
+Without `-o`, each result lands next to its input. With `-o DIR`, results keep the folder structure
+below the folder you named: `photos -r -o thumbs` writes `photos/2025/trip_1.png` to
+`thumbs/2025/trip_1.<ext>`, and `.` keeps every path (`out/photos/img_01.jpg`).
+
+`-j N` (`--jobs`) sets how many files convert at once. The default is one per CPU; `-j 1` converts
+one file after another.
+
+Leave `-t` out in a terminal and convertly asks for the target of the whole batch, listing the
+formats most files can become first: see [The wizard and the target picker](wizard.md#pick-the-target).
+
+### Clashes are numbered
+
+Two files that would write the same output get numbered names instead of replacing each other.
+Files are taken in sorted order: the first keeps the plain name, the next get `-1`, `-2`, and so on.
+On Windows and macOS names that differ only in case clash too:
+
+```sh
+convertly a.png A.bmp -t jpg
+```
+
+```text
+✓ A.bmp → A.jpg  -98%
+✓ a.png → a-1.jpg  +284%
+2 converted, 0 skipped, 0 failed in 1.7 s · 366 kB → 29.8 kB (-92%)
+  a.png → a-1.jpg (renamed: a.jpg is taken)
+```
+
+An output never replaces an input, whatever the flags: an output that would land on one of the
+inputs is numbered the same way.
+
+## Name the results
+
+`--name TEMPLATE` sets the output name. It works for one file and for a batch:
+
+| Placeholder    | Becomes                                         | For `photos/img_01.png -t jpg` |
+| -------------- | ----------------------------------------------- | ------------------------------ |
+| `{stem}`       | the input's name without its extension          | `img_01`                       |
+| `{ext}`        | the target format's extension                   | `jpg`                          |
+| `{source_ext}` | the input's extension                           | `png`                          |
+| `{n}`          | the file's position in the sorted batch, from 1 | `1`                            |
+
+A template with no dot gets `.{ext}` added, so `--name "{n}_{stem}"` writes `1_img_01.jpg`:
+
+```sh
+convertly "photos/*.png" -t jpg -o numbered --name "{n}_{stem}"
+```
+
+```text
+✓ img_04.png → 4_img_04.jpg  +421%
+✓ img_06.png → 6_img_06.jpg  +399%
+...
+✓ img_09.png → 9_img_09.jpg  +328%
+12 converted, 0 skipped, 0 failed in 2.8 s · 1.2 MB → 5.8 MB (+378%)
+```
+
+```sh
+convertly photo.png -t jpg --resize 640x640 --name "{stem}-small"
+```
+
+```text
+✓ photo.png → photo-small.jpg  102 kB → 53.7 kB (-47%)  0.1 s
+```
+
+An unknown placeholder is a usage error (exit `2`):
+
+```text
+Error: name has unknown placeholder {bogus}; use {ext}, {n}, {source_ext}, {stem}
+  --name: name has unknown placeholder {bogus}; use {ext}, {n}, {source_ext}, {stem}
+```
+
+Names that still clash after the template are [numbered](#clashes-are-numbered).
+
+## When the result already exists
+
+By default convertly never replaces a file. A result that already exists is an error for that file
+(exit `3` for one file, `4` for a batch):
+
+```text
+Error: photo.jpg already exists
+Pass --overwrite to replace it, or -o DIR to write it to another folder.
+```
+
+Pick one of three flags; they cannot be combined:
+
+| Flag              | What happens to a file whose result exists                       |
+| ----------------- | ---------------------------------------------------------------- |
+| `--overwrite`     | converted again; the old result is replaced                      |
+| `--skip-existing` | left alone (`skipped photo.png: photo.jpg exists`)               |
+| `--update`        | converted only when the input is newer than the result           |
+
+`--skip-existing` is the way to finish a batch that stopped or had failures: it converts only what is
+missing. `--update` suits a folder you keep editing. Here only `logo.png` changed since the last run:
+
+```sh
+convertly icons -r -t jpg -o out --update
+```
+
+```text
+↷ arrow.bmp   arrow.jpg is up to date
+↷ banner.gif  banner.jpg is up to date
+↷ gear.png    gear.jpg is up to date
+↷ home.png    home.jpg is up to date
+✓ logo.png   → logo.jpg  +106%
+1 converted, 4 skipped, 0 failed in 0.1 s · 4.1 kB → 8.5 kB (+106%)
+  skipped  arrow.bmp  arrow.jpg is up to date
+  skipped  banner.gif  banner.jpg is up to date
+  skipped  gear.png  gear.jpg is up to date
+  skipped  home.png  home.jpg is up to date
+```
+
+A skipped file is not a failure: the run still exits `0`.
+
+## Preview with --dry-run
+
+`--dry-run` shows what would be written and writes nothing. For one file it prints the converter,
+the options it would use and the output path:
+
+```sh
+convertly photo.png -t jpg --resize 800x800 -o small --dry-run
+```
+
+```text
+converter: image
+options: resize=800x800, strip_metadata=true
+output: small\photo.jpg
+```
+
+For a batch it prints one line per file, with numbered names already resolved:
+
+```sh
+convertly . -r -t jpg -o out --dry-run
+```
+
+```text
+A.bmp -> A.jpg  (image, strip_metadata=true)
+a.png -> a-1.jpg  (image, strip_metadata=true)
+already.webp -> already.jpg  (image, strip_metadata=true)
+failed broken.png  Cannot tell what kind of file broken.png is
+icons/arrow.bmp -> icons/arrow.jpg  (image, strip_metadata=true)
+...
+skipped notes.txt  txt -> jpg is not supported
+photo.png -> photo.jpg  (image, strip_metadata=true)
+skipped photos/2025/trip_1.jpg  already jpg
+...
+фото_日本.png -> фото_日本.jpg  (image, strip_metadata=true)
+```
+
+A dry run exits like the real run would as far as planning can tell: `0` when the plan is fine, `4`
+when a file already fails while planning (`broken.png` above), and `2` when no file can be
+converted (each one is already in the target format or cannot become it).
+
+## Failures and --fail-fast
+
+A file that fails does not stop the others. The summary lists it, the run exits `4`, and the last
+line tells you how to finish the job once you fixed the file:
+
+```sh
+convertly "*.png" icons -r -t jpg -o out
+```
+
+```text
+✗ broken.png        Cannot tell what kind of file broken.png is
+✓ icons/banner.gif → banner.jpg  +425%
+✓ a.png            → a.jpg  +284%
+✓ icons/home.png   → home.jpg  +126%
+✓ icons/arrow.bmp  → arrow.jpg  -94%
+✓ фото_日本.png      → фото_日本.jpg  +79%
+✓ icons/logo.png   → logo.jpg  +106%
+✓ icons/gear.png   → gear.jpg  +178%
+✓ photo.png        → photo.jpg  +529%
+8 converted, 0 skipped, 1 failed in 2.4 s · 192 kB → 754 kB (+293%)
+  failed   broken.png  Cannot tell what kind of file broken.png is
+1 failed. Fix it, then convert only what is missing: convertly *.png icons -r -t jpg -o out --skip-existing
+```
+
+`--fail-fast` stops starting new files after the first failure. Files already running finish, the
+rest are reported as not started:
+
+```sh
+convertly "*.png" icons -r -t jpg -o out --overwrite --fail-fast -j 1
+```
+
+```text
+✗ broken.png        Cannot tell what kind of file broken.png is
+0 converted, 0 skipped, 1 failed in 0.0 s, 8 not started
+  failed   broken.png  Cannot tell what kind of file broken.png is
+Stopped at 1/9. Rerun to continue: convertly *.png icons -r -t jpg -o out --fail-fast -j 1 --skip-existing
+```
+
+Ctrl+C works the same way: the summary prints what finished, and the run exits `130`.
+
+## Output modes
+
+convertly picks the output from where it writes and from your flags:
+
+| Mode  | When                                                                   | What you get                                                     |
+| ----- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| rich  | stdout is a terminal                                                   | colour, symbols (`✓ ↷ ✗ →`), progress bars                       |
+| plain | stdout is not a terminal (a pipe, a file), `--no-color`, or `NO_COLOR` set | the same lines in ASCII, no colour or escapes                |
+| JSON  | `--json`                                                               | one JSON object on stdout, nothing else; never asks a question   |
+| quiet | `-q` / `--quiet`                                                       | nothing on success                                               |
+
+`--json` wins over `-q`. Errors go to stderr in rich, plain and quiet mode, and to stdout as JSON
+with `--json`.
+
+**Plain** reads well in logs and CI:
+
+```sh
+convertly icons -r -t png -o out --no-color
+```
+
+```text
+skipped gear.png  already png
+skipped home.png  already png
+skipped logo.png  already png
+converted arrow.bmp -> arrow.png  -96%
+converted banner.gif -> banner.png  -21%
+2 converted, 3 skipped, 0 failed in 1.8 s - 54.3 kB -> 5.8 kB (-89%)
+  skipped  gear.png  already png
+  skipped  home.png  already png
+  skipped  logo.png  already png
+```
+
+**JSON** for one file is the result:
+
+```sh
+convertly photo.png -t jpg --json
+```
+
+```json
+{"output": "photo.jpg", "source_format": "png", "target_format": "jpg", "converter": "image"}
+```
+
+A skipped file adds `"skipped": true` and a `reason` (`exists` or `up_to_date`). An error is an
+object with a code, the message, field errors and suggestions:
+
+```json
+{"error": {"code": "unsupported", "message": "No conversion from png to webp", "errors": [], "suggestions": ["png", "bmp", "gif", "jpg", "tiff"]}}
+```
+
+For a batch it is one object with every file and a summary. `status` is `converted`, `skipped`,
+`failed` or `not_started` (`planned` in a dry run), `code` says why a file was skipped or failed,
+and `renamed_from` is set when a clash renamed the output:
+
+```sh
+convertly a.png A.bmp broken.png -t jpg -o j --json
+```
+
+```json
+{"target": "jpg", "items": [{"source": "A.bmp", "output": "j\\A.jpg", "status": "converted", "converter": "image", "code": null, "message": null, "dropped": [], "renamed_from": null, "input_size": 360054, "output_size": 7109, "seconds": 0.5709037999999964}, {"source": "a.png", "output": "j\\a-1.jpg", "status": "converted", "converter": "image", "code": null, "message": null, "dropped": [], "renamed_from": "j\\a.jpg", "input_size": 5909, "output_size": 22689, "seconds": 0.5745463000002928}, {"source": "broken.png", "output": null, "status": "failed", "converter": null, "code": "invalid_input", "message": "Cannot tell what kind of file broken.png is", "dropped": [], "renamed_from": null, "input_size": 17, "output_size": null, "seconds": null}], "summary": {"converted": 2, "skipped": 0, "failed": 1, "not_started": 0}}
+```
+
+**Quiet** prints nothing when everything worked. Failures still reach stderr:
+
+```text
+PS> convertly a.png A.bmp -t jpg -o j -q
+  failed   A.bmp  j\A.jpg already exists
+  failed   a.png  j\a-1.jpg already exists
+```
+
+`-v` (`--verbose`) adds debug logs and how long each stage took; `--log-file PATH` appends a log to
+a file.
+
+## Errors and exit codes
+
+Every error says what went wrong and, when it can, what would work:
+
+```text
+PS> convertly photo.png -t webp
+Error: No conversion from png to webp
+photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff
+
+PS> convertly missing.png -t jpg
+Error: missing.png not found
+```
+
+| Exit | Meaning                                                                                       |
+| ---- | --------------------------------------------------------------------------------------------- |
+| 0    | converted, or nothing left to do (files skipped because their result exists or is up to date) |
+| 1    | unexpected error                                                                              |
+| 2    | usage: unknown or unsupported format, invalid option, a folder without `-r`, a glob that matches nothing, a batch where every file is skipped as already in the target format or unable to become it |
+| 3    | input problem: missing, unreadable or too large, or the result exists (one file)              |
+| 4    | some files in a batch failed                                                                  |
+| 5    | a required tool is missing                                                                    |
+| 6    | the conversion failed or timed out                                                            |
+| 130  | interrupted (Ctrl+C, also at a question)                                                      |
+
+## All flags
+
+From `convertly convert --help`:
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
+| `-t`, `--to`            | TEXT                   | Target format, e.g. jpg.                                                           |
+| `-o`, `--output-dir`    | PATH                   | Where to write.                                                                    |
+| `--overwrite`           |                        | Replace an existing output file.                                                   |
+| `--skip-existing`       |                        | Leave a file alone when its output exists.                                         |
+| `--update`              |                        | Convert a file only when it is newer than its output.                              |
+| `-r`, `--recursive`     |                        | Convert the files in folders, and in their folders.                                |
+| `-j`, `--jobs`          | INTEGER RANGE [x>=1]   | How many files to convert at once. Default: one per CPU.                           |
+| `--name`                | TEMPLATE               | Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added. |
+| `--fail-fast`           |                        | Stop starting files after the first failure.                                       |
+| `--dry-run`             |                        | Show what would be written, without writing it.                                    |
+| `--keep-times`          |                        | Give the result the source's access and modification times.                        |
+| `--open`                |                        | Open the result when the conversion is done.                                       |
+| `--reveal`              |                        | Show the result in the file manager when done.                                     |
+| `-q`, `--quiet`         |                        | Print nothing on success.                                                          |
+| `-v`, `--verbose`       |                        | Show how long each stage took.                                                     |
+| `--json`                |                        | Print the result as JSON on stdout.                                                |
+| `--log-file`            | PATH                   | Append a log to PATH.                                                              |
+| `--no-color`            |                        | Print without colour or escapes.                                                   |
+| `-h`, `--help`          |                        | Show this message and exit.                                                        |
+
+Converter options come on top; `convertly FILE -t FORMAT --help` lists the ones for that pair.

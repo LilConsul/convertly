@@ -95,8 +95,9 @@ would rewrite, and they are harder to test without Click. Not chosen.
 `convertly *.png -t webp` to work as is.
 
 **Execution [builder's call, made in design]:** a process pool, not threads. Many converters
-do CPU work in Python, where threads would mostly wait on each other, and a converter that
-crashes takes down only its own process.
+do CPU work in Python, where threads would mostly wait on each other. A child that crashes
+(a converter that kills its interpreter) stops the pool: the items in flight fail, the rest
+end `not_started`, and the batch exits `4` with the "Stopped at" hint (5.7).
 
 ## 5. Design
 
@@ -169,6 +170,10 @@ How the pieces split:
   first free `<stem>-N` that is not taken by another item in the batch (`a-1.webp`,
   `a-2.webp`). In a terminal the summary notes `a.jpg → a-1.webp (renamed: a.webp is
   a.png's)`; `--json` always lists `source` and `output`.
+- **Inputs are never replaced** (controller's ruling): an output that would land on any input
+  of the run (through `--name`, or a skipped input of the target format) is numbered like a
+  clash, whatever the flags. A single file whose output would land on itself is numbered the
+  same way, even with `--overwrite`.
 - **Files already on disk** (requester's decision): they are *not* numbered around. Without a
   flag, an item whose output exists fails with `output_exists` and the batch goes on.
   - `--overwrite` replaces it.
@@ -329,6 +334,8 @@ type BatchListener = Callable[[BatchEvent], None]
 - **`--fail-fast`:** after the first failure no new item starts. Items already running finish
   (their outputs are complete, since `_place` is atomic) **[builder's call, made in design]**.
   Items never started are listed as `not started`.
+- **A crashing child** stops the pool the same way: the items in flight fail, the rest end
+  `not_started`, and the batch exits `4` with the "Stopped at" hint.
 - **Ctrl+C:** the pool is shut down with pending items cancelled. Running children get the
   interrupt too; core never leaves a half-written output. The summary is printed with what
   finished, and the exit status is 130.
@@ -383,8 +390,9 @@ type BatchListener = Callable[[BatchEvent], None]
     is missing.`
   - after Ctrl+C or `--fail-fast`: `Stopped at 23/50. Rerun with --skip-existing to
     continue.`
-  - The rerun suggestion repeats the user's own command with `--skip-existing` added when
-    the command fits on one line. Part 3's `convertly retry` replaces it later.
+  - The rerun suggestion repeats the user's own command with `--skip-existing` added (in
+    place of `--overwrite`; a command with `--update` is repeated as it is) when the command
+    fits on one line. Part 3's `convertly retry` replaces it later.
 - **`--json`:** one object at the end, the same shape for one match or many:
   `{"target": "webp", "items": [{"source", "output", "status", "converter", "code",
   "message", "dropped", "renamed_from", "input_size", "output_size", "seconds"}],

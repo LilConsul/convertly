@@ -249,8 +249,10 @@ plain Python with no Redis, web or queue import. Most of it is in `infra/`:
 
 **Batches** (`engine/batch.py`, `engine/batch_events.py`) plan many conversions before running any.
 `plan_batch()` returns a `BatchPlan`: one `BatchItem` per input, in order, with its output path and
-options, or an `outcome` saying why it will not run (`Skipped`: unsupported, same format, unknown format, exists, up to date;
-`Failed`: unreadable, invalid). The runner (the CLI's) converts `plan.todo` with `convert()` and emits
+options, or an `outcome` saying why it will not run (`Skipped`: unsupported, same format, unknown
+format, exists, up to date; `Failed`: unreadable, invalid, too large, a missing tool, or an existing
+output without a flag, `output_exists`). An output never lands on an input: it is numbered like a
+clash. The runner (the CLI's) converts `plan.todo` with `convert()` and emits
 events: `planned_events()` first for the items already decided, then per item started, progress and
 finished, and last `BatchFinished`, whose counts come from `Tally`. Events are Pydantic models so they
 can cross a process boundary; a listener that raises is logged by `guarded_listener()` and never fails

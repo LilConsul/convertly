@@ -19,7 +19,7 @@ EXIT_CODES: dict[str, int] = {
 MEANINGS: dict[int, str] = {
     0: "converted",
     1: "unexpected error",
-    2: "usage: unknown or unsupported format, invalid option",
+    2: "usage: bad format or option, folder without -r, nothing to convert",
     3: "input problem: missing, unreadable, too large, output exists",
     4: "some files in a batch failed",
     5: "a required tool is missing",

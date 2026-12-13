@@ -163,10 +163,18 @@ def test_same_format_writes_a_numbered_copy(src, make_converter):
     assert engine.convert(src, "png").output.name == "photo-2.png"
 
 
-def test_same_format_with_overwrite_replaces_the_input(src, make_converter):
+def test_same_format_with_overwrite_keeps_the_input(src, make_converter):
     registry.register(make_converter("same", {"png"}, {"png"}, body=write(PNG + b"!")))
-    assert engine.convert(src, "png", overwrite=True).output == src
-    assert src.read_bytes() == PNG + b"!"
+    assert engine.convert(src, "png", overwrite=True).output.name == "photo-1.png"
+    assert src.read_bytes() == PNG
+    assert engine.plan_conversion(src, "png", overwrite=True).output.name == "photo-2.png"
+
+
+def test_name_on_the_input_with_overwrite_keeps_the_input(src, make_converter):
+    registry.register(make_converter("dummy", {"png"}, {"jpg"}, body=write(b"new")))
+    out = engine.convert(src, "jpg", overwrite=True, name=src.name).output
+    assert out == src.with_name("photo-1.png")
+    assert (src.read_bytes(), out.read_bytes()) == (PNG, b"new")
 
 
 def test_same_format_into_another_folder_keeps_the_name(src, make_converter, tmp_path):

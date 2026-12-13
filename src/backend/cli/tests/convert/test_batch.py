@@ -366,3 +366,32 @@ def test_single_file_skip_line_survives_a_narrow_encoding(tmp_path):
     r = CliRunner(charset="cp1252").invoke(cli, [str(src), "-t", "jpg", "--skip-existing"])
     assert r.exit_code == 0, r.output
     assert r.stdout.strip() == "skipped ??.png: ??.jpg exists"
+
+
+@pytest.mark.parametrize("flag", ["--overwrite", "--update"])
+def test_name_never_replaces_an_input(tmp_path, flag):
+    folder = tmp_path / "b"
+    folder.mkdir()
+    Image.new("RGB", (8, 8), "red").save(folder / "1.png")
+    Image.new("RGB", (8, 8), "blue").save(folder / "2.jpg")
+    Image.new("RGB", (8, 8), "green").save(folder / "2.png")
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    r = run(*sorted(folder.iterdir()), "-t", "gif", "--name", "{n}.png", flag, "-j", "1")
+    assert r.exit_code == 0, r.output
+    assert {name: (folder / name).read_bytes() for name in before} == before
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "1-1.png",
+        "1.png",
+        "2-1.png",
+        "2.jpg",
+        "2.png",
+        "3.png",
+    ]
+
+
+def test_single_file_name_never_replaces_its_input(png):
+    before = png.read_bytes()
+    r = run(png, "-t", "gif", "--name", png.name, "--overwrite")
+    assert r.exit_code == 0, r.output
+    assert png.read_bytes() == before
+    assert Image.open(png.with_name(f"{png.stem}-1.png")).format == "GIF"

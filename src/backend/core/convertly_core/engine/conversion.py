@@ -285,9 +285,7 @@ def _plan_validated(  # noqa: PLR0913 - mirrors plan_conversion()
     cls = registry.find(request.source, request.target)
     _check_requirements(cls)
     converter = _build(cls, options, request, strings=False)
-    output = _destination(
-        src, out_dir or src.parent, _output_name(src, target, name=name), overwrite=overwrite
-    )
+    output = _destination(src, out_dir or src.parent, _output_name(src, target, name=name))
     if output.exists() and not overwrite:
         raise OutputExistsError(f"{output} already exists")
     return ConversionPlan(
@@ -314,14 +312,15 @@ def _output_name(src: Path, target: str, *, several: bool = False, name: str | N
     return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
 
 
-def _destination(src: Path, folder: Path, name: str, *, overwrite: bool) -> Path:
+def _destination(src: Path, folder: Path, name: str) -> Path:
     """Where the result goes: `folder / name`.
 
-    A result that would land on its own input (same format, same folder) gets the first free
-    `<stem>-N` name instead, so the original is kept; with `overwrite` it replaces the input.
+    A result that would land on its own input (same format and folder, or a `name` that is the
+    input's) gets the first free `<stem>-N` name instead, so the original is always kept, even
+    with `overwrite`.
     """
     dest = folder / name
-    if overwrite or not (dest.exists() and dest.samefile(src)):
+    if not (dest.exists() and dest.samefile(src)):
         return dest
     n = 1
     while (candidate := dest.with_name(f"{dest.stem}-{n}{dest.suffix}")).exists():
@@ -384,7 +383,7 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
             package = work / "_package"
             package.mkdir()
             produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
-        dest = _destination(src, out_dir, dest_name, overwrite=overwrite)
+        dest = _destination(src, out_dir, dest_name)
         if dest.exists() and not overwrite:
             raise OutputExistsError(f"{dest} already exists")
         raise_if_cancelled()

@@ -232,3 +232,29 @@ def test_target_alias_is_normalized(make_image):
     plan = plan_batch(batch(make_image("a.png")), "WEBP", {})
     assert plan.target == "webp"
     assert plan.todo == (0,)
+
+
+@pytest.mark.parametrize("existing", ["fail", "overwrite", "skip", "update"])
+def test_output_never_lands_on_its_input(tmp_path, make_image, existing):
+    src = make_image("a.png")
+    (item,) = plan_batch(batch(src), "webp", {}, name="{stem}.png", existing=existing).items
+    assert (item.output, item.renamed_from) == (tmp_path / "a-1.png", src)
+    assert (item.outcome, item.replace) == (None, False)
+
+
+def test_output_never_lands_on_another_input(tmp_path, make_image):
+    inputs = batch(make_image("1.png"), make_image("2.jpg"), make_image("2.png"))
+    plan = plan_batch(inputs, "webp", {}, name="{n}.png", existing="overwrite")
+    assert [(i.src.name, i.output) for i in plan.items] == [
+        ("1.png", tmp_path / "1-1.png"),
+        ("2.jpg", tmp_path / "2-1.png"),
+        ("2.png", tmp_path / "3.png"),
+    ]
+    assert not any(i.replace for i in plan.items)
+
+
+def test_skipped_input_is_not_an_output(tmp_path, make_image):
+    plan = plan_batch(batch(make_image("a.png"), make_image("a.webp")), "webp", {})
+    by = {i.src.name: i for i in plan.items}
+    assert by["a.png"].output == tmp_path / "a-1.webp"
+    assert by["a.png"].outcome is None

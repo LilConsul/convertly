@@ -340,15 +340,20 @@ def _name_outputs(
     out_dir: Path | None,
     name: str | None,
 ) -> list[BatchItem]:
-    """Set each planned item's output; a later item that clashes gets the first free `-N`."""
+    """Set each planned item's output; a later item that clashes gets the first free `-N`.
+
+    An output never lands on an input, whatever the existing-output policy: such an output is
+    numbered too, so no original is ever replaced.
+    """
     planned = [
         _planned_path(entry, target, n, out_dir=out_dir, name=name)
         if item.outcome is None
         else None
         for n, (entry, item) in enumerate(zip(ordered, items, strict=True), start=1)
     ]
-    blocked = {_key(path) for path in planned if path is not None}
-    claimed: set[str] = set()
+    inputs = {_key(entry.src) for entry in ordered}
+    blocked = inputs | {_key(path) for path in planned if path is not None}
+    claimed = set(inputs)
     named: list[BatchItem] = []
     for item, path in zip(items, planned, strict=True):
         if path is None:

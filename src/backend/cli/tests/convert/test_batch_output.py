@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from rich.console import Console
@@ -535,3 +536,37 @@ def test_rich_summary_counts_trashed():
     out = RichOutput(plan, verbose=False, console=console, out=console, delay=0)
     _feed(out, events)
     assert "· 2 originals moved to trash" in console.export_text()
+
+
+def _in_place_stopped(same_format):
+    items = []
+    for name in ("a.webp", "b.webp") if same_format else ("a.png", "b.png"):
+        item = _item(name)
+        output = item.src if same_format else item.src.with_suffix(".webp")
+        items.append(replace(item, output=output, in_place=True))
+    plan = BatchPlan(target="webp", items=tuple(items), in_place=True)
+    events = [
+        ItemStarted(index=0, src=plan.items[0].src),
+        _converted(0, plan).model_copy(update={"trashed": True}),
+        _finished(1, "not_started"),
+        BatchFinished(converted=1, skipped=0, failed=0, not_started=1, interrupted=True),
+    ]
+    return plan, events
+
+
+def test_hint_after_in_place_same_format_never_reencodes_again(capsys):
+    plan, events = _in_place_stopped(same_format=True)
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events, [*COMMAND, "--replace"])
+    hint = capsys.readouterr().out.splitlines()[-1]
+    assert "--skip-existing" not in hint
+    assert hint == (
+        "Stopped at 1/2. A rerun would re-encode the 1 file already done again; "
+        "convert only the files not converted."
+    )
+
+
+def test_hint_after_in_place_other_format_reruns_the_command(capsys):
+    plan, events = _in_place_stopped(same_format=False)
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events, [*COMMAND, "--replace"])
+    hint = capsys.readouterr().out.splitlines()[-1]
+    assert hint.startswith("Stopped at 1/2. Rerun to continue: ")

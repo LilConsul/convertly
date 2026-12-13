@@ -250,6 +250,16 @@ class _Listener:
 
     def hint(self, command: Sequence[str], width: int) -> str | None:
         done = self.summary
+        reencoded = self._reencoded_in_place()
+        if reencoded and (done.interrupted or done.not_started or done.failed):
+            # --skip-existing cannot skip a file whose output is the file itself.
+            files = "file" if reencoded == 1 else "files"
+            stopped = f"Stopped at {self._done}/{len(self.plan.items)}"
+            lead = f"{done.failed} failed" if done.failed and not done.not_started else stopped
+            return (
+                f"{lead}. A rerun would re-encode the {reencoded} {files} already done again; "
+                "convert only the files not converted."
+            )
         if done.interrupted or done.not_started:
             return (
                 f"Stopped at {self._done}/{len(self.plan.items)}. Rerun to continue: "
@@ -261,6 +271,17 @@ class _Listener:
                 f"{_command_text(command, width)}"
             )
         return None
+
+    def _reencoded_in_place(self) -> int:
+        """How many files were converted in place into their own format (`--replace`)."""
+        items = self.plan.items
+        return sum(
+            1
+            for index, result in self.results.items()
+            if result.status == "converted"
+            and items[index].in_place
+            and items[index].output == items[index].src
+        )
 
     def close(self, command: Sequence[str]) -> None:
         raise NotImplementedError

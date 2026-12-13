@@ -480,3 +480,46 @@ def test_in_place_fail_fast_keeps_later_originals(tmp_path, fake_trash):
 
     assert fake_trash.names() == []
     assert all(p.exists() for p in paths)
+
+
+@pytest.mark.usefixtures("fake_trash")
+def test_in_place_rename_failure_reports_the_trashed_original(tmp_path, monkeypatch):
+    (src,) = _pngs(tmp_path, 1)
+    real_replace = type(src).replace
+
+    def locked(self, target):
+        if self.name.endswith(".convertly-replace"):
+            raise PermissionError(13, "file in use")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(type(src), "replace", locked)
+    events = []
+    _run(_in_place([src], target="png"), events)
+
+    (done,) = _finished(events).values()
+    assert (done.status, done.code, done.trashed) == ("failed", "rename_failed", True)
+    assert "img0.png was moved to the trash" in done.message
+    assert ".img0.png.convertly-replace" in done.message
+    assert done.output == tmp_path / ".img0.png.convertly-replace"
+
+
+def test_in_place_unexpected_trash_error_fails_only_its_item(tmp_path, fake_trash, monkeypatch):
+    paths = _pngs(tmp_path, 2)
+    calls = []
+
+    def flaky(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise TypeError("bad backend")
+        fake_trash(path)
+
+    monkeypatch.setattr(runner_mod.trash, "move_to_trash", flaky)
+    events = []
+    _run(_in_place(paths), events)
+
+    done = _finished(events)
+    assert (done[0].status, done[0].code) == ("failed", "trash_failed")
+    assert "bad backend" in done[0].message
+    assert done[1].status == "converted"
+    assert paths[0].exists()
+    assert not paths[1].exists()

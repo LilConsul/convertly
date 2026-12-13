@@ -79,7 +79,9 @@ An output never replaces an input, whatever the flags: one that would land on an
 The exception is `--replace`, which converts in place: once a file's result is written, its original
 goes to the system trash (never deleted), and a file already in the target format is re-encoded under
 its own name. It works for one file too, cannot be combined with `-o` or `--name`, and if the trash
-fails both files stay and that file counts as failed.
+fails both files stay and that file counts as failed. That includes a drive Windows has no Recycle Bin
+for (a USB stick, a network share) or a file too big for it: convertly checks that the trash kept the
+file, and puts it back if Windows deleted it instead.
 A file whose output exists fails, unless you pass `--overwrite`, `--skip-existing` or `--update` (only
 when the input is newer); the three exclude each other. `--fail-fast` stops starting files after the
 first failure, `--dry-run` prints the plan (and exits `4` or `2` when planning alone already fails or

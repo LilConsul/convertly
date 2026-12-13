@@ -60,6 +60,9 @@ _POLL_SECONDS = 0.1  # how often a waiting pool run passes on progress and notic
 _STOP_GRACE_SECONDS = 5.0  # how long running children may finish after Ctrl+C before they end
 _UNEXPECTED = "error"  # the code of an item that failed with an error core did not expect
 _TRASH_FAILED = "trash_failed"  # --replace: converted, but the original could not go to the trash
+_RENAME_FAILED = (
+    "rename_failed"  # --replace: the original is in the trash, the result kept its staging name
+)
 
 
 class _Sink(Protocol):
@@ -410,8 +413,17 @@ def _with_trash(src: Path, result: ItemResult) -> ItemResult:
         return result
     try:
         final = trash.replace_original(src, result.output)
-    except OSError as exc:
-        message = f"converted, but could not move {src.name} to the trash: {exc}"
+    except trash.NotRenamedError as exc:
+        message = (
+            f"{src.name} was moved to the trash, but the result could not take its name "
+            f"({exc.strerror}); it is at {result.output.name}"
+        )
+        return replace(result, code=_RENAME_FAILED, message=message, trashed=True)
+    except Exception as exc:  # send2trash is platform code: one item fails, not the batch
+        if not isinstance(exc, OSError):
+            logger.exception("moving %s to the trash failed unexpectedly", src.name)
+        reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc)
+        message = f"converted, but could not move {src.name} to the trash: {reason}"
         if result.output == trash.staging_path(src):
             message += f" (result kept as {result.output.name})"
         return replace(result, code=_TRASH_FAILED, message=message)

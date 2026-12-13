@@ -23,6 +23,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
 - [When the result already exists](#when-the-result-already-exists)
+- [Convert in place with --replace](#convert-in-place-with---replace)
 - [Preview with --dry-run](#preview-with---dry-run)
 - [Failures and --fail-fast](#failures-and---fail-fast)
 - [Output modes](#output-modes)
@@ -158,7 +159,8 @@ What goes into a batch:
   you name on its own is always kept.
 - **Earlier results are left out**: a folder or glob never picks up files inside the `-o` folder,
   so `convertly . -r -t jpg -o out` can run again without converting its own output.
-- **Files already in the target format are skipped** (`already jpg`), and so are files that cannot
+- **Files already in the target format are skipped** (`already jpg`; with
+  [`--replace`](#convert-in-place-with---replace) they are re-encoded instead), and so are files that cannot
   become it (`txt -> jpg is not supported`). Skipped files do not make the batch fail.
 - **An option applies where it fits.** An option that does nothing for some files is dropped for
   those files, and the summary says so. `convertly icons -r -t png --quality 80 -o q` converts
@@ -192,7 +194,8 @@ convertly a.png A.bmp -t jpg
 ```
 
 An output never replaces an input, whatever the flags: an output that would land on one of the
-inputs is numbered the same way.
+inputs is numbered the same way. The one exception is
+[`--replace`](#convert-in-place-with---replace), which is made to replace its inputs.
 
 ## Name the results
 
@@ -275,6 +278,53 @@ convertly icons -r -t jpg -o out --update
 ```
 
 A skipped file is not a failure: the run still exits `0`.
+
+## Convert in place with --replace
+
+`--replace` converts each file in place: once a file's result is written, its original goes to the
+system trash. Originals are never deleted, so you can restore them from the trash. It works for one
+file and for a batch:
+
+```sh
+convertly "photos/*.jpg" -t jpg --quality 70 --replace   # recompress, originals to the trash
+convertly a.png a.jpg -t jpg --replace
+```
+
+```text
+✓ a.png → a-1.jpg  +178%
+✓ a.jpg → a.jpg  -57%
+2 converted, 0 skipped, 0 failed in 2.1 s · 25.0 kB → 20.6 kB (-17%) · 2 originals moved to trash
+  a.png → a-1.jpg (renamed: a.jpg is taken)
+```
+
+What changes with `--replace`:
+
+- **Files already in the target format are re-encoded under their own name**, not skipped. The new
+  file is written first to a hidden `.<name>.convertly-replace` next to the original, and takes the
+  original's name once the original is in the trash.
+- **Other outputs are still never replaced.** Above, `a.jpg` is re-encoded in place, so `a.png`
+  becomes `a-1.jpg` instead of overwriting it. `--overwrite`, `--skip-existing` and `--update` still
+  decide what happens to an output that exists, and a skipped file keeps its original.
+- **The trash comes last.** If the original cannot go to the trash, both files stay, that file
+  fails with `converted, but could not move a.png to the trash: ...`, and the run exits `4`. Ctrl+C
+  and `--fail-fast` never trash a file whose conversion did not finish.
+- **It cannot be combined with `-o` or `--name`** (exit `2`):
+  `Error: --replace converts in place, so it cannot be combined with -o or --name`.
+
+Try it with `--dry-run` first: each line that would send its original to the trash ends with
+`(original to trash)`.
+
+```sh
+convertly a.png a.jpg -t jpg --replace --dry-run
+```
+
+```text
+a.jpg -> a.jpg  (image, strip_metadata=true)  (original to trash)
+a.png -> a-1.jpg  (image, strip_metadata=true)  (original to trash)
+```
+
+With `--json`, each item gets `"trashed": true` once its original is in the trash, and a dry run
+marks the items as `"in_place": true`.
 
 ## Preview with --dry-run
 
@@ -466,6 +516,7 @@ From `convertly convert --help`:
 | `-j`, `--jobs`          | INTEGER RANGE [x>=1]   | How many files to convert at once. Default: one per CPU.                           |
 | `--name`                | TEMPLATE               | Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added. |
 | `--fail-fast`           |                        | Stop starting files after the first failure.                                       |
+| `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
 | `--dry-run`             |                        | Show what would be written, without writing it.                                    |
 | `--keep-times`          |                        | Give the result the source's access and modification times.                        |
 | `--open`                |                        | Open the result when the conversion is done.                                       |

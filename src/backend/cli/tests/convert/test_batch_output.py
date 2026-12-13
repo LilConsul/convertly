@@ -454,3 +454,31 @@ def test_rich_zero_change_is_not_coloured():
     styled = console.export_text(styles=True, clear=False)
     assert "\x1b[33m0%" not in styled
     assert "\x1b[32m0%" not in styled
+
+
+def _failed_hint(command, capsys):
+    plan = _plan([_item("a.png")])
+    events = [
+        _finished(0, "failed", code="x", message="boom"),
+        BatchFinished(converted=0, skipped=0, failed=1, not_started=0, interrupted=False),
+    ]
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events, command)
+    return capsys.readouterr().out.splitlines()[-1]
+
+
+def test_hint_swaps_overwrite_for_skip_existing(capsys):
+    last = _failed_hint([*COMMAND, "--overwrite", "-j", "2"], capsys)
+    assert last.endswith(" ".join([*COMMAND, "-j", "2", "--skip-existing"]))
+
+
+def test_hint_keeps_update_as_it_is(capsys):
+    last = _failed_hint([*COMMAND, "--update"], capsys)
+    assert last.endswith(": " + " ".join([*COMMAND, "--update"]))
+
+
+def test_hint_fallback_follows_the_existing_flag(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "40")
+    assert _failed_hint(["convertly", "x" * 60, "--update"], capsys).endswith(": the same command")
+    assert _failed_hint(["convertly", "x" * 60, "--overwrite"], capsys).endswith(
+        ": the same command with --skip-existing instead of --overwrite"
+    )

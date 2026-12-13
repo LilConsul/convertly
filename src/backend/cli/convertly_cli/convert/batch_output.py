@@ -113,11 +113,22 @@ def _percent_text(pct: int | None) -> str:
 
 
 def _command_text(command: Sequence[str], width: int) -> str:
+    """The rerun command: the user's, made to leave finished outputs alone.
+
+    `--update` already does, so it stays as it is; `--overwrite` cannot go with
+    `--skip-existing`, so it is swapped for it.
+    """
     argv = list(command)
-    if "--skip-existing" not in argv:
+    fallback = _FALLBACK_COMMAND
+    if "--update" in argv:
+        fallback = "the same command"
+    elif "--skip-existing" not in argv:
+        if "--overwrite" in argv:
+            argv = [word for word in argv if word != "--overwrite"]
+            fallback = f"{_FALLBACK_COMMAND} instead of --overwrite"
         argv.append("--skip-existing")
     text = subprocess.list2cmdline(argv) if sys.platform == "win32" else shlex.join(argv)
-    return text if len(text) <= width else _FALLBACK_COMMAND
+    return text if len(text) <= width else fallback
 
 
 @dataclass(frozen=True, slots=True)

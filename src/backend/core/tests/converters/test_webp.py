@@ -79,6 +79,25 @@ def test_forever_gif_loops_forever(tmp_path):
         assert result.info["loop"] == 0
 
 
+def test_gif_with_the_largest_loop_count_converts(tmp_path):
+    """GIF loop 65535 (repeats) is 65536 plays, one more than WebP can store: clamp it."""
+    frames = [Image.new("RGB", (16, 16), (i * 90, 0, 0)) for i in range(2)]
+    src = tmp_path / "in.gif"
+    frames[0].save(src, save_all=True, append_images=frames[1:], duration=50, loop=65535)
+    out = engine.convert(src, "webp", out_dir=tmp_path / "out").output
+    with Image.open(out) as result:
+        assert result.info["loop"] == 65535
+
+
+def test_apng_with_a_play_count_webp_cannot_store_converts(tmp_path):
+    frames = [Image.new("RGB", (16, 16), (i * 90, 0, 0)) for i in range(2)]
+    src = tmp_path / "in.png"
+    frames[0].save(src, save_all=True, append_images=frames[1:], duration=50, loop=70000)
+    out = engine.convert(src, "webp", out_dir=tmp_path / "out").output
+    with Image.open(out) as result:
+        assert result.info["loop"] == 65535
+
+
 def test_transparency_kept(tmp_path):
     src = tmp_path / "in.png"
     image = Image.new("RGBA", (32, 32), (200, 30, 30, 255))

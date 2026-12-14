@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _UNKNOWN_DURATION_MS = 100  # the per-frame fallback `ImageConverter` uses too
+_MAX_WEBP_LOOP = 65535  # WebP stores the play count in 16 bits
 _FIRST_STEP, _STEP_SHARE, _LAST_SEARCH_STEP = 0.2, 0.08, 0.9
 
 
@@ -113,13 +114,13 @@ def _webp_loop(info: dict[Any, Any], frame_count: int) -> int | None:
     """The WebP loop count (total plays, 0 = forever) that matches the source's looping.
 
     A GIF counts repeats after the first play (loop=3 plays four times) and no loop extension
-    means play once; WebP and APNG count total plays.
+    means play once; WebP and APNG count total plays. A count WebP cannot store is clamped.
     """
     if frame_count < 2:  # noqa: PLR2004 - a still image does not loop
         return None
     loop = None if (raw := info.get("loop")) is None else int(raw)
-    if info.get("format") != "GIF":
-        return loop
-    if loop is None:
-        return 1
-    return loop + 1 if loop > 0 else 0
+    if info.get("format") == "GIF":
+        if loop is None:
+            return 1
+        loop = loop + 1 if loop > 0 else 0
+    return None if loop is None else min(loop, _MAX_WEBP_LOOP)

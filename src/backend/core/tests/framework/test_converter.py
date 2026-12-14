@@ -57,7 +57,12 @@ def test_metadata_is_not_options():
 
 @pytest.mark.parametrize(
     ("name", "title"),
-    [("min_ssim", "Min SSIM"), ("dpi", "DPI"), ("strip_metadata", "Strip Metadata")],
+    [
+        ("min_ssim", "Min SSIM"),
+        ("dpi", "DPI"),
+        ("strip_metadata", "Strip metadata"),
+        ("crf_value", "CRF value"),
+    ],
 )
 def test_nice_title(name, title):
     assert nice_title(name, None) == title

@@ -4,7 +4,7 @@ Every type accepts both the raw CLI string and the already-typed value (API JSON
 """
 
 import re
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from pydantic import (
     AfterValidator,
@@ -21,6 +21,9 @@ from pydantic import (
 
 from convertly_core.formats import normalize_format
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 _ACRONYMS = {"ssim", "dpi", "fps", "crf"}
 
 
@@ -29,9 +32,21 @@ def kebab(name: str) -> str:
     return name.replace("_", "-")
 
 
+def sentence_case(text: str) -> str:
+    """Display label from a key: strip_metadata -> "Strip metadata", min_ssim -> "Min SSIM".
+
+    Words split on ``_``; the first is capitalized, the rest lowercase, acronyms upper.
+    """
+    words = [w.lower() for w in text.split("_")]
+    return " ".join(
+        w.upper() if w in _ACRONYMS else w.capitalize() if i == 0 else w
+        for i, w in enumerate(words)
+    )
+
+
 def nice_title(field_name: str, _info: object) -> str:
-    """Form label for a field: min_ssim -> "Min SSIM"."""
-    return " ".join(w.upper() if w in _ACRONYMS else w.capitalize() for w in field_name.split("_"))
+    """Form label for a field (its JSON-schema title): min_ssim -> "Min SSIM"."""
+    return sentence_case(field_name)
 
 
 OPTION_CONFIG = ConfigDict(
@@ -81,6 +96,21 @@ def only_for(*targets: str) -> dict[str, JsonValue]:
     """
     listed: list[JsonValue] = [*sorted(targets)]
     return {TARGETS_KEY: listed}
+
+
+CHOICE_LABELS_KEY = "choice_labels"
+
+
+def choice_labels(labels: Mapping[str, str]) -> dict[str, JsonValue]:
+    """Field metadata naming the display labels of some choice values.
+
+    Use as `Field(..., json_schema_extra=choice_labels({"fast": "Fast (lower quality)"}))`, or
+    merged with `only_for` as ``json_schema_extra={**only_for("jpg"), **choice_labels({...})}``.
+    Values left out get `sentence_case` of the value. A key that is not one of the option's
+    values is rejected when the catalog is built.
+    """
+    named: dict[str, JsonValue] = {**labels}
+    return {CHOICE_LABELS_KEY: named}
 
 
 Quality = Annotated[int, Field(ge=1, le=100)]

@@ -5,18 +5,20 @@ from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Any, Literal
 
-from convertly_core.formats import CATEGORIES, FORMATS, Format
+from convertly_core.formats import CATEGORIES, CATEGORY_LABELS, FORMATS, Format
 from convertly_core.formats import normalize_format as _normalize
 from convertly_core.framework import registry
 from convertly_core.framework.catalog_schemas import (
     Catalog,
+    CategoryInfo,
+    ChoiceInfo,
     ConverterInfo,
     FormatRow,
     OptionInfo,
     OptionType,
     TargetInfo,
 )
-from convertly_core.framework.options import TARGETS_KEY
+from convertly_core.framework.options import CHOICE_LABELS_KEY, TARGETS_KEY, sentence_case
 from convertly_core.framework.requirements import check
 
 if TYPE_CHECKING:
@@ -129,6 +131,7 @@ def _row(source: str, targets: list[TargetInfo]) -> FormatRow:
     cls = FORMATS[source]
     return FormatRow(
         format=source,
+        label=cls.label,
         category=cls.category,
         aliases=list(cls.aliases),
         extensions=list(cls.extensions),
@@ -148,15 +151,27 @@ def catalog(available: Availability = local_availability) -> Catalog:
         reason = available(cls)
         for source in cls.sources:
             by_source.setdefault(source, []).extend(
-                TargetInfo(format=t, converter=cls.name, available=reason is None, reason=reason)
+                TargetInfo(
+                    format=t,
+                    label=FORMATS[t].label,
+                    converter=cls.name,
+                    available=reason is None,
+                    reason=reason,
+                )
                 for t in cls.targets
             )
         categories = sorted({FORMATS[s].category for s in cls.sources}, key=_category_rank)
         converters.append(
-            ConverterInfo(name=cls.name, categories=categories, options=list(_options_of(cls)))
+            ConverterInfo(
+                name=cls.name,
+                label=cls.display_label(),
+                categories=categories,
+                options=list(_options_of(cls)),
+            )
         )
     rows = [_row(s, by_source[s]) for s in sorted(by_source, key=_category_key)]
-    return Catalog(formats=rows, converters=converters)
+    categories = [CategoryInfo(name=c, label=CATEGORY_LABELS[c]) for c in CATEGORIES]
+    return Catalog(categories=categories, formats=rows, converters=converters)
 
 
 def converter_options(name: str) -> list[OptionInfo]:
@@ -215,6 +230,7 @@ def _option(field: str, prop: dict[str, Any]) -> OptionInfo:
     high, high_open = _bound(schema, "maximum", "exclusiveMaximum")
     return OptionInfo(
         name=field,
+        label=prop.get("title") or sentence_case(field),
         type=kind,
         default=prop.get("default"),
         has_default="default" in prop,
@@ -222,10 +238,26 @@ def _option(field: str, prop: dict[str, Any]) -> OptionInfo:
         maximum=high,
         exclusive_minimum=low_open,
         exclusive_maximum=high_open,
-        choices=[str(c) for c in schema["enum"]] if kind == "choice" else None,
+        choices=_choices(field, prop | schema, schema["enum"]) if kind == "choice" else None,
         description=prop.get("description", ""),
         targets=_targets(prop),
     )
+
+
+def _choices(field: str, prop: dict[str, Any], values: list[Any]) -> list[ChoiceInfo]:
+    """A choice option's values with their labels: `choice_labels`, else `sentence_case`.
+
+    `prop` is the property merged with its unwrapped Optional branch, so `choice_labels` is
+    found on either.
+
+    Raises:
+        ValueError: If `choice_labels` names a value the option does not have (a typo).
+    """
+    named = prop.get(CHOICE_LABELS_KEY) or {}
+    keys = [str(v) for v in values]
+    if unknown := set(named) - set(keys):
+        raise ValueError(f"choice_labels for {field!r} name unknown values: {sorted(unknown)}")
+    return [ChoiceInfo(value=k, label=named.get(k) or sentence_case(k)) for k in keys]
 
 
 def _targets(prop: dict[str, Any]) -> list[str] | None:

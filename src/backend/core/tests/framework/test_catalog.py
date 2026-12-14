@@ -4,8 +4,10 @@ import pytest
 from pydantic import Field
 
 from convertly_core.errors import UnsupportedConversionError
+from convertly_core.formats import CATEGORIES
 from convertly_core.framework import catalog, registry
-from convertly_core.framework.catalog_schemas import Catalog
+from convertly_core.framework.catalog_schemas import Catalog, ChoiceInfo
+from convertly_core.framework.options import choice_labels, only_for
 from convertly_core.framework.requirements import Module
 
 
@@ -143,7 +145,7 @@ def test_converter_options_choice_and_open_bounds(make_converter):
     opts = {o.name: o for o in catalog.converter_options("opt")}
     assert (opts["mode"].type, opts["mode"].choices, opts["mode"].default) == (
         "choice",
-        ["a", "b"],
+        [ChoiceInfo(value="a", label="A"), ChoiceInfo(value="b", label="B")],
         "a",
     )
     r = opts["ratio"]
@@ -205,3 +207,119 @@ def test_resolve_typo_suggests_categories_and_converters():
 @pytest.mark.parametrize("text", ["", "   ", ".nope", "x/y", "photos/x.png"])
 def test_resolve_nothing(text):
     assert catalog.resolve(text).via == "none"
+
+
+def test_catalog_labels_formats_targets_categories_converters():
+    cat = catalog.catalog()
+    jpg = next(r for r in cat.formats if r.format == "jpg")
+    assert jpg.label == "JPEG"
+    assert {t.format: t.label for t in jpg.targets}["png"] == "PNG"
+    assert [c.name for c in cat.categories] == list(CATEGORIES)
+    assert cat.categories[0].label == "Image"
+    image = next(c for c in cat.converters if c.name == "image")
+    assert image.label == "Image"
+
+
+def test_every_catalog_entry_has_a_label():
+    cat = catalog.catalog()
+    assert all(r.label and all(t.label for t in r.targets) for r in cat.formats)
+    assert all(c.label for c in cat.categories)
+    assert all(c.label and all(o.label for o in c.options) for c in cat.converters)
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_converter_label_defaults_and_override(make_converter):
+    plain = make_converter("raw_image", {"png"}, {"jpg"})
+    named = make_converter("img", {"png"}, {"gif"})
+    named.label = "Raster image"
+    registry.register(plain)
+    registry.register(named)
+    labels = {c.name: c.label for c in catalog.catalog().converters}
+    assert labels == {"raw_image": "Raw image", "img": "Raster image"}
+
+
+def test_option_labels():
+    opts = {o.name: o for o in catalog.converter_options("image")}
+    assert opts["strip_metadata"].label == "Strip metadata"
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_explicit_title_is_the_label(make_converter):
+    fields = {"speed": (Annotated[int, Field(title="Encoder speed")], 1)}
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    (speed,) = catalog.converter_options("opt")
+    assert speed.label == "Encoder speed"
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_option_choices_carry_labels(make_converter):
+    fields = {
+        "mode": (Literal["fast", "high_quality"], "fast"),
+        "level": (Literal[1, 2], 1),
+        "mode2": (
+            Annotated[
+                Literal["fast", "high_quality"],
+                Field(json_schema_extra=choice_labels({"fast": "Quick"})),
+            ],
+            "fast",
+        ),
+        "maybe": (Literal["x_ray", "y"] | None, None),
+    }
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    opts = {o.name: o for o in catalog.converter_options("opt")}
+    assert opts["mode"].choices == [
+        ChoiceInfo(value="fast", label="Fast"),
+        ChoiceInfo(value="high_quality", label="High quality"),
+    ]
+    assert opts["level"].choices == [
+        ChoiceInfo(value="1", label="1"),
+        ChoiceInfo(value="2", label="2"),
+    ]
+    assert opts["mode2"].choices == [
+        ChoiceInfo(value="fast", label="Quick"),
+        ChoiceInfo(value="high_quality", label="High quality"),
+    ]
+    assert opts["maybe"].choices == [
+        ChoiceInfo(value="x_ray", label="X ray"),
+        ChoiceInfo(value="y", label="Y"),
+    ]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_choice_labels_combine_with_only_for(make_converter):
+    extra = {**only_for("jpg"), **choice_labels({"a": "A one"})}
+    fields = {"mode": (Annotated[Literal["a", "b"], Field(json_schema_extra=extra)], "a")}
+    registry.register(make_converter("opt", {"png"}, {"jpg", "gif"}, fields=fields))
+    (mode,) = catalog.converter_options("opt")
+    assert mode.targets == ["jpg"]
+    assert mode.choices == [ChoiceInfo(value="a", label="A one"), ChoiceInfo(value="b", label="B")]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_choice_labels_reject_unknown_values(make_converter):
+    extra = choice_labels({"nope": "X"})
+    fields = {"mode": (Annotated[Literal["a", "b"], Field(json_schema_extra=extra)], "a")}
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    with pytest.raises(ValueError, match="nope"):
+        catalog.converter_options("opt")
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_choice_labels_inside_an_optional_are_used(make_converter):
+    inner = Annotated[Literal["x_ray", "y"], Field(json_schema_extra=choice_labels({"y": "Why"}))]
+    fields = {"pick": (inner | None, None)}
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    (pick,) = catalog.converter_options("opt")
+    assert pick.choices == [
+        ChoiceInfo(value="x_ray", label="X ray"),
+        ChoiceInfo(value="y", label="Why"),
+    ]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_choice_labels_inside_an_optional_reject_unknown_values(make_converter):
+    inner = Annotated[Literal["a", "b"], Field(json_schema_extra=choice_labels({"nope": "X"}))]
+    fields = {"pick": (inner | None, None)}
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    with pytest.raises(ValueError, match="nope"):
+        catalog.converter_options("opt")

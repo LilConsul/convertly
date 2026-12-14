@@ -65,7 +65,9 @@ async def supported_formats(redis: Redis) -> FormatsOut:
         return None if unknown or cls.name in names else NO_WORKER_REASON
 
     found = catalog(by_workers)
-    return FormatsOut(formats=found.formats, converters=found.converters)
+    return FormatsOut(
+        categories=found.categories, formats=found.formats, converters=found.converters
+    )
 
 
 def limits() -> LimitsOut:

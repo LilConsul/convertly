@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -56,6 +56,9 @@ class Avif(ImageFormat):
 ```
 
 - `name` defaults to the lowercased class name (`"avif"`).
+- `label` is its display name in the official spelling, next to `mime` and `extensions`. It
+  defaults to `name.upper()` (`"AVIF"`); set it when that is wrong (`label = "WebP"`). It is
+  not inherited from a concrete parent format.
 - Names and aliases must be unique across all formats, or the class statement raises.
 - Subclass the format's family: `ImageFormat`, `AudioFormat`, `VideoFormat`, `DocumentFormat`
   or `TextFormat`. The family gives the format its `category`, which `convertly formats` and
@@ -72,7 +75,9 @@ class FontFormat(Format, family="font"):
 
 That registers `font` in `CATEGORIES`: `convertly formats` shows it as a group (families are
 listed in the order they are defined), `--group font` and `convertly formats font` find it, and
-formats that subclass `FontFormat` belong to it. Nothing else lists the categories.
+formats that subclass `FontFormat` belong to it. Nothing else lists the categories. Its label
+defaults to `family.capitalize()` (`Font`); pass `label=` next to `family=` to change it:
+`class ModelFormat(Format, family="model3d", label="3D model")`.
 
 **Custom check.** Override `sniff(head, path)` when a prefix isn't enough. `head` is the
 first 4 KB; `path` lets you look inside containers (see `ZipFormat` in `formats/document.py`).
@@ -242,7 +247,24 @@ same kind of option in every converter: a flag in one converter cannot take a va
 because the CLI reads `--name` before it knows which converter runs.
 
 **Help.** The attribute docstring of each field is its help text. The options of a converter
-are listed in their own panel, titled after the converter (`Image options`).
+are listed in their own panel, titled after the converter's label (`Image options`).
+
+**Labels.** An option's display label is its JSON-schema title, generated in sentence case
+(`strip_metadata` → `Strip metadata`, `min_ssim` → `Min SSIM`); give `Field(title=...)` to
+change it. A choice option (`Literal[...]`) labels each value the same way; name the ones that
+read badly with `choice_labels`, merged with `only_for` when the option has both:
+
+```python
+from convertly_core.framework.options import choice_labels
+
+    speed: Annotated[
+        Literal["fast", "best"],
+        Field(json_schema_extra=choice_labels({"fast": "Fast (lower quality)"})),
+    ] = "fast"
+```
+
+A key that is not one of the values is a typo and fails when the catalog is built. A converter's
+label defaults to the sentence case of its `name`; set `label = "..."` when that is wrong.
 
 ---
 

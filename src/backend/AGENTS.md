@@ -160,11 +160,29 @@ The worker runs untrusted input through system tools, so its container is locked
 - `run_tool` gives each program a private `HOME`/`TMPDIR` inside the job's work dir, and on Linux, when `CONVERTLY_TOOL_MEMORY_LIMIT` is set, starts it under `prlimit --as=<bytes> --cpu=<soft>:<soft+5> --`. A tool killed for memory fails with a message naming the memory limit; one past its CPU time or timeout raises `ToolTimeoutError`. The CPU limit equals the timeout but counts the CPU time of all the tool's threads together (`RLIMIT_CPU`), so a tool using N cores is stopped after about `timeout / N` wall seconds with "used more than N s of CPU".
 - `worker/sandbox_check.py` verifies all of this from inside the image (`make sandbox-check`; CI runs it in the worker image build with `docker run`, where `--network none` stands in for the internal network). Add a check there when you add a sandbox rule.
 
+## Labels
+
+Everything in the catalog (`convertly formats --json`, `GET /api/v1/formats`) has a key and a `label`.
+Keys (`format`, `category`, `name`, a choice's `value`) are lowercase snake_case: clients send them to
+the API and people type them in the CLI, so they never change for display. Labels are for display only,
+declared next to what they describe, each with a default, so a new thing is labelled with no extra code.
+Formats use their official spelling (`PNG`, `JPEG`, `WebP`, `Markdown`); everything else uses sentence
+case with acronyms upper (`Strip metadata`, `Min SSIM`; the acronyms are `_ACRONYMS` in
+`framework/options.py`). Clients never keep their own label tables.
+
+| Thing     | Declared as                                    | Default                      |
+| --------- | ---------------------------------------------- | ---------------------------- |
+| Format    | `label` class attribute (not inherited from a concrete parent) | `name.upper()` |
+| Category  | `label=` next to `family=` in the class statement | `family.capitalize()` (singular) |
+| Converter | `label` class attribute                        | `sentence_case(name)`        |
+| Option    | its JSON-schema title (`Field(title=...)`)     | `sentence_case` of the field |
+| Choice    | `json_schema_extra=choice_labels({...})`, merged with `only_for` if both | `sentence_case` of the value |
+
 ## Adding a converter
 
 Follow [`docs/howto/extend-core.md`](../../docs/howto/extend-core.md): a converter is a Pydantic `Converter` subclass in `core/convertly_core/converters/`, decorated with `@register`, whose fields are its options. In short:
 
-1. Declare `name`, `sources`, `targets` (canonical format names) and any `requires` (`Module`, `Program`), then implement `_convert(src, target, work_dir)`.
+1. Declare `name`, `sources`, `targets` (canonical format names) and any `requires` (`Module`, `Program`), then implement `_convert(src, target, work_dir)`. Set `label` only when the sentence case of `name` reads wrong, and use `choice_labels({...})` for choice values whose default label reads badly (see Labels).
 2. Import the module in `converters/__init__.py`.
 3. Call external programs with `run_tool([...])` from `convertly_core.framework` (argument list, no shell, `tool_timeout_seconds` timeout that kills the process tree), never `subprocess` directly. Report progress with `self.report_progress(fraction, stage)`. Add a Python library with `uv add --package convertly-core <lib>`.
 4. Add system packages (ffmpeg, LibreOffice, ...) to `worker/Dockerfile` only: to the `fast` stage, or to the `slow` stage for a converter with `queue = "slow"`. The API image must stay slim: it never checks a converter's tools itself, it reads the `converters` each live worker publishes in `worker:{id}` and sends a job to a queue whose workers have the converter.

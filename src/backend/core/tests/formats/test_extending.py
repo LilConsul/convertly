@@ -6,6 +6,7 @@ import pytest
 
 from convertly_core.formats import (
     CATEGORIES,
+    CATEGORY_LABELS,
     FORMATS,
     AudioFormat,
     DocumentFormat,
@@ -25,7 +26,10 @@ def restore_formats():
     saved_formats = dict(formats_base.FORMATS)
     saved_lookup = dict(formats_base._lookup)
     saved_categories = dict(formats_base.CATEGORIES)
+    saved_category_labels = dict(formats_base.CATEGORY_LABELS)
     yield
+    formats_base.CATEGORY_LABELS.clear()
+    formats_base.CATEGORY_LABELS.update(saved_category_labels)
     formats_base.CATEGORIES.clear()
     formats_base.CATEGORIES.update(saved_categories)
     formats_base.FORMATS.clear()
@@ -175,3 +179,44 @@ def test_format_outside_a_family_is_rejected():
 
         class Loner(Format):
             mime = "font/woff2"
+
+
+def test_label_defaults_to_upper_name():
+    class Heic(ImageFormat):
+        extensions = (".heic",)
+
+    assert Heic.label == "HEIC"
+
+
+def test_label_override():
+    class Avif(ImageFormat):
+        label = "AVIF image"
+
+    assert Avif.label == "AVIF image"
+
+
+def test_label_is_not_inherited_from_a_concrete_format():
+    from convertly_core.formats.image import Jpg
+
+    class Jfif(Jpg):
+        aliases = ()
+
+    assert Jfif.label == "JFIF"
+
+
+def test_family_label_default_and_override():
+    class FontFormat(Format, family="font"):
+        """Base for font formats."""
+
+    class ModelFormat(Format, family="model3d", label="3D model"):
+        """Base for 3D model formats."""
+
+    assert CATEGORY_LABELS["font"] == "Font"
+    assert CATEGORY_LABELS["model3d"] == "3D model"
+
+
+def test_label_kwarg_needs_a_family():
+    with pytest.raises(TypeError, match="family"):
+
+        class Bad(ImageFormat, label="Bad"):
+            pass

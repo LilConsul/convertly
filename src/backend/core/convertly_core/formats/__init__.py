@@ -7,6 +7,7 @@ belongs, or in a new module imported below.
 from convertly_core.formats import audio, document, image, text, video  # noqa: F401  (registers)
 from convertly_core.formats.base import (
     CATEGORIES,
+    CATEGORY_LABELS,
     FORMATS,
     AudioFormat,
     DocumentFormat,
@@ -20,6 +21,7 @@ from convertly_core.formats.detection import detect_format
 
 __all__ = [
     "CATEGORIES",
+    "CATEGORY_LABELS",
     "FORMATS",
     "AudioFormat",
     "DocumentFormat",

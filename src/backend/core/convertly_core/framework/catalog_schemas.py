@@ -12,6 +12,9 @@ class TargetInfo(BaseModel):
     """A format one source converts to."""
 
     format: str = Field(description='Canonical target format, e.g. "jpg".', examples=["webp"])
+    label: str = Field(
+        description='Display name of the target format, e.g. "JPEG".', examples=["WebP"]
+    )
     converter: str = Field(
         description='Converter that does the conversion, e.g. "image".', examples=["image"]
     )
@@ -25,6 +28,9 @@ class FormatRow(BaseModel):
     """One source format and everything it converts to."""
 
     format: str = Field(description='Canonical source format, e.g. "jpg".', examples=["png"])
+    label: str = Field(
+        description='Display name in its official spelling, e.g. "JPEG".', examples=["PNG"]
+    )
     category: str = Field(description='What kind of file it is, e.g. "image".', examples=["image"])
     aliases: list[str] = Field(
         description='Other names accepted for it, e.g. ["jpeg"].', examples=[[]]
@@ -38,7 +44,21 @@ class FormatRow(BaseModel):
     )
 
 
+class CategoryInfo(BaseModel):
+    """A kind of file that formats are grouped by."""
+
+    name: str = Field(description='Category key, e.g. "image".', examples=["image"])
+    label: str = Field(description='Display name, e.g. "Image".', examples=["Image"])
+
+
 type OptionType = Literal["integer", "number", "boolean", "choice", "text"]
+
+
+class ChoiceInfo(BaseModel):
+    """One allowed value of a choice option."""
+
+    value: str = Field(description='The value to send, e.g. "high_quality".', examples=["fast"])
+    label: str = Field(description='Display name, e.g. "High quality".', examples=["Fast"])
 
 
 class OptionInfo(BaseModel):
@@ -48,6 +68,7 @@ class OptionInfo(BaseModel):
         description='Field name, the key in a conversion\'s options: "min_ssim".',
         examples=["quality"],
     )
+    label: str = Field(description='Display name, e.g. "Min SSIM".', examples=["Quality"])
     type: OptionType = Field(
         description="Kind of value; text is validated by the converter.", examples=["integer"]
     )
@@ -63,8 +84,9 @@ class OptionInfo(BaseModel):
     exclusive_maximum: bool = Field(
         description="The upper bound itself is not allowed.", examples=[False]
     )
-    choices: list[str] | None = Field(
-        description="Allowed values of a choice option.", examples=[None]
+    choices: list[ChoiceInfo] | None = Field(
+        description="Allowed values of a choice option, each with its label; null otherwise.",
+        examples=[None],
     )
     description: str = Field(description="What the option does.", examples=["Compression quality."])
     targets: list[str] | None = Field(
@@ -78,6 +100,7 @@ class ConverterInfo(BaseModel):
     """A converter and its options."""
 
     name: str = Field(description='Converter name, e.g. "image".', examples=["image"])
+    label: str = Field(description='Display name, e.g. "Image".', examples=["Image"])
     categories: list[str] = Field(
         description="Categories of the formats it reads.", examples=[["image"]]
     )
@@ -87,5 +110,8 @@ class ConverterInfo(BaseModel):
 class Catalog(BaseModel):
     """Every registered conversion and every converter's options."""
 
+    categories: list[CategoryInfo] = Field(
+        description="Every category, in the order formats are grouped by."
+    )
     formats: list[FormatRow] = Field(description="One row per source format.")
     converters: list[ConverterInfo] = Field(description="Every registered converter.")

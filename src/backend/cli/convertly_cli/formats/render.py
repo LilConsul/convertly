@@ -20,7 +20,7 @@ from convertly_cli.common.output import Mode
 from convertly_core.framework.options import kebab
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from convertly_core.framework.catalog_schemas import (
         Catalog,
@@ -110,8 +110,8 @@ def _targets_text(row: FormatRow) -> Text:
     return out
 
 
-def _rich_rows(rows: Sequence[FormatRow]) -> list[RenderableType]:
-    """One panel per category: format → targets, a dimmed reason when none can run."""
+def _rich_rows(rows: Sequence[FormatRow], categories: Mapping[str, str]) -> list[RenderableType]:
+    """One panel per category, titled with its label: format → targets, or a dimmed reason."""
     panels: list[RenderableType] = []
     for category in dict.fromkeys(r.category for r in rows):
         grid = _grid()
@@ -123,7 +123,7 @@ def _rich_rows(rows: Sequence[FormatRow]) -> list[RenderableType]:
             if note := _note(r):
                 targets.append(f" {note}", style="dim")
             grid.add_row(Text(r.format), Text("→"), targets)
-        panels.append(_panel(grid, category.capitalize()))
+        panels.append(_panel(grid, categories.get(category) or category.capitalize()))
     return panels
 
 
@@ -137,10 +137,16 @@ def _footnotes(rows: Sequence[FormatRow], mode: Mode) -> list[RenderableType]:
     return list(notes)
 
 
-def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
-    """The conversions: panels per category in RICH, a From / To / Group table otherwise."""
+def render_rows(
+    rows: Sequence[FormatRow], mode: Mode, *, categories: Mapping[str, str]
+) -> RenderableType:
+    """The conversions: panels per category in RICH, a From / To / Group table otherwise.
+
+    `categories` maps a category to its label, the RICH panel title; a category missing from
+    it is shown capitalized. The plain table keeps the category key, which people type.
+    """
     if mode is Mode.RICH:
-        return Group(*_rich_rows(rows), *_footnotes(rows, mode))
+        return Group(*_rich_rows(rows, categories), *_footnotes(rows, mode))
     table = Table(box=None, show_edge=False, pad_edge=False)
     table.add_column("From", no_wrap=True)
     table.add_column("To", overflow="fold", ratio=1)
@@ -153,7 +159,7 @@ def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
 
 def _allowed(o: OptionInfo) -> str:
     if o.choices is not None:
-        return ", ".join(o.choices)
+        return ", ".join(c.value for c in o.choices)
     low, high = o.minimum, o.maximum
     if low is not None and high is not None and not (o.exclusive_minimum or o.exclusive_maximum):
         return f"{_number(low)}-{_number(high)}"
@@ -200,7 +206,7 @@ def _metavar(o: OptionInfo) -> str:
         case "boolean":
             return ""
         case "choice":
-            return f"[{'|'.join(o.choices or [])}]"
+            return f"[{'|'.join(c.value for c in o.choices or [])}]"
         case kind if bounds := _click_range(o):
             return f"{kind.upper()} RANGE [{bounds}]"
         case kind:
@@ -227,9 +233,9 @@ def _rich_options(conv: ConverterInfo, title: str) -> Panel:
 
 def render_options(conv: ConverterInfo, mode: Mode) -> RenderableType:
     """One converter's options: a panel like its `--help` panel in RICH, a table otherwise."""
-    title = f"{conv.name.capitalize()} options"
+    title = f"{conv.label} options"
     if not conv.options:
-        return Text(f"{conv.name.capitalize()} has no options.")
+        return Text(f"{conv.label} has no options.")
     if mode is Mode.RICH:
         return _rich_options(conv, title)
     table = Table(title=title, title_justify="left", box=None, show_edge=False, pad_edge=False)

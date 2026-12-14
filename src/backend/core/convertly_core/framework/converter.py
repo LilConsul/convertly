@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationInfo, field_v
 
 from convertly_core.errors import ConversionFailedError, ConvertlyError, MissingToolError
 from convertly_core.framework.cancel import raise_if_cancelled
-from convertly_core.framework.options import OPTION_CONFIG, TARGETS_KEY
+from convertly_core.framework.options import OPTION_CONFIG, TARGETS_KEY, sentence_case
 from convertly_core.framework.progress import Progress, ProgressCallback
 from convertly_core.framework.requirements import Requirement, check
 
@@ -43,6 +43,8 @@ class Converter(BaseModel, ABC):
 
     Attributes:
         name: Unique converter name.
+        label: Display name, sentence case. Empty (the default) means `sentence_case`
+            of `name`; read it with `display_label()`.
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
         requires: What it needs (Python modules); missing ones make it unavailable.
@@ -55,12 +57,18 @@ class Converter(BaseModel, ABC):
     )
 
     name: ClassVar[str]
+    label: ClassVar[str] = ""
     sources: ClassVar[frozenset[str]]
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()
     queue: ClassVar[Literal["fast", "slow"]] = "fast"
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
+
+    @classmethod
+    def display_label(cls) -> str:
+        """The converter's display name: `label`, else the sentence case of `name`."""
+        return cls.label or sentence_case(cls.name)
 
     @classmethod
     def applies(cls, name: str, target: str) -> bool:

@@ -1,8 +1,10 @@
+import tracemalloc
+
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
 
-from convertly_core.optimize.ssim import compare_files, ssim, ssim_frames
+from convertly_core.optimize.ssim import Reference, compare_files, ssim, ssim_frames
 
 
 def _reference() -> Image.Image:
@@ -107,3 +109,62 @@ def test_compare_files_differing_frame_counts_use_the_first_frame(tmp_path):
     frames[0].save(b)
 
     assert compare_files(a, b).score > 0.9
+
+
+def _pair(mode: str, width: int, height: int, seed: int) -> tuple[Image.Image, Image.Image]:
+    """A blurred noise image and a noisier copy of it, identical on every call."""
+    rng = np.random.default_rng(seed)
+    channels = len(mode)
+    base = rng.integers(0, 256, (height, width, channels), dtype=np.uint8)
+    a = Image.fromarray(base, mode).filter(ImageFilter.GaussianBlur(3))
+    noise = rng.normal(0, 12, (height, width, channels))
+    pixels = np.clip(np.asarray(a, dtype=np.float64) + noise, 0, 255).astype(np.uint8)
+    return a, Image.fromarray(pixels, mode)
+
+
+# Recorded from the float64, whole-image implementation; the banded float32 one must match.
+@pytest.mark.parametrize(
+    ("mode", "seed", "expected"),
+    [("RGB", 1, 0.522597391469408), ("RGBA", 2, 0.5705464866081305)],
+)
+def test_reference_values(mode, seed, expected):
+    assert ssim(*_pair(mode, 300, 200, seed)) == pytest.approx(expected, abs=1e-6)
+
+
+def test_reference_value_animation():
+    first, second = _pair("RGB", 120, 90, 3), _pair("RGB", 120, 90, 4)
+
+    score = ssim_frames([first[0], second[0]], [first[1], second[1]])
+
+    assert score == pytest.approx(0.5224390943822428, abs=1e-6)
+
+
+def test_reference_scores_like_ssim_frames():
+    first, second = _pair("RGB", 120, 90, 3), _pair("RGBA", 120, 90, 4)
+    reference = Reference([first[0], second[0]])
+
+    assert reference.score([first[1], second[1]]) == pytest.approx(
+        ssim_frames([first[0], second[0]], [first[1], second[1]])
+    )
+    assert reference.score([first[0], second[0]]) == pytest.approx(1.0)
+
+
+def test_reference_rejects_mismatches():
+    a = _reference()
+    reference = Reference([a])
+    with pytest.raises(ValueError, match="frame counts differ"):
+        reference.score([a, a])
+    with pytest.raises(ValueError, match="differ in size"):
+        reference.score([a.resize((64, 64))])
+
+
+def test_peak_memory_is_bounded():
+    """A 2000x1500 comparison stays far below the ~260 MB a whole-image float64 pass needs."""
+    a, b = _pair("RGB", 2000, 1500, 5)
+    tracemalloc.start()
+    try:
+        ssim(a, b)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 150 * 1024 * 1024

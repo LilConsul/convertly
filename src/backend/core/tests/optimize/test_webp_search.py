@@ -127,6 +127,22 @@ def test_final_encode_never_drops_below_min_ssim(monkeypatch):
     assert ssim_frames(anim.frames, decode(c.data)) >= MIN_SSIM
 
 
+@pytest.mark.parametrize(
+    ("mode", "target_size"), [("auto", None), ("lossless", None), ("auto", 100_000)]
+)
+def test_optimize_filters_the_reference_once(monkeypatch, mode, target_size):
+    built = []
+    real = webp.Reference
+
+    def counting(frames):
+        built.append(frames)
+        return real(frames)
+
+    monkeypatch.setattr(webp, "Reference", counting)
+    optimize(_smooth(), mode=mode, min_ssim=MIN_SSIM, target_size=target_size)
+    assert len(built) == 1
+
+
 def test_animation_keeps_frames_timing_and_loop():
     frames = [
         Image.new("RGB", (64, 64), color) for color in ((255, 0, 0), (0, 0, 255), (0, 255, 0))

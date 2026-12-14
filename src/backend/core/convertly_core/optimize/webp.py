@@ -1,18 +1,20 @@
 """The WebP search: the smallest WebP that still looks the same, or that fits a size budget.
 
 Every function takes an `Animation` (a still image is one frame) and returns a `Candidate`.
-Only the reference frames are kept in memory; each candidate is decoded, scored and dropped.
+Only the reference frames and their SSIM `Reference` (filtered once per `Animation`) are kept
+in memory; each candidate is decoded, scored and dropped.
 """
 
 import io
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Literal
 
 from PIL import Image
 
 from convertly_core.errors import TargetSizeError
-from convertly_core.optimize.ssim import ssim_frames
+from convertly_core.optimize.ssim import Reference
 
 _MIN_QUALITY = 1
 _MAX_QUALITY = 100
@@ -37,6 +39,11 @@ class Animation:
     durations: list[int | None] = field(default_factory=list)
     loop: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+    @cached_property
+    def reference(self) -> Reference:
+        """The frames' SSIM reference, built on first use and shared by every candidate."""
+        return Reference(self.frames)
 
 
 @dataclass(frozen=True)
@@ -88,7 +95,7 @@ def decode(data: bytes) -> list[Image.Image]:
 
 
 def _score(anim: Animation, data: bytes) -> float:
-    return ssim_frames(anim.frames, decode(data))
+    return anim.reference.score(decode(data))
 
 
 def _step(on_step: OnStep, text: str) -> None:

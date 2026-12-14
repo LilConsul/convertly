@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, NoReturn, override
 import click
 import rich_click
 
+from convertly_cli.benchmark.command import benchmark
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_cli.compare.command import compare
@@ -96,6 +97,7 @@ def version() -> None:
 
 cli.add_command(formats)
 cli.add_command(compare)
+cli.add_command(benchmark)
 cli.add_command(doctor)
 cli.add_command(docs)
 cli.add_command(info)

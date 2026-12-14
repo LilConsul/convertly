@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issues: https://github.com/LilConsul/convertly/issues/42 (CLI:4, epic #38) and
 https://github.com/LilConsul/convertly/issues/23 (WebP optimizer). One PR closes both.

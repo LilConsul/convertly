@@ -2,6 +2,8 @@
 
 A simple way of converting files: pick a file, pick a format, get the result.
 
+The WebP converter finds the smallest file that still looks the same: on the built-in benchmark it is 10.6% smaller than a fixed quality at the same guaranteed SSIM >= 0.97 ([details](docs/cli/benchmark.md)).
+
 convertly comes three ways, all on the same conversion engine:
 
 - **Web app**: upload a file in the browser and download the result. Run it with `make up` and open

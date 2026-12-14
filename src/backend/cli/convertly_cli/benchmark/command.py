@@ -73,11 +73,18 @@ def load_images(paths: tuple[Path, ...]) -> tuple[list[tuple[str, Image.Image]],
 
 
 def headline(result: BenchmarkResult, *, ascii_only: bool) -> str:
-    """The one-line result."""
+    """The one-line result; it claims the same SSIM only when the baseline reached it."""
     ssim = f"{'>=' if ascii_only else '≥'} {result.min_ssim:g}"
+    saved = result.saved_percent
+    change = f"{abs(saved):g}% {'larger' if saved < 0 else 'smaller'}"
+    if not result.baseline_passes:
+        return (
+            f"{change} than the fixed quality {result.baseline_quality}, which misses SSIM {ssim} "
+            f"on {result.baseline_misses} of {len(result.images)} images"
+        )
     return (
-        f"{result.saved_percent:g}% smaller than a fixed quality "
-        f"({result.baseline_quality}) at the same guaranteed SSIM {ssim}"
+        f"{change} than a fixed quality ({result.baseline_quality}) "
+        f"at the same guaranteed SSIM {ssim}"
     )
 
 
@@ -112,6 +119,7 @@ def _json(result: BenchmarkResult, skipped: list[str]) -> dict[str, object]:
     return {
         "min_ssim": result.min_ssim,
         "baseline_quality": result.baseline_quality,
+        "baseline_passes": result.baseline_passes,
         "saved_percent": result.saved_percent,
         "ours_total": result.ours_total,
         "baseline_total": result.baseline_total,

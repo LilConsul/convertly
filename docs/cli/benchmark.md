@@ -32,10 +32,14 @@ total                  107 kB             120 kB
 - **Fixed**: one quality for the whole set. A fixed setting has no per-image search, so to
   guarantee the same SSIM everywhere it must be the lowest quality at which every image
   reaches it. It starts at the highest quality the per-image search needed and goes up by one
-  until all images pass. Every image is encoded lossy with Pillow's default method (4).
+  until all images pass. Every image is encoded lossy with Pillow's default method (4). When
+  even quality 100 leaves some image below the bar, the baseline is quality 100 and the
+  headline says so instead of claiming the same SSIM, for example
+  `5.2% smaller than the fixed quality 100, which misses SSIM >= 0.99 on 2 of 6 images`.
 - **Headline**: the saving over the *total* bytes, not an average of per-image percentages, so
   big files weigh more. In the run above `noise` is most of the bytes and nothing can shrink
   noise much, which is why the total gain is modest while small images shrink far more.
+  When the optimizer's total is the bigger one, the headline says `X% larger than ...`.
 
 SSIM is the same measure `compare` and `convert --min-ssim` use. The numbers are deterministic
 for a Pillow and libwebp version; they can shift a little with another build.
@@ -64,8 +68,9 @@ Only the first frame of an animation is used. In a terminal the output is colour
 
 ## JSON
 
-`--json` prints one object: `min_ssim`, `baseline_quality`, `saved_percent`, `ours_total`,
-`baseline_total`, `images` (each with `name`, `original_size`, `ours_size`, `ours_mode`,
+`--json` prints one object: `min_ssim`, `baseline_quality`, `baseline_passes` (false when no
+quality up to 100 brings every image to `min_ssim`), `saved_percent` (negative when ours is
+larger), `ours_total`, `baseline_total`, `images` (each with `name`, `original_size`, `ours_size`, `ours_mode`,
 `ours_quality`, `ours_ssim`, `baseline_size`, `baseline_ssim`) and `skipped` (file names).
 
 ## Errors

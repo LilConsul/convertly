@@ -95,3 +95,67 @@ def test_benchmark_error_text_matches_convert(tmp_path):
 
     assert r.exit_code == 3
     assert r.stderr == "Error: cannot read nope: no such file or folder\n"
+
+
+def _result(*, ours_total, baseline_ssim=0.99, min_ssim=0.97):
+    from convertly_core.optimize.benchmark import BenchmarkResult, ImageScore
+
+    image = ImageScore("a.png", 1000, ours_total, "lossy", 80, 0.98, 500, baseline_ssim)
+    return BenchmarkResult(
+        min_ssim=min_ssim,
+        baseline_quality=90 if baseline_ssim >= min_ssim else 100,
+        images=[image],
+        ours_total=ours_total,
+        baseline_total=500,
+        baseline_passes=baseline_ssim >= min_ssim,
+    )
+
+
+def test_headline_when_smaller():
+    from convertly_cli.benchmark.command import headline
+
+    text = headline(_result(ours_total=400), ascii_only=True)
+
+    assert text == "20% smaller than a fixed quality (90) at the same guaranteed SSIM >= 0.97"
+
+
+def test_headline_when_larger_says_larger():
+    from convertly_cli.benchmark.command import headline
+
+    text = headline(_result(ours_total=600), ascii_only=True)
+
+    assert text == "20% larger than a fixed quality (90) at the same guaranteed SSIM >= 0.97"
+
+
+def test_headline_when_the_baseline_misses_the_bar():
+    from convertly_cli.benchmark.command import headline
+
+    text = headline(_result(ours_total=400, baseline_ssim=0.9), ascii_only=True)
+
+    assert text == (
+        "20% smaller than the fixed quality 100, which misses SSIM >= 0.97 on 1 of 1 images"
+    )
+    assert "guaranteed" not in text
+
+
+def test_benchmark_json_marks_a_baseline_that_misses(tmp_path):
+    import numpy as np
+    from PIL import Image
+
+    folder = tmp_path / "imgs"
+    folder.mkdir()
+    pixels = np.random.default_rng(0).integers(0, 256, (32, 32, 3), dtype=np.uint8)
+    Image.fromarray(pixels, "RGB").save(folder / "noise.png")
+
+    r = run("benchmark", folder, "--json", "--min-ssim", "1.0")
+
+    assert r.exit_code == 0
+    data = json.loads(r.stdout)
+    assert data["baseline_passes"] is False
+    assert data["baseline_quality"] == 100
+
+
+def test_benchmark_json_marks_a_baseline_that_passes(tmp_path):
+    r = run("benchmark", _images(tmp_path / "imgs"), "--json", "--min-ssim", "0.95")
+
+    assert json.loads(r.stdout)["baseline_passes"] is True

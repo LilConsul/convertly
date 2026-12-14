@@ -2,6 +2,7 @@
 
 The baseline is the cheapest single quality a user could pick up front and still be sure every
 image of the set reaches `min_ssim`, which is what a fixed setting has to do without a search.
+When not even quality 100 gets there, the baseline is 100 and `baseline_passes` is false.
 """
 
 import io
@@ -11,7 +12,6 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from convertly_core.optimize.ssim import ssim_frames
 from convertly_core.optimize.webp import (
     Animation,
     decode,
@@ -45,13 +45,23 @@ class ImageScore:
 
 @dataclass(frozen=True, slots=True)
 class BenchmarkResult:
-    """The whole run: every image and the totals the headline is computed from."""
+    """The whole run: every image and the totals the headline is computed from.
+
+    `baseline_passes` is false when no quality up to 100 brings every image to `min_ssim`;
+    the baseline is then quality 100, which misses the bar on `baseline_misses` images.
+    """
 
     min_ssim: float
     baseline_quality: int
     images: list[ImageScore]
     ours_total: int
     baseline_total: int
+    baseline_passes: bool
+
+    @property
+    def baseline_misses(self) -> int:
+        """How many images the baseline leaves below `min_ssim`."""
+        return sum(s.baseline_ssim < self.min_ssim for s in self.images)
 
     @property
     def saved_percent(self) -> float:
@@ -137,19 +147,25 @@ def _frame(image: Image.Image) -> Image.Image:
     return image.convert("RGBA" if "A" in image.getbands() else "RGB")
 
 
-def _baseline(animations: list[Animation], floor: int, min_ssim: float) -> tuple[int, list[bytes]]:
-    """The lowest quality from `floor` up at which every image scores `min_ssim`, with its encodes."""
+@dataclass(frozen=True, slots=True)
+class _Baseline:
+    quality: int
+    encodes: list[bytes]
+    scores: list[float]
+    passes: bool
+
+
+def _baseline(animations: list[Animation], floor: int, min_ssim: float) -> _Baseline:
+    """The lowest quality from `floor` up at which every image scores `min_ssim` (at most 100)."""
     quality = floor
     while True:
         encodes = [
             encode(a, lossless=False, quality=quality, method=_BASELINE_METHOD) for a in animations
         ]
-        passes = all(
-            ssim_frames(a.frames, decode(data)) >= min_ssim
-            for a, data in zip(animations, encodes, strict=True)
-        )
+        scores = [a.reference.score(decode(d)) for a, d in zip(animations, encodes, strict=True)]
+        passes = all(score >= min_ssim for score in scores)
         if passes or quality >= _MAX_QUALITY:
-            return quality, encodes
+            return _Baseline(quality, encodes, scores, passes)
         quality += 1
 
 
@@ -172,7 +188,7 @@ def run_benchmark(
             on_image(name)
         ours.append(optimize(anim, mode="auto", min_ssim=min_ssim, target_size=None))
         needed.append(search_lossy(anim, min_ssim=min_ssim).quality or _MAX_QUALITY)
-    quality, encodes = _baseline(animations, max(needed), min_ssim)
+    baseline = _baseline(animations, max(needed), min_ssim)
     scores = [
         ImageScore(
             name=name,
@@ -182,16 +198,17 @@ def run_benchmark(
             ours_quality=candidate.quality,
             ours_ssim=candidate.ssim,
             baseline_size=len(data),
-            baseline_ssim=ssim_frames(anim.frames, decode(data)),
+            baseline_ssim=score,
         )
-        for (name, image), anim, candidate, data in zip(
-            images, animations, ours, encodes, strict=True
+        for (name, image), candidate, data, score in zip(
+            images, ours, baseline.encodes, baseline.scores, strict=True
         )
     ]
     return BenchmarkResult(
         min_ssim=min_ssim,
-        baseline_quality=quality,
+        baseline_quality=baseline.quality,
         images=scores,
         ours_total=sum(s.ours_size for s in scores),
         baseline_total=sum(s.baseline_size for s in scores),
+        baseline_passes=baseline.passes,
     )

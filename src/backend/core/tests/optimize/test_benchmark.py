@@ -37,6 +37,8 @@ def test_baseline_quality_passes_every_image():
     result = run_benchmark(images, min_ssim=MIN_SSIM)
 
     assert all(s.baseline_ssim >= MIN_SSIM for s in result.images)
+    assert result.baseline_passes
+    assert result.baseline_misses == 0
     if result.baseline_quality > 1:
         below = []
         for _, image in images:
@@ -60,3 +62,13 @@ def test_headline_over_total_bytes():
     assert result.ours_total == sum(s.ours_size for s in result.images)
     assert result.baseline_total == sum(s.baseline_size for s in result.images)
     assert result.saved_percent == round((1 - result.ours_total / result.baseline_total) * 100, 1)
+
+
+def test_baseline_that_cannot_reach_the_bar_is_marked():
+    noise = dict(_small_set())["noise"]
+
+    result = run_benchmark([("noise", noise)], min_ssim=1.0)
+
+    assert result.baseline_quality == 100
+    assert not result.baseline_passes
+    assert result.baseline_misses == 1

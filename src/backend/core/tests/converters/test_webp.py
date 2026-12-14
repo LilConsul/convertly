@@ -200,3 +200,11 @@ def test_catalog_lists_webp_without_quality():
     names = set(registry.describe("webp")["properties"])
     assert {"mode", "min_ssim", "target_size", "resize", "strip_metadata"} <= names
     assert "quality" not in names
+
+
+def test_label_and_min_ssim_help_name_the_real_default():
+    cls = registry.find("png", "webp")
+
+    assert cls.display_label() == "WebP"
+    help_text = cls.model_fields["min_ssim"].description or ""
+    assert "Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97)" in help_text

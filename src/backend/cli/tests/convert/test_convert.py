@@ -324,3 +324,15 @@ def test_target_size_unreachable_exit_2(jpg):
     assert r.exit_code == 2
     assert "smallest" in r.output
     assert re.search(r"\d+(\.\d)? (B|kB)", r.output)
+
+
+def test_target_size_unreachable_says_it_once(jpg):
+    r = run(jpg, "-t", "webp", "--target-size", "10", "--no-color")
+
+    assert r.stderr.count("Cannot reach") == 1
+
+
+def test_target_size_unreachable_json_keeps_the_field_error(jpg):
+    r = run(jpg, "-t", "webp", "--target-size", "10", "--json")
+
+    assert json.loads(r.stdout)["error"]["errors"][0]["loc"] == ["target_size"]

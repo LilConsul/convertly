@@ -31,6 +31,7 @@ class WebpConverter(RasterConverter):
     """
 
     name = "webp"
+    label = "WebP"
     sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
     targets = frozenset({"webp"})
     requires = (
@@ -41,7 +42,7 @@ class WebpConverter(RasterConverter):
     mode: Literal["auto", "lossy", "lossless"] = "auto"
     """auto tries lossy and lossless and keeps the smaller; lossy and lossless force one."""
     min_ssim: Ssim | MISSING = MISSING
-    """Lowest similarity to the original the result may have. Default: the server setting."""
+    """Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97)."""
     target_size: ByteSize | MISSING = MISSING
     """Largest size the result may have (e.g. 200kB); picks the best quality that fits."""
 

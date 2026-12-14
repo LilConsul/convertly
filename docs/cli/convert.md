@@ -53,7 +53,7 @@ Leave `-t` out in a terminal and convertly asks for the target: see
 it stops with the list of targets instead:
 
 ```text
-Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff
+Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
 ```
 
 To find out what a file can become before converting it, use
@@ -89,7 +89,7 @@ Error: Invalid options for image
 
 PS> convertly photo.png -t jpg --qualty 80
 Error: No such option '--qualty'. (Did you mean one of: '--quality', '--quiet', '--update'?)
-Options for image: --resize, --quality, --strip-metadata/--no-strip-metadata
+Options for image: --resize, --strip-metadata/--no-strip-metadata, --quality
 Try 'convertly convert -h' for help.
 ```
 
@@ -119,13 +119,13 @@ The options:
 - `--min-ssim FLOAT`: the lowest similarity the result may have, from 0.5 to 1.0. Without it, the
   `CONVERTLY_DEFAULT_MIN_SSIM` setting applies (0.97).
 - `--target-size SIZE`: the largest size the result may have, such as `200kB`. The converter picks
-  the best quality that fits, so it cannot be combined with `--min-ssim` or `--mode lossless`. If even quality 1 is larger, the command
-  fails with exit status 2 and names the smallest size it reached:
+  the best quality that fits, so it cannot be combined with `--min-ssim` or `--mode lossless`. If
+  even quality 1 is larger, the command fails with exit status 2 and names the smallest size it
+  reached:
 
 ```text
 PS> convertly photo.jpg -t webp --target-size 10
 Error: Cannot reach 10 B: the smallest WebP at quality 1 is 14.4 kB
-  --target-size: Cannot reach 10 B: the smallest WebP at quality 1 is 14.4 kB
 ```
 
 A file that is already well compressed can come out bigger: the line then shows a positive change
@@ -544,9 +544,9 @@ a file.
 Every error says what went wrong and, when it can, what would work:
 
 ```text
-PS> convertly photo.png -t webp
-Error: No conversion from png to webp
-photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff
+PS> convertly photo.png -t pdf
+Error: No conversion from png to pdf
+photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
 
 PS> convertly missing.png -t jpg
 Error: missing.png not found

@@ -204,6 +204,11 @@ def _error_body(f: Failure) -> dict[str, object]:
     }
 
 
+def _field_errors(f: Failure) -> list[ErrorDetail]:
+    """The field errors worth a line of text: one that only repeats the message is left out."""
+    return [e for e in f.errors if e["msg"] != f.message]
+
+
 def _option_label(loc: tuple[int | str, ...]) -> str:
     """The flag a field error is about: its first location part as `--flag`; empty if none."""
     return f"--{kebab(str(loc[0]))}" if loc else ""
@@ -397,7 +402,7 @@ class Printer:
 
     def _plain_failure(self, f: Failure) -> None:
         click.echo(f"Error: {f.message}", err=True)
-        for e in f.errors:
+        for e in _field_errors(f):
             click.echo(_field_line(e), err=True)
         if f.hint is not None:
             click.echo(f.hint, err=True)
@@ -405,7 +410,7 @@ class Printer:
     def _rich_failure(self, f: Failure) -> None:
         console = Console(stderr=True)
         console.print(Text.assemble(("Error: ", "bold red"), f.message))
-        for e in f.errors:
+        for e in _field_errors(f):
             console.print(Text(_field_line(e), style="dim"))
         if f.hint is not None:
             console.print(Text(f.hint, style="dim"))

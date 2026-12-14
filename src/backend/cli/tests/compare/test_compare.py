@@ -138,15 +138,6 @@ def test_compare_error_text_matches_convert(png, tmp_path):
     assert r.stderr.startswith("Error: cannot read nope.png")
 
 
-@pytest.fixture
-def few_pixels(monkeypatch):
-    """Hold images to 1000 pixels, as CONVERTLY_MAX_IMAGE_PIXELS=1000 would."""
-    from convertly_core.core_settings import CoreSettings
-    from convertly_core.optimize import ssim
-
-    monkeypatch.setattr(ssim, "core_settings", CoreSettings(max_image_pixels=1000))
-
-
 @pytest.mark.usefixtures("few_pixels")
 def test_compare_too_many_pixels_is_invalid_input(tmp_path):
     a, b = _gradient(tmp_path / "a.png"), _gradient(tmp_path / "b.png")

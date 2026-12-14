@@ -1599,15 +1599,17 @@
         "type": "object"
       },
       "WebpReport": {
-        "description": "What the WebP optimizer found: how much it saved and how close the result looks.\n\nAttributes:\n    kind: Which report this is; the tag that tells reports apart once there are several.\n    original_size: Size of the input, in bytes.\n    new_size: Size of the WebP, in bytes.\n    mode: ``lossy`` or ``lossless``, whichever came out smaller.\n    quality: The lossy quality chosen; left out for lossless.\n    ssim: Similarity of the result to the input, 0 to 1.",
+        "description": "What the WebP optimizer found: how much it saved and how close the result looks.",
         "properties": {
           "kind": {
             "const": "webp",
             "default": "webp",
+            "description": "Which report this is; the tag that tells reports apart once there are several.",
             "title": "Kind",
             "type": "string"
           },
           "mode": {
+            "description": "`lossy` or `lossless`, whichever came out smaller.",
             "enum": [
               "lossy",
               "lossless"
@@ -1616,16 +1618,19 @@
             "type": "string"
           },
           "new_size": {
+            "description": "Size of the WebP, in bytes.",
             "minimum": 0.0,
             "title": "New Size",
             "type": "integer"
           },
           "original_size": {
+            "description": "Size of the input, in bytes.",
             "minimum": 0.0,
             "title": "Original Size",
             "type": "integer"
           },
           "quality": {
+            "description": "The lossy quality chosen; left out for lossless.",
             "title": "Quality",
             "type": "integer"
           },
@@ -1636,6 +1641,7 @@
             "type": "number"
           },
           "ssim": {
+            "description": "Similarity of the result to the input, 0 to 1.",
             "title": "Ssim",
             "type": "number"
           }

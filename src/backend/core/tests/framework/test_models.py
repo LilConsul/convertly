@@ -95,3 +95,12 @@ def test_summary_prints_zero_percent_without_a_sign():
     nearly = result(report=webp_report(original_size=100_000, new_size=100_200))
     assert "(0%)" in nearly.summary()
     assert "-0%" not in nearly.summary()
+
+
+def test_webp_report_schema_describes_each_field_not_the_docstring():
+    schema = WebpReport.model_json_schema(mode="serialization")
+
+    assert "Attributes:" not in schema["description"]
+    assert "\n" not in schema["description"]
+    for name, field in schema["properties"].items():
+        assert field.get("description"), name

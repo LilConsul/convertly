@@ -9,23 +9,21 @@ from convertly_core.sizes import human_size, percent_text
 
 
 class WebpReport(BaseModel):
-    """What the WebP optimizer found: how much it saved and how close the result looks.
+    """What the WebP optimizer found: how much it saved and how close the result looks."""
 
-    Attributes:
-        kind: Which report this is; the tag that tells reports apart once there are several.
-        original_size: Size of the input, in bytes.
-        new_size: Size of the WebP, in bytes.
-        mode: ``lossy`` or ``lossless``, whichever came out smaller.
-        quality: The lossy quality chosen; left out for lossless.
-        ssim: Similarity of the result to the input, 0 to 1.
-    """
-
-    kind: Literal["webp"] = "webp"
-    original_size: ByteSize
-    new_size: ByteSize
-    mode: Literal["lossy", "lossless"]
-    quality: int | MISSING = MISSING
-    ssim: float
+    kind: Literal["webp"] = Field(
+        default="webp",
+        description="Which report this is; the tag that tells reports apart once there are several.",
+    )
+    original_size: ByteSize = Field(description="Size of the input, in bytes.")
+    new_size: ByteSize = Field(description="Size of the WebP, in bytes.")
+    mode: Literal["lossy", "lossless"] = Field(
+        description="`lossy` or `lossless`, whichever came out smaller."
+    )
+    quality: int | MISSING = Field(
+        default=MISSING, description="The lossy quality chosen; left out for lossless."
+    )
+    ssim: float = Field(description="Similarity of the result to the input, 0 to 1.")
 
     @computed_field
     @property

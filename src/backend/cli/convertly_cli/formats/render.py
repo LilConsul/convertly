@@ -10,7 +10,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from rich import box
-from rich.console import Console, Group, RenderableType
+from rich.console import Group, RenderableType
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -271,11 +271,3 @@ def render_missing(cat: Catalog, mode: Mode) -> RenderableType:
         for reason, convs in sorted(needed_by.items())
     ]
     return Group(*lines)
-
-
-def show(renderables: Sequence[RenderableType | str], mode: Mode) -> None:
-    """Print to stdout; colour only in RICH mode, nothing interpreted as markup."""
-    plain = mode is not Mode.RICH
-    console = Console(no_color=plain, markup=False, highlight=False, emoji=False, soft_wrap=False)
-    for item in renderables:
-        console.print(Text(item) if isinstance(item, str) else item)

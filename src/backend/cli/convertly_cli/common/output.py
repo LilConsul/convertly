@@ -28,7 +28,7 @@ from convertly_core.framework.options import kebab
 from convertly_core.sizes import human_size, percent_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
     from convertly_core.engine.conversion import ConversionPlan
     from convertly_core.errors import ErrorDetail
@@ -409,3 +409,11 @@ class Printer:
             console.print(Text(_field_line(e), style="dim"))
         if f.hint is not None:
             console.print(Text(f.hint, style="dim"))
+
+
+def show(renderables: Sequence[RenderableType | str], mode: Mode) -> None:
+    """Print to stdout; colour only in RICH mode, nothing interpreted as markup."""
+    plain = mode is not Mode.RICH
+    console = Console(no_color=plain, markup=False, highlight=False, emoji=False, soft_wrap=False)
+    for item in renderables:
+        console.print(Text(item) if isinstance(item, str) else item)

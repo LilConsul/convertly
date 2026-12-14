@@ -3,7 +3,13 @@ import zipfile
 import pytest
 
 from convertly_core.errors import InvalidInputError
-from convertly_core.formats import CATEGORIES, FORMATS, detect_format, normalize_format
+from convertly_core.formats import (
+    CATEGORIES,
+    CATEGORY_LABELS,
+    FORMATS,
+    detect_format,
+    normalize_format,
+)
 from convertly_core.framework.catalog import format_names
 
 
@@ -220,3 +226,34 @@ def test_detect_without_text_check_reads_only_the_head(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "read_bytes", no_full_read)
     assert detect_format(p, check_text=False) == "json"
+
+
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        ("png", "PNG"),
+        ("jpg", "JPEG"),
+        ("webp", "WebP"),
+        ("webm", "WebM"),
+        ("ogg", "Ogg"),
+        ("md", "Markdown"),
+        ("pdf", "PDF"),
+    ],
+)
+def test_format_labels(name, label):
+    assert FORMATS[name].label == label
+
+
+def test_every_format_has_a_label():
+    assert all(fmt.label for fmt in FORMATS.values())
+
+
+def test_category_labels():
+    assert list(CATEGORY_LABELS) == list(CATEGORIES)
+    assert CATEGORY_LABELS == {
+        "image": "Image",
+        "audio": "Audio",
+        "video": "Video",
+        "document": "Document",
+        "text": "Text",
+    }

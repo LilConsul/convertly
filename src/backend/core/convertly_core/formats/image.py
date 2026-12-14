@@ -15,6 +15,7 @@ class Png(ImageFormat):
 
 
 class Jpg(ImageFormat):
+    label = "JPEG"
     extensions = (".jpg", ".jpeg", ".jpe")
     mime = "image/jpeg"
     aliases = ("jpeg", "jpe")
@@ -46,6 +47,7 @@ class Tiff(ImageFormat):
 
 
 class Webp(ImageFormat):
+    label = "WebP"
     extensions = (".webp",)
     mime = "image/webp"
 

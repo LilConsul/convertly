@@ -40,6 +40,7 @@ class Wav(AudioFormat):
 
 
 class Ogg(AudioFormat):
+    label = "Ogg"
     extensions = (".ogg",)
     mime = "audio/ogg"
     magic = (b"OggS",)

@@ -22,6 +22,7 @@ class Json(TextFormat):
 
 
 class Md(TextFormat):
+    label = "Markdown"
     extensions = (".md", ".markdown")
     mime = "text/markdown"
     aliases = ("markdown",)

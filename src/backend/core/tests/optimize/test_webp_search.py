@@ -73,6 +73,11 @@ def test_auto_keeps_smaller():
     assert noise.mode == "lossy"
 
 
+def test_auto_returns_lossless_when_lossy_misses_min_ssim():
+    c = optimize(_noise(), mode="auto", min_ssim=1.0, target_size=None)
+    assert c.mode == "lossless"
+
+
 def test_fit_size_fits_budget():
     anim = _smooth()
     budget = len(encode(anim, lossless=False, quality=50, method=4)) + 1

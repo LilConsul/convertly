@@ -169,7 +169,8 @@ def _search(
         lossy = search_lossy(anim, min_ssim=min_ssim, on_step=on_step)
         if mode == "lossy":
             return lossy
-        return _smaller(encode_lossless(anim, on_step=on_step), lossy)
+        lossless = encode_lossless(anim, on_step=on_step)
+        return lossless if lossy.ssim < min_ssim else _smaller(lossless, lossy)
     if mode != "lossy":
         lossless = encode_lossless(anim, on_step=on_step)
         if len(lossless.data) <= target_size:

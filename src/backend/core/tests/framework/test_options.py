@@ -3,7 +3,13 @@ import re
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from convertly_core.framework.options import Dimensions, FormatName, Quality
+from convertly_core.framework.options import (
+    Dimensions,
+    FormatName,
+    Quality,
+    choice_labels,
+    sentence_case,
+)
 
 
 def ok(tp, value):
@@ -67,3 +73,24 @@ def test_dimensions_dump_and_schema():
 def test_format_name():
     assert ok(FormatName, " JPEG ") == "jpg"
     bad(FormatName, "xyz")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("high_quality", "High quality"),
+        ("min_ssim", "Min SSIM"),
+        ("dpi", "DPI"),
+        ("crf_value", "CRF value"),
+        ("FAST", "Fast"),
+        ("1", "1"),
+    ],
+)
+def test_sentence_case(text, expected):
+    assert sentence_case(text) == expected
+
+
+def test_choice_labels_schema_extra():
+    assert choice_labels({"fast": "Fast (lower quality)"}) == {
+        "choice_labels": {"fast": "Fast (lower quality)"}
+    }

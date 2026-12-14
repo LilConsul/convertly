@@ -115,7 +115,16 @@ def test_query_with_filter_flag_conflicts():
 def test_json_bare_is_the_catalog():
     body = json.loads(run("formats", "--json").stdout)
     assert body["query"] is None
-    assert Catalog.model_validate({k: body[k] for k in ("formats", "converters")}) == catalog()
+    assert (
+        Catalog.model_validate({k: body[k] for k in ("categories", "formats", "converters")})
+        == catalog()
+    )
+
+
+def test_json_lists_every_category_with_its_label():
+    body = json.loads(run("formats", "jpg", "--json").stdout)
+    assert body["categories"][0] == {"name": "image", "label": "Image"}
+    assert [c["name"] for c in body["categories"]] == [c.name for c in catalog().categories]
 
 
 def test_json_query_keeps_same_format_targets():

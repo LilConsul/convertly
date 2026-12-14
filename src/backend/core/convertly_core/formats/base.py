@@ -6,6 +6,10 @@ and a MIME type, then either `magic` prefixes or a custom `sniff()`. Text format
 
 Adding a category is one class too: `class FontFormat(Format, family="font")` registers the
 category "font"; formats that subclass it belong to it.
+
+Every format and category has a display label for people (`PNG`, `Image`): set `label` on the
+format or pass ``label=`` next to ``family=``; the defaults are ``name.upper()`` and
+``family.capitalize()``.
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, override
@@ -20,6 +24,9 @@ CATEGORIES: dict[str, type[Format]] = {}
 `convertly formats` and the API group formats by category in this order.
 """
 
+CATEGORY_LABELS: dict[str, str] = {}
+"""Category name -> its display label (``"image"`` -> ``"Image"``), in `CATEGORIES` order."""
+
 FORMATS: dict[str, type[Format]] = {}
 _lookup: dict[str, str] = {}  # name or alias -> canonical name
 
@@ -32,6 +39,8 @@ class Format:
 
     Attributes:
         name: Canonical name. Defaults to the lowercased class name.
+        label: Display name in its official spelling (``JPEG``, ``WebP``). Defaults to
+            ``name.upper()``; not inherited from a concrete parent format.
         extensions: File extensions, with the leading dot.
         mime: MIME type.
         aliases: Other names users may type (``jpeg`` for ``jpg``).
@@ -43,6 +52,7 @@ class Format:
     """
 
     name: ClassVar[str]
+    label: ClassVar[str]
     extensions: ClassVar[tuple[str, ...]] = ()
     mime: ClassVar[str] = "application/octet-stream"
     aliases: ClassVar[tuple[str, ...]] = ()
@@ -52,29 +62,43 @@ class Format:
     priority: ClassVar[int] = 10
 
     def __init_subclass__(
-        cls, *, abstract: bool = False, family: str | None = None, **kwargs: Any
+        cls,
+        *,
+        abstract: bool = False,
+        family: str | None = None,
+        label: str | None = None,
+        **kwargs: Any,
     ) -> None:
         """Register the subclass as a format, or with `family` as a new category.
 
         Args:
             abstract: A shared base that is not a format itself.
             family: Make this class the base of a new category with this name.
+            label: The category's display label, with `family`. Defaults to
+                ``family.capitalize()``.
             **kwargs: Passed on to `object.__init_subclass__`.
 
         Raises:
-            TypeError: If a format does not subclass a family, so it has no category.
+            TypeError: If a format does not subclass a family, so it has no category, or
+                `label` is given without `family`.
             ValueError: If the name or an alias is already registered, or the category is.
         """
         super().__init_subclass__(**kwargs)
         if family is not None:
-            _add_family(cls, family)
+            _add_family(cls, family, label)
             return
+        if label is not None:
+            raise TypeError(
+                f"{cls.__name__}: label= in the class statement needs family=; "
+                "set a format's label as a class attribute"
+            )
         if abstract:
             return
         if not hasattr(cls, "category"):
             families = ", ".join(base.__name__ for base in CATEGORIES.values())
             raise TypeError(f"Format {cls.__name__} must subclass a family: {families}")
         cls.name = cls.__dict__.get("name", cls.__name__.lower())
+        cls.label = cls.__dict__.get("label", cls.name.upper())
         keys = (cls.name, *cls.aliases)
         taken = [k for k in keys if k in _lookup]
         if taken:
@@ -96,11 +120,12 @@ class Format:
         return any(head.startswith(m) for m in cls.magic)
 
 
-def _add_family(cls: type[Format], category: str) -> None:
+def _add_family(cls: type[Format], category: str, label: str | None) -> None:
     if category in CATEGORIES:
         raise ValueError(f"Category {category} already belongs to {CATEGORIES[category].__name__}")
     cls.category = category
     CATEGORIES[category] = cls
+    CATEGORY_LABELS[category] = label or category.capitalize()
 
 
 class ImageFormat(Format, family="image"):

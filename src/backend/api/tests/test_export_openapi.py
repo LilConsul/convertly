@@ -34,9 +34,10 @@ def test_responses_use_named_models():
     schemas = app.openapi()["components"]["schemas"]
 
     assert set(schemas["HealthOut"]["properties"]) == {"status"}
-    assert set(schemas["FormatsOut"]["properties"]) == {"formats", "converters"}
+    assert set(schemas["FormatsOut"]["properties"]) == {"categories", "formats", "converters"}
     assert set(schemas["TargetInfo"]["properties"]) == {
         "format",
+        "label",
         "converter",
         "available",
         "reason",

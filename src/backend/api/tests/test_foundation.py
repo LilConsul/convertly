@@ -43,7 +43,13 @@ def test_limits_report_quotas(client, settings):
 
 
 NO_WORKER_REASON = "No running worker can do this conversion."
-PNG_TO_JPG = {"format": "jpg", "converter": "image", "available": True, "reason": None}
+PNG_TO_JPG = {
+    "format": "jpg",
+    "label": "JPEG",
+    "converter": "image",
+    "available": True,
+    "reason": None,
+}
 PNG_TO_JPG_UNAVAILABLE = {**PNG_TO_JPG, "available": False, "reason": NO_WORKER_REASON}
 
 
@@ -67,6 +73,15 @@ def test_formats_describe_each_source_format(client, add_worker):
     assert png["category"] == "image"
     assert png["mime"] == "image/png"
     assert ".png" in png["extensions"]
+    assert png["label"] == "PNG"
+    assert all("label" in t for t in png["targets"])
+
+
+def test_formats_list_categories_with_labels(client):
+    body = client.get("/api/v1/formats").json()
+    assert body["categories"][0] == {"name": "image", "label": "Image"}
+    jpg = next(r for r in body["formats"] if r["format"] == "jpg")
+    assert jpg["label"] == "JPEG"
 
 
 def test_formats_list_every_converter_with_its_options(client):
@@ -76,6 +91,8 @@ def test_formats_list_every_converter_with_its_options(client):
     assert quality["type"] == "integer"
     assert quality["description"]
     assert quality["targets"] == ["jpg"]
+    assert image["label"] == "Image"
+    assert all("label" in o for c in converters for o in c["options"])
 
 
 def test_formats_are_all_unavailable_without_live_workers(client):

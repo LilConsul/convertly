@@ -51,6 +51,7 @@ class Mp4(VideoFormat):
 
 
 class Webm(VideoFormat):
+    label = "WebM"
     extensions = (".webm",)
     mime = "video/webm"
     priority = 20  # before Mkv: both are EBML, WebM declares its doctype

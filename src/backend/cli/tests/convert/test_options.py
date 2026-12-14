@@ -1,6 +1,7 @@
 from typing import Literal
 
 import click
+import rich_click
 from click.testing import CliRunner
 
 from convertly_cli.convert.command import convert
@@ -109,4 +110,20 @@ def test_option_info_agrees_with_click_options():
             if isinstance(opt.type, click.IntRange | click.FloatRange):
                 assert (o.minimum, o.maximum) == (opt.type.min, opt.type.max)
             if isinstance(opt.type, click.Choice):
-                assert o.choices == list(opt.type.choices)
+                assert [c.value for c in o.choices or []] == list(opt.type.choices)
+
+
+def _panels(cls):
+    panels = set()
+    for o in converter_options(cls):
+        assert isinstance(o, rich_click.RichOption)
+        panels.add(o.panel)
+    return panels
+
+
+def test_help_panel_is_titled_with_the_converter_label(make_converter):
+    named = make_converter("img", {"png"}, {"jpg"}, fields={"tables": (bool, True)})
+    named.label = "Raster image"
+    plain = make_converter("raw_image", {"png"}, {"jpg"}, fields={"tables": (bool, True)})
+    assert _panels(named) == {"Raster image options"}
+    assert _panels(plain) == {"Raw image options"}

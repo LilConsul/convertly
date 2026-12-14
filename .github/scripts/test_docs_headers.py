@@ -166,6 +166,9 @@ def git_repo(tmp_path, monkeypatch):
     _git("config", "user.name", "T")
     _git("config", "user.email", "t@example.com")
     _git("config", "core.autocrlf", "false")
+    # Keep the developer's global git config (signing, hooks) out of the throwaway repo.
+    _git("config", "commit.gpgsign", "false")
+    _git("config", "core.hooksPath", ".no-hooks")
     (tmp_path / "docs" / "info").mkdir(parents=True)
     return tmp_path
 
@@ -231,3 +234,29 @@ def test_main_check_ok(git_repo):
 def test_migration_from_old_header_keeps_updated():
     old = "# T\n\n| Status | Updated | Design by |\n|:--|:--|:--|\n| Current | 2026-12-13 | x |\n\nOld\n"
     assert fix_dates(OK, head_text=old, first_added=None, today=TODAY) == OK
+
+
+def test_main_hook_mode_staged_rename_keeps_dates(git_repo):
+    _write("docs/info/a.md", OK)
+    _git("add", ".")
+    _commit("add", "2026-11-01")
+    _git("mv", "docs/info/a.md", "docs/info/b.md")
+    assert main(["docs/info/b.md"]) == 0
+    assert Path("docs/info/b.md").read_text(encoding="utf-8") == OK
+
+
+def test_main_hook_mode_staged_rename_fills_created_from_old_path(git_repo):
+    _write("docs/info/a.md", page(created=""))
+    _git("add", ".")
+    _commit("add", "2026-11-01")
+    _git("mv", "docs/info/a.md", "docs/info/b.md")
+    main(["docs/info/b.md"])
+    text = Path("docs/info/b.md").read_text(encoding="utf-8")
+    assert parse_header(text).created == "2026-11-01"
+
+
+def test_validate_empty_dates_say_how_to_fill_them():
+    errors = validate("docs/info/a.md", page(created="", updated=""))
+    assert any(
+        "pre-commit run docs-headers --files docs/info/a.md" in e for e in errors
+    )

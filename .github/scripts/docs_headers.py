@@ -93,14 +93,19 @@ def validate(path: str, text: str) -> list[str]:
             + "\n(the hook fills in Created and Updated)"
         ]
     errors = []
+    if not header.created or not header.updated:
+        errors.append(
+            "Created and Updated are empty: commit through the hook, or run "
+            f"`pre-commit run docs-headers --files {_posix(path)}`"
+        )
     if header.status not in statuses_for(path):
         errors.append(
             f"Status {header.status!r} is not one of {', '.join(sorted(statuses_for(path)))}"
         )
     created, updated = _date(header.created), _date(header.updated)
-    if created is None:
+    if created is None and header.created:
         errors.append(f"Created {header.created!r} is not a YYYY-MM-DD date")
-    if updated is None:
+    if updated is None and header.updated:
         errors.append(f"Updated {header.updated!r} is not a YYYY-MM-DD date")
     if created and updated and created > updated:
         errors.append(f"Created {header.created} is after Updated {header.updated}")
@@ -161,6 +166,22 @@ def first_added(path: str) -> date | None:
     return date.fromisoformat(days[-1]) if result.returncode == 0 and days else None
 
 
+def staged_renames() -> dict[str, str]:
+    """New path -> old path for every rename staged in the index."""
+    result = subprocess.run(
+        ["git", "diff", "--cached", "-M", "--name-status", "--diff-filter=R"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    renames = {}
+    for line in result.stdout.splitlines():
+        _, old, new = line.split("\t")
+        renames[_posix(new)] = _posix(old)
+    return renames
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("files", nargs="*", help="pages to fix (hook mode) or check")
@@ -174,14 +195,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         paths = [_posix(f) for f in args.files if _in_scope(f)]
 
+    # A staged rename has no history under its new name yet: read HEAD and git log at the old one.
+    renames = {} if args.check else staged_renames()
     failed = False
     for path in paths:
         text = Path(path).read_text(encoding="utf-8")
         if not args.check:
+            source = renames.get(path, path)
             fixed = fix_dates(
                 text,
-                head_text=head_version(path),
-                first_added=first_added(path),
+                head_text=head_version(source),
+                first_added=first_added(source),
                 today=date.today(),
             )
             if fixed != text:

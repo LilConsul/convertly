@@ -32,6 +32,7 @@ uninstall-cli` removes it with its tab completion. Without a global install, run
 | [`convertly info`](info.md)                    | show what a file is, its details and what it can become           |
 | [`convertly compare`](compare.md)              | compare two files: size difference and, for images, similarity    |
 | [`convertly doctor`](doctor.md)                | check the tools and modules the converters need, and how to install them |
+| [`convertly docs`](docs.md)                    | print every format, conversion and option as Markdown             |
 | [`convertly completion`](completion.md)        | set up Tab completion for bash, zsh, fish and PowerShell          |
 | [`convertly`, `convertly FILE`](wizard.md)     | the wizard, and the target picker when `-t` is left out           |
 | `convertly version`                            | print the version, like `convertly --version`                     |

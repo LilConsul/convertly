@@ -17,6 +17,7 @@ from convertly_cli.completion.command import completion
 from convertly_cli.completion.words import COMPLETE_VAR
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
+from convertly_cli.docs.command import docs
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
 from convertly_cli.info.command import info
@@ -96,6 +97,7 @@ def version() -> None:
 cli.add_command(formats)
 cli.add_command(compare)
 cli.add_command(doctor)
+cli.add_command(docs)
 cli.add_command(info)
 cli.add_command(convert)
 cli.add_command(completion)

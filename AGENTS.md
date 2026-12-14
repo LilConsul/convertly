@@ -15,8 +15,9 @@ src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
 docs/           openapi.json: the API schema, generated from the FastAPI app (do not edit)
                 info/: design and architecture (incl. redis-keys.md, completion-cache.md), howto/: guides
-                (incl. development.md), cli/: the CLI guide, one page per command, GIFs in cli/img/
-.github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates
+                (incl. development.md), cli/: the CLI guide, one page per command, GIFs in cli/img/,
+                superpowers/: specs/ (designs) and plans/ (implementation plans)
+.github/        CI workflow, Dependabot, CODEOWNERS, PR and issue templates, scripts/ (docs_headers.py)
 Makefile        entry point for setup, running and checks (`make help`)
 docker-compose.yml (dev), docker-compose.prod.yml, .env.example, .pre-commit-config.yaml, .gitmessage
 ```
@@ -52,7 +53,8 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | `make up-prod`     | production stack (`docker-compose.prod.yml`) on https://localhost/ (needs `TLS_CERT_FILE`/`TLS_KEY_FILE`) |
 | `make down` / `logs` | stop / follow logs of either stack                            |
 | `make sandbox-check` | builds the prod worker and checks its sandbox: UID 10001, read-only root, no egress, memory and time limits (CI runs the same script) |
-| `make check`       | lint + typecheck + tests, both sides (run before every PR)      |
+| `make check`       | lint + typecheck + tests, both sides, plus `docs-check` (run before every PR) |
+| `make docs-check`  | check the header of every docs page                             |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |
 | `make api-types`   | regenerate `docs/openapi.json` and the frontend API types       |
@@ -63,12 +65,19 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 - The stack runs in Docker. `docker-compose.yml` is the dev stack and `docker-compose.prod.yml` the production one; a service change usually belongs in both. Compose Watch syncs source into the dev containers (no bind mounts), and lockfile changes rebuild.
 - New settings go into `convertly_core.settings` (services) or `convertly_core.core_settings` (engine, `CONVERTLY_*`) **and** `.env.example`.
 - The API contract is `docs/openapi.json` (exported from FastAPI) and `src/frontend/src/lib/api/schema.d.ts` (generated from it). Both are committed and never edited by hand. Pre-commit hooks regenerate them, `make api-types` does it by hand, and CI fails if they are stale. Dependabot does not run the hooks, so [`.github/workflows/dependabot-api-types.yml`](.github/workflows/dependabot-api-types.yml) regenerates both files on Dependabot PRs and pushes them to the branch (commit marked `[dependabot skip]`). CI starts on that commit only if the Dependabot secret `API_TYPES_PUSH_TOKEN` is set; without it, close and reopen the PR.
-- Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome) need a re-stage afterwards.
+- Pre-commit hooks must pass; never use `--no-verify`. Hooks that fix files (whitespace, LF line endings, ruff, Biome, docs headers) need a re-stage afterwards.
 - All files use LF line endings and UTF-8. On Windows, do not let tools write CRLF.
-- Every page in `docs/info/`, `docs/howto/` and `docs/cli/` starts with its `#` title, then one header table:
-  `| Status | Updated | Design by |`. Status is `Draft`, `Planned` (not built yet), `Current` (matches the
-  code) or `Outdated`; Updated is the date of the last real content change (`YYYY-MM-DD`); Design by links the
-  designer's GitHub profile. Change Status and Updated in the same PR as the content.
+- Every page in `docs/info/`, `docs/howto/`, `docs/cli/`, `docs/superpowers/specs/` and `docs/superpowers/plans/`
+  starts with its `#` title, a blank line, then one header table: `| Status | Created | Updated | Owner |`.
+  - Status (by hand): in `info/`, `howto/` and `cli/` it is `Draft`, `Planned` (not built yet), `Current`
+    (matches the code) or `Outdated`; in `superpowers/` it is `Draft`, `Approved`, `Done` or `Superseded`.
+    Change it in the same PR as the content.
+  - Created and Updated (`YYYY-MM-DD`) come from git and are never typed by hand: the `[Repo] Docs headers`
+    hook ([`.github/scripts/docs_headers.py`](.github/scripts/docs_headers.py)) fills Created once, from the
+    commit that first added the page, and sets Updated to today whenever the page changed. For a new page,
+    leave both cells empty.
+  - Owner (by hand) links the GitHub profile of whoever to ask about the page and keeps it current.
+  - `make docs-check` and the `[Shared] Docs headers` CI job validate every header.
 - The root `README.md` stays short: what convertly is, how to start, and links into `docs/`. Details go into a
   docs page, not the README.
 
@@ -81,7 +90,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 
 ## CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, `[Shared] Docs headers` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
 - [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. All updates, majors included, come as at most two PRs a week: every entry joins the `backend` or `frontend` multi-ecosystem group (`multi-ecosystem-group:` with `patterns: ["*"]`). `backend` takes uv, the Python Dockerfiles, the compose files and GitHub Actions; `frontend` takes Bun and the Dockerfiles that build the frontend (`src/frontend`, `src/nginx`). A new Dockerfile goes into the `directories` list of its side's `docker` entry; a new package directory needs its own entry in its side's group. Never add per-entry `groups` with `update-types`: a `[major]` group takes every dependency and splits the rest into one PR each. The groups set the commit prefixes `build(be)` and `build(fe)`; Dependabot adds the `: ` itself.

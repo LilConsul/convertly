@@ -53,11 +53,12 @@ Docker
   sandbox-check  Build the prod worker and check its sandbox holds (user, read-only root, no egress, limits)
 
 Quality
-  check          Everything CI runs: lint, typecheck, test
+  check          Everything CI runs: lint, typecheck, test, docs-check
   lint           Lint backend and frontend (lint-be: ruff, lint-fe: biome)
   format         Auto-fix lint issues and format all code (format-be, format-fe)
   typecheck      Type-check backend and frontend (typecheck-be: ty, typecheck-fe: tsc)
   test           Run backend and frontend tests (test-be: pytest, test-fe: vitest)
+  docs-check     Check the header of every docs page (Status, Created, Updated, Owner)
 
 endef
 
@@ -144,7 +145,7 @@ sandbox-check: check-docker env-file
 
 # --- Quality ----------------------------------------------------------------------------------
 
-.PHONY: lint lint-be lint-fe format format-be format-fe typecheck typecheck-be typecheck-fe test test-be test-fe check
+.PHONY: lint lint-be lint-fe format format-be format-fe typecheck typecheck-be typecheck-fe test test-be test-fe docs-check check
 lint: lint-be lint-fe
 
 lint-be: check-uv
@@ -179,4 +180,8 @@ test-be: check-uv
 test-fe: check-bun
 	bun run --cwd $(FRONTEND) test
 
-check: lint typecheck test
+docs-check: check-uv
+	uv run --project $(BACKEND) --frozen pytest .github/scripts -q -p no:cacheprovider
+	uv run --project $(BACKEND) --frozen python .github/scripts/docs_headers.py --check
+
+check: lint typecheck test docs-check

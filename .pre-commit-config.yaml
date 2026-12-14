@@ -36,6 +36,18 @@ repos:
         # tsconfig files are JSONC (comments allowed); tsc validates them in the FE type check.
         exclude: (^|/)tsconfig(\.[^/]*)?\.json$
 
+  # ---------------------------------------------------------------- Repo: docs headers
+  # Writes Created and Updated in the header of every docs page from git (.github/scripts/
+  # docs_headers.py explains the rules) and checks Status and Owner. If it changed a file, it
+  # fails: stage the file and commit again.
+  - repo: local
+    hooks:
+      - id: docs-headers
+        name: "[Repo] Docs headers"
+        entry: uv run --project src/backend --frozen python .github/scripts/docs_headers.py
+        language: unsupported
+        files: ^docs/(info|howto|cli|superpowers/(specs|plans))/.*\.md$
+
   # ---------------------------------------------------------------- Backend
   - repo: local
     hooks:

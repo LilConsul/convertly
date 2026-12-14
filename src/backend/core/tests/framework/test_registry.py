@@ -115,3 +115,11 @@ def test_conversions_for_expands_names_ignoring_requirements_and_unknown_names(m
         registry.Conversion("png", "webp", "ghost"),
     ]
     assert registry.conversions_for([]) == []
+
+
+def test_requirement_users_groups_converters(make_converter):
+    shared = Module("json", extra="x")
+    only = Module("os", extra="x")
+    registry.register(make_converter("zeta", {"png"}, {"jpg"}, requires=[shared]))
+    registry.register(make_converter("alpha", {"jpg"}, {"png"}, requires=[shared, only]))
+    assert registry.requirement_users() == {shared: ["alpha", "zeta"], only: ["alpha"]}

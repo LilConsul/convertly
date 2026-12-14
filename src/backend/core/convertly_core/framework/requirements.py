@@ -1,13 +1,31 @@
-"""What a converter needs to run (Python modules from `convertly-core` extras).
+"""What a converter needs to run: Python modules (`convertly-core` extras) and programs on PATH.
 
-Each requirement checks itself and explains a failure in a way the user can act on.
+Each requirement checks itself and explains a failure in a way the user can act on. Versions are
+for display only (`convertly doctor`) and are never computed on the conversion path.
 """
 
 import functools
+import importlib.metadata
 import importlib.util
+import shutil
+import subprocess
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import override
+from typing import Literal, override
+
+type OsName = Literal["windows", "macos", "linux"]
+
+
+def current_os() -> OsName:
+    """The operating system, as the names `Program.install` uses."""
+    match sys.platform:
+        case "win32" | "cygwin":
+            return "windows"
+        case "darwin":
+            return "macos"
+        case _:
+            return "linux"
 
 
 class Requirement(ABC):
@@ -20,6 +38,24 @@ class Requirement(ABC):
         Returns:
             None when available, otherwise a one-line reason that says how to fix it.
         """
+
+    @property
+    @abstractmethod
+    def label(self) -> str:
+        """Display name, e.g. ``"Pillow"`` or ``"ffmpeg"``."""
+
+    @property
+    @abstractmethod
+    def kind(self) -> Literal["module", "program"]:
+        """What sort of requirement this is."""
+
+    def version(self) -> str | None:
+        """The installed version for display, or None when unknown or not installed."""
+        return None
+
+    @abstractmethod
+    def install_hint(self) -> str:
+        """The command or step that installs it."""
 
 
 @dataclass(frozen=True)
@@ -49,6 +85,90 @@ class Module(Requirement):
         if found:
             return None
         return f"{self.package or self.module} not installed (install convertly-core[{self.extra}])"
+
+    @property
+    @override
+    def label(self) -> str:
+        return self.package or self.module
+
+    @property
+    @override
+    def kind(self) -> Literal["module", "program"]:
+        return "module"
+
+    @override
+    def version(self) -> str | None:
+        try:
+            return importlib.metadata.version(self.package or self.module)
+        except importlib.metadata.PackageNotFoundError:
+            return None
+
+    @override
+    def install_hint(self) -> str:
+        return f"pip install 'convertly-core[{self.extra}]'"
+
+
+@dataclass(frozen=True)
+class Program(Requirement):
+    """An external program found on PATH.
+
+    Example:
+        ``Program("ffmpeg", install=(("windows", "winget install ffmpeg"),))``
+        -> "ffmpeg not found on PATH (install: winget install ffmpeg)" on Windows.
+
+    Attributes:
+        program: Executable name.
+        version_args: Arguments that make it print its version.
+        install: Pairs of ``("windows" | "macos" | "linux", command)``; a tuple so the
+            requirement stays hashable for `check`'s cache.
+    """
+
+    program: str
+    version_args: tuple[str, ...] = ("--version",)
+    install: tuple[tuple[str, str], ...] = ()
+
+    def _command(self) -> str | None:
+        return dict(self.install).get(current_os())
+
+    @override
+    def missing_reason(self) -> str | None:
+        if shutil.which(self.program) is not None:
+            return None
+        command = self._command()
+        suffix = "" if command is None else f" (install: {command})"
+        return f"{self.program} not found on PATH{suffix}"
+
+    @property
+    @override
+    def label(self) -> str:
+        return self.program
+
+    @property
+    @override
+    def kind(self) -> Literal["module", "program"]:
+        return "program"
+
+    @override
+    def version(self) -> str | None:
+        path = shutil.which(self.program)
+        if path is None:
+            return None
+        try:
+            done = subprocess.run(  # noqa: S603
+                [path, *self.version_args],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except OSError, subprocess.SubprocessError:
+            return None
+        lines = (done.stdout or done.stderr).strip().splitlines()
+        return lines[0].strip() if lines else None
+
+    @override
+    def install_hint(self) -> str:
+        return self._command() or f"install {self.program} and put it on PATH"
 
 
 @functools.cache

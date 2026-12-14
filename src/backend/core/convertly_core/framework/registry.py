@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from convertly_core.errors import UnsupportedConversionError
 from convertly_core.formats import FORMATS, normalize_format
 from convertly_core.framework.converter import Converter
-from convertly_core.framework.requirements import check
+from convertly_core.framework.requirements import Requirement, check
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -159,6 +159,19 @@ def unavailable() -> list[Unavailable]:
         for (s, t), cls in _by_pair.items()
         if (reason := _reason(cls)) is not None
     )
+
+
+def requirement_users() -> dict[Requirement, list[str]]:
+    """Every requirement of every registered converter, with the sorted names of its users.
+
+    Keys are in first-seen order.
+    """
+    _load()
+    users: dict[Requirement, list[str]] = {}
+    for name, cls in _by_name.items():
+        for req in cls.requires:
+            users.setdefault(req, []).append(name)
+    return {req: sorted(names) for req, names in users.items()}
 
 
 def describe(name: str) -> dict[str, Any]:

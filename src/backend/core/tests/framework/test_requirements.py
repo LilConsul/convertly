@@ -1,4 +1,7 @@
+import subprocess
 from typing import override
+
+import pytest
 
 from convertly_core.framework import requirements as r
 
@@ -25,6 +28,13 @@ def test_check_is_cached():
             calls.append(1)
             return
 
+        label = "x"
+        kind = "module"
+
+        @override
+        def install_hint(self):
+            return "x"
+
     req = Counting()
     r.check(req)
     r.check(req)
@@ -32,3 +42,75 @@ def test_check_is_cached():
     r.clear_cache()
     r.check(req)
     assert len(calls) == 2
+
+
+def test_program_found_on_path(monkeypatch):
+    monkeypatch.setattr(r.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    assert r.Program("ffmpeg").missing_reason() is None
+
+
+@pytest.mark.parametrize(
+    ("os_name", "reason"),
+    [
+        ("windows", "ffmpeg not found on PATH (install: winget install ffmpeg)"),
+        ("macos", "ffmpeg not found on PATH (install: brew install ffmpeg)"),
+        ("linux", "ffmpeg not found on PATH"),
+    ],
+)
+def test_program_missing_reason_has_install_command_for_this_os(monkeypatch, os_name, reason):
+    monkeypatch.setattr(r.shutil, "which", lambda _: None)
+    monkeypatch.setattr(r, "current_os", lambda: os_name)
+    req = r.Program(
+        "ffmpeg", install=(("windows", "winget install ffmpeg"), ("macos", "brew install ffmpeg"))
+    )
+    assert req.missing_reason() == reason
+
+
+def test_program_describes_itself(monkeypatch):
+    monkeypatch.setattr(r, "current_os", lambda: "linux")
+    req = r.Program("ffmpeg", install=(("linux", "apt install ffmpeg"),))
+    assert (req.label, req.kind, req.install_hint()) == ("ffmpeg", "program", "apt install ffmpeg")
+    assert hash(req) == hash(r.Program("ffmpeg", install=(("linux", "apt install ffmpeg"),)))
+    assert "PATH" in r.Program("x").install_hint()
+
+
+def test_current_os_maps_platform(monkeypatch):
+    for platform, expected in [("win32", "windows"), ("darwin", "macos"), ("linux", "linux")]:
+        monkeypatch.setattr(r.sys, "platform", platform)
+        assert r.current_os() == expected
+
+
+def test_program_version_first_line(monkeypatch):
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append((cmd, kwargs["timeout"]))
+        return subprocess.CompletedProcess(cmd, 0, stdout="ffmpeg version 7.1\nbuilt with gcc\n")
+
+    monkeypatch.setattr(r.shutil, "which", lambda _: "/bin/ffmpeg")
+    monkeypatch.setattr(r.subprocess, "run", run)
+    assert r.Program("ffmpeg", version_args=("-version",)).version() == "ffmpeg version 7.1"
+    assert calls == [(["/bin/ffmpeg", "-version"], 5)]
+
+
+def test_program_version_none_on_error(monkeypatch):
+    def run(cmd, **_):
+        raise subprocess.TimeoutExpired(cmd, 5)
+
+    monkeypatch.setattr(r.shutil, "which", lambda _: "/bin/ffmpeg")
+    monkeypatch.setattr(r.subprocess, "run", run)
+    assert r.Program("ffmpeg").version() is None
+    monkeypatch.setattr(r.shutil, "which", lambda _: None)
+    assert r.Program("ffmpeg").version() is None
+
+
+def test_module_version_of_installed_package():
+    version = r.Module("PIL", extra="image", package="Pillow").version()
+    assert version is not None
+    assert version != ""
+    assert r.Module("no_such_mod_xyz", extra="image").version() is None
+    assert r.Module("PIL", extra="image", package="Pillow").install_hint() == (
+        "pip install 'convertly-core[image]'"
+    )
+    assert r.Module("PIL", extra="image", package="Pillow").label == "Pillow"
+    assert r.Module("PIL", extra="image").kind == "module"

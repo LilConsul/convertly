@@ -24,7 +24,8 @@ convertly docs -o formats.md --force
 
 Without `--force`, an existing output file is left untouched: the command prints
 `Error: FILE already exists (use --force to overwrite)` on stderr and exits with status 3, like
-`convert`.
+`convert`. An output that cannot be written (a missing folder, no permission) gives
+`Error: cannot write FILE: REASON` and status 3 too.
 
 ## What it prints
 

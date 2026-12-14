@@ -7,7 +7,7 @@ import rich_click
 
 from convertly_cli.common.errors import fail
 from convertly_cli.docs.render import markdown
-from convertly_core.errors import OutputExistsError
+from convertly_core.errors import InvalidInputError, OutputExistsError
 from convertly_core.framework.catalog import catalog
 
 
@@ -31,4 +31,7 @@ def docs(output: Path | None, *, force: bool) -> None:
     if output is None:
         click.echo(text, nl=False)
     else:
-        output.write_text(text, encoding="utf-8", newline="\n")
+        try:
+            output.write_text(text, encoding="utf-8", newline="\n")
+        except OSError as err:
+            fail(InvalidInputError(f"cannot write {output}: {err.strerror or err}"))

@@ -90,3 +90,13 @@ def test_docs_output_is_stable(tmp_path):
     assert first == second
     assert str(tmp_path) not in first
     assert "\r" not in first
+
+
+def test_docs_unwritable_output_is_a_clean_error(tmp_path):
+    out = tmp_path / "missing-folder" / "formats.md"
+
+    r = run("docs", "-o", out)
+
+    assert r.exit_code == 3
+    assert r.stderr.startswith(f"Error: cannot write {out}: ")
+    assert "Traceback" not in r.output

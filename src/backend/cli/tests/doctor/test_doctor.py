@@ -3,6 +3,7 @@ import json
 import pytest
 
 from cli.tests.conftest import run, run_main
+from convertly_cli.doctor import installation
 from convertly_core.framework import registry
 from convertly_core.framework.requirements import Module, Program
 
@@ -83,3 +84,97 @@ def test_doctor_json_omits_install_when_found():
     assert pillow["found"] is True
     assert pillow["version"]
     assert "install" not in pillow
+
+
+@pytest.fixture
+def fixed_install(monkeypatch):
+    """Doctor's installation facts, replaced so the output does not depend on this machine."""
+    from convertly_cli.doctor import installation
+    from convertly_cli.doctor.installation import Completion, Install, Package
+
+    monkeypatch.setattr(
+        installation,
+        "install",
+        lambda: Install("1.2.3", "3.14.0", "/py/bin/python", "/py", "/src/convertly"),
+    )
+    pkgs = [
+        Package("click", "==8.5.1", "8.5.1", "convertly-cli", None),
+        Package("questionary", "==2.1.1", None, "convertly-cli", None),
+        Package("rich", "==15.0.0", "14.0.0", "convertly-cli", None),
+        Package("numpy", "==2.5.5", None, "convertly-core", "image"),
+    ]
+    monkeypatch.setattr(installation, "packages", lambda: pkgs)
+    shells = [
+        Completion("bash", "/d/completion.bash", script_exists=True, hook_file="/home/.bashrc"),
+        Completion("zsh", "/d/completion.zsh", script_exists=False, hook_file=None),
+    ]
+    monkeypatch.setattr(installation, "completions", lambda: (shells, "/c/cache.json", False))
+    return pkgs
+
+
+def test_doctor_shows_sections_in_order(fixed_install, needs):  # noqa: ARG001
+    needs(Module("json", extra="none"))
+    out = run("doctor", "--no-color").stdout
+    order = [
+        "Convertly",
+        "editable from /src/convertly",
+        "Python packages",
+        "ok click 8.5.1",
+        "!! questionary  missing",
+        "!! rich  installed 14.0.0, wants 15.0.0",
+        "!! numpy  missing  optional, convertly-core[image]",
+        "Tab completion",
+        "bash: installed, script /d/completion.bash, profile /home/.bashrc",
+        "zsh: not installed (convertly completion install)",
+        "Cache: /c/cache.json (not created yet)",
+        "Requirements",
+        "All requirements found.",
+    ]
+    positions = [out.index(text) for text in order]
+    assert positions == sorted(positions)
+
+
+def test_doctor_installed_package_says_so(fixed_install, monkeypatch):  # noqa: ARG001
+    from convertly_cli.doctor.installation import Install
+
+    monkeypatch.setattr(
+        installation, "install", lambda: Install("1.2.3", "3.14.0", "/py/bin/python", "/py", None)
+    )
+    assert "Source: installed package" in run("doctor", "--no-color").stdout
+
+
+def test_doctor_json_has_install_packages_completion(fixed_install, needs):  # noqa: ARG001
+    needs(Module("json", extra="none"))
+    body = json.loads(run_main("doctor", "--json").stdout)
+    assert body["ok"] is False
+    assert body["convertly"]["version"] == "1.2.3"
+    assert body["convertly"]["editable_source"] == "/src/convertly"
+    by_name = {p["name"]: p for p in body["packages"]}
+    assert by_name["rich"]["problem"] == "mismatch"
+    assert by_name["questionary"]["problem"] == "missing"
+    assert by_name["click"]["problem"] is None
+    assert by_name["numpy"]["optional_extra"] == "image"
+    shells = {s["shell"]: s for s in body["completion"]["shells"]}
+    assert shells["bash"]["installed"] is True
+    assert shells["zsh"]["hook_file"] is None
+    assert body["completion"]["cache"] == "/c/cache.json"
+    assert body["completion"]["cache_exists"] is False
+
+
+def test_doctor_strict_exit_5_on_mismatch(monkeypatch, needs):
+    from convertly_cli.doctor.installation import Package
+
+    needs(Module("json", extra="none"))
+    bad = [Package("rich", "==15.0.0", "14.0.0", "convertly-cli", None)]
+    monkeypatch.setattr(installation, "packages", lambda: bad)
+    assert run_main("doctor").exit_code == 0
+    assert run_main("doctor", "--strict").exit_code == 5
+
+
+def test_doctor_strict_ignores_missing_optional_package(monkeypatch, needs):
+    from convertly_cli.doctor.installation import Package
+
+    needs(Module("json", extra="none"))
+    optional = [Package("numpy", "==2.5.5", None, "convertly-core", "image")]
+    monkeypatch.setattr(installation, "packages", lambda: optional)
+    assert run_main("doctor", "--strict").exit_code == 0

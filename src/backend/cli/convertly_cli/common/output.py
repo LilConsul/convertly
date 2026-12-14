@@ -411,9 +411,16 @@ class Printer:
             console.print(Text(f.hint, style="dim"))
 
 
-def show(renderables: Sequence[RenderableType | str], mode: Mode) -> None:
-    """Print to stdout; colour only in RICH mode, nothing interpreted as markup."""
+def show(
+    renderables: Sequence[RenderableType | str], mode: Mode, *, soft_wrap: bool = False
+) -> None:
+    """Print to stdout; colour only in RICH mode, nothing interpreted as markup.
+
+    `soft_wrap` leaves long lines whole for the terminal to wrap, which keeps a path copyable.
+    """
     plain = mode is not Mode.RICH
-    console = Console(no_color=plain, markup=False, highlight=False, emoji=False, soft_wrap=False)
+    console = Console(
+        no_color=plain, markup=False, highlight=False, emoji=False, soft_wrap=soft_wrap
+    )
     for item in renderables:
         console.print(Text(item) if isinstance(item, str) else item)

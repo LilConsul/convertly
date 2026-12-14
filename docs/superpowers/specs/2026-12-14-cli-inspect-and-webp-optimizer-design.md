@@ -180,7 +180,12 @@ All support rich, plain and `--json`, and the existing exit codes.
   command for the current OS for each missing one. It is a report: exit 0 even when something
   is missing (a partial install, core without an extra, is normal). `--strict` exits 5
   ("a required tool is missing") when anything is missing, for scripts and CI.
-  *(Builder call.)*
+  *(Builder call.)* Added during the build, at the owner's request: `doctor` also reports the
+  installation (version, Python, environment, the checkout of an editable install), every
+  Python package of `convertly-cli` and `convertly-core` (missing, or off its `==` pin; an
+  optional one such as `numpy` is marked and never fails `--strict`) and where Tab completion
+  is installed. So that `doctor` stays reachable, `convertly` prints one line and exits 5 when
+  a CLI library is missing, instead of a traceback.
 - **`convertly docs [-o FILE]`:** a Markdown page of every format (label, extensions,
   category), every conversion and every converter's options (type, default, range, choices,
   which targets they apply to), generated from the catalog and the schemas. Stdout by default.

@@ -153,7 +153,7 @@ def render_rows(rows: Sequence[FormatRow], mode: Mode) -> RenderableType:
 
 def _allowed(o: OptionInfo) -> str:
     if o.choices is not None:
-        return ", ".join(o.choices)
+        return ", ".join(c.value for c in o.choices)
     low, high = o.minimum, o.maximum
     if low is not None and high is not None and not (o.exclusive_minimum or o.exclusive_maximum):
         return f"{_number(low)}-{_number(high)}"
@@ -200,7 +200,7 @@ def _metavar(o: OptionInfo) -> str:
         case "boolean":
             return ""
         case "choice":
-            return f"[{'|'.join(o.choices or [])}]"
+            return f"[{'|'.join(c.value for c in o.choices or [])}]"
         case kind if bounds := _click_range(o):
             return f"{kind.upper()} RANGE [{bounds}]"
         case kind:

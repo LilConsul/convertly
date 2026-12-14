@@ -358,6 +358,42 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * CategoryInfo
+         * @description A kind of file that formats are grouped by.
+         */
+        CategoryInfo: {
+            /**
+             * Label
+             * @description Display name, e.g. "Image".
+             * @example Image
+             */
+            label: string;
+            /**
+             * Name
+             * @description Category key, e.g. "image".
+             * @example image
+             */
+            name: string;
+        };
+        /**
+         * ChoiceInfo
+         * @description One allowed value of a choice option.
+         */
+        ChoiceInfo: {
+            /**
+             * Label
+             * @description Display name, e.g. "High quality".
+             * @example Fast
+             */
+            label: string;
+            /**
+             * Value
+             * @description The value to send, e.g. "high_quality".
+             * @example fast
+             */
+            value: string;
+        };
+        /**
          * ConversionIn
          * @description Convert an uploaded file.
          */
@@ -530,6 +566,12 @@ export interface components {
              *     ]
              */
             categories: string[];
+            /**
+             * Label
+             * @description Display name, e.g. "Image".
+             * @example Image
+             */
+            label: string;
             /**
              * Name
              * @description Converter name, e.g. "image".
@@ -767,6 +809,12 @@ export interface components {
              */
             format: string;
             /**
+             * Label
+             * @description Display name in its official spelling, e.g. "JPEG".
+             * @example PNG
+             */
+            label: string;
+            /**
              * Mime
              * @description MIME type, e.g. "image/jpeg".
              * @example image/png
@@ -785,6 +833,11 @@ export interface components {
          *     `available` on a target says whether a live worker can run it now.
          */
         FormatsOut: {
+            /**
+             * Categories
+             * @description Every category, in the order formats are grouped by.
+             */
+            categories: components["schemas"]["CategoryInfo"][];
             /**
              * Converters
              * @description Every registered converter.
@@ -840,10 +893,10 @@ export interface components {
         OptionInfo: {
             /**
              * Choices
-             * @description Allowed values of a choice option.
+             * @description Allowed values of a choice option, each with its label; null otherwise.
              * @example null
              */
-            choices: string[] | null;
+            choices: components["schemas"]["ChoiceInfo"][] | null;
             /**
              * @description Default value; null when there is none.
              * @example 80
@@ -873,6 +926,12 @@ export interface components {
              * @example true
              */
             has_default: boolean;
+            /**
+             * Label
+             * @description Display name, e.g. "Min SSIM".
+             * @example Quality
+             */
+            label: string;
             /**
              * Maximum
              * @description Upper bound, if any.
@@ -1132,6 +1191,12 @@ export interface components {
              * @example webp
              */
             format: string;
+            /**
+             * Label
+             * @description Display name of the target format, e.g. "JPEG".
+             * @example WebP
+             */
+            label: string;
             /**
              * Reason
              * @description What is missing when it cannot run; null otherwise.

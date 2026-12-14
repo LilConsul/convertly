@@ -1,6 +1,60 @@
 {
   "components": {
     "schemas": {
+      "CategoryInfo": {
+        "description": "A kind of file that formats are grouped by.",
+        "properties": {
+          "label": {
+            "description": "Display name, e.g. \"Image\".",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Category key, e.g. \"image\".",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "CategoryInfo",
+        "type": "object"
+      },
+      "ChoiceInfo": {
+        "description": "One allowed value of a choice option.",
+        "properties": {
+          "label": {
+            "description": "Display name, e.g. \"High quality\".",
+            "examples": [
+              "Fast"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value to send, e.g. \"high_quality\".",
+            "examples": [
+              "fast"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ChoiceInfo",
+        "type": "object"
+      },
       "ConversionIn": {
         "additionalProperties": false,
         "description": "Convert an uploaded file.",
@@ -332,6 +386,14 @@
             "title": "Categories",
             "type": "array"
           },
+          "label": {
+            "description": "Display name, e.g. \"Image\".",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
           "name": {
             "description": "Converter name, e.g. \"image\".",
             "examples": [
@@ -351,6 +413,7 @@
         },
         "required": [
           "name",
+          "label",
           "categories",
           "options"
         ],
@@ -774,6 +837,14 @@
             "title": "Format",
             "type": "string"
           },
+          "label": {
+            "description": "Display name in its official spelling, e.g. \"JPEG\".",
+            "examples": [
+              "PNG"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
           "mime": {
             "description": "MIME type, e.g. \"image/jpeg\".",
             "examples": [
@@ -793,6 +864,7 @@
         },
         "required": [
           "format",
+          "label",
           "category",
           "aliases",
           "extensions",
@@ -805,6 +877,14 @@
       "FormatsOut": {
         "description": "Every registered conversion and every converter's options.\n\n`available` on a target says whether a live worker can run it now.",
         "properties": {
+          "categories": {
+            "description": "Every category, in the order formats are grouped by.",
+            "items": {
+              "$ref": "#/components/schemas/CategoryInfo"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
           "converters": {
             "description": "Every registered converter.",
             "items": {
@@ -823,6 +903,7 @@
           }
         },
         "required": [
+          "categories",
           "formats",
           "converters"
         ],
@@ -898,7 +979,7 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ChoiceInfo"
                 },
                 "type": "array"
               },
@@ -906,7 +987,7 @@
                 "type": "null"
               }
             ],
-            "description": "Allowed values of a choice option.",
+            "description": "Allowed values of a choice option, each with its label; null otherwise.",
             "examples": [
               null
             ],
@@ -950,6 +1031,14 @@
             ],
             "title": "Has Default",
             "type": "boolean"
+          },
+          "label": {
+            "description": "Display name, e.g. \"Min SSIM\".",
+            "examples": [
+              "Quality"
+            ],
+            "title": "Label",
+            "type": "string"
           },
           "maximum": {
             "anyOf": [
@@ -1019,6 +1108,7 @@
         },
         "required": [
           "name",
+          "label",
           "type",
           "default",
           "has_default",
@@ -1459,6 +1549,14 @@
             "title": "Format",
             "type": "string"
           },
+          "label": {
+            "description": "Display name of the target format, e.g. \"JPEG\".",
+            "examples": [
+              "WebP"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
           "reason": {
             "anyOf": [
               {
@@ -1477,6 +1575,7 @@
         },
         "required": [
           "format",
+          "label",
           "converter",
           "available",
           "reason"

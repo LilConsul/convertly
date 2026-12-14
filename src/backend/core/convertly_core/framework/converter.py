@@ -43,6 +43,8 @@ class Converter(BaseModel, ABC):
 
     Attributes:
         name: Unique converter name.
+        label: Display name, sentence case. Empty (the default) means `sentence_case`
+            of `name`, worked out by the catalog.
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
         requires: What it needs (Python modules); missing ones make it unavailable.
@@ -55,6 +57,7 @@ class Converter(BaseModel, ABC):
     )
 
     name: ClassVar[str]
+    label: ClassVar[str] = ""
     sources: ClassVar[frozenset[str]]
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()

@@ -103,6 +103,7 @@ def _json(sel: Selection, cat: Catalog, *, bare: bool) -> dict[str, object]:
     converters = cat.converters if bare else sel.converters
     return {
         "query": query,
+        "categories": [c.model_dump(mode="json") for c in cat.categories],
         "formats": [r.model_dump(mode="json") for r in sel.rows],
         "converters": [c.model_dump(mode="json") for c in converters],
     }
@@ -117,6 +118,8 @@ def _text(
     out += sel.trail
     out += [render_options(c, mode) for c in sel.converters]
     if show_all:
-        shown = Catalog(formats=sel.rows, converters=[]) if sel.rows else cat
+        shown = (
+            Catalog(categories=cat.categories, formats=sel.rows, converters=[]) if sel.rows else cat
+        )
         out.append(render_missing(shown, mode))
     return out

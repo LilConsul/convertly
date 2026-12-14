@@ -29,12 +29,15 @@ def text(renderable):
 def row(fmt, targets, category="image", reason="Pillow not installed"):
     return FormatRow(
         format=fmt,
+        label=fmt.upper(),
         category=category,
         aliases=[],
         extensions=[f".{fmt}"],
         mime="x/y",
         targets=[
-            TargetInfo(format=t, converter="c", available=a, reason=None if a else reason)
+            TargetInfo(
+                format=t, label=t.upper(), converter="c", available=a, reason=None if a else reason
+            )
             for t, a in targets
         ],
     )
@@ -85,13 +88,15 @@ def test_options_table_columns():
 
 
 def test_options_table_without_options():
-    plain = ConverterInfo(name="plain", categories=[], options=[])
+    plain = ConverterInfo(name="plain", label="Plain", categories=[], options=[])
     assert "Plain has no options." in text(render_options(plain, Mode.PLAIN))
 
 
 def test_missing_lists_each_reason_once():
     cat = Catalog(
-        formats=[row("png", [("gif", False)]), row("bmp", [("tiff", False)])], converters=[]
+        categories=[],
+        formats=[row("png", [("gif", False)]), row("bmp", [("tiff", False)])],
+        converters=[],
     )
     out = text(render_missing(cat, Mode.PLAIN))
     assert "Missing tools" in out
@@ -109,6 +114,7 @@ def test_bracketed_description_is_printed_as_is():
 
     opt = OptionInfo(
         name="x",
+        label="X",
         type="text",
         default="[b]",
         has_default=True,
@@ -119,7 +125,9 @@ def test_bracketed_description_is_printed_as_is():
         choices=None,
         description="Use [red] or [b]x[/b] here",
     )
-    out = text(render_options(ConverterInfo(name="c", categories=[], options=[opt]), Mode.PLAIN))
+    out = text(
+        render_options(ConverterInfo(name="c", label="C", categories=[], options=[opt]), Mode.PLAIN)
+    )
     assert "Use [red] or [b]x[/b] here" in out
     assert "[b]" in out
 
@@ -143,7 +151,7 @@ def test_rich_options_look_like_help():
 
 
 def test_rich_missing_is_a_panel():
-    cat = Catalog(formats=[row("png", [("gif", False)])], converters=[])
+    cat = Catalog(categories=[], formats=[row("png", [("gif", False)])], converters=[])
     assert "╭─ Missing tools" in text(render_missing(cat, Mode.RICH))
 
 

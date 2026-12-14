@@ -109,4 +109,4 @@ def test_option_info_agrees_with_click_options():
             if isinstance(opt.type, click.IntRange | click.FloatRange):
                 assert (o.minimum, o.maximum) == (opt.type.min, opt.type.max)
             if isinstance(opt.type, click.Choice):
-                assert o.choices == list(opt.type.choices)
+                assert [c.value for c in o.choices or []] == list(opt.type.choices)

@@ -1,5 +1,9 @@
 # `--replace` Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** `convertly convert --replace` converts files in place and moves each original to the system trash, never deleting it.

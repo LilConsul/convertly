@@ -1,8 +1,8 @@
 # convertly completion
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `completion` sets up Tab completion for bash, zsh, fish and PowerShell. Once it is on, Tab
 completes commands, flags, file paths, the formats a file can become after `-t`, and the options of

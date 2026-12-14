@@ -1,5 +1,9 @@
 # Convertly Core Architecture Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-11-30 | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the function registry in `convertly_core` with the approved architecture:

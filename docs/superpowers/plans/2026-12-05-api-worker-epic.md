@@ -1,5 +1,9 @@
 # API and Worker Epic: Phased Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-07 | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: every subagent that writes code loads
 > `superpowers:test-driven-development` itself, as its first action, and follows it (failing
 > test first, watch it fail, minimal code, refactor). Use superpowers:subagent-driven-development

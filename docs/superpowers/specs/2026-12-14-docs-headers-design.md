@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Approved | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 ## Why
 

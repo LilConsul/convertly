@@ -1,5 +1,9 @@
 # Abuse protection, API side: implementation plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Per-session and per-IP rate limits, storage and active-conversion quotas, a free-space check, share links and log hygiene in the API, as items 1–3, 5 and 6 of the spec describe (API side only).

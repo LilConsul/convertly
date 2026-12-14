@@ -1,5 +1,9 @@
 # API and worker epic (#44): what is left
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 Audit of epic [#44](https://github.com/LilConsul/convertly/issues/44) and its sub-issues on 2026-12-09, against the
 code on `yehor/fixes-backend` (not merged yet). Every "done" item in the issue comments was checked in the code;
 the comments are accurate apart from the notes in [Issue hygiene](#issue-hygiene).

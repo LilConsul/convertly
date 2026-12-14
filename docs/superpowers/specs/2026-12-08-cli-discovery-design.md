@@ -1,6 +1,9 @@
 # Discovery: `formats` Table with Search, Tab Completion, Worker-Reported Formats (CLI:2)
 
-Date: 2026-12-08
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-09 | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Issue: [#40](https://github.com/LilConsul/convertly/issues/40), part of epic [#38](https://github.com/LilConsul/convertly/issues/38) (Smart CLI)
 Builds on: CLI:1 ([spec](2026-12-06-cli-command-shape-design.md), #70): `catalog`, the
 pre-scan in `convert`, generated converter options, output modes, exit codes.

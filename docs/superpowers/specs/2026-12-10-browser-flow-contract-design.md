@@ -1,5 +1,9 @@
 # Browser-flow contract: design
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 Stream B of the [API epic overview](2026-12-09-api-epic-remaining-overview.md). Tracks parts of
 [#45](https://github.com/LilConsul/convertly/issues/45), [#46](https://github.com/LilConsul/convertly/issues/46),
 [#47](https://github.com/LilConsul/convertly/issues/47), [#48](https://github.com/LilConsul/convertly/issues/48) and

@@ -1,5 +1,9 @@
 # Abuse protection and hardening: design
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 Stream C of the [API epic overview](2026-12-09-api-epic-remaining-overview.md). Tracks parts of
 [#46](https://github.com/LilConsul/convertly/issues/46), [#49](https://github.com/LilConsul/convertly/issues/49) and
 [#52](https://github.com/LilConsul/convertly/issues/52), plus the stuck-conversion expiry that the

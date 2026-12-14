@@ -1,8 +1,8 @@
 # The wizard and the target picker
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 You do not need to remember any flags to convert a file. In a terminal, convertly asks for what you
 left out:

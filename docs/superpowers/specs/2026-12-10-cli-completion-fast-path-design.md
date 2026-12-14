@@ -1,6 +1,9 @@
 # Fast Tab Completion from a Cached Catalog (CLI:2 follow-up)
 
-Date: 2026-12-10
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Issue: [#40](https://github.com/LilConsul/convertly/issues/40) follow-up, part of epic [#38](https://github.com/LilConsul/convertly/issues/38) (Smart CLI)
 Builds on: tab completion ([spec](2026-12-08-cli-discovery-design.md) sections 5.5–5.7, PR #97):
 `completion/values.py`, our bash and PowerShell classes, `common/detection.py`.

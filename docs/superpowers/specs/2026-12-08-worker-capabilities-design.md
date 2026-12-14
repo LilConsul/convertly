@@ -1,5 +1,9 @@
 # Worker-reported converters: design
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 ## Why
 
 The API answers `GET /api/v1/formats` and validates `POST /api/v1/conversions` against the converters

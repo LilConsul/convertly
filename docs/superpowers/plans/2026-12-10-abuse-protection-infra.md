@@ -1,5 +1,9 @@
 # Abuse protection, infrastructure side: implementation plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The nginx rate-limit backstop and a non-spoofable client IP, share-token masking in nginx logs, production TLS, and the worker sandbox (non-root, read-only, no egress, resource caps, per-tool limits, whole-conversion and queue timeouts), as items 1 (nginx part), 4, 5 (nginx part) and 7 of the spec describe.

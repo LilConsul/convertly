@@ -1,8 +1,8 @@
 # convertly CLI
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convertly` converts files on your own machine, one at a time or whole folders at once. It uses the
 same conversion engine as the web app and the API, without a server or Redis.

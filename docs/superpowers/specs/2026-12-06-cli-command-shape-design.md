@@ -1,6 +1,9 @@
 # Smart CLI: Command Shape, Output, Smart Errors and Help (CLI:1)
 
-Date: 2026-12-06
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-07 | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Issue: [#39](https://github.com/LilConsul/convertly/issues/39), part of epic [#38](https://github.com/LilConsul/convertly/issues/38) (Smart CLI)
 Base: built on `feat/api-worker-foundation` (core progress hook, `validate_conversion`, the
 `engine/` and `framework/` module layout). Rebase again if that branch is rewritten.

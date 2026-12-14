@@ -1,5 +1,9 @@
 # Smart CLI: Command Shape, Output, Smart Errors and Help — Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-07 | 2026-12-07 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make `convertly photo.jpg -t png` work without the word `convert`, generate converter options from the registry, answer every mistake with what to type, and give clear output for terminals and scripts (#39).

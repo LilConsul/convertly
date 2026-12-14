@@ -11,6 +11,7 @@ from convertly_core.framework import Converter
 from convertly_core.framework.options import Resizable
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from pathlib import Path
 
 _MAX_8BIT = 255
@@ -49,8 +50,12 @@ class RasterConverter(Converter, Resizable, ABC):
         except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
             return {}
 
-    def _read(self, src: Path, *, all_frames: bool) -> tuple[list[Any], ImageInfo, str]:
+    def _read(
+        self, src: Path, *, all_frames: bool, frames_from: Collection[str] | None = None
+    ) -> tuple[list[Any], ImageInfo, str]:
         """Decode `src` into upright frames (all of them, or only the first).
+
+        With `frames_from` (Pillow format names), all frames are kept only for those formats.
 
         Returns:
             The frames, the image info (EXIF of the upright image, per-frame `durations`),
@@ -78,7 +83,11 @@ class RasterConverter(Converter, Resizable, ABC):
             info = dict(im.info)
             info["format"] = im.format
             source_mode = im.mode
-            keep_frames = all_frames and getattr(im, "n_frames", 1) > 1
+            keep_frames = (
+                all_frames
+                and getattr(im, "n_frames", 1) > 1
+                and (frames_from is None or im.format in frames_from)
+            )
             frames = [f.copy() for f in ImageSequence.Iterator(im)] if keep_frames else [im.copy()]
         info["durations"] = [f.info.get("duration") for f in frames]
 

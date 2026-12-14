@@ -98,6 +98,17 @@ def test_apng_with_a_play_count_webp_cannot_store_converts(tmp_path):
         assert result.info["loop"] == 65535
 
 
+def test_multi_page_tiff_becomes_a_still_webp(tmp_path):
+    """TIFF pages are pages, not an animation: keep the first, like TIFF to PNG does."""
+    pages = [Image.new("RGB", (16, 16), (i * 90, 0, 0)) for i in range(2)]
+    src = tmp_path / "in.tiff"
+    pages[0].save(src, save_all=True, append_images=pages[1:])
+    out = engine.convert(src, "webp", out_dir=tmp_path / "out").output
+    with Image.open(out) as result:
+        assert getattr(result, "n_frames", 1) == 1
+        assert result.convert("RGB").getpixel((0, 0)) == (0, 0, 0)
+
+
 def test_transparency_kept(tmp_path):
     src = tmp_path / "in.png"
     image = Image.new("RGBA", (32, 32), (200, 30, 30, 255))

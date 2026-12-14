@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 _UNKNOWN_DURATION_MS = 100  # the per-frame fallback `ImageConverter` uses too
 _MAX_WEBP_LOOP = 65535  # WebP stores the play count in 16 bits
+# Animated sources. TIFF pages are pages, not frames: a TIFF gives its first, like TIFF to PNG.
+_ANIMATED_SOURCES = frozenset({"GIF", "WEBP", "PNG"})
 _FIRST_STEP, _STEP_SHARE, _LAST_SEARCH_STEP = 0.2, 0.08, 0.9
 
 
@@ -24,7 +26,8 @@ class WebpConverter(RasterConverter):
 
     Tries lossy qualities (and lossless) and keeps the smallest result whose SSIM against the
     original is at least `min_ssim`, or, with `target_size`, the best quality that fits.
-    Keeps animation (every frame, its timing and the loop count) and transparency.
+    Keeps animation (every frame of a GIF, WebP or APNG, its timing and the loop count) and
+    transparency; a multi-page TIFF gives its first page.
     """
 
     name = "webp"
@@ -55,7 +58,7 @@ class WebpConverter(RasterConverter):
     def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
         from convertly_core.optimize.webp import Animation, optimize
 
-        frames, info, source_mode = self._read(src, all_frames=True)
+        frames, info, source_mode = self._read(src, all_frames=True, frames_from=_ANIMATED_SOURCES)
         durations: list[int | None] = [*info["durations"]]
         if any(d is not None for d in durations):
             durations = [_UNKNOWN_DURATION_MS if d is None else d for d in durations]

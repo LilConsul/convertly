@@ -3,6 +3,7 @@ import json
 import fakeredis
 import pytest
 
+from convertly_core.framework import WebpReport
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -226,7 +227,7 @@ def test_result_over_quota_is_stored(redis: fakeredis.FakeRedis) -> None:
     redis.hset(keys.quota("o"), "bytes", settings.session_storage_quota)
     conv = running(redis)
     result = live_file("r1", size=10).model_copy(update={"kind": "result", "created_at": NOW})
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=NOW)
+    script_keys, argv = succeed_args(conv, result, worker="w1", now=NOW, report=None)
 
     assert redis.eval(SUCCEED, len(script_keys), *script_keys, *argv) == 1
 
@@ -325,10 +326,15 @@ def running(redis: fakeredis.FakeRedis, **changes: object) -> ConversionRecord:
 
 
 def succeed(
-    redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str = "w1", now: int = NOW
+    redis: fakeredis.FakeRedis,
+    conv: ConversionRecord,
+    *,
+    worker: str = "w1",
+    now: int = NOW,
+    report: WebpReport | None = None,
 ) -> int:
     result = make_file("r1").model_copy(update={"kind": "result", "created_at": now})
-    script_keys, argv = succeed_args(conv, result, worker=worker, now=now)
+    script_keys, argv = succeed_args(conv, result, worker=worker, now=now, report=report)
     return int(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv))
 
 
@@ -354,6 +360,31 @@ def test_succeed_clears_the_queue_position(redis: fakeredis.FakeRedis) -> None:
     assert succeed(redis, conv) == 1
 
     assert load(redis).queue_position is None
+
+
+REPORT = WebpReport(original_size=1_000, new_size=400, mode="lossy", quality=78, ssim=0.973)
+
+
+def test_succeed_stores_report(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis, reuse_key="k1")
+
+    assert succeed(redis, conv, report=REPORT) == 1
+
+    stored = redis.hget(keys.conv("c1"), "report")
+    assert stored is not None
+    assert json.loads(stored) == REPORT.model_dump(mode="json")
+    assert load(redis).report == REPORT
+    assert redis.hget(keys.conv("c1"), "result_file") == "r1"  # the file arguments still line up
+    assert redis.get(keys.reuse("o", "k1")) == "c1"
+
+
+def test_succeed_without_report_leaves_field_absent(redis: fakeredis.FakeRedis) -> None:
+    conv = running(redis)
+
+    assert succeed(redis, conv) == 1
+
+    assert not redis.hexists(keys.conv("c1"), "report")
+    assert load(redis).report is None
 
 
 def test_succeed_needs_the_running_worker(redis: fakeredis.FakeRedis) -> None:

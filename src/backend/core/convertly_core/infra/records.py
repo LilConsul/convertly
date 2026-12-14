@@ -20,6 +20,8 @@ from pydantic import (
     field_validator,
 )
 
+from convertly_core.framework.models import Report
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -159,12 +161,14 @@ class ConversionRecord(_Record):
     # Names reuse:{owner}:{reuse_key}, written on success.
     reuse_key: str | None = None
     queue_position: int | None = None
+    # What the converter reported about the result (JSON); set by SUCCEED, absent when none.
+    report: Report | None = None
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
         return int(value)
 
-    @field_validator("options", "errors", mode="before")
+    @field_validator("options", "errors", "report", mode="before")
     @classmethod
     def _decode_json(cls, value: object) -> object:
         return json.loads(value) if isinstance(value, str) else value

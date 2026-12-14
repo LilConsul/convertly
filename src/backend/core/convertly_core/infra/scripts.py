@@ -28,6 +28,7 @@ from convertly_core.infra.records import ConversionStatus
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from convertly_core.framework.models import Report
     from convertly_core.infra.records import (
         ConversionRecord,
         FileRecord,
@@ -217,11 +218,12 @@ def progress_args(
 
 
 def succeed_args(
-    conv: ConversionRecord, result: FileRecord, *, worker: str, now: int
+    conv: ConversionRecord, result: FileRecord, *, worker: str, now: int, report: Report | None
 ) -> tuple[list[str], list[str]]:
     """``(KEYS, ARGV)`` for `SUCCEED`: `worker` stores `result` as `conv`'s result at `now`.
 
-    The conversion then expires `finished_expiry` of `now`, its result should too.
+    The conversion then expires `finished_expiry` of `now`, its result should too. `report` is
+    what the converter reported, stored as JSON on the conversion; None stores nothing.
     """
     file_keys, file_argv = take_file_args(result)
     script_keys = [
@@ -236,7 +238,8 @@ def succeed_args(
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
     script_keys.append(keys.convs_owner(conv.owner))
     expires_at = str(finished_expiry(now))
-    argv = [conv.id, worker, str(now), expires_at, session_ttl_ms(), *file_argv]
+    report_json = "" if report is None else report.model_dump_json()
+    argv = [conv.id, worker, str(now), expires_at, session_ttl_ms(), report_json, *file_argv]
     return script_keys, argv
 
 

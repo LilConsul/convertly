@@ -525,6 +525,11 @@ export interface components {
             };
             progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
+            /**
+             * @description What the converter reports about the result, e.g. a WebP's savings and SSIM; null when it reports nothing.
+             * @example null
+             */
+            report: components["schemas"]["WebpReport"] | null;
             /** @example null */
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
@@ -1203,6 +1208,44 @@ export interface components {
              * @example null
              */
             reason: string | null;
+        };
+        /**
+         * WebpReport
+         * @description What the WebP optimizer found: how much it saved and how close the result looks.
+         *
+         *     Attributes:
+         *         kind: Which report this is; the tag that tells reports apart once there are several.
+         *         original_size: Size of the input, in bytes.
+         *         new_size: Size of the WebP, in bytes.
+         *         mode: ``lossy`` or ``lossless``, whichever came out smaller.
+         *         quality: The lossy quality chosen; left out for lossless.
+         *         ssim: Similarity of the result to the input, 0 to 1.
+         */
+        WebpReport: {
+            /**
+             * Kind
+             * @default webp
+             * @constant
+             */
+            kind: "webp";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "lossy" | "lossless";
+            /** New Size */
+            new_size: number;
+            /** Original Size */
+            original_size: number;
+            /** Quality */
+            quality?: number;
+            /**
+             * Saved Percent
+             * @description Share of the input saved; negative when the result is bigger, 0 for an empty input.
+             */
+            readonly saved_percent: number;
+            /** Ssim */
+            ssim: number;
         };
     };
     responses: never;

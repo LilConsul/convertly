@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from convertly_core.framework import WebpReport
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -67,11 +68,24 @@ def test_conversion_record_round_trips_through_a_redis_hash():
     assert ConversionRecord.from_hash("c1", done.to_hash()) == done
 
 
+def test_record_decodes_report():
+    report = WebpReport(original_size=1_000, new_size=400, mode="lossless", ssim=1.0)
+    done = CONV.model_copy(update={"status": ConversionStatus.SUCCEEDED, "report": report})
+
+    fields = done.to_hash()
+
+    assert isinstance(fields["report"], str)
+    decoded = ConversionRecord.from_hash("c1", fields)
+    assert decoded.report == report
+    assert decoded == done
+
+
 def test_optional_fields_are_left_out_of_the_hash():
     fields = CONV.to_hash()
 
     assert "started_at" not in fields
     assert "result_file" not in fields
+    assert "report" not in fields
 
 
 def test_finished_statuses():

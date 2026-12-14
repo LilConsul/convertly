@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import logging
 import threading
@@ -6,12 +7,14 @@ import time
 from typing import TYPE_CHECKING, override
 
 import pytest
+from PIL import Image
 from redis.exceptions import ConnectionError as RedisConnectionError
 from taskiq import BrokerMessage, InMemoryBroker
 
 from convertly_core.core_settings import CoreSettings
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.errors import ConversionCancelledError
+from convertly_core.framework import WebpReport
 from convertly_core.framework.cancel import cancel_scope, raise_if_cancelled
 from convertly_core.infra import keys
 from convertly_core.infra.logs import install_request_id
@@ -79,6 +82,36 @@ def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, stor
     assert run(redis.hget(keys.blob(result.sha256), "refs")) == "1"
     assert run(redis.zscore(keys.files_owner("owner1"), result.id)) is not None
     assert run(redis.zscore(keys.FILES_EXPIRY, result.id)) == result.expires_at
+
+
+def jpg_bytes() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (32, 32), (200, 120, 40)).save(buffer, "JPEG", quality=95)
+    return buffer.getvalue()
+
+
+def test_worker_saves_report_of_webp_conversion(seed, redis, storage):
+    content = jpg_bytes()
+    job = seed(content, target="webp")
+
+    process(job, redis, storage)
+
+    conv = conversion(redis)
+    assert conv.status is ConversionStatus.SUCCEEDED
+    assert isinstance(conv.report, WebpReport)
+    assert conv.report.original_size == len(content)
+    assert conv.result_file is not None
+    result = FileRecord.from_hash(conv.result_file, run(redis.hgetall(keys.file(conv.result_file))))
+    assert result.format == "webp"
+    assert conv.report.new_size == result.size
+
+
+def test_a_conversion_without_report_stores_none(seed, redis, storage):
+    job = seed()
+
+    process(job, redis, storage)
+
+    assert not run(redis.hexists(keys.conv("conv1"), "report"))
 
 
 def test_result_file_expires_with_the_finished_conversion(seed, redis, storage):
@@ -268,7 +301,7 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
     async def scheduler_deletes_first(script, *args):
         if script == SUCCEED:
             argv = args[1 + args[0] :]
-            storage.delete(argv[8])  # ARGV[9], the result's sha256: the sweep unlinked it
+            storage.delete(argv[9])  # ARGV[10], the result's sha256: the sweep unlinked it
         return await real_eval(script, *args)
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
@@ -298,7 +331,7 @@ def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monke
         result = await real_eval(script, *args)
         if script == SUCCEED:
             argv = args[1 + args[0] :]
-            storage.delete(argv[8])  # the sweep had unlinked it before SUCCEED took the reference
+            storage.delete(argv[9])  # the sweep had unlinked it before SUCCEED took the reference
             raise RedisConnectionError("connection reset")  # and the reply never came
         return result
 

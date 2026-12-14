@@ -75,3 +75,23 @@ def test_benchmark_without_images_is_invalid_input(tmp_path):
 
     assert r.exit_code == 3
     assert json.loads(r.stdout)["error"]["code"] == "invalid_input"
+
+
+def test_benchmark_error_json_matches_convert(tmp_path):
+    r = run("benchmark", tmp_path / "nope", "--json")
+
+    assert r.exit_code == 3
+    error = json.loads(r.stdout)["error"]
+    assert error == {
+        "code": "invalid_input",
+        "message": "cannot read nope: no such file or folder",
+        "errors": [],
+        "suggestions": [],
+    }
+
+
+def test_benchmark_error_text_matches_convert(tmp_path):
+    r = run("benchmark", tmp_path / "nope", "--no-color")
+
+    assert r.exit_code == 3
+    assert r.stderr == "Error: cannot read nope: no such file or folder\n"

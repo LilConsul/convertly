@@ -77,7 +77,8 @@ def inspect(path: Path) -> Info:
 
 def _json(i: Info) -> dict[str, object]:
     if i.error is not None:
-        return {"file": str(i.file), "error": {"code": "invalid_input", "message": i.error}}
+        error = {"code": "invalid_input", "message": i.error, "errors": [], "suggestions": []}
+        return {"file": str(i.file), "error": error}
     return {
         "file": str(i.file),
         "format": i.format,
@@ -103,7 +104,7 @@ def _text(infos: list[Info], mode: Mode) -> list[RenderableType | str]:
         if n:
             lines.append("")
         if i.error is not None:
-            lines.append(f"{'✗' if rich else '!!'} {i.file}: {i.error}")
+            lines.append(f"Error: {i.file}: {i.error}")
             continue
         fmt = FORMATS[i.format]
         rows = {

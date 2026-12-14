@@ -12,7 +12,7 @@ from convertly_core.framework.options import kebab
 
 def fail(err: ConvertlyError) -> NoReturn:
     """Print `err` (and its option problems) to stderr, then exit with its status."""
-    click.echo(f"error: {err}", err=True)
+    click.echo(f"Error: {err}", err=True)
     if isinstance(err, InvalidOptionsError):
         for e in err.errors:
             loc = kebab("-".join(str(p) for p in e["loc"]))

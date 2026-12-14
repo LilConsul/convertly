@@ -119,3 +119,20 @@ def test_compare_empty_file_exit_3(png, tmp_path):
 
     assert run("compare", empty, png).exit_code == 3
     assert run("compare", png, empty).exit_code == 3
+
+
+def test_compare_error_json_matches_convert(png, tmp_path):
+    r = run("compare", png, tmp_path / "nope.png", "--json")
+
+    assert r.exit_code == 3
+    error = json.loads(r.stdout)["error"]
+    assert error.keys() == {"code", "message", "errors", "suggestions"}
+    assert error["code"] == "invalid_input"
+    assert error["errors"] == []
+    assert error["suggestions"] == []
+
+
+def test_compare_error_text_matches_convert(png, tmp_path):
+    r = run("compare", png, tmp_path / "nope.png", "--no-color")
+
+    assert r.stderr.startswith("Error: cannot read nope.png")

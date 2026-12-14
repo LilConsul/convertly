@@ -81,3 +81,20 @@ def test_info_several_files_json_list(png, tmp_path):
     assert [row["file"] for row in rows] == [str(png), str(empty)]
     assert rows[0]["format"] == "png"
     assert rows[1]["error"]["code"] == "invalid_input"
+
+
+def test_info_error_json_matches_convert(tmp_path):
+    r = run("info", tmp_path / "nope.png", "--json")
+
+    assert r.exit_code == 3
+    error = json.loads(r.stdout)["error"]
+    assert error.keys() == {"code", "message", "errors", "suggestions"}
+    assert error["errors"] == []
+    assert error["suggestions"] == []
+
+
+def test_info_error_text_matches_convert(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    r = run("info", "nope.png", "--no-color")
+
+    assert r.stdout.startswith("Error: nope.png: cannot read nope.png")

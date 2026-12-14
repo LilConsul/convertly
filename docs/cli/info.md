@@ -32,8 +32,9 @@ available on this machine; a format with no such converter shows only its format
 carries a location, which `convertly` strips on conversion unless told otherwise.
 
 Several files can be given. A file that is missing, empty or not recognised is reported in place
-of its details, the others are still shown, and the exit status is 3. In a terminal the output is
-coloured and uses `×`, `°` and `✗`; piped, with `--no-color` or with `NO_COLOR` set, it is ASCII.
+of its details, as `Error: FILE: reason`; the others are still shown, and the exit status is 3.
+In a terminal the output is coloured and uses `×` and `°`; piped, with `--no-color` or with
+`NO_COLOR` set, it is ASCII.
 
 ## JSON
 
@@ -55,4 +56,5 @@ coloured and uses `×`, `°` and `✗`; piped, with `--no-color` or with `NO_COL
 
 `extension_format` is the format the extension names (`null` when it names none) and
 `extension_matches` is false only when that differs from `format`. A file that could not be read
-has `{"file": ..., "error": {"code": "invalid_input", "message": ...}}` instead.
+has `{"file": ..., "error": {"code": "invalid_input", "message": ..., "errors": [], "suggestions": []}}`
+instead: the error object has the same shape as `convert`'s.

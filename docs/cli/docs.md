@@ -23,7 +23,7 @@ convertly docs -o formats.md --force
 | `-h, --help`   | Show this message and exit.                   |
 
 Without `--force`, an existing output file is left untouched: the command prints
-`error: FILE already exists (use --force to overwrite)` on stderr and exits with status 3, like
+`Error: FILE already exists (use --force to overwrite)` on stderr and exits with status 3, like
 `convert`.
 
 ## What it prints

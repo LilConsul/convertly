@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING
 import click
 import rich_click
 
-from convertly_cli.common.exit_codes import exit_status
-from convertly_cli.common.output import Mode, choose_mode, show
+from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, show
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework.requirements import Module, check
@@ -138,8 +137,7 @@ def _text(c: Comparison) -> list[RenderableType | str]:
 @click.argument("b", type=click.Path(path_type=Path))
 @click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
 @click.option("--no-color", is_flag=True, help="Print without colour or escapes.")
-@click.pass_context
-def compare(ctx: click.Context, a: Path, b: Path, *, as_json: bool, no_color: bool) -> None:
+def compare(a: Path, b: Path, *, as_json: bool, no_color: bool) -> None:
     """Compare two files: the size difference and, for two images, how alike they look.
 
     The similarity is SSIM, from 0 to 1 (1 is identical); `convertly convert --min-ssim`
@@ -153,11 +151,7 @@ def compare(ctx: click.Context, a: Path, b: Path, *, as_json: bool, no_color: bo
     try:
         result = compare_two(a, b)
     except InvalidInputError as err:
-        if mode is Mode.JSON:
-            click.echo(json.dumps({"error": {"code": "invalid_input", "message": str(err)}}))
-        else:
-            click.echo(f"{'✗' if mode is Mode.RICH else '!!'} {err}", err=True)
-        ctx.exit(exit_status("invalid_input"))
+        Printer(mode).fail(Failure(err.code, str(err), [], [], None))
     if mode is Mode.JSON:
         click.echo(json.dumps(_json(result)))
     else:

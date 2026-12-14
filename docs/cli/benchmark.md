@@ -70,6 +70,8 @@ Only the first frame of an animation is used. In a terminal the output is colour
 
 ## Errors
 
-No images among the paths, or a path that does not exist, is reported and the exit status is
-3; with `--json` the output is `{"error": {"code": "invalid_input", "message": ...}}`. Without
-Pillow and NumPy (the `image` extra) the exit status is 5.
+No images among the paths, or a path that does not exist, is reported on stderr as
+`Error: no images to benchmark` (or `Error: cannot read NAME: no such file or folder`) and the
+exit status is 3; with `--json` the output is
+`{"error": {"code": "invalid_input", "message": ..., "errors": [], "suggestions": []}}`, the same
+shape as `convert`. Without Pillow and NumPy (the `image` extra) the exit status is 5.

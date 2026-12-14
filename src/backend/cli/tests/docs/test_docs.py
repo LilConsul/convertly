@@ -79,7 +79,7 @@ def test_docs_refuses_overwrite(tmp_path):
     out.write_text("keep", encoding="utf-8")
     r = run("docs", "-o", out)
     assert r.exit_code == 3
-    assert "already exists" in r.stderr
+    assert r.stderr.startswith(f"Error: {out} already exists")
     assert out.read_text(encoding="utf-8") == "keep"
     assert run("docs", "-o", out, "--force").exit_code == 0
     assert out.read_text(encoding="utf-8").startswith("# Convertly formats")

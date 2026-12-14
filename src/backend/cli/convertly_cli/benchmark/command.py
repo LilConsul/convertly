@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING
 import click
 import rich_click
 
-from convertly_cli.common.exit_codes import exit_status
-from convertly_cli.common.output import Mode, choose_mode, show
+from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, show
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
@@ -133,14 +132,6 @@ def _json(result: BenchmarkResult, skipped: list[str]) -> dict[str, object]:
     }
 
 
-def _fail(ctx: click.Context, mode: Mode, code: str, message: str) -> None:
-    if mode is Mode.JSON:
-        click.echo(json.dumps({"error": {"code": code, "message": message}}))
-    else:
-        click.echo(f"{'✗' if mode is Mode.RICH else '!!'} {message}", err=True)
-    ctx.exit(exit_status(code))
-
-
 @click.command(cls=rich_click.RichCommand)
 @click.argument("paths", nargs=-1, type=click.Path(path_type=Path))
 @click.option(
@@ -151,9 +142,7 @@ def _fail(ctx: click.Context, mode: Mode, code: str, message: str) -> None:
 )
 @click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
 @click.option("--no-color", is_flag=True, help="Print without colour or escapes.")
-@click.pass_context
 def benchmark(
-    ctx: click.Context,
     paths: tuple[Path, ...],
     min_ssim: float | None,
     *,
@@ -170,9 +159,10 @@ def benchmark(
     mode = choose_mode(
         json=as_json, quiet=False, no_color=no_color, isatty=sys.stdout.isatty(), env=os.environ
     )
+    printer = Printer(mode)
     for req in _REQUIREMENTS:
         if (reason := check(req)) is not None:
-            _fail(ctx, mode, "missing_tool", f"benchmark needs {reason}")
+            printer.fail(Failure("missing_tool", f"benchmark needs {reason}", [], [], None))
     from convertly_core.optimize.benchmark import run_benchmark, sample_images
 
     skipped: list[str] = []
@@ -182,8 +172,7 @@ def benchmark(
         else:
             images = sample_images()
     except InvalidInputError as err:
-        _fail(ctx, mode, "invalid_input", str(err))
-        return
+        printer.fail(Failure(err.code, str(err), [], [], None))
     target = core_settings.default_min_ssim if min_ssim is None else min_ssim
 
     def progress(name: str) -> None:

@@ -1,8 +1,50 @@
 """What converters hand back to the engine, and what the engine hands back to callers."""
 
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import MISSING, BaseModel, ByteSize, Field, computed_field
+
+from convertly_core.sizes import human_size
+
+
+class WebpReport(BaseModel):
+    """What the WebP optimizer found: how much it saved and how close the result looks.
+
+    Attributes:
+        kind: Which report this is; the tag that tells reports apart once there are several.
+        original_size: Size of the input, in bytes.
+        new_size: Size of the WebP, in bytes.
+        mode: ``lossy`` or ``lossless``, whichever came out smaller.
+        quality: The lossy quality chosen; left out for lossless.
+        ssim: Similarity of the result to the input, 0 to 1.
+    """
+
+    kind: Literal["webp"] = "webp"
+    original_size: ByteSize
+    new_size: ByteSize
+    mode: Literal["lossy", "lossless"]
+    quality: int | MISSING = MISSING
+    ssim: float
+
+    @computed_field
+    @property
+    def saved_percent(self) -> float:
+        """Share of the input saved; negative when the result is bigger, 0 for an empty input."""
+        if self.original_size == 0:
+            return 0.0
+        return round((1 - self.new_size / self.original_size) * 100, 1)
+
+    def describe(self) -> str:
+        """One phrase for the result line: "lossy, quality 78, SSIM 0.973"."""
+        if self.quality is MISSING:
+            return f"{self.mode}, SSIM {self.ssim:.3f}"
+        return f"{self.mode}, quality {self.quality}, SSIM {self.ssim:.3f}"
+
+
+Report = WebpReport
+"""Any converter report. A plain alias while there is one kind: pydantic rejects a discriminator
+on a single type. The next report turns it into a union discriminated by ``kind``."""
 
 
 class ConverterOutput(BaseModel):
@@ -10,9 +52,11 @@ class ConverterOutput(BaseModel):
 
     Attributes:
         files: Produced files; at least one. Several are zipped by the engine.
+        report: What the converter found out about its work, if it reports anything.
     """
 
     files: list[Path] = Field(min_length=1)
+    report: Report | None = None
 
 
 class ConversionResult(BaseModel):
@@ -24,6 +68,7 @@ class ConversionResult(BaseModel):
         source_format: Detected source format.
         target_format: Canonical target format.
         converter: Name of the converter used.
+        report: The converter's report; omitted from dumps when there is none.
     """
 
     output: Path
@@ -31,10 +76,20 @@ class ConversionResult(BaseModel):
     source_format: str
     target_format: str
     converter: str
+    report: Report | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def summary(self) -> str:
-        """One line for the CLI, e.g. "png -> photo.jpg (image)"."""
+        """One line for the CLI, e.g. "png -> photo.jpg (image)".
+
+        A result with a report adds the sizes and the report, e.g.
+        "jpg -> photo.webp (webp), 1.2 MB -> 410 kB (-66%), lossy, quality 78, SSIM 0.973".
+        """
         line = f"{self.source_format} -> {self.output.name} ({self.converter})"
         if self.files:
             line += f", {len(self.files)} files zipped"
+        if (report := self.report) is not None:
+            line += (
+                f", {human_size(report.original_size)} -> {human_size(report.new_size)}"
+                f" ({-report.saved_percent:+.0f}%), {report.describe()}"
+            )
         return line

@@ -25,6 +25,7 @@ from rich.text import Text
 
 from convertly_cli.common.exit_codes import exit_status
 from convertly_core.framework.options import kebab
+from convertly_core.sizes import human_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -137,32 +138,6 @@ def choose_mode(
     if not isatty or no_color or env.get("NO_COLOR", ""):
         return Mode.PLAIN
     return Mode.RICH
-
-
-_DECIMAL_STEP = 1000
-_DECIMAL_UNITS = ("kB", "MB", "GB", "TB")
-_ONE_DECIMAL_BELOW = 100
-
-
-def _decimal_text(value: float) -> str:
-    return f"{value:.1f}" if value < _ONE_DECIMAL_BELOW else f"{value:.0f}"
-
-
-def human_size(n: int) -> str:
-    """Decimal size: `999 B`, `1.2 kB`, `340 kB`, `1.2 MB`. One decimal below 100, none above.
-
-    A value that rounds up to 1000 moves to the next unit (999_950 is `1.0 MB`).
-    """
-    if n < _DECIMAL_STEP:
-        return f"{n} B"
-    value = n / _DECIMAL_STEP
-    index = 0
-    while True:
-        text = _decimal_text(value)
-        if float(text) < _DECIMAL_STEP or index == len(_DECIMAL_UNITS) - 1:
-            return f"{text} {_DECIMAL_UNITS[index]}"
-        value /= _DECIMAL_STEP
-        index += 1
 
 
 @dataclass(frozen=True, slots=True)

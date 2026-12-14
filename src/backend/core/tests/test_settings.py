@@ -186,3 +186,10 @@ def test_timeout_shorter_than_tool_timeout_rejected():
 
 def test_conversion_timeout_default():
     assert Settings(_env_file=None).conversion_timeout_seconds == 900
+
+
+def test_default_min_ssim(monkeypatch):
+    assert CoreSettings().default_min_ssim == 0.97
+    monkeypatch.setenv("CONVERTLY_DEFAULT_MIN_SSIM", "0.4")
+    with pytest.raises(ValidationError):
+        CoreSettings()

@@ -15,6 +15,7 @@ from convertly_core.engine.batch_events import (
     guarded_listener,
     planned_events,
 )
+from convertly_core.framework.models import WebpReport
 
 
 def item(name: str, outcome: Skipped | Failed | None, size: int | None = 10) -> BatchItem:
@@ -135,3 +136,21 @@ def test_item_finished_trashed_defaults_false():
     )
     assert event.trashed is False
     assert event.model_dump(mode="json")["trashed"] is False
+
+
+def test_batch_item_carries_report():
+    report = WebpReport(original_size=10, new_size=5, mode="lossless", ssim=1.0)
+    event = ItemFinished(
+        index=0,
+        status="converted",
+        output=Path("a.webp"),
+        code=None,
+        message=None,
+        input_size=10,
+        output_size=5,
+        seconds=0.1,
+        report=report,
+    )
+    assert event.report == report
+    assert BATCH_EVENT.validate_json(event.model_dump_json()) == event
+    assert finished("converted").report is None

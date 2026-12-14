@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.framework.models import ConversionResult, ConverterOutput
+from convertly_core.framework.models import ConversionResult, ConverterOutput, WebpReport
 
 
 def result(**kw):
@@ -30,3 +30,60 @@ def test_summary():
 def test_converter_output_needs_a_file():
     with pytest.raises(ValidationError):
         ConverterOutput(files=[])
+
+
+def webp_report(**kw):
+    base: dict[str, Any] = {
+        "original_size": 1_200_000,
+        "new_size": 410_000,
+        "mode": "lossy",
+        "quality": 78,
+        "ssim": 0.9731,
+    }
+    return WebpReport(**(base | kw))
+
+
+def test_webp_report_saved_percent():
+    assert webp_report(original_size=1000, new_size=340).saved_percent == 66.0
+    assert webp_report(original_size=100, new_size=120).saved_percent == -20.0
+    assert webp_report(original_size=0, new_size=10).saved_percent == 0.0
+
+
+def test_saved_percent_is_in_the_dump():
+    assert webp_report(original_size=1000, new_size=340).model_dump(mode="json")[
+        "saved_percent"
+    ] == pytest.approx(66.0)
+
+
+def test_lossless_report_dumps_without_quality():
+    report = WebpReport(original_size=10, new_size=5, mode="lossless", ssim=1.0)
+    assert "quality" not in report.model_dump(mode="json")
+    assert report.describe() == "lossless, SSIM 1.000"
+
+
+def test_lossy_report_describe():
+    assert webp_report().describe() == "lossy, quality 78, SSIM 0.973"
+
+
+def test_result_without_report_dumps_no_key():
+    assert "report" not in result().model_dump()
+    assert result().report is None
+
+
+def test_result_with_report_dumps_it():
+    dumped = result(report=webp_report()).model_dump(mode="json")
+    assert dumped["report"]["kind"] == "webp"
+
+
+def test_summary_with_report():
+    line = result(
+        source_format="jpg", output=Path("photo.webp"), converter="webp", report=webp_report()
+    ).summary()
+    assert line == (
+        "jpg -> photo.webp (webp), 1.2 MB -> 410 kB (-66%), lossy, quality 78, SSIM 0.973"
+    )
+
+
+def test_summary_with_bigger_result():
+    line = result(report=webp_report(original_size=100, new_size=120)).summary()
+    assert "100 B -> 120 B (+20%)" in line

@@ -397,4 +397,5 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
         source_format=request.source,
         target_format=target,
         converter=converter.name,
+        report=out.report,
     )

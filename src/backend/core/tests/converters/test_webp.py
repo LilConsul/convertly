@@ -49,13 +49,34 @@ def test_animated_gif_stays_animated(tmp_path):
         source: Any = source_file
         result: Any = result_file
         assert result.n_frames == source.n_frames == 4
-        assert result.info["loop"] == source.info["loop"] == 3
+        assert source.info["loop"] == 3  # GIF: three repeats, so four plays in all
+        assert result.info["loop"] == 4  # WebP counts total plays
         got = []
         for i in range(result.n_frames):
             result.seek(i)
             result.load()  # the WebP plugin reads the frame's duration on load
             got.append(result.info["duration"])
         assert got == [40, 80, 120, 160]
+
+
+def test_gif_without_loop_plays_once(tmp_path):
+    frames = [Image.new("RGB", (16, 16), (i * 90, 0, 0)) for i in range(2)]
+    src = tmp_path / "in.gif"
+    frames[0].save(src, save_all=True, append_images=frames[1:], duration=50)
+    with Image.open(src) as source:
+        assert "loop" not in source.info
+    out = engine.convert(src, "webp", out_dir=tmp_path / "out").output
+    with Image.open(out) as result:
+        assert result.info["loop"] == 1
+
+
+def test_forever_gif_loops_forever(tmp_path):
+    frames = [Image.new("RGB", (16, 16), (i * 90, 0, 0)) for i in range(2)]
+    src = tmp_path / "in.gif"
+    frames[0].save(src, save_all=True, append_images=frames[1:], duration=50, loop=0)
+    out = engine.convert(src, "webp", out_dir=tmp_path / "out").output
+    with Image.open(out) as result:
+        assert result.info["loop"] == 0
 
 
 def test_transparency_kept(tmp_path):

@@ -66,7 +66,10 @@ class WebpConverter(RasterConverter):
         if not self.strip_metadata and info.get("exif"):
             extra["exif"] = info["exif"]
         anim = Animation(
-            frames=webp_frames, durations=durations, loop=info.get("loop"), extra=extra
+            frames=webp_frames,
+            durations=durations,
+            loop=_webp_loop(info, len(webp_frames)),
+            extra=extra,
         )
 
         steps = 0
@@ -104,3 +107,19 @@ class WebpConverter(RasterConverter):
         frame = fit_mode(self._resized(frame), "webp")
         has_alpha = "A" in frame.getbands() or "transparency" in frame.info
         return frame.convert("RGBA" if has_alpha else "RGB")
+
+
+def _webp_loop(info: dict[Any, Any], frame_count: int) -> int | None:
+    """The WebP loop count (total plays, 0 = forever) that matches the source's looping.
+
+    A GIF counts repeats after the first play (loop=3 plays four times) and no loop extension
+    means play once; WebP and APNG count total plays.
+    """
+    if frame_count < 2:  # noqa: PLR2004 - a still image does not loop
+        return None
+    loop = None if (raw := info.get("loop")) is None else int(raw)
+    if info.get("format") != "GIF":
+        return loop
+    if loop is None:
+        return 1
+    return loop + 1 if loop > 0 else 0

@@ -51,6 +51,7 @@ class RasterConverter(Converter, Resizable, ABC):
 
         with im:
             info = dict(im.info)
+            info["format"] = im.format
             source_mode = im.mode
             keep_frames = all_frames and getattr(im, "n_frames", 1) > 1
             frames = [f.copy() for f in ImageSequence.Iterator(im)] if keep_frames else [im.copy()]

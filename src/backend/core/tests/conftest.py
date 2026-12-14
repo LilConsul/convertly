@@ -22,6 +22,16 @@ def _isolate_env(tmp_path, monkeypatch):
     requirements.clear_cache()
 
 
+@pytest.fixture(autouse=True)
+def _restore_pillow_pixel_limit(monkeypatch):
+    """Converters set Pillow's global pixel limit; give every test the original back."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+
+
 @pytest.fixture
 def use_core_settings(monkeypatch):
     """Swap the ``core_settings`` singleton for a test.

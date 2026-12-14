@@ -1,8 +1,8 @@
 # convertly formats
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `formats` answers "what can this become?". With no arguments it lists every conversion this
 machine can run. With a QUERY it looks one thing up: a file, a format, an extension, a MIME type,

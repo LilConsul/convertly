@@ -1,5 +1,9 @@
 # `--replace` for `convertly convert` (design)
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Issue #41, the last part kept in it (`watch` was dropped from the issue). Builds on the batch
 design, [2026-12-10-cli-batch-design.md](2026-12-10-cli-batch-design.md).
 

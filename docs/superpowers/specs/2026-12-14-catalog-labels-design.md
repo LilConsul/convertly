@@ -1,5 +1,9 @@
 # Human-readable labels in the format catalog
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Issue: https://github.com/LilConsul/convertly/issues/108
 
 ## Why

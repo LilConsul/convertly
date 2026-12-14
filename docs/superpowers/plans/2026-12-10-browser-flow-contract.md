@@ -1,5 +1,9 @@
 # Browser-flow contract Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 > Every subagent that writes code loads `superpowers:test-driven-development` first and follows it.

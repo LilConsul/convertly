@@ -1,8 +1,8 @@
 # Convertly: privacy
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 What Convertly keeps about the files you convert and about you, for how long, and what it writes to its logs. The Redis side of it, key by key, is in [Redis keys](redis-keys.md). Durations below are the defaults; an operator can change them in `.env`.
 

@@ -1,6 +1,9 @@
 # Batch Conversion: Several Inputs, Parallel Runs, a Summary (CLI:3, part 1)
 
-Date: 2026-12-10
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Issue: [#41](https://github.com/LilConsul/convertly/issues/41), part of epic [#38](https://github.com/LilConsul/convertly/issues/38) (Smart CLI)
 Builds on: CLI:1 ([spec](2026-12-06-cli-command-shape-design.md)): the pre-scan in `convert`,
 generated converter options, output modes, exit codes; CLI:2 ([spec](2026-12-08-cli-discovery-design.md)):

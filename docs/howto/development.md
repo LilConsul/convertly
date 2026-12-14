@@ -1,8 +1,8 @@
 # Development
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-11-30 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 How to set up a clone, run the stack and get a change through the checks. The rules every change
 follows (layout, settings, API contract, commits) are in [`AGENTS.md`](../../AGENTS.md); the

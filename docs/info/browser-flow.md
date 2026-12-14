@@ -1,8 +1,8 @@
 # Convertly: browser flow
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 How the frontend talks to the API, from opening the page to downloading a result. Every path is under `/api/v1`. The contract itself is [`docs/openapi.json`](../openapi.json); this page shows the order of the calls and why.
 

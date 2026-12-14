@@ -1,5 +1,9 @@
 # Fast Tab Completion from a Cached Catalog — Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Answer `convertly` tab completion from a JSON catalog before the app is imported, falling back to today's Click path whenever the answer is not certain.

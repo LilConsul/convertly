@@ -1,8 +1,8 @@
 # Deploy with TLS
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 The production stack (`docker-compose.prod.yml`) serves HTTPS with HTTP/2 on port 443. Port 80
 only answers `/nginx-health`, the ACME challenge under `/.well-known/acme-challenge/` and a

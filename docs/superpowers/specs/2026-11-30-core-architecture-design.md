@@ -1,6 +1,9 @@
 # Convertly Core: Architecture Design
 
-Date: 2026-11-30
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-11-30 | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 Parent doc: `2026-11-30-convertly-design.md` (project design: formats, WebP optimizer, PDF fidelity)
 Scope: the shape of `convertly_core` only. It does not cover individual converter algorithms
 (WebP search, fidelity scoring) or the CLI, API, worker and frontend, except where they call

@@ -1,8 +1,8 @@
 # Convertly: Design
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Outdated | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Outdated | 2026-12-01 | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What Convertly is, what it will and will not do, and how we plan to build it. Written for the Python in the Enterprise course project.
 For how the conversion engine looks in code today, see [Core architecture](core-architecture.md).

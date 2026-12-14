@@ -1,8 +1,8 @@
 # Convertly: Redis keys
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-11 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-01 | 2026-12-11 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the API, the worker and the scheduler keep in Redis, and why, for the API and worker epic (#44) and its sub-issues #45–#53. Read this before implementing any of those issues, so every piece uses the same keys. Keys and readers marked *(planned)* are designed but not built yet; everything else matches the code.
 

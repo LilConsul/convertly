@@ -1,5 +1,9 @@
 # CLI Discovery PR 2: Tab Completion — Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Tab completion for `convertly` in bash, zsh, fish and PowerShell that only offers valid values (`--to` filtered by the input file, converter options, `formats` names), plus `convertly completion show|install [SHELL]`.

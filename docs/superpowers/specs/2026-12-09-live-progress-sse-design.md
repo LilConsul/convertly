@@ -1,5 +1,9 @@
 # Live progress over SSE: design
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+
 Stream A of the [API epic overview](2026-12-09-api-epic-remaining-overview.md); tracks
 [#50](https://github.com/LilConsul/convertly/issues/50). The body of #50 is the requirements list; this document
 records the decisions made on top of it and what is in and out of scope.

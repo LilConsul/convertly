@@ -1,8 +1,8 @@
 # Convertly: tab completion cache
 
-| Status | Updated | Design by |
-|:--|:--|:--|
-| Current | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Current | 2026-12-10 | 2026-12-10 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the CLI stores so Tab can answer without importing the whole app, where the file lives, and what each field means. Read this before changing a command, an option or a converter's options in a way Tab should know about, and before changing `completion/catalog.py`, `completion/cache.py` or `completion/fast.py`.
 

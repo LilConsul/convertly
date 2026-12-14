@@ -1,5 +1,9 @@
 # CLI Discovery PR 1: Format Categories, Catalog Lookups, `formats` Command — Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-09 | 2026-12-09 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give every format a category, add the public catalog shape and query resolution to core, and rewrite `convertly formats` into the searchable table from issue #40.

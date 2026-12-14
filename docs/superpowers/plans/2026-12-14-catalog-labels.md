@@ -1,5 +1,9 @@
 # Catalog Labels Implementation Plan
 
+| Status | Created | Updated | Owner |
+|:--|:--|:--|:--|
+| Done | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give every format, target, category, converter, option and choice in the catalog (`convertly formats --json`, `GET /api/v1/formats`) a human-readable `label`, declared in the backend next to what it describes.

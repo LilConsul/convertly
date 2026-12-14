@@ -18,6 +18,15 @@ FFMPEG = Program(
 INSTALL_COMMANDS = ("winget install ffmpeg", "brew install ffmpeg", "sudo apt install ffmpeg")
 
 
+@pytest.fixture(autouse=True)
+def _no_real_completions(monkeypatch):
+    """Doctor reads the real shell profiles for Tab completion, which takes seconds; skip that.
+
+    `fixed_install` replaces this with its own completion facts.
+    """
+    monkeypatch.setattr(installation, "completions", lambda: ([], "/c/cache.json", False))
+
+
 @pytest.fixture
 def needs(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001 - registers into it
     """Register a converter that needs `req`; a Program is looked up on a PATH without it."""

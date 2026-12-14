@@ -46,26 +46,28 @@ def row(fmt, targets, category="image", reason="Pillow not installed"):
 def test_table_hides_same_format_and_notes_it():
     r = row("jpg", [("png", True), ("jpg", True)])
     assert shown_targets(r) == ["png"]
-    assert "re-encode" in text(render_rows([r], Mode.PLAIN))
+    assert "re-encode" in text(render_rows([r], Mode.PLAIN, categories={}))
 
 
 def test_unavailable_target_is_starred_with_footnote():
-    out = text(render_rows([row("png", [("gif", True), ("mp4", False)])], Mode.PLAIN))
+    out = text(
+        render_rows([row("png", [("gif", True), ("mp4", False)])], Mode.PLAIN, categories={})
+    )
     assert "mp4*" in out
     assert "run `convertly formats --all` for install hints" in out
 
 
 def test_fully_unavailable_row_shows_reason():
-    out = text(render_rows([row("mp4", [("webm", False)], "video")], Mode.PLAIN))
+    out = text(render_rows([row("mp4", [("webm", False)], "video")], Mode.PLAIN, categories={}))
     assert "(Pillow not installed)" in out
 
 
 def test_no_footnote_when_all_available():
-    assert "*" not in text(render_rows([row("png", [("gif", True)])], Mode.PLAIN))
+    assert "*" not in text(render_rows([row("png", [("gif", True)])], Mode.PLAIN, categories={}))
 
 
 def test_table_has_headers_and_group():
-    out = text(render_rows([row("png", [("gif", True)])], Mode.PLAIN))
+    out = text(render_rows([row("png", [("gif", True)])], Mode.PLAIN, categories={}))
     assert "From" in out
     assert "To" in out
     assert "Group" in out
@@ -74,7 +76,7 @@ def test_table_has_headers_and_group():
 
 def test_table_never_truncates_targets():
     many = [(f"t{i:02d}", True) for i in range(40)]
-    out = text(render_rows([row("png", many)], Mode.PLAIN))
+    out = text(render_rows([row("png", many)], Mode.PLAIN, categories={}))
     assert all(f"t{i:02d}" in out for i in range(40))
     assert "…" not in out
 
@@ -105,7 +107,7 @@ def test_missing_lists_each_reason_once():
 
 def test_bracketed_reason_is_printed_as_is():
     hint = "Pillow not installed (install convertly-core[image])"
-    out = text(render_rows([row("png", [("gif", False)], reason=hint)], Mode.PLAIN))
+    out = text(render_rows([row("png", [("gif", False)], reason=hint)], Mode.PLAIN, categories={}))
     assert "convertly-core[image]" in out
 
 
@@ -134,7 +136,7 @@ def test_bracketed_description_is_printed_as_is():
 
 def test_rich_rows_are_panels_per_category():
     rows = [row("png", [("gif", True)]), row("mp4", [("webm", False)], "video")]
-    out = text(render_rows(rows, Mode.RICH))
+    out = text(render_rows(rows, Mode.RICH, categories={}))
     assert "╭─ Image" in out
     assert "╭─ Video" in out
     assert "png  →  gif" in out
@@ -156,5 +158,45 @@ def test_rich_missing_is_a_panel():
 
 
 def test_plain_has_no_panels():
-    out = text(render_rows([row("png", [("gif", True)])], Mode.PLAIN))
+    out = text(render_rows([row("png", [("gif", True)])], Mode.PLAIN, categories={}))
     assert "╭" not in out
+
+
+def test_rich_panels_use_category_labels():
+    out = text(
+        render_rows([row("png", [("gif", True)])], Mode.RICH, categories={"image": "Pictures"})
+    )
+    assert "╭─ Pictures" in out
+
+
+def test_plain_group_column_keeps_the_category_key():
+    out = text(
+        render_rows([row("png", [("gif", True)])], Mode.PLAIN, categories={"image": "Pictures"})
+    )
+    assert "image" in out
+    assert "Pictures" not in out
+
+
+def test_options_title_uses_converter_label():
+    from convertly_core.framework.catalog_schemas import OptionInfo
+
+    opt = OptionInfo(
+        name="x",
+        label="X",
+        type="boolean",
+        default=True,
+        has_default=True,
+        minimum=None,
+        maximum=None,
+        exclusive_minimum=False,
+        exclusive_maximum=False,
+        choices=None,
+        description="Something.",
+    )
+    conv = ConverterInfo(name="img", label="Raster image", categories=[], options=[opt])
+    assert "Raster image options" in text(render_options(conv, Mode.PLAIN))
+
+
+def test_no_options_message_uses_converter_label():
+    conv = ConverterInfo(name="img", label="Raster image", categories=[], options=[])
+    assert "Raster image has no options." in text(render_options(conv, Mode.PLAIN))

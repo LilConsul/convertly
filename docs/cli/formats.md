@@ -2,7 +2,7 @@
 
 | Status | Updated | Design by |
 |:--|:--|:--|
-| Current | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `formats` answers "what can this become?". With no arguments it lists every conversion this
 machine can run. With a QUERY it looks one thing up: a file, a format, an extension, a MIME type,
@@ -164,15 +164,16 @@ bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, n
 ```
 
 `--json` prints one object for scripts. It is the same shape the API returns from its formats
-endpoint: `formats` with each source and its targets, and `converters` with their options when a
-converter was asked for.
+endpoint: `categories` with every category, `formats` with each source and its targets, and
+`converters` with their options when a converter was asked for. Every entry has a `label` to show
+people; the keys (`format`, `name`, a choice's `value`) are what you type.
 
 ```sh
 convertly formats --from webp --json
 ```
 
 ```json
-{"query": null, "formats": [{"format": "webp", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "converter": "image", "available": true, "reason": null}, {"format": "gif", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "converter": "image", "available": true, "reason": null}, {"format": "png", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "converter": "image", "available": true, "reason": null}]}], "converters": []}
+{"query": null, "categories": [{"name": "image", "label": "Image"}, {"name": "audio", "label": "Audio"}, {"name": "video", "label": "Video"}, {"name": "document", "label": "Document"}, {"name": "text", "label": "Text"}], "formats": [{"format": "webp", "label": "WebP", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "label": "BMP", "converter": "image", "available": true, "reason": null}, {"format": "gif", "label": "GIF", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "label": "JPEG", "converter": "image", "available": true, "reason": null}, {"format": "png", "label": "PNG", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "label": "TIFF", "converter": "image", "available": true, "reason": null}]}], "converters": []}
 ```
 
 `formats` has no quiet mode.

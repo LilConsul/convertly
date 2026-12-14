@@ -114,7 +114,8 @@ def _text(
 ) -> list[RenderableType | str]:
     out: list[RenderableType | str] = list(sel.lead)
     if sel.rows:
-        out.append(render_rows(sel.rows, mode))
+        labels = {c.name: c.label for c in cat.categories}
+        out.append(render_rows(sel.rows, mode, categories=labels))
     out += sel.trail
     out += [render_options(c, mode) for c in sel.converters]
     if show_all:

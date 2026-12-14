@@ -34,8 +34,7 @@ from the original by eye.
   Otherwise the sizes are still compared and the SSIM line says why there is no score, for
   example `No similarity score: only images are compared`.
 
-In a terminal the output is coloured; piped, with `--no-color` or with `NO_COLOR` set, it is
-plain ASCII.
+The output is plain text without colour, the same in a terminal and piped.
 
 ## JSON
 

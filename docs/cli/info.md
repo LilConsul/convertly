@@ -33,8 +33,8 @@ carries a location, which `convertly` strips on conversion unless told otherwise
 
 Several files can be given. A file that is missing, empty or not recognised is reported in place
 of its details, as `Error: FILE: reason`; the others are still shown, and the exit status is 3.
-In a terminal the output is coloured and uses `×` and `°`; piped, with `--no-color` or with
-`NO_COLOR` set, it is ASCII.
+The output has no colour. In a terminal it uses `×` and `°`; piped, with `--no-color` or with
+`NO_COLOR` set, it is ASCII (`x` and `deg`).
 
 ## JSON
 

@@ -63,8 +63,9 @@ convertly benchmark photos/ logo.png --min-ssim 0.95
 | `--json` | print the result as JSON on stdout |
 | `--no-color` | print without colour or escapes |
 
-Only the first frame of an animation is used. In a terminal the output is coloured; piped, with
-`--no-color` or with `NO_COLOR` set, it is plain ASCII (`>=` instead of `≥`).
+Only the first frame of an animation is used. The output has no colour. In a terminal it shows
+each image's name on stderr as it goes and uses `≥`; piped, with `--no-color` or with `NO_COLOR`
+set, it is plain ASCII (`>=`).
 
 ## JSON
 

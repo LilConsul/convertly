@@ -1,4 +1,5 @@
 import subprocess
+import sys
 from typing import override
 
 import pytest
@@ -114,3 +115,10 @@ def test_module_version_of_installed_package():
     )
     assert r.Module("PIL", extra="image", package="Pillow").label == "Pillow"
     assert r.Module("PIL", extra="image").kind == "module"
+
+
+def test_program_version_survives_undecodable_output():
+    code = "import sys; sys.stdout.buffer.write(b'\\x81\\x8d\\xff v1\\n')"
+    version = r.Program(sys.executable, version_args=("-c", code)).version()
+    assert version is not None
+    assert version.endswith("v1")

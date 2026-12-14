@@ -70,6 +70,19 @@ def png(tmp_path):
 
 
 @pytest.fixture
+def isolated_registry(monkeypatch):
+    """An empty registry for the test; the real one is restored afterwards."""
+    from convertly_core.framework import registry, requirements
+
+    registry.classes()  # load real converters now, so _load() won't refill the empty registry
+    monkeypatch.setattr(registry, "_by_name", {})
+    monkeypatch.setattr(registry, "_by_pair", {})
+    requirements.clear_cache()
+    yield
+    requirements.clear_cache()
+
+
+@pytest.fixture
 def make_converter():
     """Factory for throwaway Converter subclasses (not registered)."""
     from typing import override

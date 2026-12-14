@@ -138,7 +138,7 @@ def test_unavailable_without_pillow(monkeypatch):
         for u in registry.unavailable()
         if u.converter == "image" and u.source == "png" and u.target == "jpg"
     ]
-    assert u.reason == "Pillow not installed (install convertly-core[image])"
+    assert u.reason == "Pillow not installed (install: make install-cli, or uv sync in src/backend)"
 
 
 def _with_profile(path, mode="RGB"):

@@ -13,7 +13,10 @@ def test_module_present():
 
 def test_module_missing_uses_package_name():
     req = r.Module("no_such_mod_xyz", extra="image", package="Pillow")
-    assert req.missing_reason() == "Pillow not installed (install convertly-core[image])"
+    assert (
+        req.missing_reason()
+        == "Pillow not installed (install: make install-cli, or uv sync in src/backend)"
+    )
 
 
 def test_dotted_module_missing_does_not_raise():
@@ -111,7 +114,7 @@ def test_module_version_of_installed_package():
     assert version != ""
     assert r.Module("no_such_mod_xyz", extra="image").version() is None
     assert r.Module("PIL", extra="image", package="Pillow").install_hint() == (
-        "pip install 'convertly-core[image]'"
+        "make install-cli, or uv sync in src/backend"
     )
     assert r.Module("PIL", extra="image", package="Pillow").label == "Pillow"
     assert r.Module("PIL", extra="image").kind == "module"

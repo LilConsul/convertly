@@ -14,6 +14,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, override
 
+_MODULE_INSTALL = "make install-cli, or uv sync in src/backend"
+
 type OsName = Literal["windows", "macos", "linux"]
 
 
@@ -64,7 +66,7 @@ class Module(Requirement):
 
     Example:
         ``Module("PIL", extra="image", package="Pillow")``
-        -> "Pillow not installed (install convertly-core[image])".
+        -> "Pillow not installed (install: make install-cli, or uv sync in src/backend)".
 
     Attributes:
         module: Importable module name.
@@ -84,7 +86,7 @@ class Module(Requirement):
             found = False
         if found:
             return None
-        return f"{self.package or self.module} not installed (install convertly-core[{self.extra}])"
+        return f"{self.package or self.module} not installed (install: {self.install_hint()})"
 
     @property
     @override
@@ -105,7 +107,8 @@ class Module(Requirement):
 
     @override
     def install_hint(self) -> str:
-        return f"pip install 'convertly-core[{self.extra}]'"
+        # Not on PyPI: the CLI is a uv tool from the repository, which installs every extra.
+        return _MODULE_INSTALL
 
 
 @dataclass(frozen=True)

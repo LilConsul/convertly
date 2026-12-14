@@ -85,7 +85,8 @@ def test_missing_tool_names_it(png, monkeypatch):
     requirements.clear_cache()
     r = run(png, "-t", "jpg")
     assert r.exit_code == 5
-    assert "convertly-core[image]" in r.stderr
+    assert "Pillow not installed" in r.stderr
+    assert "make install-cli" in r.stderr
 
 
 def test_unknown_option_did_you_mean(png):

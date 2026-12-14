@@ -54,7 +54,10 @@ def test_supported_and_unavailable(make_converter):
     assert registry.Conversion("png", "jpg", "ok") in registry.supported()
     assert all(c.converter != "needy" for c in registry.supported())
     [u] = [u for u in registry.unavailable() if u.converter == "needy"]
-    assert u.reason == "no_such_mod_xyz not installed (install convertly-core[x])"
+    assert (
+        u.reason
+        == "no_such_mod_xyz not installed (install: make install-cli, or uv sync in src/backend)"
+    )
 
 
 def test_describe(make_converter):

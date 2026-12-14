@@ -58,5 +58,6 @@ why.
 
 ## Errors
 
-A file that is missing, empty or not recognised is reported and the exit status is 3; with
+A file that is unrecognised is not an error: its format shows as `unknown` and only the sizes are
+compared. A file that is missing or empty is reported and the exit status is 3; with
 `--json` the output is `{"error": {"code": "invalid_input", "message": ...}}`.

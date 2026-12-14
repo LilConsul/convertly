@@ -86,3 +86,36 @@ def test_compare_missing_file_exit_3(png, tmp_path):
     r = run("compare", png, tmp_path / "nope.png")
 
     assert r.exit_code == 3
+
+
+def test_compare_unrecognised_files_sizes_only(tmp_path):
+    a, b = tmp_path / "a.bin", tmp_path / "b.dat"
+    a.write_bytes(b"\x00\x01\x02\x03" * 10)
+    b.write_bytes(b"\x00\x01\x02\x03" * 5)
+
+    r = run("compare", a, b, "--json")
+
+    assert r.exit_code == 0
+    data = json.loads(r.stdout)
+    assert data["a"]["format"] == "unknown"
+    assert data["ssim"] is None
+    assert data["note"] == "No similarity score: only images are compared"
+    assert data["difference_bytes"] == -20
+
+
+def test_compare_image_and_unrecognised_file(png, tmp_path):
+    other = tmp_path / "blob.bin"
+    other.write_bytes(b"\x00\x01\x02\x03" * 10)
+
+    r = run("compare", png, other, "--no-color")
+
+    assert r.exit_code == 0
+    assert "only images are compared" in r.stdout
+
+
+def test_compare_empty_file_exit_3(png, tmp_path):
+    empty = tmp_path / "empty.bin"
+    empty.write_bytes(b"")
+
+    assert run("compare", empty, png).exit_code == 3
+    assert run("compare", png, empty).exit_code == 3

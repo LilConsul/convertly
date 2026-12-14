@@ -20,6 +20,7 @@ from convertly_core.sizes import human_size, percent_text
 if TYPE_CHECKING:
     from rich.console import RenderableType
 
+_UNKNOWN = "unknown"
 _NOT_IMAGES = "No similarity score: only images are compared"
 _SCORE_REQUIREMENTS = (
     Module("PIL", extra="image", package="Pillow"),
@@ -62,14 +63,19 @@ def _side(path: Path) -> Side:
     """Describe `path`; raises InvalidInputError (also for a missing or unreadable file)."""
     try:
         size = path.stat().st_size
-        return Side(path, detect_format(path), size)
+        if size == 0:
+            raise InvalidInputError(f"{path.name} is empty")
+        try:
+            return Side(path, detect_format(path), size)
+        except InvalidInputError:
+            return Side(path, _UNKNOWN, size)  # sizes can still be compared
     except OSError as err:
         raise InvalidInputError(f"cannot read {path.name}: {err.strerror or err}") from err
 
 
 def _similarity(a: Side, b: Side) -> tuple[float | None, bool, str | None]:
     """The SSIM score, whether `b` was resized, and a note saying why there is no score."""
-    if not all(FORMATS[s.format].category == "image" for s in (a, b)):
+    if not all(s.format != _UNKNOWN and FORMATS[s.format].category == "image" for s in (a, b)):
         return None, False, _NOT_IMAGES
     for req in _SCORE_REQUIREMENTS:
         if (reason := check(req)) is not None:

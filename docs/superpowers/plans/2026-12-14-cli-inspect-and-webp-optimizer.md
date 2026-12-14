@@ -319,3 +319,28 @@ def test_frames_take_the_worst(): assert ssim_frames([a, a], [a, noisy]) == pyte
 - [ ] **Step 6: Mark done.** Set Status to `Done` in the spec and this plan.
 - [ ] **Step 7: Full check.** From the repo root `make check`. Expected: all green.
 - [ ] **Step 8: Commit** `feat(be): add convertly benchmark` (`Refs #42`).
+
+### Task 13: `doctor` reports the installation, and a missing CLI dependency fails cleanly
+
+Added during the build at the owner's request: `convertly --help` crashed with a traceback when the installed environment lacked a new dependency, and `doctor` could not help because it could not start either.
+
+**Files:**
+- Modify: `cli/convertly_cli/main.py`, `cli/convertly_cli/doctor/command.py`, `docs/cli/doctor.md`, `docs/superpowers/specs/2026-12-14-cli-inspect-and-webp-optimizer-design.md` (doctor section: one paragraph on the additions)
+- Create: `cli/convertly_cli/doctor/installation.py` (gathering the facts; `command.py` keeps rendering)
+- Test: `cli/tests/test_main.py` (or the existing entry-point test file), `cli/tests/doctor/test_installation.py`, `cli/tests/doctor/test_doctor.py`
+
+**Interfaces:**
+- Consumes: `convertly_core.__version__`; `importlib.metadata` (`distribution`, `requires`, `version`, `direct_url.json`); `completion/install.py` (`script_path(shell)`, `hook_files(shell)`, `MARKER`), `completion/cache.py` (`cache_path()`); everything `doctor` already uses.
+- Produces (in `installation.py`, all plain dataclasses, no rendering):
+  - `Install(version: str, python: str, executable: str, environment: str, editable_source: str | None)`: `editable_source` is the checkout path from `convertly-cli`'s `direct_url.json` when `dir_info.editable` is true, else None.
+  - `Package(name: str, wanted: str, installed: str | None, required_by: str, optional_extra: str | None)` with property `problem -> Literal["missing", "mismatch"] | None` (`mismatch` only for `==` pins whose installed version differs; an optional package that is missing is `missing` but rendered as optional and never counted by `--strict`).
+  - `Completion(shell: str, script: str, script_exists: bool, hook_file: str | None)` (hook_file: the first of `hook_files(shell)` that contains `MARKER`), plus `cache: str` and `cache_exists: bool` once for all shells.
+  - `install() -> Install`, `packages() -> list[Package]` (every requirement of `convertly-cli` and `convertly-core`, including those behind `extra == '<x>'` markers, which set `optional_extra`; `convertly-core` itself is skipped as a requirement of the CLI since it is reported as the install), `completions() -> tuple[list[Completion], str, bool]`.
+- `doctor` output, in this order: Convertly (version, Python, environment, "editable from <path>" or "installed package"), Python packages (one line each; ok / missing / version mismatch "installed X, wants Y"; optional ones marked "optional, convertly-core[image]"), Tab completion (per shell: installed with script and profile file, or "not installed (convertly completion install)"; then the cache file and whether it exists), then the existing converter requirements. JSON gains `"convertly": {...}`, `"packages": [...]`, `"completion": {"shells": [...], "cache": ..., "cache_exists": ...}`; `"ok"` also turns false for a missing required package or a mismatch. `--strict` exits 5 for those too.
+- `main.py`: `from convertly_cli import app` is wrapped; a `ModuleNotFoundError` prints to stderr `convertly cannot start: the Python package '<name>' is missing. Reinstall it: make install-cli (from the repository), or uv sync in src/backend.` and exits 5. Only `ModuleNotFoundError` whose `name` is not a `convertly_` module is caught; anything else still raises.
+
+- [ ] **Step 1: Write the failing tests:** `test_main_reports_missing_dependency` (set `sys.modules["questionary"] = None` with monkeypatch, drop `convertly_cli.app` and its submodules from `sys.modules`, call `main(["--help"])`: exit 5, stderr names `questionary`, no traceback), `test_install_detects_editable` (monkeypatch the distribution's `direct_url.json`), `test_packages_flags_missing_and_mismatch` (monkeypatch `importlib.metadata.version` to raise `PackageNotFoundError` for one and return another version for one), `test_optional_extra_missing_is_not_a_problem_for_strict`, `test_completions_reports_installed_shell` (tmp home with a script and a profile containing `MARKER`) and `..._not_installed`, `test_doctor_shows_sections_in_order`, `test_doctor_json_has_install_packages_completion`, `test_doctor_strict_exit_5_on_mismatch`.
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.** Parse requirement strings without new dependencies: names, an optional `==`/other specifier, and an optional `extra == '<x>'` marker are all the metadata uses (see `importlib.metadata.requires("convertly-core")`); compare only `==` pins, show other specifiers as wanted without judging them. Update `docs/cli/doctor.md` (new sections, sample output, the startup message) and the spec's doctor paragraph.
+- [ ] **Step 4: Run** `uv run pytest cli/tests -q`, ruff, ty, and `make docs-check` from the repo root. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(be): show the installation in convertly doctor` (`Refs #42`).

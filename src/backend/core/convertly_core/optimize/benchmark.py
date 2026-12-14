@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from convertly_core.converters.webp import webp_frame
 from convertly_core.optimize.webp import (
     Animation,
     decode,
@@ -143,10 +144,6 @@ def _png_size(image: Image.Image) -> int:
     return buffer.tell()
 
 
-def _frame(image: Image.Image) -> Image.Image:
-    return image.convert("RGBA" if "A" in image.getbands() else "RGB")
-
-
 @dataclass(frozen=True, slots=True)
 class _Baseline:
     quality: int
@@ -180,13 +177,14 @@ def run_benchmark(
     The baseline starts at the highest quality the per-image lossy search needed and goes up
     by one until every image passes (at most 100).
     """
-    animations = [Animation([_frame(image)]) for _, image in images]
+    animations = [Animation([webp_frame(image)]) for _, image in images]
     ours = []
     needed = []
     for (name, _), anim in zip(images, animations, strict=True):
         if on_image is not None:
             on_image(name)
         ours.append(optimize(anim, mode="auto", min_ssim=min_ssim, target_size=None))
+        # The search `optimize` ran, remembered on `anim`: the quality this image needs.
         needed.append(search_lossy(anim, min_ssim=min_ssim).quality or _MAX_QUALITY)
     baseline = _baseline(animations, max(needed), min_ssim)
     scores = [

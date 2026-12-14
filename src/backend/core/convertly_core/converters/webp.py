@@ -108,10 +108,14 @@ class WebpConverter(RasterConverter):
         return ConverterOutput(files=[out], report=report)
 
     def _rgb_or_rgba(self, frame: Any) -> Any:
-        """A frame WebP can store: RGBA when it has transparency, else RGB."""
-        frame = fit_mode(self._resized(frame), "webp")
-        has_alpha = "A" in frame.getbands() or "transparency" in frame.info
-        return frame.convert("RGBA" if has_alpha else "RGB")
+        return webp_frame(self._resized(frame))
+
+
+def webp_frame(frame: Any) -> Any:
+    """A frame WebP can store: RGBA when it has transparency (a palette's too), else RGB."""
+    frame = fit_mode(frame, "webp")
+    has_alpha = "A" in frame.getbands() or "transparency" in frame.info
+    return frame.convert("RGBA" if has_alpha else "RGB")
 
 
 def _webp_loop(info: dict[Any, Any], frame_count: int) -> int | None:

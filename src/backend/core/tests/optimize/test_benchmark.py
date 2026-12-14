@@ -72,3 +72,50 @@ def test_baseline_that_cannot_reach_the_bar_is_marked():
     assert result.baseline_quality == 100
     assert not result.baseline_passes
     assert result.baseline_misses == 1
+
+
+def test_palette_transparency_reaches_the_optimizer(monkeypatch):
+    from PIL import Image
+
+    from convertly_core.optimize import benchmark
+
+    image = Image.new("P", (32, 32), 0)
+    image.putpalette([0, 0, 0, 200, 30, 30] + [0] * 762)
+    image.paste(1, (8, 8, 24, 24))
+    image.info["transparency"] = 0
+    seen = []
+    real = benchmark.optimize
+
+    def spy(anim, **kwargs):
+        seen.append(anim.frames[0].mode)
+        return real(anim, **kwargs)
+
+    monkeypatch.setattr(benchmark, "optimize", spy)
+    benchmark.run_benchmark([("palette", image)], min_ssim=MIN_SSIM)
+
+    assert seen == ["RGBA"]
+
+
+def test_each_image_is_searched_once(monkeypatch):
+    from convertly_core.optimize import webp
+
+    image = dict(_small_set())["photo-like"]
+    real = webp.encode
+
+    def count(calls):
+        def spy(anim, *, lossless, quality, method):
+            if not lossless and method == 4:
+                calls.append(quality)
+            return real(anim, lossless=lossless, quality=quality, method=method)
+
+        return spy
+
+    alone: list[int] = []
+    monkeypatch.setattr(webp, "encode", count(alone))
+    webp.search_lossy(Animation([image.convert("RGB")]), min_ssim=MIN_SSIM)
+
+    in_benchmark: list[int] = []
+    monkeypatch.setattr(webp, "encode", count(in_benchmark))
+    run_benchmark([("photo-like", image)], min_ssim=MIN_SSIM)
+
+    assert in_benchmark == alone

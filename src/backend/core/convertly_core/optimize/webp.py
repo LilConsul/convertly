@@ -33,12 +33,17 @@ class Animation:
         durations: Per-frame duration in ms, `None` when unknown.
         loop: Loop count, `None` when absent.
         extra: Extra `save` keyword arguments, such as `exif` or `icc_profile`.
+        lossy_searches: `search_lossy` results by `min_ssim`, so the same search of these
+            frames never runs twice (the benchmark needs it next to `optimize`'s own).
     """
 
     frames: list[Image.Image]
     durations: list[int | None] = field(default_factory=list)
     loop: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    lossy_searches: dict[float, Candidate] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     @cached_property
     def reference(self) -> Reference:
@@ -107,7 +112,10 @@ def search_lossy(anim: Animation, *, min_ssim: float, on_step: OnStep = None) ->
     """The lowest lossy quality whose decoded frames score at least `min_ssim`.
 
     Assumes the score rises with quality. If even quality 100 fails, returns it with its score.
+    A search already run on `anim` for this `min_ssim` is returned as it was.
     """
+    if (known := anim.lossy_searches.get(min_ssim)) is not None:
+        return known
     low, high = _MIN_QUALITY, _MAX_QUALITY
     best: Candidate | None = None
     last: Candidate | None = None
@@ -123,6 +131,7 @@ def search_lossy(anim: Animation, *, min_ssim: float, on_step: OnStep = None) ->
             low = quality + 1
     result = best or last
     assert result is not None  # noqa: S101 - the loop runs at least once
+    anim.lossy_searches[min_ssim] = result
     return result
 
 

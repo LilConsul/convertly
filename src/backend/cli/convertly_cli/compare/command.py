@@ -73,16 +73,24 @@ def _side(path: Path) -> Side:
 
 
 def _similarity(a: Side, b: Side) -> tuple[float | None, bool, str | None]:
-    """The SSIM score, whether `b` was resized, and a note saying why there is no score."""
+    """The SSIM score, whether `b` was resized, and a note saying why there is no score.
+
+    Raises:
+        InvalidInputError: An image has more pixels than `CONVERTLY_MAX_IMAGE_PIXELS`.
+    """
     if not all(s.format != _UNKNOWN and FORMATS[s.format].category == "image" for s in (a, b)):
         return None, False, _NOT_IMAGES
     for req in _SCORE_REQUIREMENTS:
         if (reason := check(req)) is not None:
             return None, False, f"No similarity score: {reason}"
-    from convertly_core.optimize.ssim import compare_files  # needs PIL and numpy
+    from PIL import Image  # needs PIL and numpy
+
+    from convertly_core.optimize.ssim import compare_files
 
     try:
         result = compare_files(a.file, b.file)
+    except Image.DecompressionBombError as err:
+        raise InvalidInputError(str(err)) from None
     except (OSError, ValueError) as err:
         return None, False, f"No similarity score: {err}"
     return result.score, result.resized, None

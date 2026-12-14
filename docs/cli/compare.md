@@ -62,4 +62,6 @@ A file that is unrecognised is not an error: its format shows as `unknown` and o
 compared. A file that is missing or empty is reported on stderr as
 `Error: cannot read nope.png: ...` (the reason comes from the system) and the exit status is 3; with
 `--json` the output is `{"error": {"code": "invalid_input", "message": ..., "errors": [], "suggestions": []}}`,
-the same shape as `convert`.
+the same shape as `convert`. An image with more pixels than `CONVERTLY_MAX_IMAGE_PIXELS` (100
+million by default, as for conversions) is the same error:
+`Error: a.png has too many pixels (the limit is 100,000,000)`.

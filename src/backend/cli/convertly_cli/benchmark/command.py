@@ -50,8 +50,15 @@ def _candidates(paths: tuple[Path, ...]) -> list[Path]:
 
 
 def load_images(paths: tuple[Path, ...]) -> tuple[list[tuple[str, Image.Image]], list[str]]:
-    """The images found in `paths` (first frame of each) and the names of the files skipped."""
+    """The images found in `paths` (first frame of each) and the names of the files skipped.
+
+    Raises:
+        InvalidInputError: No images, a path that does not exist, or an image with more pixels
+            than `CONVERTLY_MAX_IMAGE_PIXELS`.
+    """
     from PIL import Image, ImageOps
+
+    from convertly_core.optimize.ssim import open_image
 
     images: list[tuple[str, Image.Image]] = []
     skipped: list[str] = []
@@ -60,9 +67,11 @@ def load_images(paths: tuple[Path, ...]) -> tuple[list[tuple[str, Image.Image]],
             skipped.append(path.name)
             continue
         try:
-            with Image.open(path) as opened:
+            with open_image(path) as opened:
                 image = ImageOps.exif_transpose(opened)
                 image.load()
+        except Image.DecompressionBombError as err:
+            raise InvalidInputError(str(err)) from None
         except OSError, ValueError:
             skipped.append(path.name)
         else:

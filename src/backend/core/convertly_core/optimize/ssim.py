@@ -1,10 +1,13 @@
 """Structural similarity (SSIM, Wang et al. 2004) between two images, with NumPy only."""
 
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageOps, ImageSequence
+
+from convertly_core.core_settings import core_settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -163,9 +166,28 @@ class Similarity:
     resized: bool
 
 
+def open_image(path: Path) -> Image.Image:
+    """Open ``path`` with Pillow, held to ``CONVERTLY_MAX_IMAGE_PIXELS`` like the converters.
+
+    Raises:
+        Image.DecompressionBombError: The image has more pixels than the limit; the message
+            names the file and the limit, ready to show.
+        OSError: The file cannot be read as an image.
+    """
+    limit = core_settings.max_image_pixels
+    Image.MAX_IMAGE_PIXELS = limit
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            return Image.open(path)
+        except Image.DecompressionBombWarning, Image.DecompressionBombError:
+            message = f"{path.name} has too many pixels (the limit is {limit:,})"
+            raise Image.DecompressionBombError(message) from None
+
+
 def _decode(path: Path) -> list[Image.Image]:
     """Every frame of the image at ``path``, upright (EXIF orientation applied)."""
-    with Image.open(path) as image:
+    with open_image(path) as image:
         return [ImageOps.exif_transpose(f.copy()) for f in ImageSequence.Iterator(image)]
 
 
@@ -177,6 +199,7 @@ def compare_files(a: Path, b: Path) -> Similarity:
 
     Raises:
         OSError: A file cannot be read as an image (PIL's ``UnidentifiedImageError`` is one).
+        Image.DecompressionBombError: A file has more pixels than ``CONVERTLY_MAX_IMAGE_PIXELS``.
     """
     frames_a, frames_b = _decode(a), _decode(b)
     if len(frames_a) != len(frames_b):

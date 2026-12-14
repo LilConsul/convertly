@@ -159,3 +159,22 @@ def test_benchmark_json_marks_a_baseline_that_passes(tmp_path):
     r = run("benchmark", _images(tmp_path / "imgs"), "--json", "--min-ssim", "0.95")
 
     assert json.loads(r.stdout)["baseline_passes"] is True
+
+
+@pytest.fixture
+def few_pixels(monkeypatch):
+    """Hold images to 1000 pixels, as CONVERTLY_MAX_IMAGE_PIXELS=1000 would."""
+    from convertly_core.core_settings import CoreSettings
+    from convertly_core.optimize import ssim
+
+    monkeypatch.setattr(ssim, "core_settings", CoreSettings(max_image_pixels=1000))
+
+
+@pytest.mark.usefixtures("few_pixels")
+def test_benchmark_too_many_pixels_is_invalid_input(tmp_path):
+    folder = _images(tmp_path / "imgs")
+
+    r = run("benchmark", folder, "--no-color")
+
+    assert r.exit_code == 3
+    assert r.stderr == "Error: a.png has too many pixels (the limit is 1,000)\n"

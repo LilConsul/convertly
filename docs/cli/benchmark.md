@@ -79,4 +79,6 @@ No images among the paths, or a path that does not exist, is reported on stderr 
 `Error: no images to benchmark` (or `Error: cannot read NAME: no such file or folder`) and the
 exit status is 3; with `--json` the output is
 `{"error": {"code": "invalid_input", "message": ..., "errors": [], "suggestions": []}}`, the same
-shape as `convert`. Without Pillow and NumPy (the `image` extra) the exit status is 5.
+shape as `convert`. An image with more pixels than `CONVERTLY_MAX_IMAGE_PIXELS` (100 million by
+default, as for conversions) stops the run the same way:
+`Error: a.png has too many pixels (the limit is 100,000,000)`. Without Pillow and NumPy (the `image` extra) the exit status is 5.

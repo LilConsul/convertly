@@ -4,7 +4,13 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
 
-from convertly_core.optimize.ssim import Reference, compare_files, ssim, ssim_frames
+from convertly_core.optimize.ssim import (
+    Reference,
+    compare_files,
+    open_image,
+    ssim,
+    ssim_frames,
+)
 
 
 def _reference() -> Image.Image:
@@ -168,3 +174,25 @@ def test_peak_memory_is_bounded():
     finally:
         tracemalloc.stop()
     assert peak < 150 * 1024 * 1024
+
+
+@pytest.mark.parametrize("limit", [1000, 3000])  # past twice the limit, and just past it
+def test_open_image_holds_the_configured_pixel_limit(tmp_path, use_core_settings, limit):
+    from convertly_core.core_settings import CoreSettings
+
+    use_core_settings(CoreSettings(max_image_pixels=limit))
+    path = tmp_path / "a.png"
+    Image.new("RGB", (64, 64)).save(path)  # 4096 pixels
+
+    with pytest.raises(Image.DecompressionBombError):
+        open_image(path)
+    with pytest.raises(Image.DecompressionBombError):
+        compare_files(path, path)
+
+
+def test_open_image_within_the_limit(tmp_path):
+    path = tmp_path / "a.png"
+    Image.new("RGB", (64, 64)).save(path)
+
+    with open_image(path) as image:
+        assert image.size == (64, 64)

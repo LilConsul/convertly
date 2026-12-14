@@ -71,6 +71,15 @@ class Converter(BaseModel, ABC):
         return cls.label or sentence_case(cls.name)
 
     @classmethod
+    def describe_file(cls, path: Path) -> dict[str, str]:
+        """Facts about a file this converter reads, for `convertly info`: label to value.
+
+        Never raises for a file it cannot read: it returns what it can, or `{}`.
+        """
+        del path
+        return {}
+
+    @classmethod
     def applies(cls, name: str, target: str) -> bool:
         """Whether option `name` does anything when converting to `target` (see `only_for`)."""
         targets = _targets_of(cls, name)

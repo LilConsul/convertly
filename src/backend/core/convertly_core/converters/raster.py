@@ -1,8 +1,9 @@
 """What the Pillow-based raster converters share: decoding, orientation, resizing, pixel modes."""
 
+import io
 import warnings
 from abc import ABC
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import InputTooLargeError, InvalidInputError
@@ -13,6 +14,18 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _MAX_8BIT = 255
+_EXIF_ORIENTATION = 274
+_EXIF_GPS = 34853
+_ORIENTATIONS = {
+    2: "mirrored",
+    3: "rotated 180°",
+    4: "flipped",
+    5: "transposed",
+    6: "rotated 90°",
+    7: "transversed",
+    8: "rotated 270°",
+}
+_BIT_DEPTHS = {"1": 1, "I": 32, "F": 32}
 
 # Pillow's `Image.info`: mostly string keys, but some plugins use (int, int) tuples.
 type ImageInfo = dict[str | tuple[int, int], Any]
@@ -23,6 +36,18 @@ class RasterConverter(Converter, Resizable, ABC):
 
     strip_metadata: bool = True
     """Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data."""
+
+    @classmethod
+    @override
+    def describe_file(cls, path: Path) -> dict[str, str]:
+        """Size, colour mode, bit depth, frames, EXIF (orientation, GPS) and colour profile."""
+        from PIL import Image
+
+        try:
+            with Image.open(path) as im:
+                return _describe(im)
+        except OSError, SyntaxError, ValueError, Image.DecompressionBombError:
+            return {}
 
     def _read(self, src: Path, *, all_frames: bool) -> tuple[list[Any], ImageInfo, str]:
         """Decode `src` into upright frames (all of them, or only the first).
@@ -66,6 +91,39 @@ class RasterConverter(Converter, Resizable, ABC):
         if self.resize is not None:
             frame.thumbnail(self.resize)
         return frame
+
+
+def _describe(im: Any) -> dict[str, str]:
+    details: dict[str, str] = {
+        "Dimensions": f"{im.width} \u00d7 {im.height}",
+        "Colour mode": im.mode,
+    }
+    details["Bit depth"] = str(16 if im.mode.startswith("I;16") else _BIT_DEPTHS.get(im.mode, 8))
+    if (frames := getattr(im, "n_frames", 1)) > 1:
+        details["Frames"] = str(frames)
+    exif = im.getexif()
+    details["EXIF"] = "yes" if exif else "no"
+    if exif:
+        orientation = exif.get(_EXIF_ORIENTATION, 1)
+        if orientation != 1:
+            turn = _ORIENTATIONS.get(orientation, "changed")
+            details["Orientation"] = f"{turn} (EXIF {orientation})"
+        has_gps = _EXIF_GPS in exif or bool(exif.get_ifd(_EXIF_GPS))
+        details["GPS"] = "present" if has_gps else "none"
+    details["Colour profile"] = _profile_name(im.info.get("icc_profile"))
+    return details
+
+
+def _profile_name(icc: bytes | None) -> str:
+    """The ICC profile's description, `none` without one, `embedded` when it cannot be read."""
+    if icc is None or len(icc) == 0:
+        return "none"
+    from PIL import ImageCms
+
+    try:
+        return ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(icc))).strip()
+    except ImageCms.PyCMSError, OSError:
+        return "embedded"
 
 
 def fit_mode(frame: Any, target: str) -> Any:

@@ -29,6 +29,7 @@ uninstall-cli` removes it with its tab completion. Without a global install, run
 | ---------------------------------------------- | ----------------------------------------------------------------- |
 | [`convertly convert`](convert.md)              | convert one file, or many files, globs and folders in a batch     |
 | [`convertly formats`](formats.md)              | list what converts to what, or look up a file, format or converter |
+| [`convertly info`](info.md)                    | show what a file is, its details and what it can become           |
 | [`convertly doctor`](doctor.md)                | check the tools and modules the converters need, and how to install them |
 | [`convertly completion`](completion.md)        | set up Tab completion for bash, zsh, fish and PowerShell          |
 | [`convertly`, `convertly FILE`](wizard.md)     | the wizard, and the target picker when `-t` is left out           |

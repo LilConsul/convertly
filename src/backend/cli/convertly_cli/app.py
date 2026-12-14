@@ -18,6 +18,7 @@ from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
+from convertly_cli.info.command import info
 from convertly_core import __version__
 
 # The registry imports this module the first time a run needs the converters, and nothing else
@@ -93,6 +94,7 @@ def version() -> None:
 
 cli.add_command(formats)
 cli.add_command(doctor)
+cli.add_command(info)
 cli.add_command(convert)
 cli.add_command(completion)
 

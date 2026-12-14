@@ -1,12 +1,14 @@
 """Structural similarity (SSIM, Wang et al. 2004) between two images, with NumPy only."""
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps, ImageSequence
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
 _WINDOW = 11
 _SIGMA = 1.5
@@ -87,3 +89,36 @@ def ssim_frames(a: Sequence[Image.Image], b: Sequence[Image.Image]) -> float:
     if len(a) != len(b):
         raise ValueError(f"frame counts differ: {len(a)} vs {len(b)}")
     return min(ssim(x, y) for x, y in zip(a, b, strict=True))
+
+
+@dataclass(frozen=True)
+class Similarity:
+    """How alike two image files look: the SSIM score and whether `b` was resized to match."""
+
+    score: float
+    resized: bool
+
+
+def _decode(path: Path) -> list[Image.Image]:
+    """Every frame of the image at ``path``, upright (EXIF orientation applied)."""
+    with Image.open(path) as image:
+        return [ImageOps.exif_transpose(f.copy()) for f in ImageSequence.Iterator(image)]
+
+
+def compare_files(a: Path, b: Path) -> Similarity:
+    """Compare two image files with SSIM.
+
+    ``b`` is resized to ``a``'s size (LANCZOS) when they differ. When the frame counts differ,
+    only the first frame of each is compared.
+
+    Raises:
+        OSError: A file cannot be read as an image (PIL's ``UnidentifiedImageError`` is one).
+    """
+    frames_a, frames_b = _decode(a), _decode(b)
+    if len(frames_a) != len(frames_b):
+        frames_a, frames_b = frames_a[:1], frames_b[:1]
+    size = frames_a[0].size
+    resized = any(f.size != size for f in frames_b)
+    if resized:
+        frames_b = [f.resize(size, Image.Resampling.LANCZOS) for f in frames_b]
+    return Similarity(ssim_frames(frames_a, frames_b), resized)

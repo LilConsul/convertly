@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
 
-from convertly_core.optimize.ssim import ssim, ssim_frames
+from convertly_core.optimize.ssim import compare_files, ssim, ssim_frames
 
 
 def _reference() -> Image.Image:
@@ -77,3 +77,33 @@ def test_frame_count_mismatch_raises():
     a = _reference()
     with pytest.raises(ValueError, match="frame counts differ"):
         ssim_frames([a], [a, a])
+
+
+def test_compare_files_same_image_is_one(tmp_path):
+    path = tmp_path / "a.png"
+    _reference().save(path)
+
+    result = compare_files(path, path)
+
+    assert result.score == pytest.approx(1.0)
+    assert result.resized is False
+
+
+def test_compare_files_resizes_second(tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    _reference().save(a)
+    _reference().resize((64, 64), Image.Resampling.LANCZOS).save(b)
+
+    result = compare_files(a, b)
+
+    assert result.resized is True
+    assert 0.5 < result.score < 1.0
+
+
+def test_compare_files_differing_frame_counts_use_the_first_frame(tmp_path):
+    a, b = tmp_path / "a.gif", tmp_path / "b.png"
+    frames = [_reference(), _noisy(_reference())]
+    frames[0].save(a, save_all=True, append_images=frames[1:])
+    frames[0].save(b)
+
+    assert compare_files(a, b).score > 0.9

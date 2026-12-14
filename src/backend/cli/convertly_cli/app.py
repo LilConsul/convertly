@@ -11,6 +11,7 @@ import rich_click
 
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
+from convertly_cli.compare.command import compare
 from convertly_cli.completion import catalog, values
 from convertly_cli.completion.command import completion
 from convertly_cli.completion.words import COMPLETE_VAR
@@ -93,6 +94,7 @@ def version() -> None:
 
 
 cli.add_command(formats)
+cli.add_command(compare)
 cli.add_command(doctor)
 cli.add_command(info)
 cli.add_command(convert)

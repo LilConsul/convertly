@@ -21,10 +21,10 @@ _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 def converter_options(cls: type[Converter]) -> list[click.Option]:
     """One Click option per converter field, named after the field (snake_case).
 
-    The options share a help panel titled after the converter, e.g. "Image options".
+    The options share a help panel titled with the converter's label, e.g. "Image options".
     """
     schema = cls.model_json_schema(by_alias=False)
-    panel = f"{cls.name.capitalize()} options"
+    panel = f"{cls.display_label()} options"
     return [_option(name, prop, panel) for name, prop in schema.get("properties", {}).items()]
 
 

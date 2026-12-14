@@ -302,3 +302,24 @@ def test_choice_labels_reject_unknown_values(make_converter):
     registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
     with pytest.raises(ValueError, match="nope"):
         catalog.converter_options("opt")
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_choice_labels_inside_an_optional_are_used(make_converter):
+    inner = Annotated[Literal["x_ray", "y"], Field(json_schema_extra=choice_labels({"y": "Why"}))]
+    fields = {"pick": (inner | None, None)}
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    (pick,) = catalog.converter_options("opt")
+    assert pick.choices == [
+        ChoiceInfo(value="x_ray", label="X ray"),
+        ChoiceInfo(value="y", label="Why"),
+    ]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_choice_labels_inside_an_optional_reject_unknown_values(make_converter):
+    inner = Annotated[Literal["a", "b"], Field(json_schema_extra=choice_labels({"nope": "X"}))]
+    fields = {"pick": (inner | None, None)}
+    registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
+    with pytest.raises(ValueError, match="nope"):
+        catalog.converter_options("opt")

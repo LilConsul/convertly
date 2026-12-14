@@ -164,7 +164,7 @@ def catalog(available: Availability = local_availability) -> Catalog:
         converters.append(
             ConverterInfo(
                 name=cls.name,
-                label=cls.label or sentence_case(cls.name),
+                label=cls.display_label(),
                 categories=categories,
                 options=list(_options_of(cls)),
             )
@@ -238,7 +238,7 @@ def _option(field: str, prop: dict[str, Any]) -> OptionInfo:
         maximum=high,
         exclusive_minimum=low_open,
         exclusive_maximum=high_open,
-        choices=_choices(field, prop, schema["enum"]) if kind == "choice" else None,
+        choices=_choices(field, prop | schema, schema["enum"]) if kind == "choice" else None,
         description=prop.get("description", ""),
         targets=_targets(prop),
     )
@@ -246,6 +246,9 @@ def _option(field: str, prop: dict[str, Any]) -> OptionInfo:
 
 def _choices(field: str, prop: dict[str, Any], values: list[Any]) -> list[ChoiceInfo]:
     """A choice option's values with their labels: `choice_labels`, else `sentence_case`.
+
+    `prop` is the property merged with its unwrapped Optional branch, so `choice_labels` is
+    found on either.
 
     Raises:
         ValueError: If `choice_labels` names a value the option does not have (a typo).

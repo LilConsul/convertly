@@ -42,7 +42,7 @@ def _findings() -> list[Finding]:
 
 
 @dataclass(frozen=True, slots=True)
-class Report:
+class InstallReport:
     """What `doctor` found about the installation, apart from the converter requirements."""
 
     install: Install
@@ -57,9 +57,11 @@ class Report:
         return sum(p.blocking for p in self.packages)
 
 
-def _report() -> Report:
+def _report() -> InstallReport:
     shells, cache, cache_exists = installation.completions()
-    return Report(installation.install(), installation.packages(), shells, cache, cache_exists)
+    return InstallReport(
+        installation.install(), installation.packages(), shells, cache, cache_exists
+    )
 
 
 def _package_row(p: Package) -> dict[str, object]:
@@ -73,7 +75,7 @@ def _package_row(p: Package) -> dict[str, object]:
     }
 
 
-def _json(findings: list[Finding], report: Report) -> dict[str, object]:
+def _json(findings: list[Finding], report: InstallReport) -> dict[str, object]:
     rows: list[dict[str, object]] = []
     for f in findings:
         row: dict[str, object] = {
@@ -141,7 +143,7 @@ def _package_line(p: Package, good: str, bad: str) -> str:
             return f"{good} {p.name} {p.installed}{optional}"
 
 
-def _completion_lines(report: Report) -> list[str]:
+def _completion_lines(report: InstallReport) -> list[str]:
     lines = []
     for c in report.shells:
         if not c.installed:
@@ -154,7 +156,7 @@ def _completion_lines(report: Report) -> list[str]:
     return lines
 
 
-def _text(findings: list[Finding], mode: Mode, report: Report) -> list[str]:
+def _text(findings: list[Finding], mode: Mode, report: InstallReport) -> list[str]:
     rich = mode is Mode.RICH
     good, bad = ("✓", "✗") if rich else ("ok", "!!")
     lines: list[str] = ["Convertly", *_install_lines(report.install), ""]
@@ -190,9 +192,9 @@ def doctor(ctx: click.Context, *, strict: bool, as_json: bool, no_color: bool) -
     """Check the installation, the tools and Python modules the converters need.
 
     Shows the version, environment and Python packages (flagging a missing or mismatched one),
-    and where Tab completion is installed. Then lists every requirement with its version and the converters that use it. A missing one
-    comes with the command that installs it. A missing tool only disables its converters, so
-    the exit status is 0 unless --strict is given.
+    and where Tab completion is installed. Then lists every requirement with its version and
+    the converters that use it. A missing one comes with the command that installs it. A
+    missing tool only disables its converters, so the exit status is 0 unless --strict is given.
     """
     mode = choose_mode(
         json=as_json, quiet=False, no_color=no_color, isatty=sys.stdout.isatty(), env=os.environ

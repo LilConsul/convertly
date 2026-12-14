@@ -25,7 +25,7 @@ from rich.text import Text
 
 from convertly_cli.common.exit_codes import exit_status
 from convertly_core.framework.options import kebab
-from convertly_core.sizes import human_size
+from convertly_core.sizes import human_size, percent_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -156,10 +156,7 @@ def _change(input_size: int, output_size: int) -> str:
     """The size change in brackets, e.g. ` (-72%)`; empty when there is no input size."""
     if input_size == 0:
         return ""
-    pct = round((output_size - input_size) / input_size * 100)
-    if pct == 0:
-        return " (0%)"
-    return f" ({pct:+d}%)"
+    return f" ({percent_text((output_size - input_size) / input_size * 100)})"
 
 
 def result_line(o: Outcome, mode: Mode) -> str:
@@ -175,6 +172,8 @@ def result_line(o: Outcome, mode: Mode) -> str:
     if o.result.files:
         count = len(o.result.files)
         line += f", {count} file{'' if count == 1 else 's'} zipped"
+    if (report := o.result.report) is not None:
+        line += f", {report.describe()}"
     return line
 
 

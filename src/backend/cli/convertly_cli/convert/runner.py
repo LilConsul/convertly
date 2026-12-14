@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         BatchListener,
         BatchPlan,
     )
+    from convertly_core.framework.models import Report
     from convertly_core.framework.progress import Progress
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ class ItemResult:
     code: str | None
     message: str | None
     trashed: bool = False
+    report: Report | None = None
 
 
 def run_batch(  # noqa: PLR0913 - everything is keyword-only
@@ -387,7 +389,15 @@ def _run_item(task: ItemTask, events: _Sink) -> ItemResult:
     except ConvertlyError as err:
         return ItemResult(task.index, None, None, time.perf_counter() - started, err.code, str(err))
     seconds = time.perf_counter() - started
-    return ItemResult(task.index, result.output, result.output.stat().st_size, seconds, None, None)
+    return ItemResult(
+        task.index,
+        result.output,
+        result.output.stat().st_size,
+        seconds,
+        None,
+        None,
+        report=result.report,
+    )
 
 
 def _unexpected(index: int, exc: Exception) -> ItemResult:
@@ -441,6 +451,7 @@ def _finished(item: BatchItem, result: ItemResult) -> ItemFinished:
         output_size=result.output_size,
         seconds=result.seconds,
         trashed=result.trashed,
+        report=result.report,
     )
 
 

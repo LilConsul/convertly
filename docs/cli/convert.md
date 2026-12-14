@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -19,6 +19,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 
 - [Convert one file](#convert-one-file)
 - [Converter options](#converter-options)
+- [WebP](#webp)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
@@ -95,6 +96,42 @@ Try 'convertly convert -h' for help.
 Converting a single file to its own format (`-t png` for a png) re-encodes it with new options,
 such as a smaller size. The result is `photo-1.png`, because an output never replaces its input.
 In a batch, files already in the target format are skipped instead.
+
+## WebP
+
+Converting to `webp` does not use a fixed quality. The converter searches for the smallest WebP
+whose similarity to the original (SSIM, 0 to 1) stays at or above `--min-ssim`, and it keeps the
+smaller of the best lossy and the lossless encode. The result line then says what it chose and what
+it saved:
+
+```sh
+convertly photo.jpg -t webp
+```
+
+```text
+photo.jpg -> photo.webp  147 kB -> 74.1 kB (-50%)  1.5 s, lossy, quality 47, SSIM 0.970
+```
+
+The options:
+
+- `--mode auto|lossy|lossless`: `auto` (the default) tries both and keeps the smaller; the other two
+  force one.
+- `--min-ssim FLOAT`: the lowest similarity the result may have, from 0.5 to 1.0. Without it, the
+  `CONVERTLY_DEFAULT_MIN_SSIM` setting applies (0.97).
+- `--target-size SIZE`: the largest size the result may have, such as `200kB`. The converter picks
+  the best quality that fits, so it cannot be combined with `--min-ssim` or `--mode lossless`. If even quality 1 is larger, the command
+  fails with exit status 2 and names the smallest size it reached:
+
+```text
+PS> convertly photo.jpg -t webp --target-size 10
+Error: Cannot reach 10 B: the smallest WebP at quality 1 is 14.4 kB
+  --target-size: Cannot reach 10 B: the smallest WebP at quality 1 is 14.4 kB
+```
+
+A file that is already well compressed can come out bigger: the line then shows a positive change
+(`+8%`) instead of a saving, and the conversion still succeeds. Batch lines, the batch summary's
+per-item `report` in `--json`, and the single-file `--json` object carry the same report
+(`kind`, `mode`, `quality`, `ssim`, `saved_percent`).
 
 ## Choose where the result goes
 

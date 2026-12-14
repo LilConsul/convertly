@@ -24,6 +24,7 @@ from convertly_core.engine import (
     ItemStarted,
     Skipped,
 )
+from convertly_core.framework.models import WebpReport
 
 ROOT = Path("photos")
 COMMAND = ["convertly", "photos", "-r", "-t", "webp"]
@@ -256,6 +257,7 @@ def test_json_shape(capsys):
         "output_size",
         "seconds",
         "trashed",
+        "report",
     }
 
 
@@ -570,3 +572,37 @@ def test_hint_after_in_place_other_format_reruns_the_command(capsys):
     _feed(batch_output(Mode.PLAIN, plan, verbose=False), events, [*COMMAND, "--replace"])
     hint = capsys.readouterr().out.splitlines()[-1]
     assert hint.startswith("Stopped at 1/2. Rerun to continue: ")
+
+
+def _reported():
+    plan = _plan([_item("a.png")])
+    report = WebpReport(original_size=1000, new_size=620, mode="lossy", quality=78, ssim=0.973)
+    event = _converted(0, plan).model_copy(update={"report": report})
+    return plan, [
+        event,
+        BatchFinished(converted=1, skipped=0, failed=0, not_started=0, interrupted=False),
+    ]
+
+
+def test_batch_line_shows_report(capsys):
+    plan, events = _reported()
+    _feed(batch_output(Mode.PLAIN, plan, verbose=False), events)
+    assert "converted a.png -> a.webp  -38%, lossy, quality 78, SSIM 0.973" in (
+        capsys.readouterr().out
+    )
+
+
+def test_batch_json_item_has_report(capsys):
+    plan, events = _reported()
+    _feed(batch_output(Mode.JSON, plan, verbose=False), events)
+    report = json.loads(capsys.readouterr().out)["items"][0]["report"]
+    assert report["kind"] == "webp"
+    assert report["saved_percent"] == 38.0
+    assert report["quality"] == 78
+
+
+def test_batch_rich_line_shows_report():
+    plan, events = _reported()
+    out = io.StringIO()
+    _feed(_rich(plan, Console(file=out, force_terminal=False, width=120)), events)
+    assert "lossy, quality 78, SSIM 0.973" in out.getvalue()

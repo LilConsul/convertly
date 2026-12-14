@@ -87,3 +87,11 @@ def test_summary_with_report():
 def test_summary_with_bigger_result():
     line = result(report=webp_report(original_size=100, new_size=120)).summary()
     assert "100 B -> 120 B (+20%)" in line
+
+
+def test_summary_prints_zero_percent_without_a_sign():
+    same = result(report=webp_report(original_size=1000, new_size=1000))
+    assert "1.0 kB -> 1.0 kB (0%)" in same.summary()
+    nearly = result(report=webp_report(original_size=100_000, new_size=100_200))
+    assert "(0%)" in nearly.summary()
+    assert "-0%" not in nearly.summary()

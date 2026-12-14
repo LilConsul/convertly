@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import MISSING, BaseModel, ByteSize, Field, computed_field
 
-from convertly_core.sizes import human_size
+from convertly_core.sizes import human_size, percent_text
 
 
 class WebpReport(BaseModel):
@@ -90,6 +90,6 @@ class ConversionResult(BaseModel):
         if (report := self.report) is not None:
             line += (
                 f", {human_size(report.original_size)} -> {human_size(report.new_size)}"
-                f" ({-report.saved_percent:+.0f}%), {report.describe()}"
+                f" ({percent_text(-report.saved_percent)}), {report.describe()}"
             )
         return line

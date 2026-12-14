@@ -24,3 +24,9 @@ def human_size(n: int) -> str:
             return f"{text} {_DECIMAL_UNITS[index]}"
         value /= _DECIMAL_STEP
         index += 1
+
+
+def percent_text(percent: float) -> str:
+    """A signed whole percent: `-72%`, `+12%`; `0%` when it rounds to zero (never `-0%`)."""
+    whole = round(percent)
+    return "0%" if whole == 0 else f"{whole:+d}%"

@@ -8,7 +8,8 @@ class MemoryRegistry:
     """The registry in a dict. Key names compare without case, like Windows does."""
 
     _names: dict[str, str] = field(default_factory=dict)  # folded path -> path as written
-    _values: dict[str, dict[str, str]] = field(default_factory=dict)  # folded path -> values
+    # folded path -> folded value name -> (name as written, text)
+    _values: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
     fail_delete: bool = False
     notified: int = 0
 
@@ -31,21 +32,25 @@ class MemoryRegistry:
         ]
 
     def values(self, key: str) -> list[str]:
-        return list(self._values.get(key.casefold(), {}))
+        return [name for name, _ in self._values.get(key.casefold(), {}).values()]
 
     def has_values(self, key: str) -> bool:
         return bool(self._values.get(key.casefold()))
 
     def set_value(self, key: str, name: str, text: str) -> None:
         self._make(key)
-        self._values[key.casefold()][name] = text
+        named = self._values[key.casefold()]
+        written = named.get(name.casefold(), (name, ""))[0]  # an existing name keeps its spelling
+        named[name.casefold()] = (written, text)
 
     def delete_value(self, key: str, name: str) -> None:
-        self._values[key.casefold()].pop(name, None)
+        self._values.get(key.casefold(), {}).pop(name.casefold(), None)
 
     def delete(self, key: str) -> None:
         if self.fail_delete:
             raise OSError("access denied")
+        if not self.exists(key):
+            raise FileNotFoundError(key)
         assert not self.subkeys(key), f"{key} still has subkeys"
         del self._names[key.casefold()]
         del self._values[key.casefold()]
@@ -54,7 +59,7 @@ class MemoryRegistry:
         self.notified += 1
 
     def snapshot(self) -> dict[str, dict[str, str]]:
-        return {self._names[k]: dict(v) for k, v in self._values.items()}
+        return {self._names[k]: dict(v.values()) for k, v in self._values.items()}
 
 
 @pytest.fixture

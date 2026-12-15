@@ -5,7 +5,7 @@ Everything comes from core's catalog, so a new converter shows up with no change
 
 from dataclasses import dataclass
 
-from convertly_core.formats import CATEGORIES, FORMATS
+from convertly_core.formats import FORMATS
 from convertly_core.framework.catalog import catalog
 
 MAX_TARGETS = 8
@@ -23,17 +23,16 @@ type Menu = dict[str, tuple[Entry, ...]]
 """Entries by extension, with its dot (`.jpg`)."""
 
 
-def _rank(source: str, target: str) -> tuple[bool, int, str]:
-    """Sort key: the source's own category first, then categories in their order, then by name."""
-    category = FORMATS[target].category
-    return category != FORMATS[source].category, list(CATEGORIES).index(category), target
+def _rank(source: str, target: str) -> tuple[bool, str]:
+    """Sort key: the source's own category first, then by name."""
+    return FORMATS[target].category != FORMATS[source].category, target
 
 
 def build_menu() -> Menu:
     """The entries for every extension that has a target that can run here.
 
     A format's own name is never offered. When two formats share an extension, the first
-    one in the catalog keeps it.
+    format in the catalog that has targets keeps it (the catalog sorts by category, then name).
     """
     menu: Menu = {}
     for row in catalog().formats:

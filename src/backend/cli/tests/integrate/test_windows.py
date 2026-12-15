@@ -103,11 +103,31 @@ def test_remove_prunes_what_it_emptied_but_never_the_root(registry):
     assert m.remove() == []
 
 
-def test_keys_compare_without_case(registry):
+def test_keys_and_values_compare_without_case(registry):
     m = menu(registry)
-    registry.set_value(BASE.lower(), "MUIVerb", "old")
-    m.write(m.entries())
-    assert registry.snapshot()[BASE.lower()]["MUIVerb"] == "Convert with Convertly"
+    values = m.entries()
+    shouting = r"SystemFileAssociations\.JPG\SHELL\CONVERTLY"
+    registry.set_value(shouting + r"\shell\03PNG\command", "", "stale")
+    registry.set_value(shouting + r"\shell\03PNG", "MUIVerb", "stale")
+    registry.set_value(shouting, "muiverb", "stale")
+    registry.set_value(shouting, "ICON", "stale")
+    smaller = {k: v for k, v in values.items() if "03png" not in k}
+    m.write(smaller)
+    state = registry.snapshot()
+    assert not any("03png" in key.casefold() for key in state)  # the stale key, whatever its case
+    assert state[shouting] == {
+        "muiverb": "Convert with Convertly",  # one value, not two; Windows keeps the first spelling
+        "MultiSelectModel": "Player",
+        "SubCommands": "",
+    }
+    m.remove()
+    assert registry.snapshot() == {}
+
+
+def test_a_value_set_over_another_spelling_overwrites_it(registry):
+    registry.set_value("K", "MUIVerb", "a")
+    registry.set_value("K", "muiverb", "b")
+    assert registry.snapshot() == {"K": {"MUIVerb": "b"}}
 
 
 def test_changed_tells_explorer(registry):

@@ -24,10 +24,10 @@ def test_at_most_eight_targets_own_category_first_then_by_name(make_converter):
     registry.register(make_converter("fake", {"png"}, set(targets)))
     entries = build_menu()[".png"]
     assert len(entries) == MAX_TARGETS
-    # png's own category (image) first, then the others in category order, each by name
+    # png's own category (image) first, then everything else, all by name
     assert [e.target for e in entries] == [
         *["bmp", "gif", "jpg", "tiff", "webp"],
-        *["docx", "pdf", "xlsx"],
+        *["docx", "md", "pdf"],
     ]
 
 
@@ -48,3 +48,18 @@ def test_a_format_without_targets_has_no_key(make_converter):
 
     registry.register(make_converter("fake", {"png"}, {"png"}))
     assert build_menu() == {}
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_a_shared_extension_goes_to_the_first_format_with_targets(monkeypatch, make_converter):
+    from convertly_core.formats import FORMATS
+    from convertly_core.framework import registry
+
+    monkeypatch.setattr(FORMATS["png"], "extensions", (".png", ".jpg"))  # jpg shares ".jpg"
+    registry.register(make_converter("from_png", {"png"}, {"bmp"}))
+    # The catalog lists jpg before png, but jpg has no targets yet: png keeps the extension.
+    assert [e.target for e in build_menu()[".jpg"]] == ["bmp"]
+    registry.register(make_converter("from_jpg", {"jpg"}, {"gif"}))
+    menu = build_menu()
+    assert [e.target for e in menu[".jpg"]] == ["gif"]
+    assert [e.target for e in menu[".png"]] == ["bmp"]

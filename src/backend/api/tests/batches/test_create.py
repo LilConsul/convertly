@@ -181,3 +181,23 @@ def test_several_targets_on_conversions_point_to_batches(uploaded_many, client):
     body = {"file_id": a, "targets": ["jpg", "webp"]}
     response = client.post(f"{API_V1}/conversions", json=body)
     assert "POST /api/v1/batches" in response.json()["errors"][0]["message"]
+
+
+def test_an_item_without_any_target_is_400_naming_it(uploaded_many, submit, redis):
+    a, b = uploaded_many(2)
+    response = submit(items=[{"file_id": a, "targets": ["jpg"]}, {"file_id": b}])
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    error = response.json()["errors"][0]
+    assert error["code"] == "invalid_field"
+    assert error["target"] == {"type": "field", "name": "items[1].targets"}
+    assert run(redis.keys("batch:*")) == []
+
+
+def test_create_keeps_the_owners_batch_index_from_expiring(uploaded_many, submit, redis):
+    a, b = uploaded_many(2)
+    first = submit(file_ids=[a], targets=["jpg"]).json()
+    [index] = run(redis.keys("batches:owner:*"))
+    run(redis.pexpire(index, 60_000))  # as finish_batch leaves it after the first batch ended
+    submit(file_ids=[b], targets=["jpg"])
+    assert run(redis.pttl(index)) == -1
+    assert first["id"] in run(redis.zrange(index, 0, -1))

@@ -45,7 +45,14 @@ export interface paths {
         get: operations["get_batch"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Cancel Batch
+         * @description Cancel every item that has not finished; succeeded results stay in the archive.
+         *
+         *     ``200`` when nothing runs any more (or the batch had already finished), ``202`` while an
+         *     item is still running: its worker stops it soon, then polling shows the final status.
+         */
+        delete: operations["cancel_batch"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1331,6 +1338,18 @@ export interface components {
              */
             max_active_conversions: number;
             /**
+             * Max Batch Bytes
+             * @description Source bytes one batch may convert, its files counted once each.
+             * @example 2000000000
+             */
+            max_batch_bytes: number;
+            /**
+             * Max Batch Items
+             * @description Items (file x target pairs) one batch may have.
+             * @example 500
+             */
+            max_batch_items: number;
+            /**
              * Max Upload Size
              * @description Largest accepted upload, in bytes.
              * @example 104857600
@@ -1945,6 +1964,108 @@ export interface operations {
             };
             /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    cancel_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchSummaryOut"];
+                };
+            };
+            /** @description Cancel requested; running items stop soon */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchSummaryOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1654,6 +1654,22 @@
             "title": "Max Active Conversions",
             "type": "integer"
           },
+          "max_batch_bytes": {
+            "description": "Source bytes one batch may convert, its files counted once each.",
+            "examples": [
+              2000000000
+            ],
+            "title": "Max Batch Bytes",
+            "type": "integer"
+          },
+          "max_batch_items": {
+            "description": "Items (file x target pairs) one batch may have.",
+            "examples": [
+              500
+            ],
+            "title": "Max Batch Items",
+            "type": "integer"
+          },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
             "examples": [
@@ -1675,7 +1691,9 @@
           "max_upload_size",
           "file_ttl_seconds",
           "session_storage_quota",
-          "max_active_conversions"
+          "max_active_conversions",
+          "max_batch_items",
+          "max_batch_bytes"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -3055,6 +3073,290 @@
       }
     },
     "/api/v1/batches/{batch_id}": {
+      "delete": {
+        "description": "Cancel every item that has not finished; succeeded results stay in the archive.\n\n``200`` when nothing runs any more (or the batch had already finished), ``202`` while an\nitem is still running: its worker stops it soon, then polling shows the final status.",
+        "operationId": "cancel_batch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchSummaryOut"
+                }
+              }
+            },
+            "description": "Cancel requested; running items stop soon"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "summary": "Cancel Batch",
+        "tags": [
+          "batches"
+        ]
+      },
       "get": {
         "description": "A batch's status and counts, with the first page of its items.",
         "operationId": "get_batch",

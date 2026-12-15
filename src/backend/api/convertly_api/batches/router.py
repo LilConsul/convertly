@@ -133,3 +133,28 @@ async def download_batch_archive(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.delete(
+    "/{batch_id}",
+    responses={
+        HTTPStatus.ACCEPTED: {
+            "model": BatchSummaryOut,
+            "description": "Cancel requested; running items stop soon",
+        },
+        **error_responses(*BATCH_ERRORS),
+    },
+)
+async def cancel_batch(
+    batch_id: str, response: Response, session: OptionalSessionDep, redis: RedisDep
+) -> BatchSummaryOut:
+    """Cancel every item that has not finished; succeeded results stay in the archive.
+
+    ``200`` when nothing runs any more (or the batch had already finished), ``202`` while an
+    item is still running: its worker stops it soon, then polling shows the final status.
+    """
+    record, summary, running = await service.cancel(redis, batch_id, session)
+    if running:
+        response.status_code = HTTPStatus.ACCEPTED
+        response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
+    return BatchSummaryOut.of(record, summary)

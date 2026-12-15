@@ -85,6 +85,20 @@ def test_install_without_the_windowless_program_says_how_to_get_it(windows, menu
     assert not menu.present()
 
 
+@pytest.mark.usefixtures("windows")
+def test_install_without_any_conversion_points_to_doctor(menu):
+    menu.planned = {}
+    r = run("integrate", "install")
+    assert r.exit_code == 5
+    [error] = r.stderr.splitlines()
+    assert error.startswith("Error: ")
+    assert "convertly doctor" in error
+    assert menu.writes == 0
+    assert not installed.record_path().exists()
+    body = json.loads(run("integrate", "install", "--json").stdout)
+    assert body["error"]["code"] == "missing_tool"
+
+
 def test_uninstall_needs_no_windowless_program(windows):
     run("integrate", "install")
     windows.unlink()

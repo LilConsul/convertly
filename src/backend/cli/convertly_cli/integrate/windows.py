@@ -55,9 +55,12 @@ class WindowsMenu:
         self._command = command
 
     def entries(self) -> Values:
-        """Every key and value of the menu, from core's formats."""
+        """Every key and value of the menu, from core's formats; none when nothing can be converted."""
+        menu = build_menu()
+        if not menu:
+            return {}
         values: Values = {_APP_ID: {"DisplayName": "Convertly"}}
-        for extension, entries in build_menu().items():
+        for extension, entries in menu.items():
             base = rf"{_ASSOCIATIONS}\{extension}\shell\Convertly"
             shell = base + r"\shell"
             values[base] = {"MUIVerb": TITLE, "MultiSelectModel": "Player", "SubCommands": ""}

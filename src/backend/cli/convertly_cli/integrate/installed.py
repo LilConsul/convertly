@@ -31,11 +31,15 @@ logger = logging.getLogger(__name__)
 SCHEMA = 1
 
 
+class NothingToOfferError(Exception):
+    """No converter can run here, so the menu would have no formats."""
+
+
 class Integration(Protocol):
     """One system's menu."""
 
     def entries(self) -> Values:
-        """The menu as it should be now."""
+        """The menu as it should be now; empty when no converter can run here."""
         ...
 
     def write(self, values: Values) -> None:
@@ -71,8 +75,15 @@ def record_path() -> Path:
 
 
 def install(integration: Integration) -> None:
-    """Write the menu, then the record: without a menu there is never a new record."""
-    _write(integration, integration.entries())
+    """Write the menu, then the record: without a menu there is never a new record.
+
+    Raises:
+        NothingToOfferError: no converter can run here; nothing was written.
+    """
+    entries = integration.entries()
+    if not entries:
+        raise NothingToOfferError
+    _write(integration, entries)
 
 
 def uninstall(integration: Integration) -> list[str]:
@@ -98,7 +109,8 @@ def uninstall(integration: Integration) -> list[str]:
 def refresh(integration: Callable[[], Integration | None] = current) -> bool:
     """Rewrite an installed menu if it would differ now; True if it wrote.
 
-    Only this environment's own menu, and only while it is still there. Any error is logged and
+    Only this environment's own menu, and only while it is still there. While no converter can run
+    (a missing package, a half-finished update) the menu stays as it is. Any error is logged and
     ignored; the record then stays as it was, so the next run tries again.
     """
     try:
@@ -109,7 +121,7 @@ def refresh(integration: Callable[[], Integration | None] = current) -> bool:
         if menu is None:
             return False
         entries = menu.entries()
-        if entries == record.get("entries") or not menu.present():
+        if not entries or entries == record.get("entries") or not menu.present():
             return False
         _write(menu, entries)
     except Exception:

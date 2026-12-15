@@ -47,6 +47,9 @@ def install(*, as_json: bool) -> None:
         printer.fail(Failure("missing_tool", f"{program} is missing", [], [], hint))
     try:
         installed.install(menu)
+    except installed.NothingToOfferError:
+        message = "no converter can run here, so the menu would be empty: see 'convertly doctor'"
+        printer.fail(Failure("missing_tool", message, [], [], None))
     except OSError as err:
         _fail_to_change(printer, err)
     # Imported here: only an install needs the menu's contents.

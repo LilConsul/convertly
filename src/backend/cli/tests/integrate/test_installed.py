@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from convertly_cli.completion.cache import cache_dir
-from convertly_cli.integrate import installed
+from convertly_cli.integrate import installed, windows
+from convertly_cli.integrate.menu import Entry
 
 NEW_LABEL = {"jpg": {"01png": "Png image"}}
 NEW_TARGET = {"jpg": {"01png": "PNG", "02webp": "WebP"}}
@@ -170,6 +171,21 @@ def test_a_failed_refresh_is_logged_and_tried_again(menu, caplog, error):
     assert menu.menu == NEW_TARGET
 
 
+def test_a_menu_outlives_a_time_without_converters(registry, monkeypatch):
+    windows_menu = windows.WindowsMenu(registry, Path("convertlyw.exe"))
+    installed.install(windows_menu)
+    menu_before, record_before = registry.snapshot(), installed.record_path().read_bytes()
+    with monkeypatch.context() as missing:
+        missing.setattr(windows, "build_menu", dict)
+        assert _refresh(windows_menu) is False
+    assert registry.snapshot() == menu_before
+    assert installed.record_path().read_bytes() == record_before
+    monkeypatch.setattr(windows, "build_menu", lambda: {".new": (Entry("png", "PNG"),)})
+    assert _refresh(windows_menu) is True
+    assert registry.subkeys("SystemFileAssociations") == [".new"]
+    assert _record()["entries"] == windows_menu.entries()
+
+
 def test_uninstall_removes_the_menu_and_every_file_of_ours(menu):
     installed.install(menu)
     clicks = cache_dir() / "clicks"
@@ -226,8 +242,6 @@ def test_the_program_is_in_the_environments_scripts_folder():
 if sys.platform == "win32":
 
     def test_current_writes_commands_for_this_environment(monkeypatch, registry):
-        from convertly_cli.integrate import windows
-
         monkeypatch.setattr(windows, "WinRegistry", lambda: registry)
         found = installed.current()
         assert found is not None

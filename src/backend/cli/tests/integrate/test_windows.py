@@ -34,6 +34,11 @@ def test_entries_use_the_submenu_form_that_works_on_windows_11(registry):
     assert values[r"AppUserModelId\Convertly"] == {"DisplayName": "Convertly"}
 
 
+@pytest.mark.usefixtures("isolated_registry")
+def test_without_converters_there_are_no_entries(registry):
+    assert menu(registry).entries() == {}
+
+
 def test_writing_twice_leaves_the_same_state(registry):
     m = menu(registry)
     m.write(m.entries())

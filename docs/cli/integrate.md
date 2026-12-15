@@ -134,7 +134,7 @@ With nothing left to remove it prints `Nothing to remove.` With `--json` it list
 | 0    | done, also when there was nothing to remove                             |
 | 2    | usage: not on Windows                                                   |
 | 3    | the menu or a file could not be written or removed                      |
-| 5    | `convertlyw.exe` is missing (`install` only)                            |
+| 5    | `install` only: `convertlyw.exe` is missing, or no converter can run    |
 
 ## All flags
 

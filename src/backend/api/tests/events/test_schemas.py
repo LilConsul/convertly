@@ -1,9 +1,12 @@
 import asyncio
+import json
 
 import pytest
 
 from convertly_api.conversions.schemas import StageOut
 from convertly_api.events.schemas import (
+    BatchDoneEventOut,
+    BatchEventOut,
     DoneEventOut,
     ProgressEventOut,
     done_of,
@@ -11,7 +14,13 @@ from convertly_api.events.schemas import (
 )
 from convertly_api.files.schemas import file_href
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord, now_ms
+from convertly_core.infra.records import (
+    BatchStatus,
+    ConversionRecord,
+    ConversionStatus,
+    FileRecord,
+    now_ms,
+)
 from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
 
 RECORD = ConversionRecord(
@@ -50,6 +59,7 @@ def test_event_of_progress():
         step="encode",
         percent=42,
         queue_position=None,
+        batch_id=None,
     )
 
 
@@ -137,3 +147,35 @@ def test_done_of_matches_event_of(client, make_png, redis):
 
     assert len(done) == 1
     assert done_of(record) == event_of(done[0])
+
+
+def test_event_of_batch_entries():
+    summary = {
+        "total": 2,
+        "held": 0,
+        "queued": 0,
+        "running": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "cancelled": 0,
+        "percent": 70,
+    }
+    batch = event_of(
+        {
+            "event": "batch",
+            "batch_id": "b1",
+            "status": "in_progress",
+            "summary": json.dumps(summary),
+        }
+    )
+    assert isinstance(batch, BatchEventOut)
+    assert (batch.counts.running, batch.percent) == (1, 70)
+    for name in ("done", "batch_done"):
+        done = event_of({"event": name, "batch_id": "b1", "status": "succeeded"})
+        assert done == BatchDoneEventOut(batch_id="b1", status=BatchStatus.SUCCEEDED)
+
+
+def test_event_of_a_batch_item_carries_its_batch_id():
+    event = event_of({"event": "progress", "conversion_id": "c1", "batch_id": "b1"})
+    assert isinstance(event, ProgressEventOut)
+    assert event.batch_id == "b1"

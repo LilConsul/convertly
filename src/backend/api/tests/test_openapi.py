@@ -30,6 +30,7 @@ OPERATION_IDS = {
     "download_shared",
     "session_events",
     "conversion_events",
+    "batch_events",
 }
 METHODS = ("get", "put", "post", "delete", "patch")
 MUTATING = ("post", "put", "patch", "delete")

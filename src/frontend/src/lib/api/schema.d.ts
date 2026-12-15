@@ -74,6 +74,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batch_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Batch Events
+         * @description A batch's combined progress, up to its `done`.
+         *
+         *     The snapshot and each `batch` event hold its counts and percent; each file's own progress
+         *     is on the session's stream (`GET /events`), tagged with `batch_id`.
+         */
+        get: operations["batch_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batch_id}/items": {
         parameters: {
             query?: never;
@@ -206,7 +229,8 @@ export interface paths {
          * @description Live progress of every conversion of this session; creates a session when there is none.
          *
          *     The snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones
-         *     included); each `progress` and `done` names its `conversion_id`.
+         *     included); each `progress` and `done` names its `conversion_id`. Batches add `batch` (their
+         *     counts changed) and `batch_done`, each naming its `batch_id`.
          */
         get: operations["session_events"];
         put?: never;
@@ -489,6 +513,40 @@ export interface components {
              * @example 50
              */
             total: number;
+        };
+        /**
+         * BatchDoneEventOut
+         * @description The batch ended; nothing follows for it.
+         *
+         *     Sent as `done` on the batch's own stream and as `batch_done` on the session's.
+         */
+        BatchDoneEventOut: {
+            /**
+             * Batch Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            batch_id: string;
+            /** @example partially_succeeded */
+            status: components["schemas"]["BatchStatus"];
+        };
+        /**
+         * BatchEventOut
+         * @description Where a batch's items stand: sent when its counts change, and as its stream's snapshot.
+         */
+        BatchEventOut: {
+            /**
+             * Batch Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            batch_id: string;
+            counts: components["schemas"]["BatchCountsOut"];
+            /**
+             * Percent
+             * @example 38
+             */
+            percent: number;
+            /** @example in_progress */
+            status: components["schemas"]["BatchStatus"];
         };
         /**
          * BatchIn
@@ -981,6 +1039,12 @@ export interface components {
          */
         DoneEventOut: {
             /**
+             * Batch Id
+             * @description The batch this conversion is an item of; null for a single conversion.
+             * @example null
+             */
+            batch_id: string | null;
+            /**
              * Conversion Id
              * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
              */
@@ -1074,12 +1138,14 @@ export interface components {
          * EventOut
          * @description The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.
          *
-         *     `snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the
-         *     stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)
-         *     and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
-         *     progress is not here: the browser measures it while it sends the file.
+         *     `snapshot` (`SnapshotOut`, with `retry: 3000`; `BatchEventOut` on a batch's stream) comes
+         *     first, unless a `Last-Event-ID` the stream still holds resumes it right after that event;
+         *     then, each with the `id:` to resume from: `progress` (`ProgressEventOut`) and `done`
+         *     (`DoneEventOut`) of conversions, `batch` (`BatchEventOut`) when a batch's counts change, and
+         *     a batch's end: `done` (`BatchDoneEventOut`) on its own stream, `batch_done` on the session's.
+         *     Upload progress is not here: the browser measures it while it sends the file.
          */
-        EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+        EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"] | components["schemas"]["BatchEventOut"] | components["schemas"]["BatchDoneEventOut"];
         /**
          * FileListOut
          * @description One page of this session's files.
@@ -1362,6 +1428,12 @@ export interface components {
          * @description The conversion moved: a new stage, step or percent, or a new place in the queue.
          */
         ProgressEventOut: {
+            /**
+             * Batch Id
+             * @description The batch this conversion is an item of; null for a single conversion.
+             * @example null
+             */
+            batch_id: string | null;
             /**
              * Conversion Id
              * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
@@ -1977,6 +2049,93 @@ export interface operations {
             };
             /** @description `batch_not_finished`: The batch has not finished yet. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    batch_events: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`. */
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events; the stream ends after `done`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

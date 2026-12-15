@@ -16,21 +16,29 @@ from typing import TYPE_CHECKING, Final
 
 from fastapi.sse import ServerSentEvent
 
+from convertly_api.batches import service as batches
 from convertly_api.common.pagination import walk_index
 from convertly_api.conversions import repository as conversions
 from convertly_api.conversions.schemas import ConversionOut
 from convertly_api.events import repository
-from convertly_api.events.schemas import DoneEventOut, SnapshotOut, done_of, event_of
+from convertly_api.events.schemas import (
+    BatchDoneEventOut,
+    BatchEventOut,
+    SnapshotOut,
+    done_of,
+    event_of,
+)
 from convertly_core.infra import keys
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
+    from pydantic import BaseModel
     from redis.asyncio import Redis
 
     from convertly_api.events.reader import StreamReader, Subscription
     from convertly_api.events.schemas import StreamEntry
-    from convertly_core.infra.records import ConversionRecord
+    from convertly_core.infra.records import BatchRecord, ConversionRecord
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +65,8 @@ def _event(entry: StreamEntry) -> ServerSentEvent | None:
     except KeyError, ValueError, json.JSONDecodeError:
         logger.warning(f"Skipping malformed event stream entry {entry_id}", exc_info=True)
         return None
-    name = DONE if isinstance(event, DoneEventOut) else "progress"
-    return ServerSentEvent(event=name, id=entry_id, data=event)
+    # The entry's own name: progress, done, batch or batch_done, as the SSE `event:`.
+    return ServerSentEvent(event=fields["event"], id=entry_id, data=event)
 
 
 def _catch_up(subscription: Subscription, entries: list[StreamEntry]) -> list[ServerSentEvent]:
@@ -77,7 +85,7 @@ async def _join(
     reader: StreamReader,
     key: str,
     last_event_id: str | None,
-    snapshot: Callable[[], Awaitable[SnapshotOut]],
+    snapshot: Callable[[], Awaitable[BaseModel]],
 ) -> _Joined:
     """Subscribe to `key`, then read the snapshot (unless resuming) and the catch-up."""
     resume = last_event_id is not None and await repository.has_entry(redis, key, last_event_id)
@@ -147,6 +155,36 @@ async def conversion_events(
                 return
         if current.status.finished:  # its `done` is gone from the stream, or the client has it
             yield ServerSentEvent(event=DONE, data=done_of(current))
+            return
+        async for event in _live(joined.subscription):
+            yield event
+            if event.event == DONE:
+                return
+    finally:
+        joined.subscription.close()
+
+
+async def batch_events(
+    redis: Redis, reader: StreamReader, record: BatchRecord, last_event_id: str | None
+) -> AsyncIterator[ServerSentEvent]:
+    """One batch's counts, up to its ``done``; a finished one gets ``done`` from its record."""
+    current = record
+
+    async def snapshot() -> BatchEventOut:
+        nonlocal current
+        fresh = await batches.repository.get_batch(redis, record.id, owner=record.owner)
+        current = fresh or record
+        return BatchEventOut.of(current, await batches.summary_of(redis, current))
+
+    joined = await _join(redis, reader, keys.batch_events(record.id), last_event_id, snapshot)
+    try:
+        for event in joined.first:
+            yield event
+            if event.event == DONE:
+                return
+        if current.status.finished:  # its `done` is gone from the stream, or the client has it
+            done = BatchDoneEventOut(batch_id=current.id, status=current.status)
+            yield ServerSentEvent(event=DONE, data=done)
             return
         async for event in _live(joined.subscription):
             yield event

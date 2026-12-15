@@ -135,3 +135,42 @@ def test_control_characters_are_dropped_before_sending(monkeypatch):
     notify.show(Notice("a\x1b[31mb", "line1\nline2\x00\x07"))
     argv, _ = fake.calls[0]
     assert argv[-2:] == ["a[31mb", "line1 line2"]
+
+
+@pytest.mark.parametrize("text", ["\ud800", "a\x00b"], ids=["lone surrogate", "nul"])
+@pytest.mark.usefixtures("boxes")
+def test_show_survives_text_the_system_refuses(monkeypatch, text):
+    def refuse(_argv, **_kwargs):
+        raise ValueError("embedded null character")  # what the OS layer raises for a NUL
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    assert notify.show(Notice("T", text)) is False
+
+
+@pytest.mark.usefixtures("boxes")
+def test_show_survives_a_failing_command_for(monkeypatch):
+    def broken(*_args):
+        raise ValueError("bad")
+
+    monkeypatch.setattr(notify, "command_for", broken)
+    assert notify.show(Notice("T", "B")) is False
+
+
+@pytest.mark.usefixtures("boxes")
+def test_show_survives_a_failing_app_id(monkeypatch):
+    def broken():
+        raise OSError("registry")
+
+    monkeypatch.setattr(notify, "_app_id", broken)
+    assert notify.show(Notice("T", "B")) is False
+
+
+def test_the_message_box_still_applies_after_an_unexpected_error(monkeypatch, boxes):
+    def broken(*_args):
+        raise UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+
+    monkeypatch.setenv(notify.NO_WINDOW_VAR, "1")
+    monkeypatch.setattr(notify, "command_for", broken)
+    notice = Notice("T", "B", error=True)
+    assert notify.show(notice) is False
+    assert boxes == [notice]

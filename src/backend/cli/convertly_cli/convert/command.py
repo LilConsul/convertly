@@ -55,6 +55,7 @@ TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
 BATCH_KEY = "convertly.batch"
+PRINTER_KEY = "convertly.printer"
 TYPO_KEY = "convertly.typo"  # an unknown option in what would be a batch
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
@@ -269,6 +270,23 @@ class ConvertCommand(rich_click.RichCommand):
             allow_extra_args=True,
         )
         return probe.params
+
+    @override
+    def invoke(self, ctx: click.Context) -> object:
+        """Run `convert`; an unexpected error ends through the printer, so `--notify` hears of it.
+
+        Click's own exceptions (usage errors, `Abort`, `Exit`), Ctrl+C and `SystemExit` pass through.
+        """
+        try:
+            return super().invoke(ctx)
+        except click.ClickException, click.Abort, click.exceptions.Exit:
+            raise
+        except Exception as err:
+            printer = ctx.meta.get(PRINTER_KEY)
+            if not isinstance(printer, Printer):
+                raise
+            logger.exception("unexpected error")
+            printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -532,6 +550,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     )
     notify_ends = notify and not dry_run  # a dry run never notifies, not even a failure
     printer = Printer(mode, _failure_notifier(files, enabled=notify_ends))
+    ctx.meta[PRINTER_KEY] = printer
     try:
         configure_logging(verbose=verbose, log_file=log_file)
     except OSError as err:

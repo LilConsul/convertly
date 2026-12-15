@@ -86,8 +86,8 @@ def show(notice: Notice) -> bool:
 
 
 def _run(notice: Notice) -> bool:
-    argv, extra = command_for(notice, sys.platform, _app_id())
     try:
+        argv, extra = command_for(notice, sys.platform, _app_id())
         done = subprocess.run(  # noqa: S603 - an argument list, no shell; the text is data
             argv,
             env={**os.environ, **extra},
@@ -96,8 +96,10 @@ def _run(notice: Notice) -> bool:
             check=False,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
-    except OSError, subprocess.SubprocessError:
-        logger.warning("could not show a notification with %s", argv[0], exc_info=True)
+    except (
+        Exception
+    ):  # `show` never raises: a NUL or a lone surrogate raises ValueError or UnicodeEncodeError
+        logger.warning("could not show a notification", exc_info=True)
         return False
     if done.returncode != 0:
         logger.warning(

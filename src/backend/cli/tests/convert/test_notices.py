@@ -251,3 +251,75 @@ def test_a_failed_error_notification_leaves_the_exit_status(tmp_path, monkeypatc
     plain = run(tmp_path / "gone.png", "-t", "jpg")
     flagged = run(tmp_path / "gone.png", "-t", "jpg", "--notify")
     assert flagged.exit_code == plain.exit_code != 0
+
+
+# Unexpected errors: `convert` ends them itself, so the one notice is sent.
+
+
+def _boom(*_args, **_kwargs):
+    raise RuntimeError("boom")
+
+
+def _compare(monkeypatch, shown, first, second, patch_target, patch_name):
+    """Run `first` args without and `second` with --notify; the output and exit code must match."""
+    monkeypatch.setattr(patch_target, patch_name, _boom)
+    plain = run_main(*first)
+    assert shown == []
+    flagged = run_main(*second)
+    return plain, flagged
+
+
+def test_an_unexpected_error_in_one_file_gives_one_notice(png, monkeypatch, shown):
+    import convertly_cli.convert.command as command
+
+    plain, flagged = _compare(
+        monkeypatch,
+        shown,
+        (png, "-t", "jpg"),
+        (png, "-t", "jpg", "--notify"),
+        command,
+        "core_convert",
+    )
+    assert plain.exit_code == flagged.exit_code != 0
+    assert "unexpected error: boom" in plain.stderr
+    assert (flagged.stdout, flagged.stderr) == (plain.stdout, plain.stderr)
+    assert shown == [Notice("Could not convert photo.png", "unexpected error: boom", error=True)]
+
+
+def test_an_unexpected_error_in_a_batch_gives_one_notice(tmp_path, monkeypatch, shown):
+    import convertly_cli.convert.batch as batch
+
+    args = (*_pngs(tmp_path, 2), "-t", "jpg")
+    plain, flagged = _compare(monkeypatch, shown, args, (*args, "--notify"), batch, "plan_batch")
+    assert plain.exit_code == flagged.exit_code != 0
+    assert (flagged.stdout, flagged.stderr) == (plain.stdout, plain.stderr)
+    assert shown == [Notice("Could not convert 2 files", "unexpected error: boom", error=True)]
+
+
+def test_an_unexpected_error_with_json_prints_the_same_object(png, monkeypatch, shown):
+    import convertly_cli.convert.command as command
+
+    plain, flagged = _compare(
+        monkeypatch,
+        shown,
+        (png, "-t", "jpg", "--json"),
+        (png, "-t", "jpg", "--json", "--notify"),
+        command,
+        "core_convert",
+    )
+    assert flagged.stdout == plain.stdout
+    assert len(shown) == 1
+
+
+def test_a_usage_error_passes_through_without_a_notice(png, shown):
+    r = run_main(png, "-t", "jpg", "--notify", "--qualty", "5")
+    assert r.exit_code == 2
+    assert shown == []
+
+
+def test_an_unexpected_error_with_dry_run_gives_none(png, monkeypatch, shown):
+    import convertly_cli.convert.command as command
+
+    monkeypatch.setattr(command, "plan_conversion", _boom)
+    assert run_main(png, "-t", "jpg", "--dry-run", "--notify").exit_code != 0
+    assert shown == []

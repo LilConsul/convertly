@@ -72,12 +72,13 @@ jobs:
           if-no-files-found: error
 
   smoke:
-    name: Install on ${{ matrix.os }}
+    name: Install on ${{ matrix.os }}, Python ${{ matrix.python }}
     needs: build
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.14", "3.15"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,9 +90,9 @@ jobs:
           name: dist
           path: dist
       - name: Install with uv and convert a file
-        run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py dist --installer uv
+        run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py dist --installer uv --target-python ${{ matrix.python }}
       - name: Install with pipx and convert a file
-        run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py dist --installer pipx
+        run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py dist --installer pipx --target-python ${{ matrix.python }}
 
   # The core goes first: the CLI of this version cannot be installed without it.
   publish-core:
@@ -149,9 +150,9 @@ jobs:
         ## Install
 
         ```sh
-        uv tool install --python 3.14 convertly-cli   # downloads Python 3.14 when it is missing
-        pipx install convertly-cli                    # needs Python 3.14
-        pip install convertly-cli                     # needs Python 3.14
+        uv tool install convertly-cli   # downloads Python when it is missing
+        pipx install convertly-cli      # needs Python 3.14 or newer
+        pip install convertly-cli       # needs Python 3.14 or newer
         ```
 
         To upgrade: `uv tool upgrade convertly-cli`, `pipx upgrade convertly-cli` or

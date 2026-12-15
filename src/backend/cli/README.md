@@ -5,12 +5,11 @@ Convert files on your own machine, one at a time or whole folders at once. Nothi
 ## Install
 
 ```sh
-uv tool install --python 3.14 convertly-cli
+uv tool install convertly-cli
 ```
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Python 3.14 when it is missing.
-Keep `--python 3.14`: without it uv may use a newer Python, which convertly does not support yet.
-With Python 3.14 already installed, pipx and pip work too:
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Python when it is missing.
+With Python 3.14 or newer already installed, pipx and pip work too:
 
 ```sh
 pipx install convertly-cli

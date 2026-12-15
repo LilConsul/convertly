@@ -100,6 +100,9 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
   CLI depends on `convertly-core[all]`, and `[BE] Package` in CI fails when something is missing.
 - PyPI trusts the file name `release.yml` and the environments `pypi-core` and `pypi-cli`. Never rename them
   without changing the trusted publishers on PyPI.
+- `core` and `cli` support Python 3.14 and newer (`>=3.14`: uv ignores an upper bound), the rest only 3.14.
+  `[BE] Package` and the release install them on 3.14 and 3.15. When a new Python comes out, add it to both
+  workflows and to the classifiers.
 - `LICENSE` is copied into `src/backend/core` and `src/backend/cli`, because a package ships only files from
   its own folder. Keep the three identical.
 

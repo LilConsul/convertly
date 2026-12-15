@@ -42,18 +42,15 @@ def test_package_readmes_use_absolute_links():
         assert text.count("](") == text.count("](https://")
 
 
-@pytest.mark.parametrize(
-    "page",
-    [
-        "README.md",
-        "docs/cli/README.md",
-        "docs/cli/doctor.md",
-        "src/backend/cli/README.md",
-        ".github/workflows/release.yml",
-    ],
-)
-def test_uv_install_commands_name_the_python_version(page):
-    """Without it uv may pick a newer Python: it ignores the upper bound of `requires-python`."""
-    text = (REPO / page).read_text("utf-8")
-    assert "uv tool install" in text
-    assert text.count("uv tool install") == text.count("uv tool install --python 3.14 ")
+@pytest.mark.parametrize("member", ["core", "cli"])
+def test_published_packages_have_no_upper_python_bound(member):
+    """The uv installer ignores one and picks a newer Python anyway, so CI tests that Python too."""
+    meta = project(member)
+    assert meta["requires-python"] == ">=3.14"
+    assert "Programming Language :: Python :: 3.14" in meta["classifiers"]
+    assert "Programming Language :: Python :: 3.15" in meta["classifiers"]
+
+
+@pytest.mark.parametrize("member", ["api", "worker", "scheduler"])
+def test_services_stay_on_one_python(member):
+    assert project(member)["requires-python"] == "==3.14.*"

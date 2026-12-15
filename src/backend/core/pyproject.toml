@@ -5,10 +5,11 @@ description = "Conversion engine: converters and format registry. No web depende
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = "==3.14.*"
+requires-python = ">=3.14"
 classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "pydantic==2.14.4",

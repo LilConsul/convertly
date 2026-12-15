@@ -19,13 +19,13 @@ Installing the wheels outside the repository (tried 2026-12-15) shows what is mi
 
 ## Goals
 
-- `uv tool install --python 3.14 convertly-cli`, `pipx install convertly-cli` and `pip install convertly-cli` each give a
+- `uv tool install convertly-cli`, `pipx install convertly-cli` and `pip install convertly-cli` each give a
   working `convertly` command, with every Python library the converters need.
 - Pushing a version tag publishes to PyPI and creates a GitHub Release, with no other manual step.
 - A package that cannot convert a file is never published.
 
 Non-goals: publishing the API, worker or scheduler; standalone executables, winget or Homebrew; Python
-versions other than 3.14; installing system programs. No converter needs one today. When one needs ffmpeg
+versions older than 3.14; installing system programs. No converter needs one today. When one needs ffmpeg
 or LibreOffice, the CLI shows the install command for the user's system, as `Program.install` already allows.
 
 Anti-goals: an install that succeeds but asks for more packages; a PyPI token stored in GitHub.
@@ -47,6 +47,9 @@ Anti-goals: an install that succeeds but asks for more packages; a PyPI token st
   PyPI belongs to an unrelated tool, so the docs always say `convertly-cli`. The command stays `convertly`.
 - `convertly-cli` depends on `convertly-core[all]==<same version>`. A new converter's Python libraries go
   into an extra included in `all`, so they reach users without a change in the CLI.
+- Both require Python `>=3.14`; the services and the workspace stay on `==3.14.*`. uv ignores an upper bound
+  and installed the CLI on 3.15 anyway (found in review), so the smoke test runs on 3.14 and 3.15 instead.
+  A later Python that the pinned libraries do not support yet needs a new release.
 - Both get PyPI metadata: a short README with absolute links, MIT license, project URLs, classifiers.
 - `make install-cli` drops its own `[all]`, so a development install takes the same dependencies.
 
@@ -74,7 +77,7 @@ folder. **Every contributor has to agree before the first release.**
 |:--|:--|
 | verify | the tag matches the package version and its commit is on `master`; backend tests pass |
 | build | wheel and sdist of both packages, kept as one artifact that all later jobs use |
-| smoke | on Linux, Windows and macOS: install the built wheels with `uv tool` and with pipx, away from the checkout, then convert a PNG to JPG and to WebP and run `convertly doctor --strict` |
+| smoke | on Linux, Windows and macOS: install the built wheels with `uv tool` and with pipx, on Python 3.14 and 3.15, away from the checkout, then convert a PNG to JPG and to WebP and run `convertly doctor --strict` |
 | publish core | uploads `convertly-core` to PyPI |
 | publish cli | uploads `convertly-cli` to PyPI |
 | release | creates the GitHub Release: notes generated from merged PRs, install commands, the built files |
@@ -95,20 +98,17 @@ function, since the start-up error appears exactly when other packages are missi
 | Installed as | Hint |
 |:--|:--|
 | editable or `uv sync` checkout | `make install-cli, or uv sync in src/backend` (as today) |
-| uv tool (`uv-receipt.toml` in the environment) | `uv tool install --python 3.14 --reinstall convertly-cli` |
+| uv tool (`uv-receipt.toml` in the environment) | `uv tool install --reinstall convertly-cli` |
 | pipx (`pipx_metadata.json` in the environment) | `pipx reinstall convertly-cli` |
 | anything else | `python -m pip install --force-reinstall convertly-cli` |
 
 ### Docs
 
-- `README.md` and `docs/cli/README.md` lead with `uv tool install --python 3.14 convertly-cli`, because uv
-  downloads Python 3.14 when it is missing; pipx and pip follow, with the note that they need Python 3.14.
+- `README.md` and `docs/cli/README.md` lead with `uv tool install convertly-cli`, because uv downloads
+  Python when it is missing; pipx and pip follow, with the note that they need Python 3.14 or newer.
 - They also cover upgrading and uninstalling. Uninstalling starts with `convertly completion uninstall`,
   which `make uninstall-cli` does for a development install.
 - A new `docs/howto/release.md` covers releasing, yanking and the one-time setup.
-
-- The uv command always says `--python 3.14`. uv ignores the upper bound of `requires-python`, so without it
-  the CLI can land on a newer, untested Python (found in review, on 3.15.2). A test checks every page.
 
 ### One-time setup (by hand)
 

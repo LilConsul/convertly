@@ -4,7 +4,7 @@ Everything happens in a temporary folder, away from the checkout. Both wheels ar
 path, so a copy of the same version on PyPI is never used by mistake; every other package comes
 from PyPI as usual. DIST holds one wheel of `convertly-cli` and one of `convertly-core`:
 
-    uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py DIST --installer uv
+    uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py DIST --installer uv --target-python 3.15
 """
 
 import argparse
@@ -17,7 +17,6 @@ import tempfile
 import zlib
 from pathlib import Path
 
-PYTHON = "3.14"
 PIPX = "pipx@1.21.5"
 TIMEOUT = 600
 
@@ -83,19 +82,23 @@ def run(command: list[str], cwd: Path, env: dict[str, str]) -> str:
     return done.stdout
 
 
-def install(installer: str, cli: Path, core: Path, work: Path, env: dict[str, str]) -> Path:
-    """Install both wheels with `installer` and return the installed command."""
+def install(
+    installer: str, version: str, cli: Path, core: Path, work: Path, env: dict[str, str]
+) -> Path:
+    """Install both wheels on Python `version` and return the installed command."""
     if installer == "uv":
-        run(["uv", "tool", "install", "--python", PYTHON, str(cli), "--with", str(core)], work, env)
+        run(["uv", "tool", "install", "--python", version, str(cli), "--with", str(core)], work, env)
     else:
-        run(["uv", "python", "install", PYTHON], work, env)
-        python = run(["uv", "python", "find", PYTHON], work, env).strip()
+        run(["uv", "python", "install", version], work, env)
+        python = run(["uv", "python", "find", version], work, env).strip()
         command = ["uvx", PIPX, "install", "--python", python, "--preinstall", str(core), str(cli)]
         run(command, work, env)
     return work / "bin" / ("convertly.exe" if sys.platform == "win32" else "convertly")
 
 
-def check(convertly: Path, cli: Path, core: Path, work: Path, env: dict[str, str]) -> None:
+def check(
+    convertly: Path, python: str, cli: Path, core: Path, work: Path, env: dict[str, str]
+) -> None:
     """Use the installed command and raise a SmokeError at the first thing that is wrong."""
     sources = [
         json.loads(path.read_text("utf-8"))["url"]
@@ -108,7 +111,9 @@ def check(convertly: Path, cli: Path, core: Path, work: Path, env: dict[str, str
     version = run([str(convertly), "--version"], work, env).strip()
     if version != wanted:
         raise SmokeError(f"convertly --version prints {version!r}, the wheel is {wanted}")
-    run([str(convertly), "doctor", "--strict"], work, env)
+    report = json.loads(run([str(convertly), "doctor", "--strict", "--json"], work, env))
+    if not report["convertly"]["python"].startswith(f"{python}."):
+        raise SmokeError(f"installed on Python {report['convertly']['python']}, not {python}")
 
     (work / "in.png").write_bytes(png_bytes(64))
     for target in ("jpg", "webp"):
@@ -121,7 +126,7 @@ def check(convertly: Path, cli: Path, core: Path, work: Path, env: dict[str, str
             raise SmokeError(f"{output.name} is missing or not a {target} file")
 
 
-def smoke(dist: Path, installer: str) -> None:
+def smoke(dist: Path, installer: str, python: str) -> None:
     cli, core = find_wheels(dist)
     # Windows can hold the installed files for a moment after the last command.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -134,20 +139,22 @@ def smoke(dist: Path, installer: str) -> None:
             "PIPX_HOME": str(work / "env"),
             "PIPX_BIN_DIR": str(work / "bin"),
         }
-        check(install(installer, cli, core, work, env), cli, core, work, env)
+        convertly = install(installer, python, cli, core, work, env)
+        check(convertly, python, cli, core, work, env)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Install the built CLI and convert a file.")
     parser.add_argument("dist", type=Path, help="folder with the two wheels")
     parser.add_argument("--installer", choices=("uv", "pipx"), required=True)
+    parser.add_argument("--target-python", default="3.14", help="Python to install on")
     args = parser.parse_args(argv)
     try:
-        smoke(args.dist, args.installer)
+        smoke(args.dist, args.installer, args.target_python)
     except SmokeError as exc:
         print(f"smoke_cli: {exc}", file=sys.stderr)
         return 1
-    print(f"smoke_cli: the CLI installed with {args.installer} works")
+    print(f"smoke_cli: the CLI installed with {args.installer} works on Python {args.target_python}")
     return 0
 
 

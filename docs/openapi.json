@@ -46,6 +46,15 @@
             "title": "Running",
             "type": "integer"
           },
+          "skipped": {
+            "description": "Pairs not converted because they need no conversion or none exists; never a failure.",
+            "examples": [
+              0
+            ],
+            "minimum": 0.0,
+            "title": "Skipped",
+            "type": "integer"
+          },
           "succeeded": {
             "examples": [
               9
@@ -70,7 +79,8 @@
           "running",
           "succeeded",
           "failed",
-          "cancelled"
+          "cancelled",
+          "skipped"
         ],
         "title": "BatchCountsOut",
         "type": "object"
@@ -512,6 +522,17 @@
             "title": "Percent",
             "type": "integer"
           },
+          "skipped": {
+            "description": "Pairs not converted, as the CLI skips them; the rest of the batch runs.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchSkippedOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
           "status": {
             "$ref": "#/components/schemas/BatchStatus",
             "description": "`in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
@@ -527,12 +548,55 @@
           "counts",
           "percent",
           "archive",
+          "skipped",
           "created_at",
           "finished_at",
           "expires_at",
           "items"
         ],
         "title": "BatchOut",
+        "type": "object"
+      },
+      "BatchSkippedOut": {
+        "description": "A requested (file, target) pair that is not converted, and why.",
+        "properties": {
+          "code": {
+            "description": "`same_format` (the file already is the target) or `unsupported`.",
+            "examples": [
+              "same_format"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "file_id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "File Id",
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "already png"
+            ],
+            "title": "Message",
+            "type": "string"
+          },
+          "target": {
+            "examples": [
+              "png"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "target",
+          "code",
+          "message"
+        ],
+        "title": "BatchSkippedOut",
         "type": "object"
       },
       "BatchStatus": {
@@ -632,6 +696,17 @@
             "title": "Percent",
             "type": "integer"
           },
+          "skipped": {
+            "description": "Pairs not converted, as the CLI skips them; the rest of the batch runs.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchSkippedOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
           "status": {
             "$ref": "#/components/schemas/BatchStatus",
             "description": "`in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
@@ -647,6 +722,7 @@
           "counts",
           "percent",
           "archive",
+          "skipped",
           "created_at",
           "finished_at",
           "expires_at"

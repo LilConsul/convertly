@@ -8,6 +8,7 @@ from convertly_core.infra import keys
 
 COUNTS_ZERO = {
     "total": 0,
+    "skipped": 0,
     "held": 0,
     "queued": 0,
     "running": 0,
@@ -102,11 +103,36 @@ def test_invalid_item_is_400_naming_it_and_stores_nothing(uploaded_many, submit,
     assert run(redis.keys("conv:*")) == []
 
 
-def test_unsupported_target_names_the_item(uploaded_many, submit):
+def test_same_format_and_unsupported_pairs_are_skipped_not_refused(uploaded_many, submit):
     [a] = uploaded_many(1)
-    response = submit(file_ids=[a], targets=["mp3"])
+    response = submit(file_ids=[a], targets=["png", "mp3", "jpg"])
+    assert response.status_code == HTTPStatus.ACCEPTED
+    body = response.json()
+    assert body["counts"] == counts(total=3, queued=1, skipped=2)
+    assert [(s["target"], s["code"]) for s in body["skipped"]] == [
+        ("png", "same_format"),
+        ("mp3", "unsupported"),
+    ]
+    assert [item["target"] for item in body["items"]["items"]] == ["jpg"]
+
+
+def test_a_batch_with_nothing_to_convert_is_400(uploaded_many, submit, redis):
+    [a] = uploaded_many(1)
+    response = submit(file_ids=[a], targets=["png"])
     assert response.status_code == HTTPStatus.BAD_REQUEST
-    assert response.json()["errors"][0]["target"]["name"] == "file_ids[0].targets.0"
+    error = response.json()["errors"][0]
+    assert error["code"] == "unsupported"
+    assert error["target"] == {"type": "field", "name": "targets"}
+    assert run(redis.keys("batch:*")) == []
+
+
+def test_an_option_no_converter_has_is_400(uploaded_many, submit):
+    [a] = uploaded_many(1)
+    response = submit(file_ids=[a], targets=["jpg"], options={"qualty": 50})
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    error = response.json()["errors"][0]
+    assert error["code"] == "invalid_options"
+    assert error["target"] == {"type": "field", "name": "options.qualty"}
 
 
 def test_too_many_items_is_batch_too_large(uploaded_many, submit, settings, use_settings):

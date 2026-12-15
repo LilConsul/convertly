@@ -10,32 +10,16 @@ import io
 import logging
 import zipfile
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, override
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator
 
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
 
 CHUNK: Final = 1024 * 1024
-
-
-def unique_names(names: Iterable[str]) -> list[str]:
-    """`names` with clashes renamed ``a (2).webp``, ``a (3).webp``; case is ignored (Windows)."""
-    seen: set[str] = set()
-    unique: list[str] = []
-    for name in names:
-        path = PurePosixPath(name)
-        candidate, n = name, 1
-        while candidate.lower() in seen:
-            n += 1
-            candidate = str(path.with_name(f"{path.stem} ({n}){path.suffix}"))
-        seen.add(candidate.lower())
-        unique.append(candidate)
-    return unique
 
 
 @dataclass(frozen=True, slots=True)

@@ -82,6 +82,12 @@ The user picked A.
 - **Counts are computed on read** (approach A).
 - **The archive is generated on the fly**, without `ETag` or `Range`.
 - **`MAX_BATCH_ITEMS` defaults to 500.**
+- **Reuse core's batch rules, change nothing in the CLI (the user's call, after review).** Planning uses the
+  CLI's rules from `convertly_core.engine.batch`, lifted into `plan_pairs`, which works on formats and reads no
+  files; archive names are numbered by the same rule as CLI outputs (`number_clashes`: `a.webp`, `a-1.webp`).
+  The batch counts (`infra/batches.py`) stay apart from the CLI's `Tally` (`engine/batch_events.py`): `Tally`
+  counts finished items only and cannot hold the live states (`held`, `queued`, `running`, `cancelled`), and its
+  shape is the CLI's `--json` output. They share the meaning of `skipped`, which is never a failure.
 
 ## Design
 
@@ -93,7 +99,7 @@ Batch status:
 |---|---|
 | `unpacking` | Zip input only: the unpack job has not created the items yet |
 | `in_progress` | At least one item is not finished |
-| `succeeded` | Every item succeeded |
+| `succeeded` | Every item succeeded (skipped pairs aside) |
 | `partially_succeeded` | Some items succeeded, some failed or were cancelled |
 | `failed` | No item succeeded and at least one failed (also: the unpack job failed, or the zip had no usable entry) |
 | `cancelled` | Cancelled with `DELETE` and no item succeeded |
@@ -149,10 +155,17 @@ Key builders go into `convertly_core.infra.keys`, the record into `convertly_cor
 - Exactly one of `file_ids`, `items`, `archive_file_id`. Top-level `targets` and `options` are the defaults; an
   item's own `targets`/`options` replace them (no deep merge). Each (file, target) pair is one item, so two files
   and two targets make four items.
-- Every item is validated before anything is stored, with the same check as `POST /v1/conversions`
-  (`validate_conversion`, queue choice from worker capabilities). Any invalid item fails the whole request with
-  `400` and a `target` naming the item (`items[3].options.quality`). The client fixes and resends; a half-created
-  batch is worse than a refusal.
+- Every pair is planned before anything is stored, by the CLI's batch rules (`plan_pairs`, without the
+  requirements check: workers have the tools). Pairs sharing options are planned together, per target:
+  - an option applies where it fits: a converter that lacks it, or for which it does not apply to the target,
+    leaves it out, and so does one that rejects its value; the item stores the given options less those;
+  - only a value every converter holding the option rejects, or an option no converter of the batch has, refuses
+    the whole request (`400 invalid_options`, `target` `options.quality`, or `items[3].options.quality` for an
+    item's own options);
+  - a pair that needs no conversion (`same_format`) or has none (`unsupported`) is skipped, not refused: it is
+    listed in `skipped` with its code and counted in `counts.skipped`, and never fails the batch. A batch in
+    which every pair is skipped is `400 unsupported` (`target` `targets`).
+  Queue choice and reuse then go through `plan_item` as for `POST /v1/conversions`.
 - Over `MAX_BATCH_ITEMS`, or the sources' total size over `MAX_BATCH_BYTES`, is `400 batch_too_large`.
 - A pair that hits `reuse:{owner}:{hash}` uses the earlier succeeded conversion as the item (its id goes into
   `batch:{id}:items`, it gets no `batch` field and counts as succeeded).
@@ -245,7 +258,7 @@ the job can recompute only batches whose items emitted an event since the last t
 
 `GET /v1/batches/{id}/archive` streams a zip of every succeeded item's result, built on the fly (stored, not
 compressed, since most targets are already compressed; the builder may compress text targets). Names are the
-results' names, with the folder path from the zip input kept; a clash gets ` (2)`, ` (3)` before the extension.
+results' names, with the folder path from the zip input kept; a clash gets the first free `-1`, `-2` before the extension, numbered like CLI outputs (`number_clashes`).
 No `ETag`, no `Range`, `Content-Disposition: attachment; filename="<batch id>.zip"`. Before the batch is final the
 answer is `409 batch_not_finished`; with no succeeded item, `404`. Results that expired in the meantime are left
 out. The response documents both exceptions to #46.

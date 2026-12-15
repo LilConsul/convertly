@@ -171,3 +171,14 @@ def test_release_emits_queued_with_the_batch_id(redis: fakeredis.FakeRedis) -> N
             "stage": "queued",
             "batch_id": "b1",
         }
+
+
+def test_skipped_pairs_count_as_done_not_failed() -> None:
+    s = summarize([make_conv("s", status=ConversionStatus.SUCCEEDED)], skipped=1)
+    assert (s.total, s.succeeded, s.skipped, s.percent) == (2, 1, 1, 100)
+    assert final_status(s) is BatchStatus.SUCCEEDED
+
+
+def test_skipped_pairs_with_a_failure_is_failed() -> None:
+    s = summarize([make_conv("f", status=ConversionStatus.FAILED)], skipped=2)
+    assert final_status(s) is BatchStatus.FAILED

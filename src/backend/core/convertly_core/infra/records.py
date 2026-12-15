@@ -206,7 +206,18 @@ class BatchSummary(BaseModel):
     succeeded: int
     failed: int
     cancelled: int
+    # Pairs planned but not converted (same format, unsupported); never a failure.
+    skipped: int = 0
     percent: int
+
+
+class SkippedPair(TypedDict):
+    """A requested (file, target) pair that is not converted, and why (a `Skipped` code)."""
+
+    file_id: str
+    target: str
+    code: str
+    message: str
 
 
 class BatchRecord(_Record):
@@ -221,12 +232,14 @@ class BatchRecord(_Record):
     expires_at: int | None = None
     # The counts the scheduler last published, so it publishes only changes.
     summary: BatchSummary | None = None
+    # Pairs planned but not converted; counted in `summary.skipped`.
+    skipped: list[SkippedPair] = []
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
         return int(value)
 
-    @field_validator("summary", mode="before")
+    @field_validator("summary", "skipped", mode="before")
     @classmethod
     def _decode_json(cls, value: object) -> object:
         return json.loads(value) if isinstance(value, str) else value

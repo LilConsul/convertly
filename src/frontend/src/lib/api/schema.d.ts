@@ -21,8 +21,11 @@ export interface paths {
          * Create Batch
          * @description Queue a conversion of every (file, target) pair; poll ``Location``.
          *
+         *     Pairs are planned by the CLI's batch rules: options apply where they fit, and a pair that
+         *     needs no conversion or has none is listed in `skipped` instead of refusing the batch. It is
+         *     refused only for an option no converter has, a value every one rejects (naming
+         *     ``items[3].options`` for an item's own options), or when nothing can be converted.
          *     Items beyond the session's free active slots wait as ``held`` and start as slots free up.
-         *     An invalid item refuses the whole batch, its error naming the item (``items[3].options``).
          */
         post: operations["create_batch"];
         delete?: never;
@@ -70,7 +73,8 @@ export interface paths {
          * @description Every succeeded result of a finished batch as one zip, generated while it is sent.
          *
          *     Generated on the fly, so it has no `ETag` and does not support `Range`, unlike file
-         *     downloads. Names clashing are renamed `a (2).webp`; results that expired are left out.
+         *     downloads. Clashing names are numbered like CLI outputs (`a.webp`, `a-1.webp`); results
+         *     that expired are left out.
          */
         get: operations["download_batch_archive"];
         put?: never;

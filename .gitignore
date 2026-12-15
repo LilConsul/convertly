@@ -21,3 +21,6 @@ desktop.ini
 
 # Brainstorming companion mockups
 .superpowers/
+
+# Python scripts in .github/scripts
+__pycache__/

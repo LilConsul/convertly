@@ -1,5 +1,7 @@
 """Fixtures for the batch tests: several distinct uploads and a batch made of them."""
 
+import asyncio
+
 import pytest
 
 from convertly_api.common.urls import API_V1
@@ -34,3 +36,28 @@ def submit(client):
 def batch_of_three(uploaded_many, submit):
     """A batch of three PNG -> JPG items; its BatchOut body."""
     return submit(file_ids=uploaded_many(3), targets=["jpg"]).json()
+
+
+@pytest.fixture
+def finish_batch(redis):
+    """``finish(batch, names, statuses=None)``: finish every item as given and the batch with it.
+
+    A succeeded item gets a result file named from `names`, sharing its source's blob.
+    """
+
+    def finish(batch, names, statuses=None, final="succeeded"):
+        items = batch["items"]["items"]
+        statuses = statuses or ["succeeded"] * len(items)
+        for i, (item, name, status) in enumerate(zip(items, names, statuses, strict=True)):
+            mapping = {"status": status}
+            if status == "succeeded":
+                source = asyncio.run(redis.hgetall(f"file:{item['source']['file_id']}"))
+                result_id = f"res-{batch['id']}-{i}"
+                result = {**source, "kind": "result", "name": name}
+                asyncio.run(redis.hset(f"file:{result_id}", mapping=result))
+                mapping["result_file"] = result_id
+            asyncio.run(redis.hset(f"conv:{item['id']}", mapping=mapping))
+        asyncio.run(redis.hset(f"batch:{batch['id']}", "status", final))
+        return batch
+
+    return finish

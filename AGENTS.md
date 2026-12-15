@@ -58,6 +58,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |
 | `make bump VERSION=X.Y.Z` | set the version of the CLI and core everywhere it is written |
+| `make release`     | publish the version on `master` to PyPI and GitHub Releases, after asking |
 | `make api-types`   | regenerate `docs/openapi.json` and the frontend API types       |
 
 ## Working rules
@@ -91,7 +92,8 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 
 ## Releases
 
-`convertly-cli` and `convertly-core` are published to PyPI and GitHub Releases by a `vX.Y.Z` tag on `master`
+`convertly-cli` and `convertly-core` are published to PyPI and GitHub Releases by a `vX.Y.Z` tag on `master`,
+which a maintainer creates with `make release`
 ([`.github/workflows/release.yml`](.github/workflows/release.yml), guide:
 [`docs/howto/release.md`](docs/howto/release.md)). The other members are not published.
 

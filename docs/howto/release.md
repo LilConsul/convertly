@@ -4,8 +4,8 @@
 |:--|:--|:--|:--|
 | Planned | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-A tag `vX.Y.Z` on `master` publishes `convertly-core` and `convertly-cli` to PyPI and creates the GitHub
-Release. Everything else is done by [`release.yml`](../../.github/workflows/release.yml). The design is in
+You choose the version and the moment, with `make bump` and `make release`. The second one puts a tag `vX.Y.Z`
+on `master`, which publishes `convertly-core` and `convertly-cli` to PyPI and creates the GitHub Release. Everything else is done by [`release.yml`](../../.github/workflows/release.yml). The design is in
 [its spec](../superpowers/specs/2026-12-15-cli-release-design.md).
 
 This page is `Planned` until the first release has gone through.
@@ -34,7 +34,8 @@ This page is `Planned` until the first release has gone through.
 
 ## Release a version
 
-1. On a branch from `master`, set the version, then open a PR and merge it:
+1. On a branch from `master`, set the version, then open a PR and merge it. Skip this for the first release,
+   0.1.0, which is already in the code.
 
    ```sh
    make bump VERSION=0.2.0
@@ -42,16 +43,17 @@ This page is `Planned` until the first release has gone through.
 
    This changes both packages, the CLI's dependency on the core, `uv.lock` and the API schema. Never edit
    these by hand: a test fails when they disagree.
-2. Tag the merge commit and push the tag:
+2. Release what is on `master`:
 
    ```sh
-   git switch master
-   git pull
-   git tag v0.2.0
-   git push origin v0.2.0
+   make release
    ```
 
-3. Follow the Release run in Actions. At the end the version is on PyPI and under Releases, with the list
+   It shows the version and the commit and asks before it tags them. It always takes the newest `master` from
+   GitHub, so it works from any branch, and it refuses a version that is already tagged.
+
+3. Follow the Release run in Actions. If it waits for approval, choose Review deployments and approve: once
+   for `pypi-core`, once for `pypi-cli`. At the end the version is on PyPI and under Releases, with the list
    of merged PRs.
 
 After the first release, install `convertly-cli` from PyPI on a machine without the repository and convert a
@@ -61,8 +63,8 @@ file. Then set this page to `Current` and remove the "first release" notes from 
 ## When something goes wrong
 
 - **A job failed before publishing.** Nothing is public yet. For a passing problem, choose Re-run failed jobs.
-  If the code has to change, delete the tag (`git push --delete origin v0.2.0` and `git tag -d v0.2.0`), fix it
-  in a PR and tag the new merge commit.
+  If the code has to change, delete the tag (`git push --delete origin v0.2.0`), merge the fix and
+  run `make release` again.
 - **A job failed while publishing.** Choose Re-run failed jobs: files PyPI already has are skipped, and an
   existing GitHub Release is kept.
 - **The published version is broken.** PyPI never accepts the same version twice. Yank it on PyPI (project,

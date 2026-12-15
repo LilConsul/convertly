@@ -138,12 +138,12 @@ def _refresh_menu() -> None:
 def after_run() -> None:
     """End a run: close logging, then refresh Tab's catalog and the right-click menu.
 
-    It runs after the command's result is decided, so it never raises.
+    It runs after the command's result is decided, so it never raises, not even on Ctrl+C.
     """
     for step in (close_logging, _refresh_completion_cache, _refresh_menu):
         try:
             step()
-        except Exception:
+        except Exception, KeyboardInterrupt:
             logger.debug("could not finish the run", exc_info=True)
 
 

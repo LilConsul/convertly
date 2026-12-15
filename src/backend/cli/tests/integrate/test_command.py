@@ -1,6 +1,7 @@
 """`convertly integrate install` and `uninstall`, and the refresh at the end of every run."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -110,6 +111,17 @@ def test_a_file_error_names_the_file():
     assert len(r.stderr.splitlines()) == 1
 
 
+@pytest.mark.usefixtures("windows")
+def test_a_record_that_cannot_be_replaced_is_named_itself(monkeypatch):
+    def refuse(self, target):
+        raise PermissionError(13, "Access is denied", str(self), None, str(target))
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    r = run("integrate", "install")
+    assert r.exit_code == 3
+    assert r.stderr == f"Error: cannot change {installed.record_path()}: Access is denied\n"
+
+
 # --- The refresh at the end of a run -------------------------------------------------------------
 
 
@@ -151,3 +163,18 @@ def test_after_run_goes_on_after_an_error(refreshes, monkeypatch):
     run("formats")  # loads the converters
     app.after_run()
     assert refreshes == [1]
+
+
+@pytest.mark.usefixtures("refreshes")
+@pytest.mark.parametrize("step", ["catalog", "menu"])
+def test_ctrl_c_while_refreshing_keeps_the_result(monkeypatch, step):
+    args = ["formats", "nonsense"]
+    run("formats")  # loads the converters
+    expected = run_main(*args)
+    assert expected.exit_code == 2
+
+    def interrupted(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(app.catalog if step == "catalog" else installed, "refresh", interrupted)
+    assert run_main(*args) == expected

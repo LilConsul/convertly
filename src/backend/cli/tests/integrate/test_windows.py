@@ -103,6 +103,14 @@ def test_remove_prunes_what_it_emptied_but_never_the_root(registry):
     assert m.remove() == []
 
 
+def test_the_app_id_alone_is_no_menu(registry):
+    m = menu(registry)
+    registry.set_value(r"AppUserModelId\Convertly", "DisplayName", "Convertly")
+    registry.set_value(r"SystemFileAssociations\.jpg\shell\Other", "MUIVerb", "theirs")
+    assert not m.present()  # a refresh must not bring back a menu deleted by hand
+    assert m.remove() == [r"AppUserModelId\Convertly", "AppUserModelId"]
+
+
 def test_keys_and_values_compare_without_case(registry):
     m = menu(registry)
     values = m.entries()

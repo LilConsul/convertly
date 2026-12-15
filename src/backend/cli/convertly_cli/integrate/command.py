@@ -24,7 +24,8 @@ def _integration(printer: Printer) -> Integration:
 
 
 def _fail_to_change(printer: Printer, err: OSError) -> NoReturn:
-    what = err.filename or "the right-click menu"  # a registry error names no file
+    # A failed rename names the temporary file first, then the real one; a registry error names none.
+    what = err.filename2 or err.filename or "the right-click menu"
     message = f"cannot change {what}: {err.strerror or err}"
     printer.fail(Failure("invalid_input", message, [], [], None))
 

@@ -26,16 +26,31 @@ def _cache_dir(tmp_path, monkeypatch):
     return tmp_path / "cache"
 
 
-@pytest.fixture(autouse=True)
-def _data_dir(tmp_path, monkeypatch):
-    """Every CLI test gets its own data folder (tab completion's scripts, the right-click menu's record).
+def _isolate_data_dir(monkeypatch, folder):
+    """Put convertly's data folder (completion scripts, the right-click menu's record) in `folder`.
 
     Set in the environment, so the processes a test starts get it too.
     """
     for var in ("APPDATA", "XDG_CONFIG_HOME"):
-        monkeypatch.setenv(var, str(tmp_path / "appdata"))
+        monkeypatch.setenv(var, str(folder / "appdata"))
     if sys.platform == "darwin":  # no variable for the folder itself there
-        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.setenv("HOME", str(folder / "home"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_folders(tmp_path_factory):
+    """No real data or cache folder in wider fixtures either: pytest sets them up before per-test ones."""
+    folder = tmp_path_factory.mktemp("session")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _isolate_data_dir(monkeypatch, folder)
+        monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(folder / "cache"))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _data_dir(tmp_path, monkeypatch):
+    """Every CLI test gets its own data folder."""
+    _isolate_data_dir(monkeypatch, tmp_path)
 
 
 @pytest.fixture(autouse=True)

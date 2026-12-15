@@ -47,7 +47,7 @@ class Integration(Protocol):
         ...
 
     def present(self) -> bool:
-        """True if any entry of ours is there."""
+        """True if any file type has our menu."""
         ...
 
 

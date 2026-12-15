@@ -84,12 +84,13 @@ class WindowsMenu:
         return removed
 
     def present(self) -> bool:
-        """True if any key of ours exists."""
-        return any(self._registry.exists(root) for root in self._roots())
+        """True if any file extension has our entry; the app ID alone is no menu."""
+        return any(self._registry.exists(entry) for entry in self._menu_keys())
 
-    def _roots(self) -> list[str]:
+    def _menu_keys(self) -> list[str]:
+        """Where our entry would be, for every extension the registry knows."""
         extensions = self._registry.subkeys(_ASSOCIATIONS)
-        return [_APP_ID, *(rf"{_ASSOCIATIONS}\{ext}\shell\Convertly" for ext in extensions)]
+        return [rf"{_ASSOCIATIONS}\{ext}\shell\Convertly" for ext in extensions]
 
     def _tree(self, key: str) -> list[str]:
         """`key` and everything below it that exists, children before parents."""
@@ -106,7 +107,7 @@ class WindowsMenu:
             for i in range(1, len(parts)):
                 keep.setdefault("\\".join(parts[:i]), {})
         removed: list[str] = []
-        for root in self._roots():
+        for root in [_APP_ID, *self._menu_keys()]:
             for key in self._tree(root):
                 named = keep.get(key.casefold())
                 if named is None:

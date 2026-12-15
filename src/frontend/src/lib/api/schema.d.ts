@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Batches
+         * @description A page of this session's batches, newest first. Empty without a session.
+         */
+        get: operations["list_batches"];
         put?: never;
         /**
          * Create Batch
@@ -21,6 +25,46 @@ export interface paths {
          *     An invalid item refuses the whole batch, its error naming the item (``items[3].options``).
          */
         post: operations["create_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Batch
+         * @description A batch's status and counts, with the first page of its items.
+         */
+        get: operations["get_batch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Batch Items
+         * @description A page of a batch's items, in submit order.
+         */
+        get: operations["list_batch_items"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -527,6 +571,41 @@ export interface components {
             prev: string | null;
         };
         /**
+         * BatchListOut
+         * @description One page of this session's batches.
+         */
+        BatchListOut: {
+            /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
+             */
+            first: string;
+            /**
+             * Items
+             * @description This session's batches, newest first.
+             */
+            items: components["schemas"]["BatchSummaryOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             * @example 20
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
+             */
+            next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
+             * @example null
+             */
+            prev: string | null;
+        };
+        /**
          * BatchOut
          * @description A batch, where its items stand, and the first page of its items.
          */
@@ -584,6 +663,57 @@ export interface components {
          * @enum {string}
          */
         BatchStatus: "unpacking" | "in_progress" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+        /**
+         * BatchSummaryOut
+         * @description A batch and where its items stand.
+         */
+        BatchSummaryOut: {
+            /**
+             * Archive
+             * @description Every succeeded result as one zip, once the batch ended with at least one.
+             * @example null
+             */
+            archive: string | null;
+            counts: components["schemas"]["BatchCountsOut"];
+            /**
+             * Created At
+             * Format: date-time
+             * @example 2026-12-10T10:00:00Z
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * @description When the batch is deleted: with its last item, once it ended.
+             * @example null
+             */
+            expires_at: string | null;
+            /**
+             * Finished At
+             * @example null
+             */
+            finished_at: string | null;
+            /**
+             * Href
+             * @example /api/v1/batches/ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            href: string;
+            /**
+             * Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            id: string;
+            /**
+             * Percent
+             * @description Mean of the items' percents; a finished item counts 100.
+             * @example 38
+             */
+            percent: number;
+            /**
+             * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @example in_progress
+             */
+            status: components["schemas"]["BatchStatus"];
+        };
         /**
          * CategoryInfo
          * @description A kind of file that formats are grouped by.
@@ -1495,6 +1625,84 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_batches: {
+        parameters: {
+            query?: {
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchListOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
     create_batch: {
         parameters: {
             query?: never;
@@ -1593,6 +1801,179 @@ export interface operations {
             };
             /** @description `missing_tool`: No worker can run this conversion right now. */
             501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    list_batch_items: {
+        parameters: {
+            query?: {
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
+                start?: string | null;
+            };
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchItemsOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

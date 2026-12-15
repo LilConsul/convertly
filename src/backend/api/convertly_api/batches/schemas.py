@@ -172,3 +172,9 @@ class BatchOut(BatchSummaryOut):
             prev_start=window.prev,
         )
         return cls(**BatchSummaryOut.of(record, summary).model_dump(), items=page)
+
+
+class BatchListOut(Page[BatchSummaryOut]):
+    """One page of this session's batches."""
+
+    items: list[BatchSummaryOut] = Field(description="This session's batches, newest first.")

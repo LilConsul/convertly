@@ -13,7 +13,7 @@ function Harness({ detected = true }: { detected?: boolean }) {
   return (
     <InputFilePanel
       file={file}
-      source={file && detected ? 'jpg' : undefined}
+      source={file && detected ? { format: 'jpg', label: 'JPEG' } : undefined}
       onFileChange={setFile}
     />
   )

@@ -1,20 +1,15 @@
 import { useId } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-  FieldTitle,
-} from '@/components/ui/field'
+import { Field, FieldContent, FieldLabel, FieldTitle } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAppContext } from '@/lib/api/AppContext'
-import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
-import { cn } from '@/lib/utils'
+import type { components } from '@/lib/api/schema'
 
-/** One output card; `disabled` only dims it, since the server has the final say on the pair. */
-export type FormatOption = { id: string; disabled?: boolean }
+type FormatRow = components['schemas']['FormatRow']
+
+/** One output card: `id` is the format sent to the API, `label` what the card shows. */
+export type FormatOption = { id: string; label: string }
 
 /**
  * Output format cards from `options`; the app context's formats query sets only the loading,
@@ -27,7 +22,7 @@ export function OutputFormatPicker({
   value,
   onValueChange,
 }: {
-  source: string | undefined
+  source: Pick<FormatRow, 'format' | 'label'> | undefined
   options: readonly FormatOption[]
   hasFile: boolean
   value: string | null
@@ -74,8 +69,6 @@ export function OutputFormatPicker({
     return <p className="text-muted-foreground">No output formats are available right now.</p>
   }
 
-  const sourceLabel = isFileFormat(source) ? labelOfFileFormat(source) : source
-
   return (
     <RadioGroup
       aria-label="Output format"
@@ -85,26 +78,13 @@ export function OutputFormatPicker({
     >
       {options.map((option) => {
         const id = `${idPrefix}-${option.id}`
-        const note = option.disabled === true
-        const label = isFileFormat(option.id) ? labelOfFileFormat(option.id) : option.id
         return (
-          <FieldLabel
-            key={option.id}
-            htmlFor={id}
-            className={cn('pointer-coarse:min-h-11', option.disabled && 'opacity-60')}
-          >
+          <FieldLabel key={option.id} htmlFor={id} className="pointer-coarse:min-h-11">
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldTitle className="font-mono">{label}</FieldTitle>
-                {note ? (
-                  <FieldDescription id={`${id}-note`}>Not usual for {sourceLabel}</FieldDescription>
-                ) : null}
+                <FieldTitle className="font-mono">{option.label}</FieldTitle>
               </FieldContent>
-              <RadioGroupItem
-                value={option.id}
-                id={id}
-                aria-describedby={note ? `${id}-note` : undefined}
-              />
+              <RadioGroupItem value={option.id} id={id} />
             </Field>
           </FieldLabel>
         )

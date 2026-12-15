@@ -13,13 +13,17 @@ describe('App', () => {
           formats: [
             {
               format: 'png',
+              label: 'PNG',
               category: 'image',
               aliases: [],
               extensions: ['.png'],
               mime: 'image/png',
-              targets: [{ format: 'jpg', converter: 'image', available: true, reason: null }],
+              targets: [
+                { format: 'jpg', label: 'JPEG', converter: 'image', available: true, reason: null },
+              ],
             },
           ],
+          categories: [],
           converters: [],
         }),
       '/api/v1/limits': () =>

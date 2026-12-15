@@ -3,9 +3,6 @@ import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAppContext } from '@/lib/api/AppContext'
-import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
-
-const labelOf = (format: string) => (isFileFormat(format) ? labelOfFileFormat(format) : format)
 
 /** The conversions the live workers can run right now, from `/api/v1/formats`. */
 export function FormatList() {
@@ -14,9 +11,9 @@ export function FormatList() {
   const rows = useMemo(
     () =>
       (data?.formats ?? [])
-        .map(({ format, targets }) => ({
-          source: format,
-          targets: targets.filter((target) => target.available).map((target) => target.format),
+        .map(({ format, label, targets }) => ({
+          source: { format, label },
+          targets: targets.filter((target) => target.available),
         }))
         .filter((row) => row.targets.length > 0),
     [data],
@@ -47,13 +44,16 @@ export function FormatList() {
   return (
     <ul className="divide-border divide-y">
       {rows.map(({ source, targets }) => (
-        <li key={source} className="grid grid-cols-[3.5rem_1rem_1fr] items-center gap-x-3 py-3">
-          <span className="font-mono text-sm">{labelOf(source)}</span>
+        <li
+          key={source.format}
+          className="grid grid-cols-[3.5rem_1rem_1fr] items-center gap-x-3 py-3"
+        >
+          <span className="font-mono text-sm">{source.label}</span>
           <ArrowRight aria-label="converts to" className="text-brand size-4" />
           <span className="flex flex-wrap gap-1.5">
             {targets.map((target) => (
-              <Badge key={target} variant="outline" className="font-mono">
-                {labelOf(target)}
+              <Badge key={target.format} variant="outline" className="font-mono">
+                {target.label}
               </Badge>
             ))}
           </span>

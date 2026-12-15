@@ -4,8 +4,11 @@ import { createTestQueryClient, renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { FormatList } from './FormatList'
 
+const labels: Record<string, string> = { jpg: 'JPEG', png: 'PNG', webp: 'WebP', gif: 'GIF' }
+
 const target = (format: string, available = true) => ({
   format,
+  label: labels[format] ?? format,
   converter: 'image',
   available,
   reason: available ? null : 'No running worker can do this conversion.',
@@ -13,6 +16,7 @@ const target = (format: string, available = true) => ({
 
 const row = (format: string, targets: ReturnType<typeof target>[]) => ({
   format,
+  label: labels[format] ?? format,
   category: 'image',
   aliases: [],
   extensions: [`.${format}`],
@@ -29,6 +33,7 @@ describe('FormatList', () => {
             row('jpg', [target('png')]),
             row('png', [target('jpg'), target('webp'), target('gif', false)]),
           ],
+          categories: [],
           converters: [],
         }),
     })
@@ -44,6 +49,7 @@ describe('FormatList', () => {
       '/api/v1/formats': () =>
         Response.json({
           formats: [row('jpg', [target('png', false)]), row('png', [target('jpg')])],
+          categories: [],
           converters: [],
         }),
     })
@@ -54,10 +60,30 @@ describe('FormatList', () => {
     expect(rows.map((r) => r.textContent)).toEqual(['PNGJPEG'])
   })
 
+  it('shows the API’s label for a format the frontend has never heard of', async () => {
+    stubApi({
+      '/api/v1/formats': () =>
+        Response.json({
+          formats: [{ ...row('avif', [target('png')]), label: 'AVIF' }],
+          categories: [],
+          converters: [],
+        }),
+    })
+
+    renderWithClient(<FormatList />)
+
+    const rows = await screen.findAllByRole('listitem')
+    expect(rows.map((r) => r.textContent)).toEqual(['AVIFPNG'])
+  })
+
   it('says so when no conversions are available', async () => {
     stubApi({
       '/api/v1/formats': () =>
-        Response.json({ formats: [row('png', [target('jpg', false)])], converters: [] }),
+        Response.json({
+          formats: [row('png', [target('jpg', false)])],
+          categories: [],
+          converters: [],
+        }),
     })
 
     renderWithClient(<FormatList />)
@@ -73,7 +99,11 @@ describe('FormatList', () => {
       '/api/v1/formats': () => {
         calls += 1
         return calls === 1
-          ? Response.json({ formats: [row('png', [target('jpg')])], converters: [] })
+          ? Response.json({
+              formats: [row('png', [target('jpg')])],
+              categories: [],
+              converters: [],
+            })
           : new Response(null, { status: 503 })
       },
     })

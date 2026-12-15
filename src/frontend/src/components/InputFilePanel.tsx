@@ -5,13 +5,15 @@ import {
   FileUploadPreviewItem,
 } from '@/components/FileUpload'
 import { useAppContext } from '@/lib/api/AppContext'
-import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
+import type { components } from '@/lib/api/schema'
+
+type FormatRow = components['schemas']['FormatRow']
 
 const getEmptyFileMessage = (file: File) => `${file.name} is empty. Choose a file with content.`
 
 type InputFilePanelProps = {
   file: File | null
-  source: string | undefined
+  source: Pick<FormatRow, 'format' | 'label'> | undefined
   onFileChange: (file: File | null) => void
 }
 
@@ -37,9 +39,7 @@ export function InputFilePanel({ file, source, onFileChange }: InputFilePanelPro
         <>
           <FileUploadPreviewItem file={file} onRemove={() => onFileChange(null)} />
           {source === undefined ? null : (
-            <p className="text-muted-foreground text-sm">
-              {`Looks like ${isFileFormat(source) ? labelOfFileFormat(source) : source} (estimated)`}
-            </p>
+            <p className="text-muted-foreground text-sm">{`Looks like ${source.label} (estimated)`}</p>
           )}
         </>
       ) : (

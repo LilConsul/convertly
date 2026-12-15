@@ -74,6 +74,11 @@ def record_path() -> Path:
     return data_dir() / "right-click.json"
 
 
+def log_path() -> Path:
+    """Where the runs that the menu starts keep their log."""
+    return cache_dir() / "right-click.log"
+
+
 def install(integration: Integration) -> None:
     """Write the menu, then the record: without a menu there is never a new record.
 
@@ -97,9 +102,8 @@ def uninstall(integration: Integration) -> list[str]:
     if clicks.is_dir():
         shutil.rmtree(clicks)
         files.append(str(clicks))
-    log = cache_dir() / "right-click.log"
-    if _delete(log):
-        files.append(str(log))
+    if _delete(log_path()):
+        files.append(str(log_path()))
     remove_data_dir()
     with contextlib.suppress(OSError):  # Tab's catalog is there too
         cache_dir().rmdir()

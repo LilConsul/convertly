@@ -54,6 +54,7 @@ class BatchRequest:
     output_dir: Path | None
     existing: ExistingPolicy
     recursive: bool
+    literal: bool
     jobs: int | None
     name: str | None
     fail_fast: bool
@@ -109,7 +110,12 @@ def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
     """
     names = [str(f) for f in request.files]
     try:
-        inputs = expand(names, recursive=request.recursive, exclude=request.output_dir)
+        inputs = expand(
+            names,
+            recursive=request.recursive,
+            exclude=request.output_dir,
+            literal=request.literal,
+        )
     except InputsError as err:
         printer.fail(Failure("usage", err.message, [], [], err.hint))
     if not inputs:

@@ -236,16 +236,20 @@ class ConvertCommand(rich_click.RichCommand):
         scan = prescan(args)
         flags = self._flags(args)
         recursive = flags.get("recursive") is True
+        literal = flags.get("literal") is True
         # --replace always runs the batch flow, so one file gets the same trash handling.
         in_place = flags.get("in_place") is True
-        batch = not scan.unknown_option and (in_place or is_batch(scan.files, recursive=recursive))
+        batch = not scan.unknown_option and (
+            in_place or is_batch(scan.files, recursive=recursive, literal=literal)
+        )
         one = None if batch or not scan.files else scan.files[0]
         cls = converter_class(detect_source(one), scan.target)
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch
         # A typo with several files, or with a folder, glob or -r: report it before the inputs.
         ctx.meta[TYPO_KEY] = scan.several_beside_typos or (
-            scan.unknown_option and any(is_batch([f], recursive=recursive) for f in scan.files)
+            scan.unknown_option
+            and any(is_batch([f], recursive=recursive, literal=literal) for f in scan.files)
         )
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
@@ -509,6 +513,8 @@ EXAMPLES = (
 @click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
 @click.option("--reveal", is_flag=True, help="Show the result in the file manager when done.")
 @click.option("--notify", is_flag=True, help="Show a desktop notification when done.")
+# For the right-click menu, whose files are names: one that is gone must not match others.
+@click.option("--literal", is_flag=True, hidden=True, help="Never read a FILE as a glob.")
 @output_options
 @click.pass_context
 def convert(  # noqa: PLR0913 - one parameter per flag
@@ -521,6 +527,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     skip_existing: bool,
     update: bool,
     recursive: bool,
+    literal: bool,
     jobs: int | None,
     name_template: str | None,
     fail_fast: bool,
@@ -576,6 +583,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             output_dir=output_dir,
             existing=existing,
             recursive=recursive,
+            literal=literal,
             jobs=jobs,
             name=name_template,
             fail_fast=fail_fast,

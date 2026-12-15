@@ -137,7 +137,7 @@ async def _tick(redis: Redis, batch_id: str, *, now: int) -> None:
     await release(redis, batch)
     ids = [str(i) for i in await redis.lrange(keys.batch_items(batch_id), 0, -1)]
     found = await _load(redis, ids)
-    summary = summarize([found.get(conv_id) for conv_id in ids])
+    summary = summarize([found.get(conv_id) for conv_id in ids], skipped=len(batch.skipped))
     await publish(redis, batch, summary)  # the final counts too, before `done`
     status = final_status(summary)
     if status is None:

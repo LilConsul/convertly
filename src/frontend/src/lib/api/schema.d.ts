@@ -511,6 +511,12 @@ export interface components {
              */
             running: number;
             /**
+             * Skipped
+             * @description Pairs not converted because they need no conversion or none exists; never a failure.
+             * @example 0
+             */
+            skipped: number;
+            /**
              * Succeeded
              * @example 9
              */
@@ -740,10 +746,43 @@ export interface components {
              */
             percent: number;
             /**
+             * Skipped
+             * @description Pairs not converted, as the CLI skips them; the rest of the batch runs.
+             * @example []
+             */
+            skipped: components["schemas"]["BatchSkippedOut"][];
+            /**
              * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
              * @example in_progress
              */
             status: components["schemas"]["BatchStatus"];
+        };
+        /**
+         * BatchSkippedOut
+         * @description A requested (file, target) pair that is not converted, and why.
+         */
+        BatchSkippedOut: {
+            /**
+             * Code
+             * @description `same_format` (the file already is the target) or `unsupported`.
+             * @example same_format
+             */
+            code: string;
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            file_id: string;
+            /**
+             * Message
+             * @example already png
+             */
+            message: string;
+            /**
+             * Target
+             * @example png
+             */
+            target: string;
         };
         /**
          * BatchStatus
@@ -796,6 +835,12 @@ export interface components {
              * @example 38
              */
             percent: number;
+            /**
+             * Skipped
+             * @description Pairs not converted, as the CLI skips them; the rest of the batch runs.
+             * @example []
+             */
+            skipped: components["schemas"]["BatchSkippedOut"][];
             /**
              * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
              * @example in_progress

@@ -5,7 +5,6 @@ import io
 import zipfile
 from http import HTTPStatus
 
-from convertly_api.batches.archive import unique_names
 from convertly_api.common.urls import API_V1
 
 
@@ -15,15 +14,6 @@ def archive(client, batch):
 
 def names_in(response):
     return zipfile.ZipFile(io.BytesIO(response.content)).namelist()
-
-
-def test_unique_names():
-    assert unique_names(["a.webp", "A.webp", "a.webp", "b"]) == [
-        "a.webp",
-        "A (2).webp",
-        "a (3).webp",
-        "b",
-    ]
 
 
 def test_archive_holds_every_success(client, batch_of_three, finish_batch):
@@ -43,7 +33,7 @@ def test_clashing_and_expired_results(client, batch_of_three, finish_batch, redi
     asyncio.run(redis.delete(f"file:res-{batch_of_three['id']}-2"))
     response = archive(client, batch_of_three)
     assert response.status_code == HTTPStatus.OK
-    assert names_in(response) == ["a.webp", "a (2).webp"]
+    assert names_in(response) == ["a.webp", "a-1.webp"]  # numbered like the CLI
 
 
 def test_archive_has_no_etag_or_ranges(client, batch_of_three, finish_batch):

@@ -25,17 +25,21 @@ def _percent(item: ConversionRecord | None) -> int:
     return item.percent or 0
 
 
-def summarize(items: Sequence[ConversionRecord | None]) -> BatchSummary:
+def summarize(items: Sequence[ConversionRecord | None], *, skipped: int = 0) -> BatchSummary:
     """The counts and combined percent of a batch's items, in any order.
 
-    A gone item (None: its hash expired) counts as failed. A finished item counts 100 towards
-    the percent, a held or queued one 0, a running one its last reported percent.
+    A gone item (None: its hash expired) counts as failed. `skipped` pairs (planned but not
+    converted: `same_format`, `unsupported`, as `plan_pairs` and the CLI skip them) count as
+    done. A finished item counts 100 towards the percent, a held or queued one 0, a running one
+    its last reported percent.
     """
     counts = dict.fromkeys(("held", "queued", "running", "succeeded", "failed", "cancelled"), 0)
     for item in items:
         counts[_bucket(item)] += 1
-    percent = round(sum(_percent(item) for item in items) / len(items)) if items else 0
-    return BatchSummary(total=len(items), percent=percent, **counts)
+    total = len(items) + skipped
+    done = sum(_percent(item) for item in items) + 100 * skipped
+    percent = round(done / total) if total else 0
+    return BatchSummary(total=total, skipped=skipped, percent=percent, **counts)
 
 
 def _bucket(item: ConversionRecord | None) -> str:
@@ -54,7 +58,7 @@ def final_status(summary: BatchSummary) -> BatchStatus | None:
     """The batch's final status from its counts; None while any item is unfinished."""
     if summary.held + summary.queued + summary.running:
         return None
-    if summary.succeeded == summary.total:
+    if summary.succeeded + summary.skipped == summary.total and summary.succeeded:
         return BatchStatus.SUCCEEDED
     if summary.succeeded:
         return BatchStatus.PARTIALLY_SUCCEEDED

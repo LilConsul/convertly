@@ -90,6 +90,12 @@ class BatchCountsOut(BaseModel):
         ge=0, description="Failed, or gone (expired) before the batch ended.", examples=[1]
     )
     cancelled: int = Field(ge=0, examples=[0])
+    skipped: int = Field(
+        ge=0,
+        description="Pairs not converted because they need no conversion or none exists; "
+        "never a failure.",
+        examples=[0],
+    )
 
     @classmethod
     def of(cls, summary: BatchSummary) -> Self:
@@ -98,6 +104,18 @@ class BatchCountsOut(BaseModel):
 
 def _maybe(ms: int | None) -> datetime | None:
     return None if ms is None else from_ms(ms)
+
+
+class BatchSkippedOut(BaseModel):
+    """A requested (file, target) pair that is not converted, and why."""
+
+    file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
+    target: str = Field(examples=["png"])
+    code: str = Field(
+        description="`same_format` (the file already is the target) or `unsupported`.",
+        examples=["same_format"],
+    )
+    message: str = Field(examples=["already png"])
 
 
 class BatchSummaryOut(BaseModel):
@@ -121,6 +139,10 @@ class BatchSummaryOut(BaseModel):
         description="Every succeeded result as one zip, once the batch ended with at least one.",
         examples=[None],
     )
+    skipped: list[BatchSkippedOut] = Field(
+        description="Pairs not converted, as the CLI skips them; the rest of the batch runs.",
+        examples=[[]],
+    )
     created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
     finished_at: datetime | None = Field(examples=[None])
     expires_at: datetime | None = Field(
@@ -138,6 +160,7 @@ class BatchSummaryOut(BaseModel):
             counts=BatchCountsOut.of(summary),
             percent=summary.percent,
             archive=archive_href(record.id) if ready else None,
+            skipped=[BatchSkippedOut.model_validate(pair) for pair in record.skipped],
             created_at=from_ms(record.created_at),
             finished_at=_maybe(record.finished_at),
             expires_at=_maybe(record.expires_at),

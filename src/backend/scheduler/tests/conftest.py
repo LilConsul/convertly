@@ -4,6 +4,7 @@ import fakeredis
 import pytest
 
 from convertly_core.settings import Settings
+from integration_tests.conftest import use_settings  # noqa: F401 - shared fixture
 
 
 @pytest.fixture

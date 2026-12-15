@@ -2,11 +2,24 @@
 name = "convertly-core"
 version = "0.1.0"
 description = "Conversion engine: converters and format registry. No web dependencies."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = "==3.14.*"
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.14",
+]
 dependencies = [
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/LilConsul/convertly"
+Repository = "https://github.com/LilConsul/convertly"
+Issues = "https://github.com/LilConsul/convertly/issues"
+Changelog = "https://github.com/LilConsul/convertly/releases"
 
 [project.optional-dependencies]
 image = [

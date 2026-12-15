@@ -329,7 +329,7 @@ version = "0.1.0"
 source = { editable = "cli" }
 dependencies = [
     { name = "click" },
-    { name = "convertly-core" },
+    { name = "convertly-core", extra = ["all"] },
     { name = "questionary" },
     { name = "rich" },
     { name = "rich-click" },
@@ -339,7 +339,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = "==8.5.1" },
-    { name = "convertly-core", editable = "core" },
+    { name = "convertly-core", extras = ["all"], editable = "core" },
     { name = "questionary", specifier = "==2.1.1" },
     { name = "rich", specifier = "==15.0.0" },
     { name = "rich-click", specifier = "==1.9.9" },

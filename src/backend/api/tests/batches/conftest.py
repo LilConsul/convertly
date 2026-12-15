@@ -28,3 +28,9 @@ def submit(client):
         return client.post(f"{API_V1}/batches", json=body, headers=headers or {})
 
     return post
+
+
+@pytest.fixture
+def batch_of_three(uploaded_many, submit):
+    """A batch of three PNG -> JPG items; its BatchOut body."""
+    return submit(file_ids=uploaded_many(3), targets=["jpg"]).json()

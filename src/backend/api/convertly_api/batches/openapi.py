@@ -11,6 +11,7 @@ from convertly_api.common.errors import (
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
     InvalidOptionsHttpError,
+    InvalidPageTokenHttpError,
     MissingFieldHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
@@ -22,6 +23,10 @@ from convertly_api.common.errors import (
 
 # What every route on one batch can answer with.
 BATCH_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
+
+LIST_ERRORS: Final = (InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError)
+
+ITEMS_ERRORS: Final = (*BATCH_ERRORS, InvalidFieldHttpError, InvalidPageTokenHttpError)
 
 SUBMIT_ERRORS: Final = (
     BatchTooLargeHttpError,

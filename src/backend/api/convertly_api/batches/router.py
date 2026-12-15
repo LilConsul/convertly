@@ -1,17 +1,27 @@
 """Batches: many conversions in one request, with combined status. Never converts."""
 
 from http import HTTPStatus
-from typing import Final
+from typing import Annotated, Final
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Request, Response
 
 from convertly_api.batches import service
-from convertly_api.batches.openapi import SUBMIT_ERRORS
-from convertly_api.batches.schemas import FIRST_PAGE, BatchIn, BatchOut, batch_href
+from convertly_api.batches.openapi import BATCH_ERRORS, ITEMS_ERRORS, LIST_ERRORS, SUBMIT_ERRORS
+from convertly_api.batches.schemas import (
+    FIRST_PAGE,
+    BatchIn,
+    BatchItemsOut,
+    BatchListOut,
+    BatchOut,
+    BatchSummaryOut,
+    batch_href,
+)
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import error_responses
+from convertly_api.common.pagination import PageQuery, PageStart
 from convertly_api.conversions.openapi import IdempotencyKeyHeader
-from convertly_api.sessions.dependencies import SessionDep
+from convertly_api.conversions.schemas import ConversionOut
+from convertly_api.sessions.dependencies import OptionalSessionDep, SessionDep
 
 router = APIRouter(prefix="/batches", tags=["batches"])
 
@@ -38,3 +48,53 @@ async def create_batch(
     response.headers["Location"] = batch_href(record.id)
     response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return BatchOut.with_items(record, view.summary, view.window)
+
+
+def _start(query: PageQuery) -> PageStart | None:
+    return None if query.start is None else PageStart.decode(query.start)
+
+
+@router.get("", responses=error_responses(*LIST_ERRORS))
+async def list_batches(
+    request: Request,
+    session: OptionalSessionDep,
+    redis: RedisDep,
+    query: Annotated[PageQuery, Query()],
+) -> BatchListOut:
+    """A page of this session's batches, newest first. Empty without a session."""
+    window = await service.list_owned(redis, session, start=_start(query), limit=query.limit)
+    return BatchListOut.of(
+        [BatchSummaryOut.of(batch, summary) for batch, summary in window.items],
+        url=request.url,
+        limit=query.limit,
+        next_start=window.next,
+        prev_start=window.prev,
+    )
+
+
+@router.get("/{batch_id}", responses=error_responses(*BATCH_ERRORS))
+async def get_batch(batch_id: str, session: OptionalSessionDep, redis: RedisDep) -> BatchOut:
+    """A batch's status and counts, with the first page of its items."""
+    record = await service.owned_batch(redis, batch_id, session)
+    view = await service.view(redis, record, limit=FIRST_PAGE)
+    return BatchOut.with_items(record, view.summary, view.window)
+
+
+@router.get("/{batch_id}/items", responses=error_responses(*ITEMS_ERRORS))
+async def list_batch_items(
+    batch_id: str,
+    request: Request,
+    session: OptionalSessionDep,
+    redis: RedisDep,
+    query: Annotated[PageQuery, Query()],
+) -> BatchItemsOut:
+    """A page of a batch's items, in submit order."""
+    record = await service.owned_batch(redis, batch_id, session)
+    view = await service.view(redis, record, start=_start(query), limit=query.limit)
+    return BatchItemsOut.of(
+        [ConversionOut.of(item) for item in view.window.items],
+        url=request.url,
+        limit=query.limit,
+        next_start=view.window.next,
+        prev_start=view.window.prev,
+    )

@@ -125,3 +125,22 @@ async def load_items(redis: Redis, batch_id: str) -> list[tuple[str, ConversionR
     """Every item of the batch in submit order, with None for one whose hash is gone."""
     ids = await item_ids(redis, batch_id)
     return list(zip(ids, await conversions.load_conversions(redis, ids), strict=True))
+
+
+async def load_batches(redis: Redis, batch_ids: list[str]) -> list[BatchRecord | None]:
+    """The batches with these ids, in order; None for one whose hash is gone or malformed."""
+    async with redis.pipeline(transaction=False) as pipe:
+        for batch_id in batch_ids:
+            pipe.hgetall(keys.batch(batch_id))
+        rows = await pipe.execute()
+    found: list[BatchRecord | None] = []
+    for batch_id, row in zip(batch_ids, rows, strict=True):
+        try:
+            found.append(
+                BatchRecord.from_hash(batch_id, {str(k): str(v) for k, v in row.items()})
+                if row
+                else None
+            )
+        except RecordError:
+            found.append(None)
+    return found

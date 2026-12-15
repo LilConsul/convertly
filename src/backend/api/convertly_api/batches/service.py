@@ -8,6 +8,7 @@ slots free up.
 
 import json
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from convertly_api.batches import repository
@@ -21,11 +22,12 @@ from convertly_api.common.errors import (
 )
 from convertly_api.common.handlers import core_errors_out
 from convertly_api.common.ids import new_id
-from convertly_api.common.pagination import Cursor, PageStart, Window, window_of
+from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
 from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import ConvertlyError
+from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize
 from convertly_core.infra.records import (
     BatchRecord,
@@ -213,3 +215,27 @@ async def view(
     ]
     window = window_of(entries, start=start, limit=limit)
     return BatchView(summary=summarize([record for _, record in loaded]), window=window)
+
+
+async def summary_of(redis: Redis, batch: BatchRecord) -> BatchSummary:
+    """The batch's counts: the published ones once it is final, else computed from its items."""
+    if batch.status.finished and batch.summary is not None:
+        return batch.summary
+    return summarize([record for _, record in await repository.load_items(redis, batch.id)])
+
+
+async def list_owned(
+    redis: Redis, session: Session | None, *, start: PageStart | None, limit: int
+) -> Window[tuple[BatchRecord, BatchSummary]]:
+    """A page of the session's batches, newest first, each with its counts; empty without one."""
+    if session is None:
+        return Window(items=[], next=None, prev=None)
+    window = await walk_index(
+        redis,
+        keys.batches_owner(session.owner),
+        start=start,
+        limit=limit,
+        load=partial(repository.load_batches, redis),
+    )
+    items = [(batch, await summary_of(redis, batch)) for batch in window.items]
+    return Window(items=items, next=window.next, prev=window.prev)

@@ -26,6 +26,10 @@ from pydantic_settings import (
 # Largest accepted input by default; the API's upload limit defaults to the same value.
 DEFAULT_MAX_INPUT_SIZE = 200_000_000
 
+# The SSIM bar a user may ask for: the setting, the `min_ssim` option and the CLI share it.
+LOWEST_MIN_SSIM = 0.5
+HIGHEST_MIN_SSIM = 1.0
+
 
 class CoreSettings(BaseSettings):
     """Core configuration.
@@ -54,7 +58,7 @@ class CoreSettings(BaseSettings):
     max_image_pixels: int = 100_000_000
     tool_timeout_seconds: float = Field(default=300, gt=0)
     tool_memory_limit: ByteSize | None = None
-    default_min_ssim: float = Field(default=0.97, ge=0.5, le=1.0)
+    default_min_ssim: float = Field(default=0.97, ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)
 
     @classmethod
     @override

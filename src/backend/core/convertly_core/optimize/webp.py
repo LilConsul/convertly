@@ -17,7 +17,7 @@ from convertly_core.errors import TargetSizeError
 from convertly_core.optimize.ssim import Reference
 
 _MIN_QUALITY = 1
-_MAX_QUALITY = 100
+MAX_QUALITY = 100
 _SEARCH_METHOD = 4
 _FINAL_METHOD = 6
 
@@ -116,7 +116,7 @@ def search_lossy(anim: Animation, *, min_ssim: float, on_step: OnStep = None) ->
     """
     if (known := anim.lossy_searches.get(min_ssim)) is not None:
         return known
-    low, high = _MIN_QUALITY, _MAX_QUALITY
+    low, high = _MIN_QUALITY, MAX_QUALITY
     best: Candidate | None = None
     last: Candidate | None = None
     while low <= high:
@@ -141,7 +141,7 @@ def fit_size(anim: Animation, *, budget: int, on_step: OnStep = None) -> Candida
     Raises:
         TargetSizeError: Even quality 1 is larger than `budget`.
     """
-    low, high = _MIN_QUALITY, _MAX_QUALITY
+    low, high = _MIN_QUALITY, MAX_QUALITY
     best: tuple[int, bytes] | None = None
     smallest = 0
     while low <= high:
@@ -164,7 +164,7 @@ def fit_size(anim: Animation, *, budget: int, on_step: OnStep = None) -> Candida
 def encode_lossless(anim: Animation, *, on_step: OnStep = None) -> Candidate:
     """The lossless encode (method 4)."""
     _step(on_step, "lossless")
-    data = encode(anim, lossless=True, quality=_MAX_QUALITY, method=_SEARCH_METHOD)
+    data = encode(anim, lossless=True, quality=MAX_QUALITY, method=_SEARCH_METHOD)
     return Candidate(data, "lossless", None, _score(anim, data))
 
 
@@ -218,7 +218,7 @@ def optimize(
     data = encode(
         anim,
         lossless=winner.mode == "lossless",
-        quality=winner.quality or _MAX_QUALITY,
+        quality=winner.quality or MAX_QUALITY,
         method=_FINAL_METHOD,
     )
     if len(data) > len(winner.data):

@@ -13,7 +13,7 @@ from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Mode, choose_mode, show
 from convertly_cli.doctor import installation
 from convertly_core.framework import registry
-from convertly_core.framework.requirements import Requirement, check
+from convertly_core.framework.requirements import MODULE_INSTALL, Requirement, check
 
 if TYPE_CHECKING:
     from convertly_cli.doctor.installation import Completion, Install, Package
@@ -64,6 +64,11 @@ def _report() -> InstallReport:
     )
 
 
+def _healthy(findings: list[Finding], report: InstallReport) -> bool:
+    """Whether nothing is missing or mismatched: `ok` in the JSON, and what `--strict` checks."""
+    return all(f.found for f in findings) and not report.broken
+
+
 def _package_row(p: Package) -> dict[str, object]:
     return {
         "name": p.name,
@@ -89,7 +94,7 @@ def _json(findings: list[Finding], report: InstallReport) -> dict[str, object]:
             row["install"] = f.req.install_hint()
         rows.append(row)
     return {
-        "ok": all(f.found for f in findings) and not report.broken,
+        "ok": _healthy(findings, report),
         "convertly": {
             "version": report.install.version,
             "python": report.install.python,
@@ -162,9 +167,7 @@ def _text(findings: list[Finding], mode: Mode, report: InstallReport) -> list[st
     lines: list[str] = ["Convertly", *_install_lines(report.install), ""]
     lines += ["Python packages", *(_package_line(p, good, bad) for p in report.packages)]
     if report.broken:
-        lines.append(
-            f"{report.broken} package(s) to fix: make install-cli, or uv sync in src/backend."
-        )
+        lines.append(f"{report.broken} package(s) to fix: {MODULE_INSTALL}.")
     lines += ["", "Tab completion", *_completion_lines(report), "", "Requirements"]
     for f in findings:
         if f.found:
@@ -205,5 +208,5 @@ def doctor(ctx: click.Context, *, strict: bool, as_json: bool, no_color: bool) -
         click.echo(json.dumps(_json(findings, report)))
     else:
         show(_text(findings, mode, report), mode, soft_wrap=True)
-    if strict and not (all(f.found for f in findings) and not report.broken):
+    if strict and not _healthy(findings, report):
         ctx.exit(exit_status("missing_tool"))

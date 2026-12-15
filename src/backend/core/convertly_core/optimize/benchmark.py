@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from convertly_core.converters.webp import webp_frame
 from convertly_core.optimize.webp import (
+    MAX_QUALITY,
     Animation,
     decode,
     encode,
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
 
 _SIZE = 512
 _HALF = 0.5
-_MAX_QUALITY = 100
 _BASELINE_METHOD = 4  # Pillow's default
 
 
@@ -161,7 +161,7 @@ def _baseline(animations: list[Animation], floor: int, min_ssim: float) -> _Base
         ]
         scores = [a.reference.score(decode(d)) for a, d in zip(animations, encodes, strict=True)]
         passes = all(score >= min_ssim for score in scores)
-        if passes or quality >= _MAX_QUALITY:
+        if passes or quality >= MAX_QUALITY:
             return _Baseline(quality, encodes, scores, passes)
         quality += 1
 
@@ -185,7 +185,7 @@ def run_benchmark(
             on_image(name)
         ours.append(optimize(anim, mode="auto", min_ssim=min_ssim, target_size=None))
         # The search `optimize` ran, remembered on `anim`: the quality this image needs.
-        needed.append(search_lossy(anim, min_ssim=min_ssim).quality or _MAX_QUALITY)
+        needed.append(search_lossy(anim, min_ssim=min_ssim).quality or MAX_QUALITY)
     baseline = _baseline(animations, max(needed), min_ssim)
     scores = [
         ImageScore(

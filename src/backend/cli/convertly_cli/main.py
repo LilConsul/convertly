@@ -12,10 +12,6 @@ import sys
 from convertly_cli.completion import fast
 from convertly_cli.completion.words import COMPLETE_VAR
 
-# The exit status for "a required tool is missing" (see `convertly_cli.common.exit_codes`); written
-# out because that module belongs to the app, which cannot be imported here.
-MISSING_PACKAGE_STATUS = 5
-
 
 def main(args: list[str] | None = None) -> None:
     """Console entry point."""
@@ -33,11 +29,13 @@ def main(args: list[str] | None = None) -> None:
         package = (exc.name or "").partition(".")[0]
         if not package or package.startswith("convertly_"):
             raise
+        from convertly_cli.common.exit_codes import exit_status  # not needed on a Tab
+
         sys.stderr.write(
             f"convertly cannot start: the Python package '{package}' is missing. "
             "Reinstall it: make install-cli (from the repository), or uv sync in src/backend.\n"
         )
-        raise SystemExit(MISSING_PACKAGE_STATUS) from None
+        raise SystemExit(exit_status("missing_tool")) from None
 
     app.main(args)
 

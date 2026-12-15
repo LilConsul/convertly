@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING
 import click
 import rich_click
 
+from convertly_cli.common.errors import cannot_read
 from convertly_cli.common.exit_codes import exit_status
-from convertly_cli.common.output import Mode, choose_mode, show
+from convertly_cli.common.output import Failure, Mode, choose_mode, error_body, show
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import catalog, registry
 from convertly_core.framework.requirements import check
-from convertly_core.sizes import human_size
+from convertly_core.sizes import exact_size
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -63,7 +64,7 @@ def inspect(path: Path) -> Info:
     except InvalidInputError as err:
         return Info(path, error=str(err))
     except OSError as err:
-        return Info(path, error=f"cannot read {path.name}: {err.strerror or err}")
+        return Info(path, error=cannot_read(path, err))
     can_become = [t.format for t in catalog.targets_for(fmt) if t.available and t.format != fmt]
     return Info(
         path,
@@ -77,8 +78,8 @@ def inspect(path: Path) -> Info:
 
 def _json(i: Info) -> dict[str, object]:
     if i.error is not None:
-        error = {"code": "invalid_input", "message": i.error, "errors": [], "suggestions": []}
-        return {"file": str(i.file), "error": error}
+        failure = Failure(InvalidInputError.code, i.error, [], [], None)
+        return {"file": str(i.file), **error_body(failure)}
     return {
         "file": str(i.file),
         "format": i.format,
@@ -109,7 +110,7 @@ def _text(infos: list[Info], mode: Mode) -> list[RenderableType | str]:
         fmt = FORMATS[i.format]
         rows = {
             "Format": f"{fmt.label} ({i.format}), {fmt.category}",
-            "Size": f"{human_size(i.size)} ({i.size} bytes)",
+            "Size": exact_size(i.size),
             **i.details,
             "Can become": ", ".join(i.can_become) or "nothing on this machine",
         }
@@ -147,4 +148,4 @@ def info(ctx: click.Context, files: tuple[Path, ...], *, as_json: bool, no_color
     else:
         show(_text(infos, mode), mode)
     if any(i.error is not None for i in infos):
-        ctx.exit(exit_status("invalid_input"))
+        ctx.exit(exit_status(InvalidInputError.code))

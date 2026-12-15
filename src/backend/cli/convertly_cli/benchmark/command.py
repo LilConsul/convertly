@@ -10,10 +10,10 @@ import click
 import rich_click
 
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, show
-from convertly_core.core_settings import core_settings
+from convertly_core.core_settings import HIGHEST_MIN_SSIM, LOWEST_MIN_SSIM, core_settings
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
-from convertly_core.framework.requirements import Module, check
+from convertly_core.framework.requirements import NUMPY, PILLOW, check
 from convertly_core.sizes import human_size
 
 if TYPE_CHECKING:
@@ -22,10 +22,6 @@ if TYPE_CHECKING:
 
     from convertly_core.optimize.benchmark import BenchmarkResult
 
-_REQUIREMENTS = (
-    Module("PIL", extra="image", package="Pillow"),
-    Module("numpy", extra="image"),
-)
 _HEADERS = ("image", "original", "ours", "mode", "fixed", "ours SSIM", "fixed SSIM")
 
 
@@ -153,7 +149,7 @@ def _json(result: BenchmarkResult, skipped: list[str]) -> dict[str, object]:
 @click.argument("paths", nargs=-1, type=click.Path(path_type=Path))
 @click.option(
     "--min-ssim",
-    type=click.FloatRange(0.5, 1.0),
+    type=click.FloatRange(LOWEST_MIN_SSIM, HIGHEST_MIN_SSIM),
     default=None,
     help="The SSIM every image must reach (default: the configured default, 0.97).",
 )
@@ -177,7 +173,7 @@ def benchmark(
         json=as_json, quiet=False, no_color=no_color, isatty=sys.stdout.isatty(), env=os.environ
     )
     printer = Printer(mode)
-    for req in _REQUIREMENTS:
+    for req in (PILLOW, NUMPY):
         if (reason := check(req)) is not None:
             printer.fail(Failure("missing_tool", f"benchmark needs {reason}", [], [], None))
     from convertly_core.optimize.benchmark import run_benchmark, sample_images

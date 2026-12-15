@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING, Any, override
 from pydantic import MISSING, Field
 
 from convertly_core.converters.raster import ImageInfo, RasterConverter, colour_space, fit_mode
-from convertly_core.framework import Module, register
+from convertly_core.framework import register
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.options import Quality, only_for
+from convertly_core.framework.requirements import PILLOW
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,7 +31,7 @@ class ImageConverter(RasterConverter):
     name = "image"
     sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
     targets = frozenset({"png", "jpg", "gif", "bmp", "tiff"})
-    requires = (Module("PIL", extra="image", package="Pillow"),)
+    requires = (PILLOW,)
 
     quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg"))
     """JPEG quality. Only for jpg output."""
@@ -68,7 +69,7 @@ class ImageConverter(RasterConverter):
             kwargs |= {"save_all": True, "append_images": frames[1:]}
             durations = info.get("durations") or []
             if any(d is not None for d in durations):  # per frame: keep uneven timing
-                kwargs["duration"] = [d if d is not None else 100 for d in durations]
+                kwargs["duration"] = durations
             if "loop" in info:  # no loop extension means "play once": keep it that way
                 kwargs["loop"] = info["loop"]
         if self.quality is not MISSING:

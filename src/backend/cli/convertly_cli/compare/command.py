@@ -10,21 +10,18 @@ from typing import TYPE_CHECKING
 import click
 import rich_click
 
+from convertly_cli.common.errors import cannot_read
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, show
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
-from convertly_core.framework.requirements import Module, check
-from convertly_core.sizes import human_size, percent_text
+from convertly_core.framework.requirements import NUMPY, PILLOW, check
+from convertly_core.sizes import exact_size, human_size, percent_text
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
 
 _UNKNOWN = "unknown"
 _NOT_IMAGES = "No similarity score: only images are compared"
-_SCORE_REQUIREMENTS = (
-    Module("PIL", extra="image", package="Pillow"),
-    Module("numpy", extra="image"),
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +66,7 @@ def _side(path: Path) -> Side:
         except InvalidInputError:
             return Side(path, _UNKNOWN, size)  # sizes can still be compared
     except OSError as err:
-        raise InvalidInputError(f"cannot read {path.name}: {err.strerror or err}") from err
+        raise InvalidInputError(cannot_read(path, err)) from err
 
 
 def _similarity(a: Side, b: Side) -> tuple[float | None, bool, str | None]:
@@ -80,7 +77,7 @@ def _similarity(a: Side, b: Side) -> tuple[float | None, bool, str | None]:
     """
     if not all(s.format != _UNKNOWN and FORMATS[s.format].category == "image" for s in (a, b)):
         return None, False, _NOT_IMAGES
-    for req in _SCORE_REQUIREMENTS:
+    for req in (PILLOW, NUMPY):
         if (reason := check(req)) is not None:
             return None, False, f"No similarity score: {reason}"
     from PIL import Image  # needs PIL and numpy
@@ -115,15 +112,11 @@ def _json(c: Comparison) -> dict[str, object]:
     }
 
 
-def _size_text(side: Side) -> str:
-    return f"{human_size(side.size)} ({side.size} bytes)"
-
-
 def _text(c: Comparison) -> list[RenderableType | str]:
     sign = "+" if c.difference_bytes > 0 else "-" if c.difference_bytes < 0 else ""
     rows = {
-        "A": f"{c.a.file}  {c.a.format}, {_size_text(c.a)}",
-        "B": f"{c.b.file}  {c.b.format}, {_size_text(c.b)}",
+        "A": f"{c.a.file}  {c.a.format}, {exact_size(c.a.size)}",
+        "B": f"{c.b.file}  {c.b.format}, {exact_size(c.b.size)}",
         "Difference": (
             f"{sign}{human_size(abs(c.difference_bytes))} "
             f"({percent_text(c.difference_percent)}) from A to B"

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _MAX_8BIT = 255
+_UNKNOWN_DURATION_MS = 100  # for a frame without a duration, when other frames have one
 _EXIF_ORIENTATION = 274
 _EXIF_GPS = 34853
 _ORIENTATIONS = {
@@ -58,8 +59,8 @@ class RasterConverter(Converter, Resizable, ABC):
         With `frames_from` (Pillow format names), all frames are kept only for those formats.
 
         Returns:
-            The frames, the image info (EXIF of the upright image, per-frame `durations`),
-            and the source's pixel mode.
+            The frames, the image info (EXIF of the upright image, per-frame `durations`,
+            all known or all `None`), and the source's pixel mode.
 
         Raises:
             InputTooLargeError: The image has too many pixels.
@@ -89,7 +90,7 @@ class RasterConverter(Converter, Resizable, ABC):
                 and (frames_from is None or im.format in frames_from)
             )
             frames = [f.copy() for f in ImageSequence.Iterator(im)] if keep_frames else [im.copy()]
-        info["durations"] = [f.info.get("duration") for f in frames]
+        info["durations"] = _durations(frames)
 
         frames = [ImageOps.exif_transpose(f) for f in frames]
         # exif_transpose drops the orientation tag, so keep the EXIF of the upright image.
@@ -100,6 +101,14 @@ class RasterConverter(Converter, Resizable, ABC):
         if self.resize is not None:
             frame.thumbnail(self.resize)
         return frame
+
+
+def _durations(frames: list[Any]) -> list[int | None]:
+    """Per-frame durations in ms, so uneven timing is kept; all `None` when no frame has one."""
+    durations: list[int | None] = [f.info.get("duration") for f in frames]
+    if all(d is None for d in durations):
+        return durations
+    return [_UNKNOWN_DURATION_MS if d is None else d for d in durations]
 
 
 def _describe(im: Any) -> dict[str, str]:

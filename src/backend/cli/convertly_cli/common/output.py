@@ -192,7 +192,8 @@ class Failure:
     hint: str | None
 
 
-def _error_body(f: Failure) -> dict[str, object]:
+def error_body(f: Failure) -> dict[str, object]:
+    """A failure as the JSON object every command prints."""
     errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in f.errors]
     return {
         "error": {
@@ -381,7 +382,7 @@ class Printer:
         """Render an error, then exit with the status for its code."""
         match self.mode:
             case Mode.JSON:
-                click.echo(json.dumps(_error_body(f)))
+                click.echo(json.dumps(error_body(f)))
             case Mode.RICH:
                 self._rich_failure(f)
             case Mode.PLAIN:

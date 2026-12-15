@@ -6,14 +6,14 @@ from pydantic import MISSING, ByteSize, model_validator
 
 from convertly_core.converters.raster import RasterConverter, colour_space, fit_mode
 from convertly_core.core_settings import core_settings
-from convertly_core.framework import Module, register
+from convertly_core.framework import register
 from convertly_core.framework.models import ConverterOutput, WebpReport
 from convertly_core.framework.options import Ssim  # noqa: TC001 - Pydantic reads the annotation at runtime
+from convertly_core.framework.requirements import NUMPY, PILLOW
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-_UNKNOWN_DURATION_MS = 100  # the per-frame fallback `ImageConverter` uses too
 _MAX_WEBP_LOOP = 65535  # WebP stores the play count in 16 bits
 # Animated sources. TIFF pages are pages, not frames: a TIFF gives its first, like TIFF to PNG.
 _ANIMATED_SOURCES = frozenset({"GIF", "WEBP", "PNG"})
@@ -34,10 +34,7 @@ class WebpConverter(RasterConverter):
     label = "WebP"
     sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
     targets = frozenset({"webp"})
-    requires = (
-        Module("PIL", extra="image", package="Pillow"),
-        Module("numpy", extra="image"),
-    )
+    requires = (PILLOW, NUMPY)
 
     mode: Literal["auto", "lossy", "lossless"] = "auto"
     """auto tries lossy and lossless and keeps the smaller; lossy and lossless force one."""
@@ -60,9 +57,6 @@ class WebpConverter(RasterConverter):
         from convertly_core.optimize.webp import Animation, optimize
 
         frames, info, source_mode = self._read(src, all_frames=True, frames_from=_ANIMATED_SOURCES)
-        durations: list[int | None] = [*info["durations"]]
-        if any(d is not None for d in durations):
-            durations = [_UNKNOWN_DURATION_MS if d is None else d for d in durations]
         webp_frames = [self._rgb_or_rgba(f) for f in frames]
         extra: dict[str, Any] = {}
         # The colour profile is colour data: keep it unless the pixels moved to another space.
@@ -72,7 +66,7 @@ class WebpConverter(RasterConverter):
             extra["exif"] = info["exif"]
         anim = Animation(
             frames=webp_frames,
-            durations=durations,
+            durations=info["durations"],
             loop=_webp_loop(info, len(webp_frames)),
             extra=extra,
         )

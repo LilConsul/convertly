@@ -26,6 +26,11 @@ def human_size(n: int) -> str:
         index += 1
 
 
+def exact_size(n: int) -> str:
+    """The readable size with the exact byte count: `1.2 kB (1234 bytes)`."""
+    return f"{human_size(n)} ({n} bytes)"
+
+
 def percent_text(percent: float) -> str:
     """A signed whole percent: `-72%`, `+12%`; `0%` when it rounds to zero (never `-0%`)."""
     whole = round(percent)

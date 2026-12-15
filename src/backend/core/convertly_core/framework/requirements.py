@@ -14,7 +14,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, override
 
-_MODULE_INSTALL = "make install-cli, or uv sync in src/backend"
+MODULE_INSTALL = "make install-cli, or uv sync in src/backend"
 
 type OsName = Literal["windows", "macos", "linux"]
 
@@ -108,7 +108,11 @@ class Module(Requirement):
     @override
     def install_hint(self) -> str:
         # Not on PyPI: the CLI is a uv tool from the repository, which installs every extra.
-        return _MODULE_INSTALL
+        return MODULE_INSTALL
+
+
+PILLOW = Module("PIL", extra="image", package="Pillow")
+NUMPY = Module("numpy", extra="image")
 
 
 @dataclass(frozen=True)

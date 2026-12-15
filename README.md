@@ -23,12 +23,15 @@ convertly                                               # not sure? the wizard a
 
 ## Install
 
-To use convertly, you only need this, with [uv](https://docs.astral.sh/uv/getting-started/installation/) installed:
+Use whichever installer you have; each one brings everything the converters need:
 
 ```sh
-uv tool install convertly-cli
+uv tool install convertly-cli    # recommended: uv also downloads Python when it is missing
+pipx install convertly-cli
+pip install convertly-cli        # also inside a virtual or conda environment
 ```
 
+pipx and pip need Python 3.14 or newer. No uv yet? [Install it](https://docs.astral.sh/uv/getting-started/installation/).
 Upgrading, uninstalling and Tab completion are in the [CLI guide](docs/cli/README.md#install).
 
 ## Development

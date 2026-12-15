@@ -24,6 +24,8 @@ pipx install convertly-cli
 python -m pip install convertly-cli
 ```
 
+There is no conda package: in a conda environment with Python 3.14 or newer, use the pip command.
+
 Each of them installs everything the converters need. The package is `convertly-cli` and the command is
 `convertly`; the `convertly` package on PyPI is a different tool.
 

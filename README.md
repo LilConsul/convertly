@@ -27,8 +27,7 @@ convertly                                               # not sure? the wizard a
 uv tool install convertly-cli
 ```
 
-This works from the first release on; until then, use `make install-cli` below. pipx, pip, upgrading
-and uninstalling are in the [CLI guide](docs/cli/README.md#install).
+pipx, pip, upgrading and uninstalling are in the [CLI guide](docs/cli/README.md#install).
 
 ## Get started
 

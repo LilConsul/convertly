@@ -2,15 +2,15 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Planned | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 You choose the version and the moment, with `make bump` and `make release`. The second one puts a tag `vX.Y.Z`
 on `master`, which publishes `convertly-core` and `convertly-cli` to PyPI and creates the GitHub Release. Everything else is done by [`release.yml`](../../.github/workflows/release.yml). The design is in
 [its spec](../superpowers/specs/2026-12-15-cli-release-design.md).
 
-This page is `Planned` until the first release has gone through.
+## One-time setup
 
-## Once, before the first release
+Done before 0.1.0, the first release. Kept here for when the repository, the workflow or a package is renamed.
 
 1. **License.** Every contributor agrees to publish the code under the MIT license in
    [`LICENSE`](../../LICENSE).
@@ -26,7 +26,7 @@ This page is `Planned` until the first release has gone through.
    | Workflow name     | `release.yml`    | `release.yml`   |
    | Environment name  | `pypi-core`      | `pypi-cli`      |
 
-   A pending publisher does not reserve the name, so do this shortly before the first release.
+   A pending publisher does not reserve the name: the first release does.
 4. **GitHub environments.** In the repository settings, under Environments, create `pypi-core` and
    `pypi-cli`. In each, limit deployments to selected tags with the rule `v*`.
 5. **Rehearsal.** In Actions, open Release and choose Run workflow on `master`. It tests, builds and
@@ -34,8 +34,7 @@ This page is `Planned` until the first release has gone through.
 
 ## Release a version
 
-1. On a branch from `master`, set the version, then open a PR and merge it. Skip this for the first release,
-   0.1.0, which is already in the code.
+1. On a branch from `master`, set the version, then open a PR and merge it.
 
    ```sh
    make bump VERSION=0.2.0
@@ -55,10 +54,6 @@ This page is `Planned` until the first release has gone through.
 3. Follow the Release run in Actions. If it waits for approval, choose Review deployments and approve: once
    for `pypi-core`, once for `pypi-cli`. At the end the version is on PyPI and under Releases, with the list
    of merged PRs.
-
-After the first release, install `convertly-cli` from PyPI on a machine without the repository and convert a
-file. Then set this page to `Current` and remove the "first release" notes from `README.md` and
-[the CLI guide](../cli/README.md#install).
 
 ## When something goes wrong
 

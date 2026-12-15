@@ -21,16 +21,25 @@ convertly formats                                       # what converts to what
 convertly                                               # not sure? the wizard asks
 ```
 
+## Install the CLI
+
+```sh
+uv tool install convertly-cli
+```
+
+This works from the first release on; until then, use `make install-cli` below. pipx, pip, upgrading
+and uninstalling are in the [CLI guide](docs/cli/README.md#install).
+
 ## Get started
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](https://bun.sh) and,
+To run the web app or work on convertly, clone this repository. You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](https://bun.sh) and,
 for the web app, [Docker](https://docs.docker.com/get-docker/). On Windows, install make with
 `winget install ezwinports.make`.
 
 ```sh
 make install-dev    # dependencies, pre-commit hooks, commit template
 make up             # the web app and the API on http://localhost/
-make install-cli    # the global `convertly` command
+make install-cli    # the global `convertly` command, from this clone
 make help           # every target
 ```
 
@@ -41,6 +50,7 @@ make help           # every target
 | [CLI guide](docs/cli/README.md)                            | every `convertly` command, with examples                  |
 | [Development](docs/howto/development.md)                   | setting up a clone, checks, hooks, commits, CI, Docker    |
 | [Deploy with TLS](docs/howto/deploy-tls.md)                | running the production stack over HTTPS                   |
+| [Release the CLI](docs/howto/release.md)                   | publishing a version to PyPI and GitHub Releases          |
 | [How to extend the core](docs/howto/extend-core.md)        | adding formats, converters and options                    |
 | [Core architecture](docs/info/core-architecture.md)        | how the conversion engine fits together                   |
 | [Browser flow](docs/info/browser-flow.md)                  | how the web app talks to the API                          |

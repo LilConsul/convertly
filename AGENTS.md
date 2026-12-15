@@ -57,6 +57,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | `make docs-check`  | check the header of every docs page                             |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |
+| `make bump VERSION=X.Y.Z` | set the version of the CLI and core everywhere it is written |
 | `make api-types`   | regenerate `docs/openapi.json` and the frontend API types       |
 
 ## Working rules
@@ -87,6 +88,20 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 - PRs use the same title format and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md). Branch from `master`.
 - [`.github/CODEOWNERS`](.github/CODEOWNERS) requests reviewers automatically: backend and repo files go to @yehorkarabanov and @LilConsul, frontend files to @valmtv and @Gilgamesh15, and the API contract (`docs/openapi.json`, `src/frontend/src/lib/api/`) to both. A new top-level folder needs an entry there.
 - If you change a convention, update the matching `AGENTS.md` in the same PR.
+
+## Releases
+
+`convertly-cli` and `convertly-core` are published to PyPI and GitHub Releases by a `vX.Y.Z` tag on `master`
+([`.github/workflows/release.yml`](.github/workflows/release.yml), guide:
+[`docs/howto/release.md`](docs/howto/release.md)). The other members are not published.
+
+- Both share one version, changed only with `make bump`. A test checks that every place agrees.
+- A Python library a converter needs goes into a `convertly-core` extra that `all` includes: the published
+  CLI depends on `convertly-core[all]`, and `[BE] Package` in CI fails when something is missing.
+- PyPI trusts the file name `release.yml` and the environments `pypi-core` and `pypi-cli`. Never rename them
+  without changing the trusted publishers on PyPI.
+- `LICENSE` is copied into `src/backend/core` and `src/backend/cli`, because a package ships only files from
+  its own folder. Keep the three identical.
 
 ## CI
 

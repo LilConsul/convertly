@@ -28,6 +28,8 @@ from convertly_core.infra.records import ConversionStatus
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from convertly_core.framework.models import Report
     from convertly_core.infra.records import (
         ConversionRecord,
@@ -107,6 +109,58 @@ REPEND: Final = JOIN_ROTATION_FN + load_lua(_PACKAGE, "repend.lua")
 
 # Move a session's round-robin turn past the head of its pending list the scheduler kicked.
 ADVANCE: Final = load_lua(_PACKAGE, "advance.lua")
+
+# Embedded function: release held batch items into the owner's free active slots.
+RELEASE_HELD_FN: Final = load_lua(_PACKAGE, "release_held_fn.lua")
+
+# Release held items of one batch: the number released.
+RELEASE_HELD: Final = (
+    JOIN_ROTATION_FN + EMIT_FN + RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
+)
+
+
+def release_held_args(  # noqa: PLR0913 - keyword-only: the head and how to read it
+    owner: str,
+    batch_id: str,
+    head: Sequence[str],
+    records: Mapping[str, ConversionRecord],
+    active_members: Sequence[str],
+    *,
+    limit: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `RELEASE_HELD`.
+
+    `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
+    conversions of those ids that still exist, `active_members` the ids in
+    ``convs:active:{owner}``. A gone id is passed too, so the script pops it; its queue keys are
+    never written, so any queue's will do.
+    """
+    script_keys: list[str] = [
+        keys.convs_active(owner),
+        keys.batch_held(batch_id),
+        keys.session_events(owner),
+        *(keys.conv(member) for member in active_members),
+    ]
+    for conv_id in head:
+        conv = records.get(conv_id)
+        queue = "fast" if conv is None else conv.queue
+        script_keys.extend(
+            [
+                keys.conv(conv_id),
+                keys.conv_events(conv_id),
+                keys.pending(queue, owner),
+                keys.pending_sessions(queue),
+            ]
+        )
+    argv = [
+        owner,
+        str(limit),
+        session_ttl_ms(),
+        str(len(active_members)),
+        *active_members,
+        *head,
+    ]
+    return script_keys, argv
 
 
 def flatten(fields: dict[str, str]) -> list[str]:

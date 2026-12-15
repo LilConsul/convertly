@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 QUIET = 0.5  # seconds without a new file that end a click
 LIMIT = 10.0  # seconds a process waits for more files at most, in all
 STALE = 60.0  # seconds after which a path is a crash's leftover, not part of this click
+RETRY = 1.5  # seconds a file in use is tried again, from its first failure
 LOCK_NAME = "lock"
 
 _POLL = 0.02
@@ -66,10 +67,12 @@ def gather(name: str, file: str) -> list[str]:
     taken: dict[str, str] = {}
     try:
         # Measured from our own file, so a computer that slept since the click drops nothing of it.
-        _collect(folder, taken, quiet=QUIET, limit=LIMIT, oldest=handed_over_at - STALE)
+        given_up = _collect(folder, taken, quiet=QUIET, limit=LIMIT, oldest=handed_over_at - STALE)
+        missing = own.name in given_up
     except OSError:
-        if own.name not in taken and _take_back(own):
-            taken[own.name] = file
+        missing = own.name not in taken
+    if missing and _take_back(own):
+        taken[own.name] = file
     return list(taken.values())
 
 
@@ -115,30 +118,30 @@ def _spool(folder: Path, file: str) -> tuple[Path, float]:
 
 def _collect(
     folder: Path, taken: dict[str, str], *, quiet: float, limit: float, oldest: float
-) -> None:
+) -> set[str]:
     """Add to `taken` (spool file name to path) every file this process must convert.
 
     A process that finds the lock held leaves its file behind, so whoever releases the lock has to
     look again: a file handed over before the release is seen then, and one handed over later finds
     the lock free.
 
+    Returns:
+        The names of the spool files whose path could not be read.
+
     Raises:
-        OSError: the folder or the lock failed, or a file could not be taken until the limit.
-            `taken` still holds what was taken before.
+        OSError: the folder or the lock failed. `taken` still holds what was taken before.
     """
     deadline = time.monotonic() + limit
-    stuck: dict[str, OSError] = {}
-    while _waiting(folder, oldest) - taken.keys() - stuck.keys():
+    failed_at: dict[str, float] = {}
+    given_up: set[str] = set()
+    while _waiting(folder, oldest) - taken.keys() - given_up:
         with _try_lock(folder) as locked:
             if not locked:
-                return
+                break
             _wait_until_quiet(folder, quiet, deadline)
-            busy = _take_all(folder, taken, oldest)
-        if time.monotonic() >= deadline:
-            stuck |= busy
-    for name, error in stuck.items():
-        if name not in taken:
-            raise error
+            if _take_all(folder, taken, failed_at, given_up, oldest):
+                time.sleep(_POLL)
+    return given_up
 
 
 @contextlib.contextmanager
@@ -173,29 +176,58 @@ def _wait_until_quiet(folder: Path, quiet: float, deadline: float) -> None:
         seen |= now
 
 
-def _take_all(folder: Path, taken: dict[str, str], oldest: float) -> dict[str, OSError]:
-    """Move every spooled file into `taken` and drop the stale ones; return those still in use.
+def _take_all(
+    folder: Path,
+    taken: dict[str, str],
+    failed_at: dict[str, float],
+    given_up: set[str],
+    oldest: float,
+) -> bool:
+    """Move every spooled file into `taken`, drop the stale ones; return whether to try again soon.
 
-    Needs the lock. A file is ours only once it is deleted, so nobody can take it a second time. A
-    virus scanner can keep one open for a moment; that one stays for the next look.
+    Needs the lock. A file is ours once it is deleted, so nobody can take it a second time. A virus
+    scanner can keep one open for a moment, so each gets `RETRY` seconds from its first failure
+    (kept in `failed_at`). After that its path is taken anyway: a repeat does no harm, since an
+    existing output is never overwritten. One that cannot even be read goes to `given_up`.
     """
-    busy: dict[str, OSError] = {}
-    for name in sorted(_spooled(folder) - taken.keys()):
+    again = False
+    for name in sorted(_spooled(folder) - taken.keys() - given_up):
         path = folder / name
         if _is_stale(path, oldest):
-            with contextlib.suppress(OSError):
-                path.unlink()
+            _drop(path)
             continue
+        file = None
         try:
             file = path.read_bytes().decode("utf-8", "surrogatepass")
             path.unlink()
         except FileNotFoundError:  # its own process took it back
             continue
+        except UnicodeDecodeError:  # no path in there to convert
+            _drop(path)
+            given_up.add(name)
+            continue
         except OSError as error:
-            busy[name] = error
-        else:
-            taken[name] = file
-    return busy
+            now = time.monotonic()
+            if now - failed_at.setdefault(name, now) < RETRY:
+                again = True
+                continue
+            if file is None:
+                _warn_unreadable(path, error)
+                given_up.add(name)
+                continue
+        taken[name] = file
+    return again
+
+
+def _drop(path: Path) -> None:
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+def _warn_unreadable(path: Path, error: OSError) -> None:
+    import logging  # slow to import, and almost never needed
+
+    logging.getLogger(__name__).warning(f"could not read the handed-over file {path}: {error}")
 
 
 def _take_back(own: Path) -> bool:

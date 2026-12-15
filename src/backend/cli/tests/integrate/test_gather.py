@@ -76,6 +76,7 @@ def fast(monkeypatch):
     """`gather` without its real waiting times."""
     monkeypatch.setattr(gather, "QUIET", 0.01)
     monkeypatch.setattr(gather, "LIMIT", 0.2)
+    monkeypatch.setattr(gather, "RETRY", 0.1, raising=False)
 
 
 def _collect(folder):
@@ -122,7 +123,7 @@ def test_import_loads_nothing_heavy():
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     loaded = {module.split(".")[0] for module in run.stdout.split()}
     assert "convertly_cli" in loaded
-    assert not loaded & set(HEAVY)
+    assert not loaded & {*HEAVY, "logging"}
 
 
 def test_files_come_in_arrival_order(folder):
@@ -250,10 +251,73 @@ def test_the_own_file_is_converted_even_if_it_stays_busy(monkeypatch):
     assert gather.gather("png", "photo.jpg") == ["photo.jpg"]
 
 
+def test_a_file_busy_once_after_the_deadline_is_taken(folder, monkeypatch):
+    release = gather._release
+    late = ["late.jpg"]
+    busy = []
+
+    def arrive_and_release(fd):
+        while late:
+            gather.hand_over(folder, late.pop())
+            busy.append(True)
+        release(fd)
+
+    monkeypatch.setattr(gather, "_release", arrive_and_release)
+    _refuse_delete(monkeypatch, lambda _path: bool(busy) and busy.pop())
+    gather.hand_over(folder, "first.jpg")
+    assert gather.collect(folder, quiet=0.01, limit=0) == ["first.jpg", "late.jpg"]
+    assert not busy  # it was refused once
+    assert not _spooled(folder)
+
+
 @pytest.mark.usefixtures("fast")
-def test_a_stuck_file_does_not_hold_back_the_others(monkeypatch):
+def test_a_file_that_cannot_be_deleted_is_returned_once(monkeypatch):
     folder = cache_dir() / "clicks" / "png"
     gather.hand_over(folder, "stuck.jpg")
     [stuck] = _spooled(folder)
     _refuse_delete(monkeypatch, lambda path: path == stuck)
+    assert sorted(gather.gather("png", "photo.jpg")) == ["photo.jpg", "stuck.jpg"]
+
+
+def _refuse_read(monkeypatch, refused):
+    read_bytes = Path.read_bytes
+
+    def guarded(self):
+        if self.name == refused.name:
+            raise PermissionError(f"in use: {self}")
+        return read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded)
+
+
+@pytest.mark.usefixtures("fast")
+def test_a_file_that_cannot_be_read_is_logged(monkeypatch, caplog):
+    folder = cache_dir() / "clicks" / "png"
+    gather.hand_over(folder, "unreadable.jpg")
+    [unreadable] = _spooled(folder)
+    _refuse_read(monkeypatch, unreadable)
     assert gather.gather("png", "photo.jpg") == ["photo.jpg"]
+    [record] = caplog.records
+    assert record.levelname == "WARNING"
+    assert unreadable.name in record.getMessage()
+
+
+@pytest.mark.usefixtures("fast")
+def test_the_own_file_is_converted_even_if_its_spool_file_cannot_be_read(monkeypatch):
+    def refuse(self):
+        raise PermissionError(f"in use: {self}")
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    assert gather.gather("png", "photo.jpg") == ["photo.jpg"]
+
+
+@pytest.mark.usefixtures("fast")
+@pytest.mark.parametrize("deletable", [True, False])
+def test_a_broken_spool_file_is_dropped(monkeypatch, deletable):
+    folder = cache_dir() / "clicks" / "png"
+    gather.hand_over(folder, "broken.jpg")
+    [broken] = _spooled(folder)
+    broken.write_bytes(b"\xff\xfe broken")
+    _refuse_delete(monkeypatch, lambda path: path == broken and not deletable)
+    assert gather.gather("png", "photo.jpg") == ["photo.jpg"]
+    assert broken.exists() is not deletable

@@ -62,9 +62,28 @@ Convert with Convertly  >  PNG
   `photo.jpg` is reported as already being a PNG.
 - At most eight targets are listed: those of the source's own category first, then by name *(call)*.
   "Other..." is always last. Today no format has more than five.
-- `install` can be run again at any time. It rewrites the entries, so it also picks up new converters
-  and removes entries that no longer apply. There is no automatic refresh *(call)*; the docs say to
-  rerun it after an update.
+- `install` can be run again at any time. It rewrites the entries and removes those that no longer
+  apply.
+
+### Keeping it current
+
+An installed menu follows the converters by itself: the next `convertly` run that loads them rewrites
+the menu if its targets or labels changed, at the point where tab completion's catalog is refreshed
+(`_refresh_completion_cache` in `app.py`).
+
+- `install` writes a small record to the user's data folder: the Python environment that made the menu
+  (`sys.prefix`) and the entries it wrote. `uninstall` deletes it.
+- A run refreshes only if the record exists, names its own environment, and the menu is still in the
+  registry. So an ordinary run never adds a menu, also not after `uninstall`, and `uv run convertly`
+  from the repository never rewrites the global command's menu.
+- The run compares the entries it would write with the record, not with whether the completion catalog
+  just changed *(call)*: `completion install` also refreshes that catalog and would use up the change,
+  a failed refresh would never be retried, and the catalog holds no labels.
+- A refresh that fails is logged at debug level and never changes the command's output or exit code.
+  The record is written last, so the next run tries again.
+
+`install` itself builds the menu from the registry of converters and needs no completion cache. The
+record and the comparison know nothing about Windows, so the macOS and Linux entries can reuse them.
 
 ### Registry
 
@@ -150,7 +169,7 @@ long the run took *(call)*: whoever types the flag wants the notification.
 ## Where the code goes
 
 - `cli/convertly_cli/integrate/`: `command.py`, the menu built from the catalog (pure data), the
-  registry writer and remover, and the windowless entry point with its gathering.
+  registry writer and remover, the record and refresh, and the windowless entry point with its gathering.
 - `cli/convertly_cli/common/notify.py`: one function that shows a notification, per system.
 - `convert` and its batch path: the flag, and what the notification says.
 - Docs: a new `docs/cli/integrate.md`, the flag in `docs/cli/convert.md`, the index, the modules table in
@@ -167,6 +186,8 @@ CI runs on Linux only, so the logic must be testable there.
 - The same tests run against the real registry under a throwaway key, on Windows only.
 - Gathering is tested with real processes: 20 at once give one run with 20 files, a crashed holder
   blocks nobody, stale paths are dropped, and a file that arrives while the lock is released is kept.
+- Refresh: a new target updates an installed menu; nothing happens without a record, from another
+  environment or after `uninstall`; a failure leaves the output and exit code alone and is retried.
 - Notifications are tested by the command they would start, with file names holding quotes, `$`, `&`
   and non-ASCII letters.
 

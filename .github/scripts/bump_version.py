@@ -29,6 +29,7 @@ _PLACES = (
     (_CLI, re.compile(r'^( *"convertly-core\[all\]==)([^"]*)(",)$', re.MULTILINE)),
     (_INIT, re.compile(r'^(__version__ = ")([^"]*)(")$', re.MULTILINE)),
 )
+FILES = tuple(dict.fromkeys(name for name, _ in _PLACES))
 _VERSION = re.compile(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}")
 
 
@@ -38,7 +39,7 @@ class BumpError(Exception):
 
 def _read(root: Path) -> dict[str, str]:
     # Bytes, not read_text: line endings stay as they are.
-    return {name: (root / name).read_bytes().decode() for name, _ in _PLACES}
+    return {name: (root / name).read_bytes().decode() for name in FILES}
 
 
 def _find(texts: dict[str, str], name: str, place: re.Pattern[str]) -> str:
@@ -49,13 +50,17 @@ def _find(texts: dict[str, str], name: str, place: re.Pattern[str]) -> str:
     return found[0][1]
 
 
-def current(root: Path) -> str:
-    """The version in the code; a BumpError when the four places disagree."""
-    texts = _read(root)
+def agreed(texts: dict[str, str]) -> str:
+    """The version in `texts`, the content of FILES; a BumpError when the four places disagree."""
     found = {_find(texts, name, place) for name, place in _PLACES}
     if len(found) != 1:
         raise BumpError(f"the version differs between files: {', '.join(sorted(found))}")
     return found.pop()
+
+
+def current(root: Path) -> str:
+    """The version in the code under `root`."""
+    return agreed(_read(root))
 
 
 def bump(root: Path, version: str) -> None:

@@ -69,7 +69,7 @@ folder. **Every contributor has to agree before the first release.**
 ### Releasing
 
 1. `make bump VERSION=0.2.0`, open a PR, merge it.
-2. Tag the merge commit on `master` as `v0.2.0` and push the tag.
+2. `make release`: it tags the newest `master` with the version in its code, after asking.
 
 `.github/workflows/release.yml` runs on `v*` tags. Each job needs the one before it:
 

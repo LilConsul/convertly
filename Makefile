@@ -45,6 +45,7 @@ Setup
   install-cli    Install the `convertly` CLI globally (uv tool)
   uninstall-cli  Remove the globally installed `convertly` CLI and its tab completion
   bump           Set the CLI and core version, e.g. make bump VERSION=0.2.0
+  release        Publish the version on master to PyPI and GitHub Releases, asks first
 
 Docker
   up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
@@ -103,6 +104,10 @@ bump: check-uv check-bun
 	uv run --project $(BACKEND) --frozen python .github/scripts/bump_version.py $(VERSION)
 	uv --directory $(BACKEND) lock
 	$(MAKE) api-types
+
+.PHONY: release
+release: check-uv
+	uv run --project $(BACKEND) --frozen python .github/scripts/release.py
 
 .PHONY: install-cli
 install-cli: check-uv

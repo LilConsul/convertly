@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 How to set up a clone, run the stack and get a change through the checks. The rules every change
 follows (layout, settings, API contract, commits) are in [`AGENTS.md`](../../AGENTS.md); the
@@ -119,9 +119,13 @@ Messages follow [Conventional Commits](https://www.conventionalcommits.org). Typ
 
 ## CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) checks every pull request with separate checks per step: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, and `[Docker] Build <image>` for `api`, `worker`, `frontend` and `nginx`. Backend jobs run only when `src/backend/` changes and frontend jobs only when `src/frontend/` changes. Editing a workflow runs everything. A push to `master` runs only the tests. A newer push to the same PR cancels the older run.
+GitHub Actions ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) checks every pull request with separate checks per step: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[BE] Package`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, and `[Docker] Build <image>` for `api`, `worker`, `frontend` and `nginx`. Backend jobs run only when `src/backend/` or `.github/scripts/` changes and frontend jobs only when `src/frontend/` changes. Editing a workflow runs everything. A push to `master` runs only the tests. A newer push to the same PR cancels the older run.
 
 Dependencies, the Bun cache and Docker layers are cached between runs. Actions are pinned to commit SHAs.
+
+### Releases
+
+A version tag publishes the CLI to PyPI and GitHub Releases: see [Release the CLI](release.md).
 
 ### Dependabot
 

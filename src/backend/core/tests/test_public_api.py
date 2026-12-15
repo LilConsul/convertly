@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from importlib import metadata
 
 import convertly_core
 
@@ -24,7 +25,7 @@ def test_exports():
         run_tool,
     )
 
-    assert convertly_core.__version__ == "0.1.0"
+    assert convertly_core.__version__ == metadata.version("convertly-core")
 
 
 def test_import_is_light():

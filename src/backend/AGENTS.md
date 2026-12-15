@@ -1,6 +1,6 @@
 # Backend
 
-uv workspace, Python 3.14 only (`requires-python = "==3.14.*"`). Read this before writing backend code.
+uv workspace, developed on Python 3.14 (`requires-python = "==3.14.*"`). `core` and `cli` are published and also run on newer versions (`>=3.14`). Read this before writing backend code.
 
 ## Layout
 

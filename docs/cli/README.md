@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convertly` converts files on your own machine, one at a time or whole folders at once. It uses the
 same conversion engine as the web app and the API, without a server or Redis.
@@ -11,7 +11,33 @@ same conversion engine as the web app and the API, without a server or Redis.
 
 ## Install
 
-From a clone of this repository:
+```sh
+uv tool install convertly-cli
+convertly completion install    # optional: Tab completion
+```
+
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Python when it is missing.
+pipx and pip need Python 3.14 or newer to be installed already:
+
+```sh
+pipx install convertly-cli
+python -m pip install convertly-cli
+```
+
+There is no conda package: in a conda environment with Python 3.14 or newer, use the pip command.
+
+Each of them installs everything the converters need. The package is `convertly-cli` and the command is
+`convertly`; the `convertly` package on PyPI is a different tool.
+
+| Installed with | Upgrade                                            | Uninstall                               |
+| -------------- | -------------------------------------------------- | --------------------------------------- |
+| uv             | `uv tool upgrade convertly-cli`                    | `uv tool uninstall convertly-cli`       |
+| pipx           | `pipx upgrade convertly-cli`                       | `pipx uninstall convertly-cli`          |
+| pip            | `python -m pip install --upgrade convertly-cli`    | `python -m pip uninstall convertly-cli` |
+
+Before uninstalling, run `convertly completion uninstall` if you installed Tab completion.
+
+### From a clone
 
 ```sh
 make install-cli          # a global `convertly` command (uv tool, editable)

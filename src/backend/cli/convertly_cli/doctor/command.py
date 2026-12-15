@@ -13,7 +13,8 @@ from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Mode, choose_mode, show
 from convertly_cli.doctor import installation
 from convertly_core.framework import registry
-from convertly_core.framework.requirements import MODULE_INSTALL, Requirement, check
+from convertly_core.framework.requirements import Requirement, check
+from convertly_core.install_hint import reinstall_command
 
 if TYPE_CHECKING:
     from convertly_cli.doctor.installation import Completion, Install, Package
@@ -167,7 +168,7 @@ def _text(findings: list[Finding], mode: Mode, report: InstallReport) -> list[st
     lines: list[str] = ["Convertly", *_install_lines(report.install), ""]
     lines += ["Python packages", *(_package_line(p, good, bad) for p in report.packages)]
     if report.broken:
-        lines.append(f"{report.broken} package(s) to fix: {MODULE_INSTALL}.")
+        lines.append(f"{report.broken} package(s) to fix: {reinstall_command()}.")
     lines += ["", "Tab completion", *_completion_lines(report), "", "Requirements"]
     for f in findings:
         if f.found:

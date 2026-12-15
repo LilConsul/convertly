@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `doctor` answers "why can't I convert this?" and "is convertly installed right?". It reports the
 installation (version, Python, environment, and the checkout of an editable install), checks every
@@ -59,8 +59,11 @@ the environment (an update added a dependency and the environment was not synced
 `doctor` included, stops with a short message and exit status 5 instead of a traceback:
 
 ```text
-convertly cannot start: the Python package 'questionary' is missing. Reinstall it: make install-cli (from the repository), or uv sync in src/backend.
+convertly cannot start: the Python package 'questionary' is missing. Reinstall it: uv tool install --reinstall convertly-cli.
 ```
+
+The command at the end, like every install hint for a Python package, fits how convertly was installed:
+uv, pipx, pip, or `make install-cli, or uv sync in src/backend` for a clone.
 
 ## JSON
 

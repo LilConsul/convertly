@@ -1,9 +1,10 @@
 from cli.tests.conftest import run
+from convertly_core import __version__
 
 
 def test_version():
     r = run("version")
-    assert (r.exit_code, r.stdout.strip()) == (0, "0.1.0")
+    assert (r.exit_code, r.stdout.strip()) == (0, __version__)
 
 
 def test_short_form_converts(png):
@@ -35,7 +36,7 @@ def test_no_arguments_in_a_script_prints_help_and_exits_2():
 
 
 def test_version_flag():
-    assert run("--version").stdout.strip().endswith("0.1.0")
+    assert run("--version").stdout.strip().endswith(__version__)
 
 
 def test_help_flags_do_not_reach_convert():

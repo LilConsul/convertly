@@ -4,20 +4,18 @@ Everything comes from `importlib.metadata`, the completion module and the file s
 works the same for an editable checkout and an installed package.
 """
 
-import json
 import re
 import sys
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 
 import convertly_core
 from convertly_cli.completion.cache import cache_path
 from convertly_cli.completion.install import MARKER, hook_files, script_path
 from convertly_cli.completion.words import SHELLS
+from convertly_core.install_hint import editable_source
 
 CLI_DIST = "convertly-cli"
 CORE_DIST = "convertly-core"
@@ -91,18 +89,6 @@ class Completion:
         return self.script_exists and (self.shell == "fish" or self.hook_file is not None)
 
 
-def _editable_source() -> str | None:
-    """The checkout `convertly-cli` was installed from, when `direct_url.json` says editable."""
-    try:
-        raw = metadata.distribution(CLI_DIST).read_text("direct_url.json")
-        data = json.loads(raw) if raw is not None else {}
-        if not data.get("dir_info", {}).get("editable"):
-            return None
-        return url2pathname(urlparse(data["url"]).path)
-    except metadata.PackageNotFoundError, ValueError, KeyError, AttributeError:
-        return None
-
-
 def install() -> Install:
     """The running convertly: version, Python, environment and where an editable one lives."""
     return Install(
@@ -110,7 +96,7 @@ def install() -> Install:
         python=sys.version.split()[0],
         executable=sys.executable,
         environment=sys.prefix,
-        editable_source=_editable_source(),
+        editable_source=editable_source(CLI_DIST),
     )
 
 

@@ -22,6 +22,8 @@ from convertly_cli.docs.command import docs
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
 from convertly_cli.info.command import info
+from convertly_cli.integrate import installed
+from convertly_cli.integrate.command import integrate
 from convertly_core import __version__
 
 # The registry imports this module the first time a run needs the converters, and nothing else
@@ -103,6 +105,7 @@ cli.add_command(docs)
 cli.add_command(info)
 cli.add_command(convert)
 cli.add_command(completion)
+cli.add_command(integrate)
 
 
 def _requested_mode(args: Sequence[str]) -> Mode:
@@ -126,6 +129,24 @@ def _refresh_completion_cache() -> None:
         catalog.refresh(cli)
 
 
+def _refresh_menu() -> None:
+    """Keep an installed right-click menu current when this run loaded the converters."""
+    if _CONVERTERS in sys.modules:
+        installed.refresh()
+
+
+def after_run() -> None:
+    """End a run: close logging, then refresh Tab's catalog and the right-click menu.
+
+    It runs after the command's result is decided, so it never raises.
+    """
+    for step in (close_logging, _refresh_completion_cache, _refresh_menu):
+        try:
+            step()
+        except Exception:
+            logger.debug("could not finish the run", exc_info=True)
+
+
 def main(args: list[str] | None = None) -> None:
     """Console entry point: run `cli`; anything that escapes it is rendered in the command's mode."""
     printer = Printer(_requested_mode(sys.argv[1:] if args is None else args))
@@ -140,6 +161,5 @@ def main(args: list[str] | None = None) -> None:
         printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
     finally:
         # After the except blocks, so the logged exception still reaches the log handlers.
-        close_logging()
-        _refresh_completion_cache()
+        after_run()
     sys.exit(code if isinstance(code, int) else 0)

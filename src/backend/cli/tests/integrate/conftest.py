@@ -65,3 +65,37 @@ class MemoryRegistry:
 @pytest.fixture
 def registry() -> MemoryRegistry:
     return MemoryRegistry()
+
+
+@dataclass
+class FakeIntegration:
+    """An `Integration` in memory: `menu` is what the system shows, `planned` what it should show."""
+
+    planned: dict[str, dict[str, str]]
+    menu: dict[str, dict[str, str]] | None = None
+    writes: int = 0
+    error: Exception | None = None
+
+    def entries(self) -> dict[str, dict[str, str]]:
+        return self.planned
+
+    def write(self, values: dict[str, dict[str, str]]) -> None:
+        if self.error is not None:
+            raise self.error
+        self.writes += 1
+        self.menu = values
+
+    def remove(self) -> list[str]:
+        if self.error is not None:
+            raise self.error
+        removed = [] if self.menu is None else list(self.menu)
+        self.menu = None
+        return removed
+
+    def present(self) -> bool:
+        return self.menu is not None
+
+
+@pytest.fixture
+def menu() -> FakeIntegration:
+    return FakeIntegration({"jpg": {"01png": "PNG"}})

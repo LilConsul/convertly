@@ -7,6 +7,7 @@ colour or escapes; QUIET prints nothing but still signals failure through the ex
 
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -425,6 +426,14 @@ class Printer:
             console.print(Text(_field_line(e), style="dim"))
         if f.hint is not None:
             console.print(Text(f.hint, style="dim"))
+
+
+def printer_for(*, as_json: bool) -> Printer:
+    """A printer in the mode the flags and the terminal ask for."""
+    mode = choose_mode(
+        json=as_json, quiet=False, no_color=False, isatty=sys.stdout.isatty(), env=os.environ
+    )
+    return Printer(mode)
 
 
 def show(

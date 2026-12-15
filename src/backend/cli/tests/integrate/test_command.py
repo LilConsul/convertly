@@ -1,0 +1,153 @@
+"""`convertly integrate install` and `uninstall`, and the refresh at the end of every run."""
+
+import json
+
+import pytest
+
+from cli.tests.conftest import run, run_main
+from convertly_cli import app
+from convertly_cli.integrate import installed
+from convertly_cli.integrate.menu import build_menu
+
+CONVERTERS = "convertly_core.converters"
+
+
+@pytest.fixture
+def program(monkeypatch, tmp_path):
+    """`convertlyw.exe` where the command looks for it."""
+    path = tmp_path / "Scripts" / "convertlyw.exe"
+    path.parent.mkdir()
+    path.touch()
+    monkeypatch.setattr(installed, "program", lambda: path)
+    return path
+
+
+@pytest.fixture
+def windows(monkeypatch, menu, program):
+    """A system with a menu, in memory."""
+    monkeypatch.setattr(installed, "current", lambda: menu)
+    return program
+
+
+@pytest.mark.usefixtures("windows")
+def test_install_adds_the_menu_and_says_where_it_is(menu):
+    r = run("integrate", "install")
+    assert r.exit_code == 0, r.output
+    first, second = r.stdout.splitlines()
+    assert first == f'Added "Convert with Convertly" for {len(build_menu())} file types.'
+    assert "Windows 11" in second
+    assert "Show more options" in second
+    assert menu.present()
+    assert installed.record_path().is_file()
+
+
+def test_install_prints_json(windows):
+    r = run("integrate", "install", "--json")
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.stdout) == {"extensions": sorted(build_menu()), "command": str(windows)}
+
+
+@pytest.mark.usefixtures("windows")
+def test_uninstall_says_what_it_removed(menu):
+    run("integrate", "install")
+    r = run("integrate", "uninstall")
+    assert (r.exit_code, r.stdout) == (0, 'Removed "Convert with Convertly".\n')
+    assert not menu.present()
+    again = run("integrate", "uninstall")
+    assert (again.exit_code, again.stdout) == (0, "Nothing to remove.\n")
+
+
+@pytest.mark.usefixtures("windows")
+def test_uninstall_prints_json():
+    run("integrate", "install")
+    removed = json.loads(run("integrate", "uninstall", "--json").stdout)
+    assert removed == {"removed": ["jpg", str(installed.record_path())]}
+    assert json.loads(run("integrate", "uninstall", "--json").stdout) == {"removed": []}
+
+
+@pytest.mark.parametrize("command", ["install", "uninstall"])
+def test_other_systems_are_a_usage_error(monkeypatch, command):
+    monkeypatch.setattr(installed, "current", lambda: None)
+    r = run("integrate", command)
+    assert r.exit_code == 2
+    assert r.stderr == "Error: right-click integration supports only Windows for now\n"
+    body = json.loads(run("integrate", command, "--json").stdout)
+    assert body["error"]["code"] == "usage"
+
+
+def test_install_without_the_windowless_program_says_how_to_get_it(windows, menu):
+    windows.unlink()
+    r = run("integrate", "install")
+    assert r.exit_code == 5
+    assert str(windows) in r.stderr
+    assert "make install-cli" in r.stderr
+    assert not menu.present()
+
+
+def test_uninstall_needs_no_windowless_program(windows):
+    run("integrate", "install")
+    windows.unlink()
+    assert run("integrate", "uninstall").exit_code == 0
+
+
+@pytest.mark.usefixtures("windows")
+@pytest.mark.parametrize("command", ["install", "uninstall"])
+def test_a_registry_error_is_one_line(menu, command):
+    menu.error = PermissionError(13, "Access is denied")
+    r = run("integrate", command)
+    assert r.exit_code == 3
+    assert r.stderr == "Error: cannot change the right-click menu: Access is denied\n"
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_file_error_names_the_file():
+    folder = installed.record_path().parent
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    folder.write_text("a file where the folder should be", encoding="utf-8")
+    r = run("integrate", "install")
+    assert r.exit_code == 3
+    assert r.stderr.startswith(f"Error: cannot change {folder}")
+    assert len(r.stderr.splitlines()) == 1
+
+
+# --- The refresh at the end of a run -------------------------------------------------------------
+
+
+@pytest.fixture
+def refreshes(monkeypatch):
+    """How often a run asked for a refresh of the menu."""
+    calls = []
+    monkeypatch.setattr(installed, "refresh", lambda: calls.append(1))
+    return calls
+
+
+def test_a_run_that_loaded_the_converters_refreshes_the_menu(refreshes):
+    assert run_main("formats").exit_code == 0
+    assert refreshes == [1]
+
+
+def test_a_run_without_converters_does_not(refreshes, monkeypatch):
+    monkeypatch.delitem(app.sys.modules, CONVERTERS, raising=False)
+    assert run_main("version").exit_code == 0
+    assert refreshes == []
+
+
+@pytest.mark.parametrize("args", [["formats"], ["formats", "--json"], ["formats", "nonsense"]])
+def test_a_refresh_that_raises_changes_nothing(monkeypatch, args):
+    expected = run_main(*args)
+
+    def broken():
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(installed, "refresh", broken)
+    assert run_main(*args) == expected
+
+
+def test_after_run_goes_on_after_an_error(refreshes, monkeypatch):
+    def broken(_root):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(app.catalog, "refresh", broken)
+    run("formats")  # loads the converters
+    app.after_run()
+    assert refreshes == [1]

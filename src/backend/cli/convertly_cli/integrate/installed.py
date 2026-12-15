@@ -1,0 +1,144 @@
+"""The right-click menu on this computer: install it, remove it, and keep it current.
+
+`install` leaves a record of the menu it wrote and the Python environment it wrote it from. A later
+run compares that record with the menu it would write now, so it never adds a menu nobody asked for
+and never touches one that belongs to another environment.
+
+Nothing here knows how a system stores its menu. `current` imports that part when it is needed, so
+a run on a computer without the menu only looks for a file.
+"""
+
+import contextlib
+import json
+import logging
+import shutil
+import sys
+import sysconfig
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
+
+from convertly_cli.completion.cache import cache_dir, write_json
+from convertly_cli.completion.install import data_dir, remove_data_dir
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from convertly_cli.integrate.windows import Values
+
+logger = logging.getLogger(__name__)
+
+# Bump on any change to the record's shape; an older record is then ignored until `install` runs.
+SCHEMA = 1
+
+
+class Integration(Protocol):
+    """One system's menu."""
+
+    def entries(self) -> Values:
+        """The menu as it should be now."""
+        ...
+
+    def write(self, values: Values) -> None:
+        """Make the system's menu hold `values` and nothing else of ours."""
+        ...
+
+    def remove(self) -> list[str]:
+        """Take every entry of ours away, whichever environment wrote it; returns what went."""
+        ...
+
+    def present(self) -> bool:
+        """True if any entry of ours is there."""
+        ...
+
+
+def program() -> Path:
+    """The windowless program of this Python environment, which the menu starts."""
+    return Path(sysconfig.get_path("scripts")) / "convertlyw.exe"
+
+
+def current() -> Integration | None:
+    """This system's menu, or None where convertly has none."""
+    if sys.platform != "win32":
+        return None
+    from convertly_cli.integrate.windows import WindowsMenu, WinRegistry
+
+    return WindowsMenu(WinRegistry(), program())
+
+
+def record_path() -> Path:
+    """Where `install` notes what it wrote."""
+    return data_dir() / "right-click.json"
+
+
+def install(integration: Integration) -> None:
+    """Write the menu, then the record: without a menu there is never a new record."""
+    _write(integration, integration.entries())
+
+
+def uninstall(integration: Integration) -> list[str]:
+    """Remove the menu and every file that belongs to it; returns the entries and files removed."""
+    files: list[str] = []
+    # First, so that a run never rewrites a menu whose removal failed halfway.
+    if _delete(record_path()):
+        files.append(str(record_path()))
+    entries = integration.remove()
+    clicks = cache_dir() / "clicks"
+    if clicks.is_dir():
+        shutil.rmtree(clicks)
+        files.append(str(clicks))
+    log = cache_dir() / "right-click.log"
+    if _delete(log):
+        files.append(str(log))
+    remove_data_dir()
+    with contextlib.suppress(OSError):  # Tab's catalog is there too
+        cache_dir().rmdir()
+    return [*entries, *files]
+
+
+def refresh(integration: Callable[[], Integration | None] = current) -> bool:
+    """Rewrite an installed menu if it would differ now; True if it wrote.
+
+    Only this environment's own menu, and only while it is still there. Any error is logged and
+    ignored; the record then stays as it was, so the next run tries again.
+    """
+    try:
+        record = _read_record()
+        if record is None or record.get("environment") != sys.prefix:
+            return False
+        menu = integration()
+        if menu is None:
+            return False
+        entries = menu.entries()
+        if entries == record.get("entries") or not menu.present():
+            return False
+        _write(menu, entries)
+    except Exception:
+        logger.debug("could not refresh the right-click menu", exc_info=True)
+        return False
+    return True
+
+
+def _write(integration: Integration, entries: Values) -> None:
+    integration.write(entries)
+    record = {"schema": SCHEMA, "environment": sys.prefix, "entries": entries}
+    write_json(record_path(), record)
+
+
+def _read_record() -> dict[str, object] | None:
+    """The record, or None when it is missing, broken or from another schema."""
+    try:
+        data = json.loads(record_path().read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
+        return None
+    return cast("dict[str, object]", data)
+
+
+def _delete(file: Path) -> bool:
+    """Delete `file`; False if there is none."""
+    try:
+        file.unlink()
+    except FileNotFoundError:
+        return False
+    return True

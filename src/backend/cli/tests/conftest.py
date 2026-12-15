@@ -1,4 +1,5 @@
 import io
+import sys
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 
@@ -23,6 +24,30 @@ def _cache_dir(tmp_path, monkeypatch):
     """Every CLI test gets its own completion cache folder: `main` refreshes it after a run."""
     monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(tmp_path / "cache"))
     return tmp_path / "cache"
+
+
+@pytest.fixture(autouse=True)
+def _data_dir(tmp_path, monkeypatch):
+    """Every CLI test gets its own data folder (tab completion's scripts, the right-click menu's record).
+
+    Set in the environment, so the processes a test starts get it too.
+    """
+    for var in ("APPDATA", "XDG_CONFIG_HOME"):
+        monkeypatch.setenv(var, str(tmp_path / "appdata"))
+    if sys.platform == "darwin":  # no variable for the folder itself there
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_registry(monkeypatch):
+    """No CLI test may open the user's real right-click menu: the registry needs a throwaway root."""
+    if sys.platform == "win32":
+        from convertly_cli.integrate import windows
+
+        def refuse():
+            raise AssertionError("a test opened the real registry")
+
+        monkeypatch.setattr(windows, "WinRegistry", refuse)
 
 
 @pytest.fixture(autouse=True)

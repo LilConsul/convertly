@@ -21,7 +21,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 
 | Module                 | What it does                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------------- |
-| `app.py`               | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and closes logging in a `finally`. |
+| `app.py`               | The `convertly` group. A bare FILE runs `convert`; no arguments runs the wizard in a terminal; `main` is the console entry point and calls `after_run` in a `finally`: close logging, refresh Tab's catalog, then the right-click menu. |
 | `main.py`              | The console script's `main`: answers a Tab from the cached catalog (`completion/fast.py`) before importing the app, else runs `app.main`; `cli` loads on first use. |
 | `convert/command.py`   | `convert`: pre-scans the raw arguments to find the converter, then FILE, target, options, conversion. Several files, a glob, a folder or `-r` hand over to `convert/batch.py`. |
 | `convert/options.py`   | Converter fields as Click options, in the panel `<Converter> options`; the values the user typed. |
@@ -45,6 +45,11 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `completion/fast.py`   | Answers a Tab from the catalog the way Click would, or returns None so Click answers; tests hold the two to the same output. |
 | `completion/command.py` | `completion show|install [SHELL]`: prints or installs the script; detects the shell. |
 | `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings; the line only loads the script if it exists. `uninstall` deletes the script and takes the marked line out again (from both PowerShell profiles). |
+| `integrate/command.py` | `integrate install` and `uninstall`: adds "Convert with Convertly" to Explorer's right-click menu, or removes it; a usage error off Windows. |
+| `integrate/installed.py` | The installed menu, for any system (`Integration`): `install`, `uninstall`, and `refresh`, which `app.after_run` calls after a run that loaded the converters. It compares the menu with the record `install` left (`right-click.json` in the user data folder: environment and entries) and rewrites it only if this environment made it and it is still there; it reads the record before importing anything else, and never raises. |
+| `integrate/menu.py`    | The menu as plain data, from core's catalog: the targets each file extension offers.                |
+| `integrate/windows.py` | The menu as registry values below `HKCU\Software\Classes`, behind a small `Registry` protocol (in memory in tests). |
+| `integrate/gather.py`  | One click starts a process per file: they hand their files over to one of them. Standard library only. |
 | `common/detection.py`  | A quick guess at a file's format from its first 4 KB that never raises, for the `convert` pre-scan and tab completion. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, logging setup, and `show` (prints renderables to stdout).                           |
 | `common/errors.py`     | Renders a core error on stderr and exits with its status; the "cannot read" wording.                                         |
@@ -72,7 +77,9 @@ The CLI is the only place with terminal code: prints, prompts and colour. Shared
 targets a source can become, converter pairs) come from `convertly_core.framework.catalog` and
 `registry`, never from copies in `cli`. The catalog's Pydantic models (`Catalog`, `FormatRow`, `ConverterInfo`, in `framework/catalog_schemas.py`) are the
 public formats shape: `convertly formats --json` prints them and the API returns them, so change them as an API change. Tests that need an interactive terminal switch
-`prompts.is_interactive` with `monkeypatch`; they never depend on the real terminal of the run.
+`prompts.is_interactive` with `monkeypatch`; they never depend on the real terminal of the run. The
+autouse fixtures in `cli/tests/conftest.py` give every test its own cache and data folders and refuse
+the real registry, so no test touches a developer's completion or right-click menu.
 
 Everything the API, worker and scheduler keep in Redis (key names, types, who writes and reads them, lifetimes) is in [`docs/info/redis-keys.md`](../../docs/info/redis-keys.md). Build key names with `convertly_core.infra.keys` and encode hashes with the models in `convertly_core.infra.records` (times are epoch milliseconds), never by hand. Change several keys at once in a Lua script (`redis.eval`), so Redis applies it atomically; pass every key in `KEYS`. Lua always lives in `.lua` files, never in Python strings: shared scripts in `convertly_core/infra/lua/` (exposed as constants by `convertly_core.infra.scripts`), a service's own scripts in a `lua/` folder next to the module that runs them, loaded with `load_lua(package, name)`; embedded functions (`EMIT_FN`, `TAKE_FILE_FN`, ...) are joined to them in Python. Update that file in the same PR when you add or change a key.
 

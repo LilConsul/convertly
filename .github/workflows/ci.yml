@@ -52,6 +52,7 @@ jobs:
               - *ci
               - src/backend/**
               - .env.example
+              - .github/scripts/** # smoke_cli.py and bump_version.py
             frontend:
               - *ci
               - src/frontend/**
@@ -128,6 +129,29 @@ jobs:
       # run's summary page.
       - name: pytest
         run: uv run pytest --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+
+  # Build the CLI and core as release.yml does, install them away from the checkout and convert a
+  # file: a dependency that only the workspace has fails here, not in a release.
+  be-package:
+    name: "[BE] Package"
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/backend/uv.lock
+      - name: Build
+        working-directory: src/backend
+        run: |
+          uv build --package convertly-core -o "$RUNNER_TEMP/dist"
+          uv build --package convertly-cli -o "$RUNNER_TEMP/dist"
+      - name: Install with uv and convert a file
+        run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py "$RUNNER_TEMP/dist" --installer uv
+      - name: Install with pipx and convert a file
+        run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py "$RUNNER_TEMP/dist" --installer pipx
 
   # ------------------------------------------------------------------------------ Frontend
 

@@ -525,6 +525,11 @@ export interface components {
             };
             progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
+            /**
+             * @description What the converter reports about the result, e.g. a WebP's savings and SSIM; null when it reports nothing.
+             * @example null
+             */
+            report: components["schemas"]["WebpReport"] | null;
             /** @example null */
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
@@ -1203,6 +1208,50 @@ export interface components {
              * @example null
              */
             reason: string | null;
+        };
+        /**
+         * WebpReport
+         * @description What the WebP optimizer found: how much it saved and how close the result looks.
+         */
+        WebpReport: {
+            /**
+             * Kind
+             * @description Which report this is; the tag that tells reports apart once there are several.
+             * @default webp
+             * @constant
+             */
+            kind: "webp";
+            /**
+             * Mode
+             * @description `lossy` or `lossless`, whichever came out smaller.
+             * @enum {string}
+             */
+            mode: "lossy" | "lossless";
+            /**
+             * New Size
+             * @description Size of the WebP, in bytes.
+             */
+            new_size: number;
+            /**
+             * Original Size
+             * @description Size of the input, in bytes.
+             */
+            original_size: number;
+            /**
+             * Quality
+             * @description The lossy quality chosen; left out for lossless.
+             */
+            quality?: number;
+            /**
+             * Saved Percent
+             * @description Share of the input saved; negative when the result is bigger, 0 for an empty input.
+             */
+            readonly saved_percent: number;
+            /**
+             * Ssim
+             * @description Similarity of the result to the input, 0 to 1.
+             */
+            ssim: number;
         };
     };
     responses: never;

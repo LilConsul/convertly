@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convertly` converts files on your own machine, one at a time or whole folders at once. It uses the
 same conversion engine as the web app and the API, without a server or Redis.
@@ -29,6 +29,11 @@ uninstall-cli` removes it with its tab completion. Without a global install, run
 | ---------------------------------------------- | ----------------------------------------------------------------- |
 | [`convertly convert`](convert.md)              | convert one file, or many files, globs and folders in a batch     |
 | [`convertly formats`](formats.md)              | list what converts to what, or look up a file, format or converter |
+| [`convertly info`](info.md)                    | show what a file is, its details and what it can become           |
+| [`convertly compare`](compare.md)              | compare two files: size difference and, for images, similarity    |
+| [`convertly benchmark`](benchmark.md)          | measure the WebP optimizer against one fixed quality              |
+| [`convertly doctor`](doctor.md)                | check the tools and modules the converters need, and how to install them |
+| [`convertly docs`](docs.md)                    | print every format, conversion and option as Markdown             |
 | [`convertly completion`](completion.md)        | set up Tab completion for bash, zsh, fish and PowerShell          |
 | [`convertly`, `convertly FILE`](wizard.md)     | the wizard, and the target picker when `-t` is left out           |
 | `convertly version`                            | print the version, like `convertly --version`                     |

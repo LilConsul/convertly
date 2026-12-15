@@ -25,9 +25,10 @@ from rich.text import Text
 
 from convertly_cli.common.exit_codes import exit_status
 from convertly_core.framework.options import kebab
+from convertly_core.sizes import human_size, percent_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
     from convertly_core.engine.conversion import ConversionPlan
     from convertly_core.errors import ErrorDetail
@@ -139,32 +140,6 @@ def choose_mode(
     return Mode.RICH
 
 
-_DECIMAL_STEP = 1000
-_DECIMAL_UNITS = ("kB", "MB", "GB", "TB")
-_ONE_DECIMAL_BELOW = 100
-
-
-def _decimal_text(value: float) -> str:
-    return f"{value:.1f}" if value < _ONE_DECIMAL_BELOW else f"{value:.0f}"
-
-
-def human_size(n: int) -> str:
-    """Decimal size: `999 B`, `1.2 kB`, `340 kB`, `1.2 MB`. One decimal below 100, none above.
-
-    A value that rounds up to 1000 moves to the next unit (999_950 is `1.0 MB`).
-    """
-    if n < _DECIMAL_STEP:
-        return f"{n} B"
-    value = n / _DECIMAL_STEP
-    index = 0
-    while True:
-        text = _decimal_text(value)
-        if float(text) < _DECIMAL_STEP or index == len(_DECIMAL_UNITS) - 1:
-            return f"{text} {_DECIMAL_UNITS[index]}"
-        value /= _DECIMAL_STEP
-        index += 1
-
-
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """What a finished conversion reports back to the printer."""
@@ -181,10 +156,7 @@ def _change(input_size: int, output_size: int) -> str:
     """The size change in brackets, e.g. ` (-72%)`; empty when there is no input size."""
     if input_size == 0:
         return ""
-    pct = round((output_size - input_size) / input_size * 100)
-    if pct == 0:
-        return " (0%)"
-    return f" ({pct:+d}%)"
+    return f" ({percent_text((output_size - input_size) / input_size * 100)})"
 
 
 def result_line(o: Outcome, mode: Mode) -> str:
@@ -200,6 +172,8 @@ def result_line(o: Outcome, mode: Mode) -> str:
     if o.result.files:
         count = len(o.result.files)
         line += f", {count} file{'' if count == 1 else 's'} zipped"
+    if (report := o.result.report) is not None:
+        line += f", {report.describe()}"
     return line
 
 
@@ -218,7 +192,8 @@ class Failure:
     hint: str | None
 
 
-def _error_body(f: Failure) -> dict[str, object]:
+def error_body(f: Failure) -> dict[str, object]:
+    """A failure as the JSON object every command prints."""
     errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in f.errors]
     return {
         "error": {
@@ -228,6 +203,11 @@ def _error_body(f: Failure) -> dict[str, object]:
             "suggestions": f.suggestions,
         }
     }
+
+
+def _field_errors(f: Failure) -> list[ErrorDetail]:
+    """The field errors worth a line of text: one that only repeats the message is left out."""
+    return [e for e in f.errors if e["msg"] != f.message]
 
 
 def _option_label(loc: tuple[int | str, ...]) -> str:
@@ -402,7 +382,7 @@ class Printer:
         """Render an error, then exit with the status for its code."""
         match self.mode:
             case Mode.JSON:
-                click.echo(json.dumps(_error_body(f)))
+                click.echo(json.dumps(error_body(f)))
             case Mode.RICH:
                 self._rich_failure(f)
             case Mode.PLAIN:
@@ -423,7 +403,7 @@ class Printer:
 
     def _plain_failure(self, f: Failure) -> None:
         click.echo(f"Error: {f.message}", err=True)
-        for e in f.errors:
+        for e in _field_errors(f):
             click.echo(_field_line(e), err=True)
         if f.hint is not None:
             click.echo(f.hint, err=True)
@@ -431,7 +411,22 @@ class Printer:
     def _rich_failure(self, f: Failure) -> None:
         console = Console(stderr=True)
         console.print(Text.assemble(("Error: ", "bold red"), f.message))
-        for e in f.errors:
+        for e in _field_errors(f):
             console.print(Text(_field_line(e), style="dim"))
         if f.hint is not None:
             console.print(Text(f.hint, style="dim"))
+
+
+def show(
+    renderables: Sequence[RenderableType | str], mode: Mode, *, soft_wrap: bool = False
+) -> None:
+    """Print to stdout; colour only in RICH mode, nothing interpreted as markup.
+
+    `soft_wrap` leaves long lines whole for the terminal to wrap, which keeps a path copyable.
+    """
+    plain = mode is not Mode.RICH
+    console = Console(
+        no_color=plain, markup=False, highlight=False, emoji=False, soft_wrap=soft_wrap
+    )
+    for item in renderables:
+        console.print(Text(item) if isinstance(item, str) else item)

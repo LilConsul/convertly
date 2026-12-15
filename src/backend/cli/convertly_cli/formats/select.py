@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from convertly_cli.common.errors import cannot_read
 from convertly_cli.common.output import Failure
 from convertly_core.errors import ConvertlyError
 from convertly_core.formats import CATEGORIES, FORMATS, detect_format
@@ -83,9 +84,7 @@ def _for_file(cat: Catalog, path: Path) -> Selection | Failure:
     except ConvertlyError as err:
         return Failure(err.code, str(err), [], [], None)
     except OSError as err:  # unreadable, locked: an input problem like the ones core reports
-        return Failure(
-            "invalid_input", f"cannot read {path.name}: {err.strerror or err}", [], [], None
-        )
+        return Failure("invalid_input", cannot_read(path, err), [], [], None)
     return _for_format(cat, fmt, [f"{path.name}: {_described(fmt)}"], None)
 
 

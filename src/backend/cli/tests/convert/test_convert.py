@@ -1,3 +1,4 @@
+import json
 import re
 from unittest.mock import Mock
 
@@ -295,3 +296,43 @@ def test_output_exists_says_how_to_replace_it(png):
     assert r.exit_code == 3
     assert "--overwrite" in r.stderr
     assert "pass overwrite" not in r.stderr
+
+
+@pytest.fixture
+def jpg(tmp_path):
+    p = tmp_path / "photo.jpg"
+    Image.effect_noise((128, 128), 40).convert("RGB").save(p, quality=95)
+    return p
+
+
+def test_convert_jpg_to_webp_prints_savings(jpg):
+    r = run(jpg, "-t", "webp")
+    assert r.exit_code == 0
+    assert "SSIM" in r.stdout
+
+
+def test_convert_webp_json_has_report(jpg):
+    r = run(jpg, "-t", "webp", "--json")
+    assert r.exit_code == 0
+    report = json.loads(r.stdout)["report"]
+    assert report["kind"] == "webp"
+    assert "saved_percent" in report
+
+
+def test_target_size_unreachable_exit_2(jpg):
+    r = run(jpg, "-t", "webp", "--target-size", "10")
+    assert r.exit_code == 2
+    assert "smallest" in r.output
+    assert re.search(r"\d+(\.\d)? (B|kB)", r.output)
+
+
+def test_target_size_unreachable_says_it_once(jpg):
+    r = run(jpg, "-t", "webp", "--target-size", "10", "--no-color")
+
+    assert r.stderr.count("Cannot reach") == 1
+
+
+def test_target_size_unreachable_json_keeps_the_field_error(jpg):
+    r = run(jpg, "-t", "webp", "--target-size", "10", "--json")
+
+    assert json.loads(r.stdout)["error"]["errors"][0]["loc"] == ["target_size"]

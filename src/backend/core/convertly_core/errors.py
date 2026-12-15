@@ -2,6 +2,8 @@
 
 from typing import ClassVar, TypedDict
 
+from convertly_core.sizes import human_size
+
 
 class ErrorDetail(TypedDict):
     """One failed field: where it is and what is wrong. Never holds the input value."""
@@ -114,3 +116,27 @@ class ConversionCancelledError(ConvertlyError):
     """The conversion was cancelled while it ran; any external program was stopped."""
 
     code = "cancelled"
+
+
+class TargetSizeError(InvalidOptionsError):
+    """The requested target size is below what the smallest encode reaches.
+
+    Args:
+        target: The requested size in bytes.
+        smallest: The smallest size reached in bytes.
+
+    Attributes:
+        target: The requested size in bytes.
+        smallest: The smallest size reached in bytes.
+    """
+
+    def __init__(self, target: int, smallest: int) -> None:
+        message = (
+            f"Cannot reach {human_size(target)}: the smallest WebP at quality 1 "
+            f"is {human_size(smallest)}"
+        )
+        super().__init__(
+            message, [{"loc": ("target_size",), "msg": message, "type": "target_size"}]
+        )
+        self.target = target
+        self.smallest = smallest

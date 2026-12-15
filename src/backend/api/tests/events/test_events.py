@@ -165,7 +165,7 @@ def succeed(redis, conv_id: str) -> None:
         expires_at=conv.expires_at,
         kind="result",
     )
-    assert _eval(redis, SUCCEED, succeed_args(conv, result, worker="w1", now=now)) == 1
+    assert _eval(redis, SUCCEED, succeed_args(conv, result, worker="w1", now=now, report=None)) == 1
 
 
 def conversion_url(conv_id: str) -> str:

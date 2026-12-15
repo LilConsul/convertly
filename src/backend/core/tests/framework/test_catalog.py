@@ -126,7 +126,7 @@ def test_converter_options_image():
     )
     assert s.description.startswith("Remove EXIF")
     assert opts["resize"].type == "text"
-    assert list(opts) == ["resize", "quality", "strip_metadata"]
+    assert list(opts) == ["resize", "strip_metadata", "quality"]
 
 
 def test_converter_options_carry_the_targets_an_option_is_limited_to():

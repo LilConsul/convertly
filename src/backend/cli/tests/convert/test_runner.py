@@ -523,3 +523,17 @@ def test_in_place_unexpected_trash_error_fails_only_its_item(tmp_path, fake_tras
     assert done[1].status == "converted"
     assert paths[0].exists()
     assert not paths[1].exists()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_report_reaches_item_finished(tmp_path, jobs):
+    """With jobs=2 the report travels back from a real child process, so it must pickle."""
+    paths = _pngs(tmp_path, 2)
+    events = []
+
+    _run(_plan(paths, "webp"), events, jobs=jobs)
+
+    finished = [e for e in events if isinstance(e, ItemFinished)]
+    assert len(finished) == 2
+    assert all(e.report is not None and e.report.kind == "webp" for e in finished)

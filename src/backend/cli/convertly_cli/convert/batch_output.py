@@ -40,6 +40,7 @@ from convertly_core.engine import (
     Tally,
 )
 from convertly_core.framework.options import kebab
+from convertly_core.sizes import percent_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -107,9 +108,12 @@ def _percent(input_size: int | None, output_size: int | None) -> int | None:
 
 
 def _percent_text(pct: int | None) -> str:
-    if pct is None:
-        return ""
-    return "0%" if pct == 0 else f"{pct:+d}%"
+    return "" if pct is None else percent_text(pct)
+
+
+def _report_text(event: ItemFinished) -> str:
+    """`, lossy, quality 78, SSIM 0.973` for an item whose converter reported; else empty."""
+    return f", {event.report.describe()}" if event.report is not None else ""
 
 
 def _command_text(command: Sequence[str], width: int) -> str:
@@ -298,7 +302,8 @@ class PlainOutput(_Listener):
         path = self.name(item.src, ascii_only=True)
         if event.status == "converted" and event.output is not None:
             change = _percent_text(_percent(event.input_size, event.output_size))
-            safe_echo(f"converted {path} -> {event.output.name}  {change}".rstrip())
+            line = f"converted {path} -> {event.output.name}  {change}".rstrip()
+            safe_echo(line + _report_text(event))
         else:
             safe_echo(f"{event.status} {path}  {event.message or event.code or ''}")
 
@@ -364,6 +369,7 @@ class JsonOutput(_Listener):
             "output_size": result.output_size if result else None,
             "seconds": result.seconds if result else None,
             "trashed": result.trashed if result else False,
+            "report": result.report.model_dump(mode="json") if result and result.report else None,
         }
 
     @override
@@ -539,6 +545,7 @@ class RichOutput(_Listener):
             ("✓ ", "green"),
             f"{path:<{self._pad}} → {output}  ",
             (_percent_text(pct), colour),
+            _report_text(event),
         )
 
     @override

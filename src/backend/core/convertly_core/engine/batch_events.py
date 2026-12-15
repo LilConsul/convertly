@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import BaseModel, Field, TypeAdapter
 
 from convertly_core.engine.batch import Skipped
+from convertly_core.framework.models import Report
 
 if TYPE_CHECKING:
     from convertly_core.engine.batch import BatchPlan
@@ -51,6 +52,7 @@ class ItemFinished(BaseModel):
     output_size: int | None
     seconds: float | None
     trashed: bool = False  # --replace: the original was moved to the system trash
+    report: Report | None = None  # what the converter reported, from its `ConversionResult`
 
 
 class BatchFinished(BaseModel):

@@ -72,7 +72,7 @@ def _succeed(redis, conv_id: str, sha256: str) -> None:
         expires_at=conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now)
+    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=None)
     assert asyncio.run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
 
 

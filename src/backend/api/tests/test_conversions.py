@@ -475,7 +475,7 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
     assert 0 < seen[0] <= 60_000
 
 
-def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None):
+def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None, report=None):
     """Finish a conversion the way the worker does: its START then SUCCEED scripts."""
     from convertly_core.infra import keys
     from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
@@ -497,7 +497,7 @@ def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None):
         expires_at=result_expires_at or conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now)
+    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=report)
     assert run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
 
 
@@ -515,6 +515,45 @@ def test_repeat_request_returns_the_earlier_result(client, uploaded, redis):
     assert again.headers["location"] == f"/api/v1/conversions/{first['id']}"
     assert _conversion_count(redis) == 1
     assert run(redis.lrange(f"pending:fast:{owner}", 0, -1)) == pending_before
+
+
+REPORT = {
+    "kind": "webp",
+    "original_size": 1000,
+    "new_size": 400,
+    "mode": "lossy",
+    "quality": 78,
+    "ssim": 0.973,
+    "saved_percent": 60.0,
+}
+
+
+def _webp_report():
+    from convertly_core.framework import WebpReport
+
+    return WebpReport(original_size=1000, new_size=400, mode="lossy", quality=78, ssim=0.973)
+
+
+def test_get_conversion_returns_report(client, uploaded, redis):
+    created = convert(client, uploaded["id"], targets=["webp"]).json()
+    assert created["report"] is None
+    _succeed(redis, created["id"], report=_webp_report())
+
+    body = client.get(f"/api/v1/conversions/{created['id']}").json()
+
+    assert body["status"] == "succeeded"
+    assert body["report"] == REPORT
+
+
+def test_reused_conversion_returns_report(client, uploaded, redis):
+    first = convert(client, uploaded["id"], targets=["webp"]).json()
+    _succeed(redis, first["id"], report=_webp_report())
+
+    again = convert(client, uploaded["id"], targets=["webp"])
+
+    assert again.status_code == 202
+    assert again.json()["id"] == first["id"]
+    assert again.json()["report"] == REPORT
 
 
 def test_other_options_are_not_reused(client, uploaded, redis):

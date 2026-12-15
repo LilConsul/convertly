@@ -42,7 +42,7 @@ def test_missing_target_in_script_lists_targets(png, tail):
     r = run(png, *tail)
     assert r.exit_code == 2
     assert (
-        "--to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff"
+        "--to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp"
         in r.stderr
     )
 
@@ -51,7 +51,7 @@ def test_unknown_target_did_you_mean(png):
     r = run(png, "-t", "jepg")
     assert r.exit_code == 2
     assert "Did you mean: jpg?" in r.stderr
-    assert "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff" in r.stderr
+    assert "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp" in r.stderr
 
 
 @pytest.mark.parametrize("typed", ["ap", "jpad"])
@@ -59,12 +59,12 @@ def test_unknown_target_without_a_close_match_lists_what_the_file_can_become(png
     r = run(png, "-t", typed)
     assert r.exit_code == 2
     assert f"unknown format '{typed}'" in r.stderr
-    assert "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff" in r.stderr
+    assert "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp" in r.stderr
 
 
 def test_unknown_target_in_json_lists_the_targets(png):
     error = json.loads(run(png, "-t", "ap", "--json").stdout)["error"]
-    assert error["suggestions"] == ["png", "bmp", "gif", "jpg", "tiff"]
+    assert error["suggestions"] == ["png", "bmp", "gif", "jpg", "tiff", "webp"]
 
 
 def test_dot_and_case_in_target(png):  # Review Focus 2
@@ -85,7 +85,8 @@ def test_missing_tool_names_it(png, monkeypatch):
     requirements.clear_cache()
     r = run(png, "-t", "jpg")
     assert r.exit_code == 5
-    assert "convertly-core[image]" in r.stderr
+    assert "Pillow not installed" in r.stderr
+    assert "make install-cli" in r.stderr
 
 
 def test_unknown_option_did_you_mean(png):
@@ -145,7 +146,7 @@ def test_typo_option_before_file_reports_the_option(png):  # deferred review not
 def test_can_become_offers_keep_format_first():
     assert (
         can_become("photo.png", "png")
-        == "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff"
+        == "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp"
     )
 
 

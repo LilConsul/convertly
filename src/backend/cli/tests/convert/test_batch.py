@@ -113,7 +113,7 @@ def test_dry_run_lists_items(tmp_path):
     r = run(a, b, tmp_path / "c.mp3", "-t", "jpg", "--quality", "80", "--dry-run")
     assert r.exit_code == 0, r.output
     lines = r.stdout.splitlines()
-    options = "quality=80, strip_metadata=true"  # options left unset (None) are not shown
+    options = "strip_metadata=true, quality=80"  # options left unset (None) are not shown
     assert f"img_000.png -> img_000.jpg  (image, {options})" in lines
     assert f"img_001.png -> img_001.jpg  (image, {options})" in lines
     assert any(line.startswith("skipped c.mp3") and "mp3 -> jpg" in line for line in lines)

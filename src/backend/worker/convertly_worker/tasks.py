@@ -324,7 +324,7 @@ async def _succeed(
         expires_at=finished_expiry(now),  # what SUCCEED sets on the conversion
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now)
+    script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now, report=result.report)
     # A blob already stored kept `output` until SUCCEED took its reference: the scheduler may
     # have deleted that orphan blob meanwhile, so put the bytes back. When SUCCEED raised, it may
     # have taken the reference all the same: keep the bytes too (reconciliation removes a blob

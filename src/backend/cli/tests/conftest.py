@@ -36,6 +36,21 @@ def _plain_terminal(monkeypatch):
     monkeypatch.setattr(rich_click.rich_click, "FORCE_TERMINAL", None)
 
 
+@pytest.fixture
+def few_pixels(monkeypatch):
+    """Hold images to 1000 pixels, as CONVERTLY_MAX_IMAGE_PIXELS=1000 would.
+
+    Opening an image sets Pillow's global limit, so the original is put back afterwards.
+    """
+    from PIL import Image
+
+    from convertly_core.core_settings import CoreSettings
+    from convertly_core.optimize import ssim
+
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS)
+    monkeypatch.setattr(ssim, "core_settings", CoreSettings(max_image_pixels=1000))
+
+
 def run(*args, **kwargs):
     return CliRunner().invoke(cli, list(map(str, args)), **kwargs)
 
@@ -67,6 +82,19 @@ def png(tmp_path):
     p = tmp_path / "photo.png"
     image.new("RGB", (8, 8), "red").save(p)
     return p
+
+
+@pytest.fixture
+def isolated_registry(monkeypatch):
+    """An empty registry for the test; the real one is restored afterwards."""
+    from convertly_core.framework import registry, requirements
+
+    registry.classes()  # load real converters now, so _load() won't refill the empty registry
+    monkeypatch.setattr(registry, "_by_name", {})
+    monkeypatch.setattr(registry, "_by_pair", {})
+    requirements.clear_cache()
+    yield
+    requirements.clear_cache()
 
 
 @pytest.fixture

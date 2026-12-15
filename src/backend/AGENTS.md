@@ -45,8 +45,8 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `completion/command.py` | `completion show|install [SHELL]`: prints or installs the script; detects the shell. |
 | `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings; the line only loads the script if it exists. `uninstall` deletes the script and takes the marked line out again (from both PowerShell profiles). |
 | `common/detection.py`  | A quick guess at a file's format from its first 4 KB that never raises, for the `convert` pre-scan and tab completion. |
-| `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, and logging setup.                           |
-| `common/errors.py`     | Renders a core error on stderr and exits with its status.                                           |
+| `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, logging setup, and `show` (prints renderables to stdout).                           |
+| `common/errors.py`     | Renders a core error on stderr and exits with its status; the "cannot read" wording.                                         |
 | `common/exit_codes.py` | The exit status for each error code, and the exit-code table in `--help`.                          |
 
 A new command gets its own folder with a `command.py`; a module moves to `common/` once a second command

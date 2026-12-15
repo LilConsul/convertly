@@ -9,14 +9,19 @@ from typing import TYPE_CHECKING, NoReturn, override
 import click
 import rich_click
 
+from convertly_cli.benchmark.command import benchmark
 from convertly_cli.common.exit_codes import epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
+from convertly_cli.compare.command import compare
 from convertly_cli.completion import catalog, values
 from convertly_cli.completion.command import completion
 from convertly_cli.completion.words import COMPLETE_VAR
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
+from convertly_cli.docs.command import docs
+from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
+from convertly_cli.info.command import info
 from convertly_core import __version__
 
 # The registry imports this module the first time a run needs the converters, and nothing else
@@ -91,6 +96,11 @@ def version() -> None:
 
 
 cli.add_command(formats)
+cli.add_command(compare)
+cli.add_command(benchmark)
+cli.add_command(doctor)
+cli.add_command(docs)
+cli.add_command(info)
 cli.add_command(convert)
 cli.add_command(completion)
 

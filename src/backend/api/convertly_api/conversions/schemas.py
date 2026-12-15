@@ -14,6 +14,7 @@ from convertly_api.common.pagination import Page, PageQuery
 from convertly_api.common.urls import API_V1
 from convertly_api.files.schemas import file_href
 from convertly_core.formats import normalize_format
+from convertly_core.framework import Report
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -153,6 +154,11 @@ class ConversionOut(BaseModel):
     errors: list[ErrorOut] = Field(
         description="Why it failed, in the standard error model.", examples=[[]]
     )
+    report: Report | None = Field(
+        description="What the converter reports about the result, e.g. a WebP's savings and "
+        "SSIM; null when it reports nothing.",
+        examples=[None],
+    )
     created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
     started_at: datetime | None = Field(examples=["2026-12-10T10:00:01Z"])
     finished_at: datetime | None = Field(examples=[None])
@@ -183,6 +189,7 @@ class ConversionOut(BaseModel):
             options=record.options,
             result=result_out(record.result_file),
             errors=errors_out(record.errors),
+            report=record.report,
             created_at=from_ms(record.created_at),
             started_at=_maybe(record.started_at),
             finished_at=_maybe(record.finished_at),

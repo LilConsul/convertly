@@ -9,7 +9,7 @@ from convertly_core import errors
 from convertly_core.core_settings import CoreSettings
 from convertly_core.engine import conversion as engine
 from convertly_core.framework import registry
-from convertly_core.framework.models import ConverterOutput
+from convertly_core.framework.models import ConverterOutput, WebpReport
 from convertly_core.framework.options import Quality
 from convertly_core.framework.progress import Progress
 
@@ -326,3 +326,24 @@ def test_name_must_not_be_a_path(src, make_converter, name):
     with pytest.raises(errors.InvalidOptionsError, match="not a path"):
         engine.convert(src, "jpg", name=name)
     assert [p.name for p in src.parent.iterdir()] == ["photo.png"]
+
+
+def test_result_carries_converter_report(make_converter, src):
+    report = WebpReport(original_size=1200, new_size=410, mode="lossy", quality=78, ssim=0.9731)
+
+    def body(_self, _src, target, work_dir):
+        out = work_dir / f"x.{target}"
+        out.write_bytes(b"data")
+        return ConverterOutput(files=[out], report=report)
+
+    registry.register(make_converter("reporting", {"png"}, {"jpg"}, body=body))
+    result = engine.convert(src, "jpg")
+    assert result.report == report
+    assert result.summary().endswith("lossy, quality 78, SSIM 0.973")
+
+
+def test_result_without_report(make_converter, src):
+    registry.register(make_converter("plain", {"png"}, {"jpg"}, body=write(b"data")))
+    result = engine.convert(src, "jpg")
+    assert result.report is None
+    assert "report" not in result.model_dump()

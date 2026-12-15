@@ -37,7 +37,7 @@ def test_picker_offers_only_targets_the_options_fit(png, monkeypatch):
 def test_picker_offers_every_target_without_options(png, monkeypatch):
     picker = _interactive(monkeypatch, answer="gif")
     assert run(png).exit_code == 0
-    assert picker.call_args.args[2] == ["png", "bmp", "gif", "jpg", "tiff"]
+    assert picker.call_args.args[2] == ["png", "bmp", "gif", "jpg", "tiff", "webp"]
 
 
 def test_option_error_comes_first_in_a_script_too(png):

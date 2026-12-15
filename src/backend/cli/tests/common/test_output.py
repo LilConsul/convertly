@@ -16,6 +16,7 @@ from convertly_cli.common.output import (
 )
 from convertly_core import ConversionPlan, ConversionResult, Progress
 from convertly_core.errors import ErrorDetail
+from convertly_core.framework.models import WebpReport
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -240,3 +241,24 @@ def test_result_line_says_one_file_zipped(tmp_path):
     )
     line = result_line(_outcome(tmp_path, result=one), Mode.PLAIN)
     assert line.endswith("0.4 s, 1 file zipped")
+
+
+def test_result_line_appends_report(tmp_path):
+    report = WebpReport(
+        original_size=1_200_000, new_size=340_000, mode="lossy", quality=78, ssim=0.973
+    )
+    result = ConversionResult(
+        output=tmp_path / "photo.webp",
+        source_format="jpg",
+        target_format="webp",
+        converter="webp",
+        report=report,
+    )
+    line = result_line(_outcome(tmp_path, result=result), Mode.PLAIN)
+    assert line.endswith("(-72%)  0.4 s, lossy, quality 78, SSIM 0.973")
+
+
+def test_result_line_prints_zero_change_without_a_sign(tmp_path):
+    assert "(0%)" in result_line(
+        _outcome(tmp_path, input_size=100_000, output_size=100_200), Mode.PLAIN
+    )

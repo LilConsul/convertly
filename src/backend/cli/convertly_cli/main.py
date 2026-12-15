@@ -23,7 +23,19 @@ def main(args: list[str] | None = None) -> None:
             sys.stdout.buffer.write(data)
             sys.stdout.flush()
             return
-    from convertly_cli import app
+    try:
+        from convertly_cli import app
+    except ModuleNotFoundError as exc:
+        package = (exc.name or "").partition(".")[0]
+        if not package or package.startswith("convertly_"):
+            raise
+        from convertly_cli.common.exit_codes import exit_status  # not needed on a Tab
+
+        sys.stderr.write(
+            f"convertly cannot start: the Python package '{package}' is missing. "
+            "Reinstall it: make install-cli (from the repository), or uv sync in src/backend.\n"
+        )
+        raise SystemExit(exit_status("missing_tool")) from None
 
     app.main(args)
 

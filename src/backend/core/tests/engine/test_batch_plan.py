@@ -213,6 +213,13 @@ class _Missing(Requirement):
     def missing_reason(self) -> str | None:
         return "magick not found (install ImageMagick)"
 
+    label = "magick"
+    kind = "program"
+
+    @override
+    def install_hint(self) -> str:
+        return "install ImageMagick"
+
 
 def test_missing_tool_fails_items(make_converter, make_image):
     registry.register(make_converter("bmp2webp", {"bmp"}, {"webp"}, requires=[_Missing()]))

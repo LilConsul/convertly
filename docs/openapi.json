@@ -275,6 +275,20 @@
           "queue": {
             "$ref": "#/components/schemas/QueueOut"
           },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebpReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the converter reports about the result, e.g. a WebP's savings and SSIM; null when it reports nothing.",
+            "examples": [
+              null
+            ]
+          },
           "result": {
             "anyOf": [
               {
@@ -349,6 +363,7 @@
           "options",
           "result",
           "errors",
+          "report",
           "created_at",
           "started_at",
           "finished_at",
@@ -1581,6 +1596,64 @@
           "reason"
         ],
         "title": "TargetInfo",
+        "type": "object"
+      },
+      "WebpReport": {
+        "description": "What the WebP optimizer found: how much it saved and how close the result looks.",
+        "properties": {
+          "kind": {
+            "const": "webp",
+            "default": "webp",
+            "description": "Which report this is; the tag that tells reports apart once there are several.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "description": "`lossy` or `lossless`, whichever came out smaller.",
+            "enum": [
+              "lossy",
+              "lossless"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "new_size": {
+            "description": "Size of the WebP, in bytes.",
+            "minimum": 0.0,
+            "title": "New Size",
+            "type": "integer"
+          },
+          "original_size": {
+            "description": "Size of the input, in bytes.",
+            "minimum": 0.0,
+            "title": "Original Size",
+            "type": "integer"
+          },
+          "quality": {
+            "description": "The lossy quality chosen; left out for lossless.",
+            "title": "Quality",
+            "type": "integer"
+          },
+          "saved_percent": {
+            "description": "Share of the input saved; negative when the result is bigger, 0 for an empty input.",
+            "readOnly": true,
+            "title": "Saved Percent",
+            "type": "number"
+          },
+          "ssim": {
+            "description": "Similarity of the result to the input, 0 to 1.",
+            "title": "Ssim",
+            "type": "number"
+          }
+        },
+        "required": [
+          "original_size",
+          "new_size",
+          "mode",
+          "ssim",
+          "saved_percent"
+        ],
+        "title": "WebpReport",
         "type": "object"
       }
     },

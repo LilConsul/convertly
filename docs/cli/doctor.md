@@ -59,7 +59,7 @@ the environment (an update added a dependency and the environment was not synced
 `doctor` included, stops with a short message and exit status 5 instead of a traceback:
 
 ```text
-convertly cannot start: the Python package 'questionary' is missing. Reinstall it: uv tool install --reinstall convertly-cli.
+convertly cannot start: the Python package 'questionary' is missing. Reinstall it: uv tool install --python 3.14 --reinstall convertly-cli.
 ```
 
 The command at the end, like every install hint for a Python package, fits how convertly was installed:

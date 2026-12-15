@@ -14,11 +14,12 @@ same conversion engine as the web app and the API, without a server or Redis.
 These commands work from the first release on; until then, install [from a clone](#from-a-clone).
 
 ```sh
-uv tool install convertly-cli
+uv tool install --python 3.14 convertly-cli
 convertly completion install    # optional: Tab completion
 ```
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) downloads Python 3.14 when it is missing.
+Keep `--python 3.14`: without it uv may use a newer Python, which convertly does not support yet.
 pipx and pip need Python 3.14 to be installed already:
 
 ```sh

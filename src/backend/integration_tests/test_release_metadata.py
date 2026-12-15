@@ -1,6 +1,8 @@
 import tomllib
 from pathlib import Path
 
+import pytest
+
 import convertly_core
 
 BACKEND = Path(__file__).parents[1]
@@ -38,3 +40,20 @@ def test_package_readmes_use_absolute_links():
     for member in ("core", "cli"):
         text = (BACKEND / member / "README.md").read_text("utf-8")
         assert text.count("](") == text.count("](https://")
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "README.md",
+        "docs/cli/README.md",
+        "docs/cli/doctor.md",
+        "src/backend/cli/README.md",
+        ".github/workflows/release.yml",
+    ],
+)
+def test_uv_install_commands_name_the_python_version(page):
+    """Without it uv may pick a newer Python: it ignores the upper bound of `requires-python`."""
+    text = (REPO / page).read_text("utf-8")
+    assert "uv tool install" in text
+    assert text.count("uv tool install") == text.count("uv tool install --python 3.14 ")

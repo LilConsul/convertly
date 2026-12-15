@@ -149,9 +149,9 @@ jobs:
         ## Install
 
         ```sh
-        uv tool install convertly-cli   # downloads Python 3.14 when it is missing
-        pipx install convertly-cli      # needs Python 3.14
-        pip install convertly-cli       # needs Python 3.14
+        uv tool install --python 3.14 convertly-cli   # downloads Python 3.14 when it is missing
+        pipx install convertly-cli                    # needs Python 3.14
+        pip install convertly-cli                     # needs Python 3.14
         ```
 
         To upgrade: `uv tool upgrade convertly-cli`, `pipx upgrade convertly-cli` or

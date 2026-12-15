@@ -24,7 +24,7 @@ convertly                                               # not sure? the wizard a
 ## Install the CLI
 
 ```sh
-uv tool install convertly-cli
+uv tool install --python 3.14 convertly-cli
 ```
 
 This works from the first release on; until then, use `make install-cli` below. pipx, pip, upgrading

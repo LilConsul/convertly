@@ -19,7 +19,7 @@ Installing the wheels outside the repository (tried 2026-12-15) shows what is mi
 
 ## Goals
 
-- `uv tool install convertly-cli`, `pipx install convertly-cli` and `pip install convertly-cli` each give a
+- `uv tool install --python 3.14 convertly-cli`, `pipx install convertly-cli` and `pip install convertly-cli` each give a
   working `convertly` command, with every Python library the converters need.
 - Pushing a version tag publishes to PyPI and creates a GitHub Release, with no other manual step.
 - A package that cannot convert a file is never published.
@@ -95,17 +95,20 @@ function, since the start-up error appears exactly when other packages are missi
 | Installed as | Hint |
 |:--|:--|
 | editable or `uv sync` checkout | `make install-cli, or uv sync in src/backend` (as today) |
-| uv tool (`uv-receipt.toml` in the environment) | `uv tool install --reinstall convertly-cli` |
+| uv tool (`uv-receipt.toml` in the environment) | `uv tool install --python 3.14 --reinstall convertly-cli` |
 | pipx (`pipx_metadata.json` in the environment) | `pipx reinstall convertly-cli` |
 | anything else | `python -m pip install --force-reinstall convertly-cli` |
 
 ### Docs
 
-- `README.md` and `docs/cli/README.md` lead with `uv tool install convertly-cli`, because uv downloads Python
-  3.14 when it is missing; pipx and pip follow, with the note that they need Python 3.14.
+- `README.md` and `docs/cli/README.md` lead with `uv tool install --python 3.14 convertly-cli`, because uv
+  downloads Python 3.14 when it is missing; pipx and pip follow, with the note that they need Python 3.14.
 - They also cover upgrading and uninstalling. Uninstalling starts with `convertly completion uninstall`,
   which `make uninstall-cli` does for a development install.
 - A new `docs/howto/release.md` covers releasing, yanking and the one-time setup.
+
+- The uv command always says `--python 3.14`. uv ignores the upper bound of `requires-python`, so without it
+  the CLI can land on a newer, untested Python (found in review, on 3.15.2). A test checks every page.
 
 ### One-time setup (by hand)
 

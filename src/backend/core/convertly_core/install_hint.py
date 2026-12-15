@@ -39,7 +39,7 @@ def reinstall_command() -> str:
         return _CHECKOUT
     environment = Path(sys.prefix)
     if (environment / "uv-receipt.toml").is_file():
-        return "uv tool install --reinstall convertly-cli"
+        return "uv tool install --python 3.14 --reinstall convertly-cli"
     if (environment / "pipx_metadata.json").is_file():
         return "pipx reinstall convertly-cli"
     return "python -m pip install --force-reinstall convertly-cli"

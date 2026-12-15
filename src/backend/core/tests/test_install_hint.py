@@ -30,7 +30,7 @@ def env(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("marker", "hint"),
     [
-        ("uv-receipt.toml", "uv tool install --reinstall convertly-cli"),
+        ("uv-receipt.toml", "uv tool install --python 3.14 --reinstall convertly-cli"),
         ("pipx_metadata.json", "pipx reinstall convertly-cli"),
         (None, "python -m pip install --force-reinstall convertly-cli"),
     ],

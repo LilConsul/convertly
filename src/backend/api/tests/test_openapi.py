@@ -21,6 +21,7 @@ OPERATION_IDS = {
     "list_conversions",
     "get_conversion",
     "cancel_conversion",
+    "create_batch",
     "share_conversion",
     "download_shared",
     "session_events",

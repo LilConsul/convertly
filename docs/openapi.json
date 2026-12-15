@@ -1,6 +1,421 @@
 {
   "components": {
     "schemas": {
+      "BatchCountsOut": {
+        "description": "How many items are where.",
+        "properties": {
+          "cancelled": {
+            "examples": [
+              0
+            ],
+            "minimum": 0.0,
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Failed, or gone (expired) before the batch ended.",
+            "examples": [
+              1
+            ],
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "held": {
+            "description": "Waiting for a free slot in the session.",
+            "examples": [
+              30
+            ],
+            "minimum": 0.0,
+            "title": "Held",
+            "type": "integer"
+          },
+          "queued": {
+            "examples": [
+              0
+            ],
+            "minimum": 0.0,
+            "title": "Queued",
+            "type": "integer"
+          },
+          "running": {
+            "examples": [
+              10
+            ],
+            "minimum": 0.0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "succeeded": {
+            "examples": [
+              9
+            ],
+            "minimum": 0.0,
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "total": {
+            "examples": [
+              50
+            ],
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "held",
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "BatchCountsOut",
+        "type": "object"
+      },
+      "BatchIn": {
+        "additionalProperties": false,
+        "description": "Convert several uploaded files; each (file, target) pair is one item.\n\nGive `file_ids` with shared `targets` and `options`, or `items` with their own.",
+        "properties": {
+          "file_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Files uploaded in this session; each converts to every target.",
+            "examples": [
+              [
+                "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
+                "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+              ]
+            ],
+            "title": "File Ids"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BatchItemIn"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Files with their own `targets` or `options`; instead of `file_ids`.",
+            "examples": [
+              null
+            ],
+            "title": "Items"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default converter options.",
+            "examples": [
+              {
+                "quality": 80
+              }
+            ],
+            "title": "Options"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default target formats, e.g. [\"webp\"]; required with `file_ids`.",
+            "examples": [
+              [
+                "webp"
+              ]
+            ],
+            "title": "Targets"
+          }
+        },
+        "title": "BatchIn",
+        "type": "object"
+      },
+      "BatchItemIn": {
+        "additionalProperties": false,
+        "description": "One file of a batch; `targets` and `options` replace the batch's defaults when given.",
+        "properties": {
+          "file_id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              {
+                "quality": 60
+              }
+            ],
+            "title": "Options"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              [
+                "avif"
+              ]
+            ],
+            "title": "Targets"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "title": "BatchItemIn",
+        "type": "object"
+      },
+      "BatchItemsOut": {
+        "description": "One page of a batch's items, in the order they were submitted.",
+        "properties": {
+          "first": {
+            "description": "The first page, with the same filters and `limit`.",
+            "examples": [
+              "/api/v1/files?limit=20"
+            ],
+            "title": "First",
+            "type": "string"
+          },
+          "items": {
+            "description": "The batch's items, in submit order.",
+            "items": {
+              "$ref": "#/components/schemas/ConversionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "description": "The most items a page holds.",
+            "examples": [
+              20
+            ],
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page after this one, with the same filters and `limit`; null on the last.",
+            "examples": [
+              "/api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi"
+            ],
+            "title": "Next"
+          },
+          "prev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.",
+            "examples": [
+              null
+            ],
+            "title": "Prev"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "first",
+          "next",
+          "prev"
+        ],
+        "title": "BatchItemsOut",
+        "type": "object"
+      },
+      "BatchOut": {
+        "description": "A batch, where its items stand, and the first page of its items.",
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every succeeded result as one zip, once the batch ended with at least one.",
+            "examples": [
+              null
+            ],
+            "title": "Archive"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/BatchCountsOut"
+          },
+          "created_at": {
+            "examples": [
+              "2026-12-10T10:00:00Z"
+            ],
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the batch is deleted: with its last item, once it ended.",
+            "examples": [
+              null
+            ],
+            "title": "Expires At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              null
+            ],
+            "title": "Finished At"
+          },
+          "href": {
+            "examples": [
+              "/api/v1/batches/ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "id": {
+            "examples": [
+              "ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "$ref": "#/components/schemas/BatchItemsOut"
+          },
+          "percent": {
+            "description": "Mean of the items' percents; a finished item counts 100.",
+            "examples": [
+              38
+            ],
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus",
+            "description": "`in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
+            "examples": [
+              "in_progress"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "href",
+          "status",
+          "counts",
+          "percent",
+          "archive",
+          "created_at",
+          "finished_at",
+          "expires_at",
+          "items"
+        ],
+        "title": "BatchOut",
+        "type": "object"
+      },
+      "BatchStatus": {
+        "description": "Where a batch is; the final ones come from its items' counts (see `infra.batches`).",
+        "enum": [
+          "unpacking",
+          "in_progress",
+          "succeeded",
+          "partially_succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "BatchStatus",
+        "type": "string"
+      },
       "CategoryInfo": {
         "description": "A kind of file that formats are grouped by.",
         "properties": {
@@ -185,6 +600,21 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The batch this conversion is an item of; null for a single conversion.",
+            "examples": [
+              null
+            ],
+            "title": "Batch Id"
+          },
           "cancel_requested": {
             "description": "A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.",
             "examples": [
@@ -368,7 +798,8 @@
           "started_at",
           "finished_at",
           "expires_at",
-          "trace"
+          "trace",
+          "batch_id"
         ],
         "title": "ConversionOut",
         "type": "object"
@@ -497,6 +928,7 @@
           "invalid_options",
           "unsupported",
           "batch_not_supported",
+          "batch_too_large",
           "invalid_input",
           "input_too_large",
           "storage_quota_exceeded",
@@ -512,6 +944,7 @@
           "idempotency_key_reused",
           "request_in_progress",
           "result_not_ready",
+          "batch_not_finished",
           "rate_limited",
           "active_conversions_limit",
           "service_unavailable",
@@ -1241,7 +1674,7 @@
           },
           "stage": {
             "$ref": "#/components/schemas/StageOut",
-            "description": "`queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.",
+            "description": "`held` (a batch item waiting for a free slot), `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.",
             "examples": [
               "converting"
             ]
@@ -1527,6 +1960,7 @@
       "StageOut": {
         "description": "Where a conversion is: a stage while it is unfinished, its status once it ended.",
         "enum": [
+          "held",
           "queued",
           "converting",
           "packaging",
@@ -1677,6 +2111,430 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/batches": {
+      "post": {
+        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nItems beyond the session's free active slots wait as ``held`` and start as slots free up.\nAn invalid item refuses the whole batch, its error naming the item (``items[3].options``).",
+        "operationId": "create_batch",
+        "parameters": [
+          {
+            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "batch_too_large": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "batch_too_large",
+                          "message": "The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_options": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_options",
+                          "message": "The options are not valid for this converter.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "unsupported": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "unsupported",
+                          "message": "This conversion is not supported.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "targets.0",
+                            "type": "field"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`batch_too_large`: The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "csrf_header_missing": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "csrf_header_missing",
+                          "message": "State-changing requests need the `X-Requested-With` header.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "X-Requested-With",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 403,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`csrf_header_missing`: State-changing requests need the `X-Requested-With` header."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "idempotency_key_reused": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "idempotency_key_reused",
+                          "message": "This Idempotency-Key was already used with a different request body.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "Idempotency-Key",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "request_in_progress": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "request_in_progress",
+                          "message": "A request with this Idempotency-Key is still being processed.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "Idempotency-Key",
+                            "type": "header"
+                          }
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "active_conversions_limit": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "active_conversions_limit",
+                          "message": "Too many conversions are queued or running; wait for one to finish.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "missing_tool": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_tool",
+                          "message": "No worker can run this conversion right now.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "targets.0",
+                            "type": "field"
+                          }
+                        }
+                      ],
+                      "status_code": 501,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`missing_tool`: No worker can run this conversion right now."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "summary": "Create Batch",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
     "/api/v1/conversions": {
       "get": {
         "description": "A page of this session's conversions, newest first. Empty without a session.\n\nFollow `next` and `prev` to move between pages; they keep the filters and `limit`.",
@@ -2016,7 +2874,7 @@
                       "errors": [
                         {
                           "code": "batch_not_supported",
-                          "message": "Only one target per conversion is supported for now.",
+                          "message": "Only one target per conversion; for several, use `POST /api/v1/batches`.",
                           "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
                           "target": {
                             "name": "targets",
@@ -2104,7 +2962,7 @@
                 }
               }
             },
-            "description": "`batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
+            "description": "`batch_not_supported`: Only one target per conversion; for several, use `POST /api/v1/batches`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {

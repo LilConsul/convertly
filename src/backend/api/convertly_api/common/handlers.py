@@ -138,15 +138,20 @@ async def _on_http_error(request: Request, exc: Exception) -> JSONResponse:
     return _keep_session_cookie(request, response)
 
 
-def _core_error_response(exc: ConvertlyError) -> JSONResponse:
+def core_errors_out(exc: ConvertlyError) -> tuple[int, list[ErrorOut]]:
+    """The status and error body entries a core error is answered with."""
     error = CORE_ERRORS.get(exc.code, ApiError)
     if isinstance(exc, InvalidOptionsError) and exc.errors:
-        return error_response(error.status_code, list(_option_errors(exc)))
+        return error.status_code, list(_option_errors(exc))
     if isinstance(exc, UnsupportedConversionError):
-        return error_response(error.status_code, UnsupportedHttpError.of(exc).errors)
+        return error.status_code, UnsupportedHttpError.of(exc).errors
     if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.error(f"Core error {exc.code} while handling a request")
-    return error_response(error.status_code, [error_out(error.code, sentence(str(exc)))])
+    return error.status_code, [error_out(error.code, sentence(str(exc)))]
+
+
+def _core_error_response(exc: ConvertlyError) -> JSONResponse:
+    return error_response(*core_errors_out(exc))
 
 
 async def _on_core_error(request: Request, exc: Exception) -> JSONResponse:

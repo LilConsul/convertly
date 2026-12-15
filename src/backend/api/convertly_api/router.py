@@ -7,6 +7,7 @@ is the API's major version.
 
 from fastapi import APIRouter
 
+from convertly_api.batches.router import router as batches
 from convertly_api.common.errors import ApiError, BadRequestHttpError, error_responses
 from convertly_api.common.urls import API_V1
 from convertly_api.conversions.router import router as conversions
@@ -21,5 +22,6 @@ api_router.include_router(system)
 api_router.include_router(sessions)
 api_router.include_router(files)
 api_router.include_router(conversions)
+api_router.include_router(batches)
 api_router.include_router(shares)
 api_router.include_router(events)

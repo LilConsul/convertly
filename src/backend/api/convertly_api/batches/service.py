@@ -25,6 +25,7 @@ from convertly_api.common.errors import (
 from convertly_api.common.handlers import core_errors_out
 from convertly_api.common.ids import new_id
 from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
+from convertly_api.conversions import repository as conversions_repository
 from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
@@ -270,3 +271,24 @@ async def archive_entries(redis: Redis, batch: BatchRecord) -> list[Entry]:
         Entry(name=name, sha256=result.sha256, size=result.size, file_id=result.id)
         for name, result in zip(names, results, strict=True)
     ]
+
+
+async def cancel(
+    redis: Redis, batch_id: str, session: Session | None
+) -> tuple[BatchRecord, BatchSummary, bool]:
+    """Cancel every unfinished item of the session's batch; succeeded results are kept.
+
+    Held and queued items are cancelled at once (`CANCEL`, as `DELETE /conversions/{id}`); a
+    running one gets a cancel request its worker acts on. Returns the batch, its counts, and
+    whether an item is still running. The scheduler sets the final status on its next tick.
+    """
+    batch = await owned_batch(redis, batch_id, session)
+    await redis.hset(keys.batch(batch.id), "cancel", 1)
+    now = now_ms()
+    for _, record in await repository.load_items(redis, batch.id):
+        if record is not None and not record.status.finished:
+            await conversions_repository.cancel_conversion(redis, record, now=now)
+    await redis.delete(keys.batch_held(batch.id))
+    loaded = [record for _, record in await repository.load_items(redis, batch.id)]
+    running = any(r is not None and r.status is ConversionStatus.IN_PROGRESS for r in loaded)
+    return batch, summarize(loaded), running

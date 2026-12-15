@@ -26,6 +26,7 @@ OPERATION_IDS = {
     "get_batch",
     "list_batch_items",
     "download_batch_archive",
+    "cancel_batch",
     "share_conversion",
     "download_shared",
     "session_events",

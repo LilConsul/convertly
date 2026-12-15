@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -146,6 +146,10 @@ Three more flags act on the result:
 - `--keep-times` gives the result the input's access and modification times.
 - `--open` opens the result in its default app when the conversion is done.
 - `--reveal` shows it in the file manager instead.
+- `--notify` shows one desktop notification when the command ends, for one file or a whole batch: what was
+  converted, what failed, or that nothing was. It is a Windows toast, a macOS notification or `notify-send`
+  on Linux. It does nothing with `--dry-run` or after Ctrl+C, and a notification that cannot be shown
+  prints a warning and never changes the output or the exit code.
 
 ## Convert many files at once
 
@@ -583,6 +587,7 @@ From `convertly convert --help`:
 | `--keep-times`          |                        | Give the result the source's access and modification times.                        |
 | `--open`                |                        | Open the result when the conversion is done.                                       |
 | `--reveal`              |                        | Show the result in the file manager when done.                                     |
+| `--notify`              |                        | Show a desktop notification when done.                                             |
 | `-q`, `--quiet`         |                        | Print nothing on success.                                                          |
 | `-v`, `--verbose`       |                        | Show how long each stage took.                                                     |
 | `--json`                |                        | Print the result as JSON on stdout.                                                |

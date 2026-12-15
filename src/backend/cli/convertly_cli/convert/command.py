@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast, override
 import click
 import rich_click
 
+from convertly_cli.common import notify as notifier
 from convertly_cli.common.detection import detect_source
 from convertly_cli.common.output import (
     Failure,
@@ -26,7 +27,7 @@ from convertly_cli.common.output import (
     safe_echo,
 )
 from convertly_cli.completion import values
-from convertly_cli.convert import prompts, runner, suggest
+from convertly_cli.convert import notices, prompts, runner, suggest
 from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
@@ -43,7 +44,7 @@ from convertly_core.framework import registry
 from convertly_core.framework.models import ConversionResult
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from convertly_core.engine import ExistingPolicy
     from convertly_core.engine.conversion import ConversionPlan
@@ -489,6 +490,7 @@ EXAMPLES = (
 )
 @click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
 @click.option("--reveal", is_flag=True, help="Show the result in the file manager when done.")
+@click.option("--notify", is_flag=True, help="Show a desktop notification when done.")
 @output_options
 @click.pass_context
 def convert(  # noqa: PLR0913 - one parameter per flag
@@ -509,6 +511,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     keep_times: bool,
     open_: bool,
     reveal: bool,
+    notify: bool,
     quiet: bool,
     verbose: bool,
     json: bool,
@@ -527,7 +530,8 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         isatty=sys.stdout.isatty(),
         env=os.environ,
     )
-    printer = Printer(mode)
+    notify_ends = notify and not dry_run  # a dry run never notifies, not even a failure
+    printer = Printer(mode, _failure_notifier(files, enabled=notify_ends))
     try:
         configure_logging(verbose=verbose, log_file=log_file)
     except OSError as err:
@@ -561,6 +565,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             keep_times=keep_times,
             open_=open_,
             reveal=reveal,
+            notify=notify_ends,
             verbose=verbose,
             log_file=log_file,
             can_prompt=can_prompt,
@@ -574,7 +579,14 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     options = _options(ctx, cls, printer)
     file_name = _file_name(name_template, path, target, printer)
     replace = _replace_output(
-        path, target, options, printer, existing=existing, out_dir=output_dir, name=file_name
+        path,
+        target,
+        options,
+        printer,
+        existing=existing,
+        out_dir=output_dir,
+        name=file_name,
+        notify_skip=notify_ends,
     )
     if dry_run:
         try:
@@ -617,8 +629,26 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         ),
         verbose=verbose,
     )
+    _notify_converted(result, enabled=notify_ends)
     if open_ or reveal:
         click.launch(str(result.output), locate=reveal)
+
+
+def _notify_converted(result: ConversionResult, *, enabled: bool) -> None:
+    if enabled:
+        notifier.show(notices.converted(result.output, result.target_format))
+
+
+def _failure_notifier(files: Sequence[Path], *, enabled: bool) -> Callable[[Failure], None] | None:
+    """What `Printer.fail` calls under `--notify`: one notice naming the file, or the count."""
+    if not enabled:
+        return None
+    name = files[0].name if len(files) == 1 else f"{len(files)} files"
+
+    def notify_failure(failure: Failure) -> None:
+        notifier.show(notices.failed(name, failure.message))
+
+    return notify_failure
 
 
 def _existing_policy(
@@ -666,8 +696,9 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
     existing: ExistingPolicy,
     out_dir: Path | None,
     name: str | None,
+    notify_skip: bool,
 ) -> bool:
-    """Whether to replace the output of one file; a skip is reported and exits 0."""
+    """Whether to replace the output of one file; a skip is reported (and notified) and exits 0."""
     if existing in ("fail", "overwrite"):
         return existing == "overwrite"
     try:
@@ -681,6 +712,8 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
         return True
     reason, said = ("exists", "exists") if existing == "skip" else ("up_to_date", "is up to date")
     _print_skip(printer.mode, plan, reason, f"skipped {path.name}: {output.name} {said}")
+    if notify_skip:
+        notifier.show(notices.skipped(path.name, f"{output.name} {said}"))
     sys.exit(0)
 
 

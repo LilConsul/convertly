@@ -14,10 +14,11 @@ from typing import TYPE_CHECKING, NoReturn
 
 import click
 
+from convertly_cli.common import notify
 from convertly_cli.common.detection import detect_source
 from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Failure, Mode
-from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert import notices, prompts, suggest
 from convertly_cli.convert.batch_options import options_by_converter
 from convertly_cli.convert.batch_output import batch_output, print_plan
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
@@ -61,6 +62,7 @@ class BatchRequest:
     keep_times: bool
     open_: bool
     reveal: bool
+    notify: bool
     verbose: bool
     log_file: Path | None
     can_prompt: bool
@@ -92,9 +94,11 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     if request.dry_run:
         print_plan(printer.mode, plan, out_dir=request.output_dir)
         sys.exit(_status(plan, failed=sum(isinstance(i.outcome, Failed) for i in plan.items)))
-    finished, first = _run(plan, request, printer.mode)
-    if request.reveal and first is not None:
-        click.launch(str(first), locate=True)
+    finished, listener = _run(plan, request, printer.mode)
+    if request.notify:
+        notify.show(notices.batch(listener.items, plan))
+    if request.reveal and listener.path is not None:
+        click.launch(str(listener.path), locate=True)
     sys.exit(_status(plan, failed=finished.failed))
 
 
@@ -149,14 +153,17 @@ def _missing_target(inputs: Sequence[BatchInput], sources: Sequence[str | None])
 
 
 class _FirstOutput:
-    """Passes events on to the output, and keeps the first converted output in plan order."""
+    """Passes events on to the output; keeps the finished items and the first converted output."""
 
     def __init__(self, output: BatchOutput) -> None:
         self._output = output
         self._first: tuple[int, Path] | None = None
+        self.items: list[ItemFinished] = []
 
     def __call__(self, event: BatchEvent) -> None:
         self._output(event)
+        if isinstance(event, ItemFinished):
+            self.items.append(event)
         if (
             isinstance(event, ItemFinished)
             and event.status == "converted"
@@ -170,8 +177,8 @@ class _FirstOutput:
         return None if self._first is None else self._first[1]
 
 
-def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinished, Path | None]:
-    """Run the plan with the output of `mode`; returns how it ended and the first output.
+def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinished, _FirstOutput]:
+    """Run the plan with the output of `mode`; returns how it ended and what the listener kept.
 
     The output is closed whatever happens, so its live display never stays up. After Ctrl+C
     the summary is printed and the KeyboardInterrupt goes on to `app.main` ("Interrupted.",
@@ -197,7 +204,7 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
         output.close(_command())
     if finished is None:  # interrupted with --json
         sys.exit(exit_status("interrupted"))
-    return finished, listener.path
+    return finished, listener
 
 
 def _command() -> list[str]:

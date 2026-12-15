@@ -1,0 +1,154 @@
+"""Batches: release held items into free slots, publish summaries, set the final status.
+
+Every tick, for each batch in ``batches:open``: release as many held items as the owner has free
+active slots (`RELEASE_HELD`), compute the counts from the items, publish them as a ``batch``
+event when they changed, and once nothing is left unfinished set the final status
+(``finish_batch.lua``). Counts are never kept as counters, so a missed event never leaves them
+wrong: the next tick computes them again.
+"""
+
+import logging
+from typing import TYPE_CHECKING, Final
+
+from redis.exceptions import RedisError
+
+from convertly_core.infra import keys
+from convertly_core.infra.batches import final_status, summarize
+from convertly_core.infra.records import BatchRecord, BatchStatus, ConversionRecord, RecordError
+from convertly_core.infra.scripts import (
+    EVENTS_MAXLEN,
+    RELEASE_HELD,
+    load_lua,
+    release_held_args,
+    session_ttl_ms,
+)
+from convertly_core.settings import settings
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from redis.asyncio import Redis
+    from redis.typing import EncodableT, FieldT
+
+    from convertly_core.infra.records import BatchSummary
+
+logger = logging.getLogger(__name__)
+
+_FINISH_BATCH: Final = load_lua("convertly_scheduler", "finish_batch.lua").replace(
+    "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
+)
+
+
+def _decoded(fields: Mapping[bytes | str, bytes | str]) -> dict[str, str]:
+    return {str(k): str(v) for k, v in fields.items()}
+
+
+async def _load(redis: Redis, ids: list[str]) -> dict[str, ConversionRecord]:
+    """The conversions with these ids that still exist (a malformed one is left out)."""
+    async with redis.pipeline(transaction=False) as pipe:
+        for conv_id in ids:
+            pipe.hgetall(keys.conv(conv_id))
+        rows = await pipe.execute()
+    found: dict[str, ConversionRecord] = {}
+    for conv_id, row in zip(ids, rows, strict=True):
+        if not row:
+            continue
+        try:
+            found[conv_id] = ConversionRecord.from_hash(conv_id, _decoded(row))
+        except RecordError:
+            logger.warning(f"Skipping malformed conversion {conv_id} of a batch")
+    return found
+
+
+async def release(redis: Redis, batch: BatchRecord) -> int:
+    """Release held items of `batch` into the owner's free active slots; the number released."""
+    limit = settings.max_active_conversions
+    head = [str(i) for i in await redis.lrange(keys.batch_held(batch.id), 0, limit - 1)]
+    if not head:
+        return 0
+    members = sorted(str(m) for m in await redis.smembers(keys.convs_active(batch.owner)))
+    script_keys, argv = release_held_args(
+        batch.owner, batch.id, head, await _load(redis, head), members, limit=limit
+    )
+    return int(await redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv))
+
+
+async def publish(redis: Redis, batch: BatchRecord, summary: BatchSummary) -> bool:
+    """Store `summary` and append a ``batch`` event, unless it is the one published last."""
+    if summary == batch.summary:
+        return False
+    encoded = summary.model_dump_json()
+    fields: dict[FieldT, EncodableT] = {
+        "event": "batch",
+        "batch_id": batch.id,
+        "status": str(batch.status),
+        "summary": encoded,
+    }
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.hset(keys.batch(batch.id), "summary", encoded)
+        pipe.xadd(keys.batch_events(batch.id), fields, maxlen=EVENTS_MAXLEN, approximate=True)
+        pipe.xadd(keys.session_events(batch.owner), fields, maxlen=EVENTS_MAXLEN, approximate=True)
+        pipe.pexpire(keys.session_events(batch.owner), int(session_ttl_ms()))
+        await pipe.execute()
+    return True
+
+
+async def finish(  # noqa: PLR0913 - keyword-only: the final state
+    redis: Redis,
+    batch: BatchRecord,
+    status: BatchStatus,
+    summary: BatchSummary,
+    *,
+    now: int,
+    expires_at: int,
+) -> bool:
+    """Set the batch's final `status`; False when it was already final."""
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_items(batch.id),
+        keys.batch_held(batch.id),
+        keys.batch_events(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(batch.owner),
+        keys.session_events(batch.owner),
+    ]
+    argv = [
+        batch.id,
+        status,
+        str(now),
+        str(expires_at),
+        session_ttl_ms(),
+        summary.model_dump_json(),
+    ]
+    return bool(await redis.eval(_FINISH_BATCH, len(script_keys), *script_keys, *argv))
+
+
+async def _tick(redis: Redis, batch_id: str, *, now: int) -> None:
+    fields = await redis.hgetall(keys.batch(batch_id))
+    if not fields:
+        await redis.srem(keys.BATCHES_OPEN, batch_id)
+        return
+    batch = BatchRecord.from_hash(batch_id, _decoded(fields))
+    if batch.status is not BatchStatus.IN_PROGRESS:
+        return  # unpacking (its items do not exist yet), or final but not yet off the set
+    await release(redis, batch)
+    ids = [str(i) for i in await redis.lrange(keys.batch_items(batch_id), 0, -1)]
+    found = await _load(redis, ids)
+    summary = summarize([found.get(conv_id) for conv_id in ids])
+    status = final_status(summary)
+    if status is None:
+        await publish(redis, batch, summary)
+        return
+    latest = max((item.expires_at for item in found.values()), default=None)
+    expires_at = latest if latest is not None else now + settings.file_ttl_seconds * 1000
+    if await finish(redis, batch, status, summary, now=now, expires_at=expires_at):
+        logger.info(f"Batch {batch_id} finished {status}")
+
+
+async def tick_batches(redis: Redis, *, now: int) -> None:
+    """Release, publish and finish every open batch; one failing batch never stops the rest."""
+    for batch_id in sorted(str(b) for b in await redis.smembers(keys.BATCHES_OPEN)):
+        try:
+            await _tick(redis, batch_id, now=now)
+        except RedisError, RecordError:
+            logger.exception(f"Ticking batch {batch_id} failed")

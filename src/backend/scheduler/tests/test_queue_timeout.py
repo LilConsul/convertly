@@ -1,7 +1,7 @@
 import asyncio
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus
+from convertly_core.infra.records import ConversionRecord, ConversionStatus, ProgressStage
 from convertly_core.settings import settings
 from convertly_scheduler import queue_timeout
 from convertly_scheduler.queue_timeout import fail_waiting_too_long
@@ -158,5 +158,38 @@ def test_a_conversion_started_after_collection_is_not_failed(redis, monkeypatch)
         assert await redis.smembers(keys.file_pins("f1")) == {"c1"}
         assert await redis.zscore(keys.CONVS_RUNNING, "c1") == 1
         assert await redis.smembers(keys.convs_active("o")) == {"c1"}  # it keeps its slot
+
+    asyncio.run(scenario())
+
+
+def test_held_items_of_an_old_batch_time_out(redis):
+    async def scenario():
+        for conv_id, created in (("old", OLD), ("new", FRESH)):
+            batch = f"b-{conv_id}"
+            conv = ConversionRecord(
+                id=conv_id,
+                owner="o",
+                source_file="f1",
+                source_format="png",
+                target="jpg",
+                converter="image",
+                status=ConversionStatus.NOT_STARTED,
+                stage=ProgressStage.HELD,
+                queue="fast",
+                created_at=created,
+                expires_at=NOW + 10_000_000,
+                batch=batch,
+            )
+            await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
+            await redis.hset(
+                keys.batch(batch),
+                mapping={"owner": "o", "status": "in_progress", "created_at": str(created)},
+            )
+            await redis.rpush(keys.batch_held(batch), conv_id)
+            await redis.sadd(keys.BATCHES_OPEN, batch)
+
+        assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 1
+        assert await redis.hget(keys.conv("old"), "status") == "failed"
+        assert await redis.hget(keys.conv("new"), "status") == "not_started"
 
     asyncio.run(scenario())

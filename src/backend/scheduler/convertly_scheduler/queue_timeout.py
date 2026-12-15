@@ -64,3 +64,31 @@ async def fail_waiting_too_long(redis: Redis, *, now: int) -> int:
             failed += 1
             logger.warning(f"Conversion {conv.id} waited too long in the {conv.queue} queue")
     return failed
+
+
+async def _held(redis: Redis, batch_id: str) -> list[str]:
+    return [str(i) for i in await redis.lrange(keys.batch_held(batch_id), 0, -1)]
+
+
+async def fail_held_too_long(redis: Redis, *, now: int) -> int:
+    """Fail every held item of an open batch created `queue_timeout_seconds` or more ago.
+
+    Held items are on no pending list, so `fail_waiting_too_long` never sees them; without this
+    a batch whose slots never free up would wait forever. Returns the number failed. A failed
+    item stays on the held list until a release pops it (it is no longer held, so it is only
+    popped) or the batch finishes.
+    """
+    cutoff = now - int(settings.queue_timeout_seconds * 1000)
+    failed = 0
+    for batch_id in sorted(str(b) for b in await redis.smembers(keys.BATCHES_OPEN)):
+        created = await redis.hget(keys.batch(batch_id), "created_at")
+        if created is None or int(created) > cutoff:
+            continue
+        overdue = [
+            await load_conversion(redis, conv_id) for conv_id in await _held(redis, batch_id)
+        ]
+        here = sum([bool(c and await fail_waiting(redis, c, TIMED_OUT)) for c in overdue])
+        if here:
+            logger.warning(f"Batch {batch_id}: {here} items waited too long for a free slot")
+        failed += here
+    return failed

@@ -11,7 +11,13 @@ from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
 from convertly_scheduler import dispatcher
 from convertly_scheduler.dispatcher import WORKERS_GROUP
-from convertly_scheduler.main import cleanup_job, dispatch_job, reconcile_job, recover_job
+from convertly_scheduler.main import (
+    batches_job,
+    cleanup_job,
+    dispatch_job,
+    reconcile_job,
+    recover_job,
+)
 
 
 def test_dispatch_job_kicks_then_places_the_rest(redis, tmp_path):
@@ -117,3 +123,11 @@ def test_dispatch_job_runs_every_queue_when_a_send_fails(redis, tmp_path, monkey
     asyncio.run(dispatch_job(redis, LocalStorage(tmp_path), brokers).run())
 
     assert dispatched == ["slow"]
+
+
+def test_batches_job_runs_every_tick(redis):
+    job = batches_job(redis)
+
+    assert job.name == "batches"
+    assert job.every_seconds == settings.scheduler_tick_seconds
+    assert asyncio.run(job.run()) is None

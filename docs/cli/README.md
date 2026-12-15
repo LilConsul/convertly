@@ -11,8 +11,6 @@ same conversion engine as the web app and the API, without a server or Redis.
 
 ## Install
 
-These commands work from the first release on; until then, install [from a clone](#from-a-clone).
-
 ```sh
 uv tool install convertly-cli
 convertly completion install    # optional: Tab completion

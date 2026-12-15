@@ -75,6 +75,68 @@
         "title": "BatchCountsOut",
         "type": "object"
       },
+      "BatchDoneEventOut": {
+        "description": "The batch ended; nothing follows for it.\n\nSent as `done` on the batch's own stream and as `batch_done` on the session's.",
+        "properties": {
+          "batch_id": {
+            "examples": [
+              "ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus",
+            "examples": [
+              "partially_succeeded"
+            ]
+          }
+        },
+        "required": [
+          "batch_id",
+          "status"
+        ],
+        "title": "BatchDoneEventOut",
+        "type": "object"
+      },
+      "BatchEventOut": {
+        "description": "Where a batch's items stand: sent when its counts change, and as its stream's snapshot.",
+        "properties": {
+          "batch_id": {
+            "examples": [
+              "ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/BatchCountsOut"
+          },
+          "percent": {
+            "examples": [
+              38
+            ],
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus",
+            "examples": [
+              "in_progress"
+            ]
+          }
+        },
+        "required": [
+          "batch_id",
+          "status",
+          "counts",
+          "percent"
+        ],
+        "title": "BatchEventOut",
+        "type": "object"
+      },
       "BatchIn": {
         "additionalProperties": false,
         "description": "Convert several uploaded files; each (file, target) pair is one item.\n\nGive `file_ids` with shared `targets` and `options`, or `items` with their own.",
@@ -1045,6 +1107,21 @@
       "DoneEventOut": {
         "description": "The conversion ended; nothing follows for it.",
         "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The batch this conversion is an item of; null for a single conversion.",
+            "examples": [
+              null
+            ],
+            "title": "Batch Id"
+          },
           "conversion_id": {
             "examples": [
               "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
@@ -1089,7 +1166,8 @@
           "conversion_id",
           "status",
           "result",
-          "errors"
+          "errors",
+          "batch_id"
         ],
         "title": "DoneEventOut",
         "type": "object"
@@ -1256,9 +1334,15 @@
           },
           {
             "$ref": "#/components/schemas/DoneEventOut"
+          },
+          {
+            "$ref": "#/components/schemas/BatchEventOut"
+          },
+          {
+            "$ref": "#/components/schemas/BatchDoneEventOut"
           }
         ],
-        "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the\nstream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)\nand `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload\nprogress is not here: the browser measures it while it sends the file.",
+        "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`; `BatchEventOut` on a batch's stream) comes\nfirst, unless a `Last-Event-ID` the stream still holds resumes it right after that event;\nthen, each with the `id:` to resume from: `progress` (`ProgressEventOut`) and `done`\n(`DoneEventOut`) of conversions, `batch` (`BatchEventOut`) when a batch's counts change, and\na batch's end: `done` (`BatchDoneEventOut`) on its own stream, `batch_done` on the session's.\nUpload progress is not here: the browser measures it while it sends the file.",
         "title": "EventOut"
       },
       "FileListOut": {
@@ -1759,6 +1843,21 @@
       "ProgressEventOut": {
         "description": "The conversion moved: a new stage, step or percent, or a new place in the queue.",
         "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The batch this conversion is an item of; null for a single conversion.",
+            "examples": [
+              null
+            ],
+            "title": "Batch Id"
+          },
           "conversion_id": {
             "examples": [
               "c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e"
@@ -1824,7 +1923,8 @@
           "stage",
           "step",
           "percent",
-          "queue_position"
+          "queue_position",
+          "batch_id"
         ],
         "title": "ProgressEventOut",
         "type": "object"
@@ -3479,6 +3579,289 @@
         "summary": "Download Batch Archive",
         "tags": [
           "batches"
+        ]
+      }
+    },
+    "/api/v1/batches/{batch_id}/events": {
+      "get": {
+        "description": "A batch's combined progress, up to its `done`.\n\nThe snapshot and each `batch` event hold its counts and percent; each file's own progress\nis on the session's stream (`GET /events`), tagged with `batch_id`.",
+        "operationId": "batch_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`.",
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EventOut"
+                }
+              }
+            },
+            "description": "Server-Sent Events; the stream ends after `done`."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "summary": "Batch Events",
+        "tags": [
+          "events"
         ]
       }
     },
@@ -5608,7 +5991,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Live progress of every conversion of this session; creates a session when there is none.\n\nThe snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones\nincluded); each `progress` and `done` names its `conversion_id`.",
+        "description": "Live progress of every conversion of this session; creates a session when there is none.\n\nThe snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones\nincluded); each `progress` and `done` names its `conversion_id`. Batches add `batch` (their\ncounts changed) and `batch_done`, each naming its `batch_id`.",
         "operationId": "session_events",
         "parameters": [
           {

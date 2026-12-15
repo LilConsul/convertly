@@ -3,33 +3,30 @@ import { InputFilePanel } from '@/components/InputFilePanel'
 import { OutputFormatPicker } from '@/components/OutputFormatPicker'
 import { Button } from '@/components/ui/button'
 import { useAppContext } from '@/lib/api/AppContext'
+import type { components } from '@/lib/api/schema'
 import { extensionOf } from '@/lib/fileFormats'
-import { invertGroups } from '@/lib/utils'
+
+type FormatRow = components['schemas']['FormatRow']
 
 export function ConverterWorkspace() {
   const [file, setFile] = useState<File | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const { health, formats } = useAppContext()
-  // A shared extension names no single format, so it is left out rather than crashing the page.
-  const formatByExtension = useMemo(
-    () =>
-      new Map(
-        Object.entries(
-          invertGroups(
-            Object.fromEntries(
-              (formats.data?.formats ?? []).map((row) => [row.format, row.extensions]),
-            ),
-            { onDuplicate: 'omit' },
-          ),
-        ),
-      ),
-    [formats.data],
-  )
-  const source = file === null ? undefined : formatByExtension.get(extensionOf(file.name))
-  const sourceRow = formats.data?.formats.find((row) => row.format === source)
+  // An extension two formats share names neither, so it maps to null and matches nothing.
+  const rowByExtension = useMemo(() => {
+    const rows = new Map<string, FormatRow | null>()
+    for (const row of formats.data?.formats ?? []) {
+      for (const extension of row.extensions) {
+        rows.set(extension, rows.has(extension) ? null : row)
+      }
+    }
+    return rows
+  }, [formats.data])
+  const source =
+    file === null ? undefined : (rowByExtension.get(extensionOf(file.name)) ?? undefined)
   // Only targets a live worker can run now; the rest would fail on submit.
-  const options = (sourceRow?.targets ?? [])
-    .filter((t) => t.available && t.format !== source)
+  const options = (source?.targets ?? [])
+    .filter((t) => t.available && t.format !== source?.format)
     .map((t) => ({ id: t.format, label: t.label }))
   const inputHeadingId = useId()
   const outputHeadingId = useId()
@@ -57,7 +54,7 @@ export function ConverterWorkspace() {
             </h3>
             <InputFilePanel
               file={file}
-              source={sourceRow}
+              source={source}
               onFileChange={(next) => {
                 setFile(next)
                 setTarget(null)
@@ -70,7 +67,7 @@ export function ConverterWorkspace() {
               Output format
             </h3>
             <OutputFormatPicker
-              source={sourceRow}
+              source={source}
               options={options}
               hasFile={file !== null}
               value={target}

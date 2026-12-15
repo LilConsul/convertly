@@ -203,6 +203,23 @@ describe('ConverterWorkspace', () => {
     expect(await screen.findByRole('radio', { name: 'JPEG XL' })).toBeInTheDocument()
   })
 
+  it('treats an extension two formats share as unknown', async () => {
+    const body = formatsBody({ md: ['html'], txt: ['html'] })
+    for (const row of body.formats) {
+      row.extensions = ['.x']
+    }
+    stubWorkspaceApi(() => Response.json(body))
+    const user = userEvent.setup()
+    renderWithClient(<ConverterWorkspace />)
+
+    await screen.findByText('up to 50 MB')
+    await user.upload(fileInput(), markdown('notes.x'))
+
+    expect(
+      await screen.findByText('Convertly can’t convert this type of file.'),
+    ).toBeInTheDocument()
+  })
+
   it.each(['README', 'notes.xyz'])(
     'says a file without a known extension can’t be converted (%s)',
     async (name) => {

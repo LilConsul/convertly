@@ -184,3 +184,39 @@ async def test_a_gone_batch_leaves_the_open_set(redis):
     await redis.sadd(keys.BATCHES_OPEN, "gone")
     await tick_batches(redis, now=NOW)
     assert not await redis.sismember(keys.BATCHES_OPEN, "gone")
+
+
+@sync
+async def test_a_tick_keeps_the_owners_batch_index_while_a_batch_is_open(redis):
+    await make_batch(redis, conv("a"))
+    await redis.pexpire(keys.batches_owner("o"), 60_000)  # another batch of the owner finished
+    await tick_batches(redis, now=NOW)
+    assert await redis.pttl(keys.batches_owner("o")) == -1
+
+
+@sync
+async def test_the_final_counts_are_published_before_done(redis):
+    await make_batch(redis, conv("a"), conv("b"), held=[])
+    await finish(redis, "a")
+    await finish(redis, "b", "failed")
+    await tick_batches(redis, now=NOW)
+    events = await entries(redis, keys.batch_events("b1"))
+    assert [e["event"] for e in events] == ["batch", "done"]
+    final = json.loads(events[0]["summary"])
+    assert (final["succeeded"], final["failed"], final["percent"]) == (1, 1, 100)
+
+
+@sync
+async def test_the_older_batch_gets_a_freed_slot_first(redis):
+    older = BatchRecord(id="zz", owner="o", status=BatchStatus.IN_PROGRESS, created_at=NOW - 1000)
+    newer = BatchRecord(id="aa", owner="o", status=BatchStatus.IN_PROGRESS, created_at=NOW)
+    for batch, item in ((older, "old"), (newer, "new")):
+        await redis.hset(keys.batch(batch.id), mapping=batch.to_hash())
+        await store(redis, conv(item, batch=batch.id))
+        await redis.rpush(keys.batch_items(batch.id), item)
+        await redis.rpush(keys.batch_held(batch.id), item)
+        await redis.sadd(keys.BATCHES_OPEN, batch.id)
+    await store(redis, conv("busy", stage=ProgressStage.QUEUED, batch=None))
+    await redis.sadd(keys.convs_active("o"), "busy")  # one of the two slots taken
+    await tick_batches(redis, now=NOW)
+    assert await stages(redis, "old", "new") == ["queued", "held"]

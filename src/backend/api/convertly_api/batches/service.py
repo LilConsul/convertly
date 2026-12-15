@@ -19,6 +19,7 @@ from convertly_api.common.errors import (
     BatchTooLargeHttpError,
     ErrorOut,
     ErrorTargetOut,
+    InvalidFieldHttpError,
     ItemHttpError,
     NotFoundHttpError,
 )
@@ -77,13 +78,17 @@ def _pairs(body: BatchIn) -> list[_Pair]:
             for i, file_id in enumerate(body.file_ids)
             for target in targets
         ]
-    return [
-        _Pair(
-            f"items[{i}]", item.file_id, target, defaults if item.options is None else item.options
-        )
-        for i, item in enumerate(body.items or [])
-        for target in item.targets or body.targets or []
-    ]
+    pairs: list[_Pair] = []
+    for i, item in enumerate(body.items or []):
+        targets = item.targets or body.targets
+        if targets is None:
+            raise InvalidFieldHttpError(
+                "This item has no target: give `targets` on it or on the batch.",
+                target=ErrorTargetOut(type="field", name=f"items[{i}].targets"),
+            )
+        options = defaults if item.options is None else item.options
+        pairs += [_Pair(f"items[{i}]", item.file_id, target, options) for target in targets]
+    return pairs
 
 
 def _unique(pairs: list[_Pair]) -> list[_Pair]:

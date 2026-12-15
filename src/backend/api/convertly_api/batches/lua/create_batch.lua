@@ -53,6 +53,9 @@ end
 for _, id in ipairs(cjson.decode(ARGV[a])) do redis.call('RPUSH', KEYS[2], id) end
 redis.call('SADD', KEYS[4], batch.id)
 redis.call('ZADD', KEYS[5], batch.hash.created_at, batch.id)
+-- An open batch must stay listed: a TTL left by an earlier batch's finish is removed (the
+-- scheduler keeps it removed while any batch of the owner is open, and sets it again at the end).
+redis.call('PERSIST', KEYS[5])
 
 local mk = ik + 2 * n -- KEYS before the active members
 local members = {}

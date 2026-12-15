@@ -131,13 +131,16 @@ async def _tick(redis: Redis, batch_id: str, *, now: int) -> None:
     batch = BatchRecord.from_hash(batch_id, _decoded(fields))
     if batch.status is not BatchStatus.IN_PROGRESS:
         return  # unpacking (its items do not exist yet), or final but not yet off the set
+    # The owner's batch index lives while any of its batches is open: another batch's finish
+    # may have set a TTL on it, which would drop this one from the list.
+    await redis.persist(keys.batches_owner(batch.owner))
     await release(redis, batch)
     ids = [str(i) for i in await redis.lrange(keys.batch_items(batch_id), 0, -1)]
     found = await _load(redis, ids)
     summary = summarize([found.get(conv_id) for conv_id in ids])
+    await publish(redis, batch, summary)  # the final counts too, before `done`
     status = final_status(summary)
     if status is None:
-        await publish(redis, batch, summary)
         return
     latest = max((item.expires_at for item in found.values()), default=None)
     expires_at = latest if latest is not None else now + settings.file_ttl_seconds * 1000
@@ -145,9 +148,20 @@ async def _tick(redis: Redis, batch_id: str, *, now: int) -> None:
         logger.info(f"Batch {batch_id} finished {status}")
 
 
+async def _oldest_first(redis: Redis) -> list[str]:
+    """The open batches, oldest first, so freed slots go to a session's earlier batch first."""
+    ids = sorted(str(b) for b in await redis.smembers(keys.BATCHES_OPEN))
+    async with redis.pipeline(transaction=False) as pipe:
+        for batch_id in ids:
+            pipe.hget(keys.batch(batch_id), "created_at")
+        created = await pipe.execute()
+    order = {i: int(c) if str(c or "").isdigit() else 0 for i, c in zip(ids, created, strict=True)}
+    return sorted(ids, key=lambda batch_id: (order[batch_id], batch_id))
+
+
 async def tick_batches(redis: Redis, *, now: int) -> None:
     """Release, publish and finish every open batch; one failing batch never stops the rest."""
-    for batch_id in sorted(str(b) for b in await redis.smembers(keys.BATCHES_OPEN)):
+    for batch_id in await _oldest_first(redis):
         try:
             await _tick(redis, batch_id, now=now)
         except RedisError, RecordError:

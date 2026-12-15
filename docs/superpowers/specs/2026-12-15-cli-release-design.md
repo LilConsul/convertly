@@ -85,6 +85,8 @@ folder. **Every contributor has to agree before the first release.**
 - A manual run (`workflow_dispatch`) stops after smoke, as a rehearsal that publishes nothing.
 - A failed run can be repeated: upload skips files PyPI already has. A published version cannot be
   replaced, so a broken one is yanked on PyPI and fixed by the next version.
+- `uv publish` uploads attestations but does not create them, so `astral-sh/attest-action` signs the files
+  first. PyPI then shows which commit and workflow run a file comes from. 0.1.0 was published without this step.
 - Publishing uses PyPI trusted publishing (OIDC). Only the publish jobs get `id-token: write`, and only the
   release job gets `contents: write`.
 - `ci.yml` gets `[BE] Package`: the build and the Linux smoke check on backend PRs, so a missing dependency

@@ -114,6 +114,11 @@ jobs:
         with:
           name: dist
           path: dist
+      # Signs the files, so PyPI shows which commit and workflow run they come from. uv publish uploads
+      # the signatures it finds next to the files.
+      - uses: astral-sh/attest-action@feb3cb0c981e24ce823147a4d0027be06c8276d5 # v0.0.8
+        with:
+          paths: dist/convertly_core-*
       # --check-url skips files PyPI already has, so a failed run can be repeated.
       - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/convertly_core-*
 
@@ -136,6 +141,9 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: astral-sh/attest-action@feb3cb0c981e24ce823147a4d0027be06c8276d5 # v0.0.8
+        with:
+          paths: dist/convertly_cli-*
       - run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/convertly_cli-*
 
   release:

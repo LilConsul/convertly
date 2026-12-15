@@ -94,13 +94,15 @@ record and the comparison know nothing about Windows, so the macOS and Linux ent
 
 Everything is under `HKCU\Software\Classes`:
 
-- `SystemFileAssociations\<.ext>\shell\Convertly`: `MUIVerb` (the title), `MultiSelectModel=Player`,
-  and the submenu under an `ExtendedSubCommandsKey` subkey. Microsoft documents this key as the way to
-  make a per-user submenu; the older `SubCommands` value needs rights on `HKEY_LOCAL_MACHINE`.
+- `SystemFileAssociations\<.ext>\shell\Convertly`: `MUIVerb` (the title), `MultiSelectModel=Player`, an
+  empty `SubCommands` value, and the submenu under a nested `shell` key. Python's installer uses the
+  same form. The `ExtendedSubCommandsKey` subkey that Microsoft documents was tried on Windows 11 and
+  does not work there: the entry shows, but a click ends in "no app associated".
 - `AppUserModelId\Convertly`: the display name, so notifications come from "Convertly".
 
 `SystemFileAssociations` adds to a file type without touching which program opens it. `Player` allows
-100 selected files instead of 15; above that Windows hides the entry.
+100 selected files instead of 15; above that Windows hides the entry. It must be set on the entry and
+on every target: without it on the entry, the submenu disappears at 16 files.
 
 Each command is the full path of `convertlyw.exe` in the running environment, the target, and `"%1"`.
 

@@ -57,7 +57,7 @@
 
 - [ ] **Step 1: Write the script.** It registers `SystemFileAssociations\.jpg\shell\ConvertlySpike` with `MUIVerb`, `MultiSelectModel=Player` and `ExtendedSubCommandsKey\Shell\01png` (`MUIVerb=PNG`, `MultiSelectModel=Player`), whose `command` appends `"%1"` as a line to a log file. A `-Remove` switch deletes the key.
 - [ ] **Step 2: The user runs it** in their own terminal and picks the entry for 1, 16 and 100 JPEGs. Expected: the submenu opens, and the log gains 1, 16 and 100 lines.
-- [ ] **Step 3: Record the result** here. If `Player` fails, set `MULTI_SELECT = "Document"` in Task 3 and correct the limit to 15 in the spec and docs. If it runs once with only the first file, stop and go back to the design.
+- [x] **Step 3: Record the result** here. Windows 11: the documented `ExtendedSubCommandsKey` subkey shows the entry but a click fails with "no app associated". An empty `SubCommands` value with a nested `shell` key works, and so does `ExtendedSubCommandsKey` as a value. With `MultiSelectModel=Player` on the entry and its targets, 16 files started 16 processes, without a console through `pythonw`; 100 files are checked in Task 7. Task 3 uses the `SubCommands` form. Original instruction: if `Player` fails, set `MULTI_SELECT = "Document"` in Task 3 and correct the limit to 15 in the spec and docs. If it runs once with only the first file, stop and go back to the design.
 - [ ] **Step 4: Run it with `-Remove`.**
 
 ### Task 2: `--notify`
@@ -143,8 +143,10 @@ $manager::CreateToastNotifier($env:CONVERTLY_APP_ID).Show([Windows.UI.Notificati
 ```python
 BASE = r"SystemFileAssociations\.jpg\shell\Convertly"
 values = WindowsMenu(registry, Path(r"C:\x y\convertlyw.exe")).entries()
-assert values[BASE] == {"MUIVerb": "Convert with Convertly", "MultiSelectModel": "Player"}
-shell = BASE + r"\ExtendedSubCommandsKey\Shell"
+assert values[BASE] == {
+    "MUIVerb": "Convert with Convertly", "MultiSelectModel": "Player", "SubCommands": ""
+}
+shell = BASE + r"\shell"
 assert values[shell + r"\03png"] == {"MUIVerb": "PNG", "MultiSelectModel": "Player"}
 assert values[shell + r"\03png\command"] == {"": r'"C:\x y\convertlyw.exe" png "%1"'}
 assert values[shell + r"\99other\command"] == {"": r'"C:\x y\convertlyw.exe" --pick "%1"'}

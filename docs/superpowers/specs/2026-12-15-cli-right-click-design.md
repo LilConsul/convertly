@@ -63,7 +63,8 @@ Convert with Convertly  >  PNG
 - It appears on files with an extension of any format that has a target available on this machine.
 - The targets come from the registry at install time, with their labels, never the file's own format.
 - The menu goes by extension, because Explorer does; the conversion goes by content. A PNG named
-  `photo.jpg` is reported as already being a PNG.
+  `photo.jpg` becomes `photo.png` when it is converted alone, and is skipped as "already png" in a
+  batch, as `convert` does today.
 - At most eight targets are listed: those of the source's own category first, then by name *(call)*.
   "Other..." is always last. Today no format has more than five.
 - `install` can be run again at any time. It rewrites the entries and removes those that no longer

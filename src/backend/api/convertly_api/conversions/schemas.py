@@ -54,6 +54,7 @@ class ConversionIn(BaseModel):
 class StageOut(StrEnum):
     """Where a conversion is: a stage while it is unfinished, its status once it ended."""
 
+    HELD = "held"
     QUEUED = "queued"
     CONVERTING = "converting"
     PACKAGING = "packaging"
@@ -64,7 +65,8 @@ class StageOut(StrEnum):
 
 class ProgressOut(BaseModel):
     stage: StageOut = Field(
-        description="`queued`, `converting` or `packaging` while unfinished; the final "
+        description="`held` (a batch item waiting for a free slot), `queued`, `converting` or "
+        "`packaging` while unfinished; the final "
         "`succeeded`, `failed` or `cancelled` once it ended.",
         examples=["converting"],
     )
@@ -172,6 +174,10 @@ class ConversionOut(BaseModel):
         "logs; null for conversions stored before it was recorded.",
         examples=["8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"],
     )
+    batch_id: str | None = Field(
+        description="The batch this conversion is an item of; null for a single conversion.",
+        examples=[None],
+    )
 
     @classmethod
     def of(cls, record: ConversionRecord) -> Self:
@@ -195,6 +201,7 @@ class ConversionOut(BaseModel):
             finished_at=_maybe(record.finished_at),
             expires_at=from_ms(record.expires_at),
             trace=record.request_id,
+            batch_id=record.batch,
         )
 
 

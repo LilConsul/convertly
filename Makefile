@@ -44,6 +44,7 @@ Setup
   api-types      Regenerate docs/openapi.json and the frontend API types from it
   install-cli    Install the `convertly` CLI globally (uv tool)
   uninstall-cli  Remove the globally installed `convertly` CLI and its tab completion
+  bump           Set the CLI and core version, e.g. make bump VERSION=0.2.0
 
 Docker
   up             Dev stack with hot reload on http://localhost/ (docker-compose.yml)
@@ -95,6 +96,13 @@ install-dev: check-uv check-bun
 api-types: check-uv check-bun
 	uv --directory $(BACKEND) run python -m convertly_api.export_openapi
 	bun run --cwd $(FRONTEND) api:types
+
+.PHONY: bump
+bump: check-uv check-bun
+	$(if $(VERSION),,$(error Usage: make bump VERSION=X.Y.Z))
+	uv run --project $(BACKEND) --frozen python .github/scripts/bump_version.py $(VERSION)
+	uv --directory $(BACKEND) lock
+	$(MAKE) api-types
 
 .PHONY: install-cli
 install-cli: check-uv

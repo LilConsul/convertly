@@ -2726,7 +2726,7 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nItems beyond the session's free active slots wait as ``held`` and start as slots free up.\nAn invalid item refuses the whole batch, its error naming the item (``items[3].options``).",
+        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nPairs are planned by the CLI's batch rules: options apply where they fit, and a pair that\nneeds no conversion or has none is listed in `skipped` instead of refusing the batch. It is\nrefused only for an option no converter has, a value every one rejects (naming\n``items[3].options`` for an item's own options), or when nothing can be converted.\nItems beyond the session's free active slots wait as ``held`` and start as slots free up.",
         "operationId": "create_batch",
         "parameters": [
           {
@@ -3681,7 +3681,7 @@
     },
     "/api/v1/batches/{batch_id}/archive": {
       "get": {
-        "description": "Every succeeded result of a finished batch as one zip, generated while it is sent.\n\nGenerated on the fly, so it has no `ETag` and does not support `Range`, unlike file\ndownloads. Names clashing are renamed `a (2).webp`; results that expired are left out.",
+        "description": "Every succeeded result of a finished batch as one zip, generated while it is sent.\n\nGenerated on the fly, so it has no `ETag` and does not support `Range`, unlike file\ndownloads. Clashing names are numbered like CLI outputs (`a.webp`, `a-1.webp`); results\nthat expired are left out.",
         "operationId": "download_batch_archive",
         "parameters": [
           {

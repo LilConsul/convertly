@@ -57,6 +57,7 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 | `make docs-check`  | check the header of every docs page                             |
 | `make lint` / `format` / `typecheck` / `test` | add `-be` or `-fe` for one side      |
 | `make install-cli` | global `convertly` command (editable)                           |
+| `make bump VERSION=X.Y.Z` | set the version of the CLI and core everywhere it is written |
 | `make api-types`   | regenerate `docs/openapi.json` and the frontend API types       |
 
 ## Working rules
@@ -88,9 +89,26 @@ Use `make` from the repo root. On Windows, install it with `winget install ezwin
 - [`.github/CODEOWNERS`](.github/CODEOWNERS) requests reviewers automatically: backend and repo files go to @yehorkarabanov and @LilConsul, frontend files to @valmtv and @Gilgamesh15, and the API contract (`docs/openapi.json`, `src/frontend/src/lib/api/`) to both. A new top-level folder needs an entry there.
 - If you change a convention, update the matching `AGENTS.md` in the same PR.
 
+## Releases
+
+`convertly-cli` and `convertly-core` are published to PyPI and GitHub Releases by a `vX.Y.Z` tag on `master`
+([`.github/workflows/release.yml`](.github/workflows/release.yml), guide:
+[`docs/howto/release.md`](docs/howto/release.md)). The other members are not published.
+
+- Both share one version, changed only with `make bump`. A test checks that every place agrees.
+- A Python library a converter needs goes into a `convertly-core` extra that `all` includes: the published
+  CLI depends on `convertly-core[all]`, and `[BE] Package` in CI fails when something is missing.
+- PyPI trusts the file name `release.yml` and the environments `pypi-core` and `pypi-cli`. Never rename them
+  without changing the trusted publishers on PyPI.
+- `core` and `cli` support Python 3.14 and newer (`>=3.14`: uv ignores an upper bound), the rest only 3.14.
+  `[BE] Package` and the release install them on 3.14 and 3.15. When a new Python comes out, add it to both
+  workflows and to the classifiers.
+- `LICENSE` is copied into `src/backend/core` and `src/backend/cli`, because a package ships only files from
+  its own folder. Keep the three identical.
+
 ## CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, `[Shared] Docs headers` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR: `[BE] Lint`, `[BE] Type check`, `[BE] Tests`, `[BE] Package` (installs the built CLI and converts a file), `[FE] Lint`, `[FE] Type check`, `[FE] Tests`, `[FE] Build`, `[Shared] OpenAPI schema up to date`, `[Shared] Docs headers` and `[Docker] Build <image>`, each only when its side changed (a `changes` job decides; workflow edits run everything). A push to `master` runs only the tests. The same commands as `make check` run there, so a green `make check` locally should mean a green PR.
 
 - Pin actions to a full commit SHA with the tag in a comment (`uses: owner/action@<sha> # vX.Y.Z`). Dependabot updates them weekly.
 - [`.github/dependabot.yml`](.github/dependabot.yml) covers uv, Bun, the Dockerfiles, the compose files in the repo root and GitHub Actions. All updates, majors included, come as at most two PRs a week: every entry joins the `backend` or `frontend` multi-ecosystem group (`multi-ecosystem-group:` with `patterns: ["*"]`). `backend` takes uv, the Python Dockerfiles, the compose files and GitHub Actions; `frontend` takes Bun and the Dockerfiles that build the frontend (`src/frontend`, `src/nginx`). A new Dockerfile goes into the `directories` list of its side's `docker` entry; a new package directory needs its own entry in its side's group. Never add per-entry `groups` with `update-types`: a `[major]` group takes every dependency and splits the rest into one PR each. The groups set the commit prefixes `build(be)` and `build(fe)`; Dependabot adds the `: ` itself.

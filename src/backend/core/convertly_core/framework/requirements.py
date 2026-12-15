@@ -14,7 +14,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, override
 
-MODULE_INSTALL = "make install-cli, or uv sync in src/backend"
+from convertly_core.install_hint import reinstall_command
 
 type OsName = Literal["windows", "macos", "linux"]
 
@@ -66,7 +66,7 @@ class Module(Requirement):
 
     Example:
         ``Module("PIL", extra="image", package="Pillow")``
-        -> "Pillow not installed (install: make install-cli, or uv sync in src/backend)".
+        -> "Pillow not installed (install: pipx reinstall convertly-cli)" in a pipx install.
 
     Attributes:
         module: Importable module name.
@@ -107,8 +107,7 @@ class Module(Requirement):
 
     @override
     def install_hint(self) -> str:
-        # Not on PyPI: the CLI is a uv tool from the repository, which installs every extra.
-        return MODULE_INSTALL
+        return reinstall_command()
 
 
 PILLOW = Module("PIL", extra="image", package="Pillow")

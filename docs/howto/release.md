@@ -55,6 +55,9 @@ Done before 0.1.0, the first release. Kept here for when the repository, the wor
    for `pypi-core`, once for `pypi-cli`. At the end the version is on PyPI and under Releases, with the list
    of merged PRs.
 
+On PyPI the Security tab of each package then shows its provenance: the repository, the commit and the workflow
+run that built the files. 0.1.0 has none.
+
 ## When something goes wrong
 
 - **A job failed before publishing.** Nothing is public yet. For a passing problem, choose Re-run failed jobs.

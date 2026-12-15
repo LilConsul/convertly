@@ -2,10 +2,11 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Approved | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-Issue #43, part 1 of 4. The issue is four separate pieces of work, done in this order with one branch
-and PR each: right-click and `--notify` (this page), `convertly clip`, URL input, `--remote`.
+Issue #43, part 1. The issue is separate pieces of work, done in this order with one branch and PR
+each: right-click and `--notify` (this page), `--modern-menu` (Windows 11's new menu), `convertly clip`,
+URL input, `--remote`.
 
 Decisions marked *(call)* were made while writing this page; the rest was agreed beforehand.
 
@@ -24,8 +25,11 @@ next to it and a notification that says so. It is for people who would never typ
 
 ## Non-goals
 
-- Windows 11's new right-click menu. It takes a signed package with a native component, and trusting
-  a self-signed one takes admin rights. There the entry is under "Show more options" (Shift+F10).
+- Windows 11's new right-click menu: the next PR. There the entry of this PR is under "Show more
+  options" (Shift+F10). The new menu takes a native component in an app package, and admin rights once
+  to register it, so it will be opt-in: `integrate install --modern-menu` explains why, asks through
+  UAC, and keeps the registry entry if the user declines. That PR starts with a throwaway prototype,
+  to learn whether an unsigned package is enough or a trusted certificate is needed.
 - A Finder Quick Action or a Linux file-manager action: a later PR. On those systems `integrate`
   exits with a usage error saying that only Windows is supported for now.
 - Folders in the menu, a progress window, an icon, and actions on the notification.

@@ -82,6 +82,8 @@ class ProgressStage(StrEnum):
     QUEUED = "queued"
     CONVERTING = "converting"
     PACKAGING = "packaging"
+    # A batch item created but not released to the queue yet (the batch is over its free slots).
+    HELD = "held"
 
 
 class StoredError(TypedDict):
@@ -163,12 +165,68 @@ class ConversionRecord(_Record):
     queue_position: int | None = None
     # What the converter reported about the result (JSON); set by SUCCEED, absent when none.
     report: Report | None = None
+    # The batch this conversion is an item of, if any.
+    batch: str | None = None
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
         return int(value)
 
     @field_validator("options", "errors", "report", mode="before")
+    @classmethod
+    def _decode_json(cls, value: object) -> object:
+        return json.loads(value) if isinstance(value, str) else value
+
+
+class BatchStatus(StrEnum):
+    """Where a batch is; the final ones come from its items' counts (see `infra.batches`)."""
+
+    UNPACKING = "unpacking"
+    IN_PROGRESS = "in_progress"
+    SUCCEEDED = "succeeded"
+    PARTIALLY_SUCCEEDED = "partially_succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+    @property
+    def finished(self) -> bool:
+        """True for the final statuses."""
+        return self not in {BatchStatus.UNPACKING, BatchStatus.IN_PROGRESS}
+
+
+class BatchSummary(BaseModel):
+    """A batch's counts and combined percent, computed from its items, never incremented."""
+
+    model_config = ConfigDict(frozen=True)
+
+    total: int
+    held: int
+    queued: int
+    running: int
+    succeeded: int
+    failed: int
+    cancelled: int
+    percent: int
+
+
+class BatchRecord(_Record):
+    """``batch:{id}``: a batch of conversions; its items are in ``batch:{id}:items``."""
+
+    owner: str
+    status: BatchStatus
+    # Set by DELETE; stored as 1 / 0 like a conversion's.
+    cancel: bool = False
+    created_at: int
+    finished_at: int | None = None
+    expires_at: int | None = None
+    # The counts the scheduler last published, so it publishes only changes.
+    summary: BatchSummary | None = None
+
+    @field_serializer("cancel")
+    def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
+        return int(value)
+
+    @field_validator("summary", mode="before")
     @classmethod
     def _decode_json(cls, value: object) -> object:
         return json.loads(value) if isinstance(value, str) else value

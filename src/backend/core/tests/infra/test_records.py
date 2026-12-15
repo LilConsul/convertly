@@ -142,3 +142,44 @@ def test_reuse_key_changes_with_the_version():
 )
 def test_reuse_key_changes_with_every_part(changes):
     assert _reuse_key(**changes) != _reuse_key()
+
+
+def test_batch_record_round_trips_with_its_summary():
+    from convertly_core.infra.records import BatchRecord, BatchStatus, BatchSummary
+
+    summary = BatchSummary(
+        total=3, held=1, queued=1, running=0, succeeded=1, failed=0, cancelled=0, percent=33
+    )
+    record = BatchRecord(
+        id="b1", owner="o", status=BatchStatus.IN_PROGRESS, created_at=1, summary=summary
+    )
+    assert BatchRecord.from_hash("b1", record.to_hash()) == record
+
+
+def test_batch_status_finished():
+    from convertly_core.infra.records import BatchStatus
+
+    assert not BatchStatus.UNPACKING.finished
+    assert not BatchStatus.IN_PROGRESS.finished
+    assert BatchStatus.PARTIALLY_SUCCEEDED.finished
+    assert BatchStatus.CANCELLED.finished
+
+
+def test_conversion_record_keeps_its_batch_and_held_stage():
+    record = ConversionRecord(
+        id="c1",
+        owner="o",
+        source_file="f1",
+        source_format="png",
+        target="jpg",
+        converter="image",
+        status=ConversionStatus.NOT_STARTED,
+        queue="fast",
+        created_at=1,
+        expires_at=2,
+        stage=ProgressStage.HELD,
+        batch="b1",
+    )
+    back = ConversionRecord.from_hash("c1", record.to_hash())
+    assert back.batch == "b1"
+    assert back.stage is ProgressStage.HELD

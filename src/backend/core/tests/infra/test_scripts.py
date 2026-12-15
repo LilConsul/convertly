@@ -1021,3 +1021,17 @@ def test_requeue_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
     assert requeue(redis, conv) == 1
 
     assert redis.smembers(ACTIVE) == {"c1", "other"}
+
+
+@pytest.mark.parametrize(("batch", "expected"), [("b1", "b1"), (None, None)])
+def test_emit_tags_events_of_a_batch_item(
+    redis: fakeredis.FakeRedis, batch: str | None, expected: str | None
+) -> None:
+    from convertly_core.infra.scripts import EMIT_FN
+
+    store(redis, make_conv(batch=batch))
+    script = EMIT_FN + "emit(KEYS[1], KEYS[2], KEYS[3], ARGV[1], {'event', 'progress'})"
+    redis.eval(script, 3, keys.conv("c1"), keys.conv_events("c1"), keys.session_events("o"), "1000")
+    for stream in (keys.conv_events("c1"), keys.session_events("o")):
+        [fields] = entries(redis, stream)
+        assert fields.get("batch_id") == expected

@@ -7,6 +7,7 @@ from typing import Final
 
 from convertly_api.common.errors import (
     ActiveConversionsLimitHttpError,
+    BatchNotFinishedHttpError,
     BatchTooLargeHttpError,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
@@ -20,6 +21,7 @@ from convertly_api.common.errors import (
     SessionExpiredHttpError,
     UnsupportedHttpError,
 )
+from convertly_api.common.openapi import BINARY, header
 
 # What every route on one batch can answer with.
 BATCH_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
@@ -42,3 +44,13 @@ SUBMIT_ERRORS: Final = (
     MissingToolHttpError,
     ServiceUnavailableHttpError,
 )
+
+ARCHIVE_ERRORS: Final = (*BATCH_ERRORS, BatchNotFinishedHttpError)
+
+ARCHIVE_RESPONSE: Final = {
+    200: {
+        "description": "The zip, streamed. No `ETag`, no `Range`: it is generated on the fly.",
+        "content": {"application/zip": {"schema": BINARY}},
+        "headers": {"Content-Disposition": header('`attachment; filename="<batch id>.zip"`')},
+    }
+}

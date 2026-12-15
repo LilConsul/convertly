@@ -51,6 +51,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batch_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Batch Archive
+         * @description Every succeeded result of a finished batch as one zip, generated while it is sent.
+         *
+         *     Generated on the fly, so it has no `ETag` and does not support `Range`, unlike file
+         *     downloads. Names clashing are renamed `a (2).webp`; results that expired are left out.
+         */
+        get: operations["download_batch_archive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batch_id}/items": {
         parameters: {
             query?: never;
@@ -1859,6 +1882,101 @@ export interface operations {
             };
             /** @description `not_found`: Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    download_batch_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zip, streamed. No `ETag`, no `Range`: it is generated on the fly. */
+            200: {
+                headers: {
+                    /** @description `attachment; filename="<batch id>.zip"` */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `batch_not_finished`: The batch has not finished yet. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

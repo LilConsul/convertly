@@ -3201,6 +3201,287 @@
         ]
       }
     },
+    "/api/v1/batches/{batch_id}/archive": {
+      "get": {
+        "description": "Every succeeded result of a finished batch as one zip, generated while it is sent.\n\nGenerated on the fly, so it has no `ETag` and does not support `Range`, unlike file\ndownloads. Names clashing are renamed `a (2).webp`; results that expired are left out.",
+        "operationId": "download_batch_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The zip, streamed. No `ETag`, no `Range`: it is generated on the fly.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment; filename=\"<batch id>.zip\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "session_expired": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "session_expired",
+                          "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 401,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "batch_not_finished": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "batch_not_finished",
+                          "message": "The batch has not finished yet.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 409,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`batch_not_finished`: The batch has not finished yet."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "summary": "Download Batch Archive",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
     "/api/v1/batches/{batch_id}/items": {
       "get": {
         "description": "A page of a batch's items, in submit order.",

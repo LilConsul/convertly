@@ -4,9 +4,18 @@ from http import HTTPStatus
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Query, Request, Response
+from fastapi.responses import StreamingResponse
 
 from convertly_api.batches import service
-from convertly_api.batches.openapi import BATCH_ERRORS, ITEMS_ERRORS, LIST_ERRORS, SUBMIT_ERRORS
+from convertly_api.batches.archive import stream_zip
+from convertly_api.batches.openapi import (
+    ARCHIVE_ERRORS,
+    ARCHIVE_RESPONSE,
+    BATCH_ERRORS,
+    ITEMS_ERRORS,
+    LIST_ERRORS,
+    SUBMIT_ERRORS,
+)
 from convertly_api.batches.schemas import (
     FIRST_PAGE,
     BatchIn,
@@ -16,7 +25,7 @@ from convertly_api.batches.schemas import (
     BatchSummaryOut,
     batch_href,
 )
-from convertly_api.common.dependencies import RedisDep
+from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import error_responses
 from convertly_api.common.pagination import PageQuery, PageStart
 from convertly_api.conversions.openapi import IdempotencyKeyHeader
@@ -97,4 +106,30 @@ async def list_batch_items(
         limit=query.limit,
         next_start=view.window.next,
         prev_start=view.window.prev,
+    )
+
+
+@router.get(
+    "/{batch_id}/archive",
+    response_class=StreamingResponse,
+    responses={**ARCHIVE_RESPONSE, **error_responses(*ARCHIVE_ERRORS)},
+)
+async def download_batch_archive(
+    batch_id: str, session: OptionalSessionDep, redis: RedisDep, storage: StorageDep
+) -> StreamingResponse:
+    """Every succeeded result of a finished batch as one zip, generated while it is sent.
+
+    Generated on the fly, so it has no `ETag` and does not support `Range`, unlike file
+    downloads. Names clashing are renamed `a (2).webp`; results that expired are left out.
+    """
+    record = await service.owned_batch(redis, batch_id, session)
+    entries = await service.archive_entries(redis, record)
+    return StreamingResponse(
+        stream_zip(entries, storage),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{record.id}.zip"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

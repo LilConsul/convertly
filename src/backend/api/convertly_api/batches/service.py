@@ -12,8 +12,10 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from convertly_api.batches import repository
+from convertly_api.batches.archive import Entry, unique_names
 from convertly_api.common.errors import (
     ApiError,
+    BatchNotFinishedHttpError,
     BatchTooLargeHttpError,
     ErrorOut,
     ErrorTargetOut,
@@ -34,6 +36,7 @@ from convertly_core.infra.records import (
     BatchStatus,
     BatchSummary,
     ConversionRecord,
+    ConversionStatus,
     ProgressStage,
     now_ms,
 )
@@ -239,3 +242,31 @@ async def list_owned(
     )
     items = [(batch, await summary_of(redis, batch)) for batch in window.items]
     return Window(items=items, next=window.next, prev=window.prev)
+
+
+async def archive_entries(redis: Redis, batch: BatchRecord) -> list[Entry]:
+    """The succeeded results of a final batch, uniquely named, in submit order.
+
+    Raises:
+        BatchNotFinishedHttpError: The batch still has unfinished items.
+        NotFoundHttpError: No result is left to archive.
+    """
+    if not batch.status.finished:
+        raise BatchNotFinishedHttpError
+    now = now_ms()
+    results: list[FileRecord] = []
+    for _, record in await repository.load_items(redis, batch.id):
+        if record is None or record.status is not ConversionStatus.SUCCEEDED:
+            continue
+        if record.result_file is None:
+            continue
+        result = await files.get_file(redis, record.result_file, owner=batch.owner, now=now)
+        if result is not None:
+            results.append(result)
+    if not results:
+        raise NotFoundHttpError("Archive")
+    names = unique_names(result.name for result in results)
+    return [
+        Entry(name=name, sha256=result.sha256, size=result.size, file_id=result.id)
+        for name, result in zip(names, results, strict=True)
+    ]

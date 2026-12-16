@@ -11,7 +11,14 @@ from PIL import Image
 
 from convertly_core.infra import keys
 from convertly_core.infra.items import entry_file_id
-from convertly_core.infra.records import BatchRecord, BatchStatus, FileRecord, now_ms
+from convertly_core.infra.records import (
+    BatchRecord,
+    BatchStatus,
+    ConversionRecord,
+    FileRecord,
+    now_ms,
+)
+from convertly_core.infra.scripts import END_UNPACK, end_unpack_args
 from convertly_core.settings import Settings
 from convertly_worker import unpack
 from worker.tests.zips import make_zip, ratio_bomb_zip, raw_name_zip
@@ -24,9 +31,9 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def png(color=(0, 128, 255)) -> bytes:
+def image(color=(0, 128, 255), fmt="PNG") -> bytes:
     buffer = io.BytesIO()
-    Image.new("RGB", (4, 4), color).save(buffer, "PNG")
+    Image.new("RGB", (4, 4), color).save(buffer, fmt)
     return buffer.getvalue()
 
 
@@ -91,7 +98,7 @@ def stored_batch(redis) -> BatchRecord:
 
 
 def extracted_files(redis) -> list[FileRecord]:
-    """Every file of the batch's zip, by the derived ids of its first 20 entries."""
+    """Every file taken from the batch's zip, by the derived ids of its first 20 entries."""
     records = []
     for index in range(20):
         file_id = entry_file_id(BATCH, index)
@@ -101,8 +108,21 @@ def extracted_files(redis) -> list[FileRecord]:
     return records
 
 
-def prepare(redis, storage):
-    return run(unpack.prepare(redis, storage, BATCH))
+def items(redis) -> list[ConversionRecord]:
+    ids = run(redis.lrange(keys.batch_items(BATCH), 0, -1))
+    return [ConversionRecord.from_hash(i, run(redis.hgetall(keys.conv(i)))) for i in ids]
+
+
+def conv_keys(redis) -> list[str]:
+    return sorted(run(redis.keys("conv:*")))
+
+
+def quota_bytes(redis) -> int:
+    return int(run(redis.hget(keys.quota(OWNER), "bytes")) or 0)
+
+
+def run_unpack(redis, storage):
+    run(unpack.unpack({"batch_id": BATCH}, redis=redis, storage=storage))
 
 
 def assert_failed(redis, code):
@@ -113,86 +133,128 @@ def assert_failed(redis, code):
     assert run(redis.smembers(keys.file_pins("zip1"))) == set()  # the zip's pin is released
 
 
-def test_zip_slip_fails_the_batch_and_writes_nothing(redis, storage, seed_zip):
-    seed_zip(raw_name_zip(b"../evil.png", png()))
+def test_unpack_creates_files_and_items(redis, storage, seed_zip):
+    seed_zip(make_zip([("photos/a.png", image()), ("b.png", image((9, 9, 9)))]))
 
-    assert prepare(redis, storage) is None
+    run_unpack(redis, storage)
 
-    assert_failed(redis, "zip_unsafe")
-    assert extracted_files(redis) == []
-    assert run(redis.exists(keys.quota(OWNER))) == 0  # nothing was charged
-
-
-def test_ratio_bomb_fails_zip_too_large(redis, storage, seed_zip):
-    seed_zip(ratio_bomb_zip())
-
-    assert prepare(redis, storage) is None
-
-    assert_failed(redis, "zip_too_large")
-    assert extracted_files(redis) == []
-
-
-def test_not_a_zip_fails_invalid_input_and_returns_normally(redis, storage, seed_zip):
-    seed_zip(os.urandom(256))
-
-    assert prepare(redis, storage) is None
-
-    assert_failed(redis, "invalid_input")
-
-
-def test_symlink_and_unknown_format_go_to_unpack_errors(redis, storage, seed_zip):
-    seed_zip(zip_with_symlink([("a.png", png()), ("notes.bin", b"\x00\x01\x02\x03" * 8)]))
-
-    prepared = prepare(redis, storage)
-
-    assert prepared is not None
-    assert [f.name for f in prepared.extraction.files] == ["a.png"]
-    codes = {e["entry"]: e["code"] for e in prepared.extraction.errors}
-    assert codes == {"link.txt": "skipped", "notes.bin": "unknown_format"}
-    assert [f.name for f in extracted_files(redis)] == ["a.png"]  # the unknown one left no file
-
-
-def test_extracted_entries_are_uploads_of_the_batch(redis, storage, seed_zip):
-    seed_zip(make_zip([("photos/a.png", png()), ("b.png", png((9, 9, 9)))]))
-
-    prepared = prepare(redis, storage)
-
-    assert prepared is not None
+    batch = stored_batch(redis)
+    assert batch.status is BatchStatus.IN_PROGRESS
+    assert batch.extracted == 2
+    assert batch.unpack_errors == []
     files = extracted_files(redis)
     assert [(f.name, f.kind, f.batch, f.format, f.owner) for f in files] == [
         ("photos/a.png", "upload", BATCH, "png", OWNER),
         ("b.png", "upload", BATCH, "png", OWNER),
     ]
-    assert prepared.extraction.files == files
-    assert prepared.extraction.extracted == 2
-    assert int(run(redis.hget(keys.quota(OWNER), "bytes"))) == sum(f.size for f in files)
+    assert quota_bytes(redis) == sum(f.size for f in files)
+    created = items(redis)
+    assert [(i.source_file, i.target, i.batch) for i in created] == [
+        (f.id, "jpg", BATCH) for f in files
+    ]
+    assert run(redis.sismember(keys.file_pins(files[0].id), created[0].id))  # the source is pinned
 
 
-def test_quota_hit_fails_remaining_entries_only(monkeypatch, redis, storage, seed_zip):
-    size = len(png())
+def test_unpack_zip_slip_fails_the_batch_and_writes_nothing(redis, storage, seed_zip):
+    seed_zip(raw_name_zip(b"../evil.png", image()))
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "zip_unsafe")
+    assert extracted_files(redis) == []
+    assert run(redis.exists(keys.quota(OWNER))) == 0  # nothing was charged
+    assert conv_keys(redis) == []
+
+
+def test_unpack_ratio_bomb_fails_zip_too_large(redis, storage, seed_zip):
+    seed_zip(ratio_bomb_zip())
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "zip_too_large")
+    assert extracted_files(redis) == []
+
+
+def test_unpack_not_a_zip_fails_invalid_input(redis, storage, seed_zip):
+    seed_zip(os.urandom(256))
+
+    run_unpack(redis, storage)  # returns normally: a raised error would be redelivered forever
+
+    assert_failed(redis, "invalid_input")
+
+
+def test_unpack_symlink_and_unknown_format_go_to_unpack_errors(redis, storage, seed_zip):
+    seed_zip(zip_with_symlink([("a.png", image()), ("notes.bin", b"\x00\x01\x02\x03" * 8)]))
+
+    run_unpack(redis, storage)
+
+    batch = stored_batch(redis)
+    assert batch.status is BatchStatus.IN_PROGRESS
+    assert {e["entry"]: e["code"] for e in batch.unpack_errors} == {
+        "link.txt": "skipped",
+        "notes.bin": "unknown_format",
+    }
+    assert [f.name for f in extracted_files(redis)] == ["a.png"]
+    assert [i.target for i in items(redis)] == ["jpg"]
+
+
+def test_unpack_same_format_pair_is_skipped(redis, storage, seed_zip):
+    seed_zip(make_zip([("a.jpg", image(fmt="JPEG")), ("b.png", image())]))
+
+    run_unpack(redis, storage)
+
+    batch = stored_batch(redis)
+    jpeg, png = extracted_files(redis)
+    assert jpeg.name == "a.jpg"
+    assert [(s["file_id"], s["target"], s["code"]) for s in batch.skipped] == [
+        (jpeg.id, "jpg", "same_format")
+    ]
+    assert batch.unpack_errors == []
+    assert [i.source_file for i in items(redis)] == [png.id]
+
+
+def test_unpack_nothing_to_convert_fails_unsupported(redis, storage, seed_zip):
+    seed_zip(make_zip([("a.jpg", image(fmt="JPEG"))]))
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "unsupported")
+    assert items(redis) == []
+
+
+def test_unpack_an_option_no_converter_has_fails_invalid_options(redis, storage, seed_zip):
+    seed_zip(make_zip([("a.png", image())]), options={"no_such_option": 1})
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "invalid_options")
+    assert items(redis) == []
+
+
+def test_unpack_quota_hit_fails_remaining_entries_only(monkeypatch, redis, storage, seed_zip):
+    size = len(image())
+    quota = size + size // 2
     monkeypatch.setattr(
         unpack,
         "settings",
-        Settings(
-            _env_file=None, session_storage_quota=size + size // 2, max_zip_uncompressed_size=10**6
-        ),
+        Settings(_env_file=None, session_storage_quota=quota, max_zip_uncompressed_size=10**6),
     )
-    seed_zip(make_zip([(f"{n}.png", png((n, n, n))) for n in (1, 2, 3)]))
+    seed_zip(make_zip([(f"{n}.png", image((n, n, n))) for n in (1, 2, 3)]))
 
-    prepared = prepare(redis, storage)
+    run_unpack(redis, storage)
 
-    assert prepared is not None
-    assert [f.name for f in prepared.extraction.files] == ["1.png"]
-    assert [(e["entry"], e["code"]) for e in prepared.extraction.errors] == [
+    batch = stored_batch(redis)
+    assert [(e["entry"], e["code"]) for e in batch.unpack_errors] == [
         ("2.png", "storage_quota_exceeded"),
         ("3.png", "storage_quota_exceeded"),
     ]
     assert [f.name for f in extracted_files(redis)] == ["1.png"]
-    assert int(run(redis.hget(keys.quota(OWNER), "bytes"))) == size
+    assert len(items(redis)) == 1
+    assert quota_bytes(redis) == size
 
 
-def test_redelivered_creates_no_duplicates(monkeypatch, redis, storage, seed_zip):
-    seed_zip(make_zip([("a.png", png()), ("b.png", png((9, 9, 9)))]))
+def test_unpack_redelivered_creates_no_duplicates(monkeypatch, redis, storage, seed_zip):
+    seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
     real = unpack.extract_entry
     calls = []
 
@@ -204,14 +266,49 @@ def test_redelivered_creates_no_duplicates(monkeypatch, redis, storage, seed_zip
 
     monkeypatch.setattr(unpack, "extract_entry", crash_on_second)
     with pytest.raises(RuntimeError, match="the worker died"):
-        prepare(redis, storage)
+        run_unpack(redis, storage)
     assert [f.name for f in extracted_files(redis)] == ["a.png"]
+    assert stored_batch(redis).status is BatchStatus.UNPACKING
 
-    prepared = prepare(redis, storage)
+    run_unpack(redis, storage)
 
-    assert prepared is not None
     files = extracted_files(redis)
     assert [f.name for f in files] == ["a.png", "b.png"]
-    assert prepared.extraction.files == files
-    assert int(run(redis.hget(keys.quota(OWNER), "bytes"))) == sum(f.size for f in files)
+    assert quota_bytes(redis) == sum(f.size for f in files)
     assert len(calls) == 3  # the first entry was not extracted again
+    assert [i.source_file for i in items(redis)] == [f.id for f in files]
+    assert stored_batch(redis).status is BatchStatus.IN_PROGRESS
+
+
+def test_unpack_after_cancel_releases_extracted_files(monkeypatch, redis, storage, seed_zip):
+    batch = seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
+    real = unpack.worker_converters
+
+    async def cancelled_meanwhile(redis_):
+        script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
+        await redis_.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
+        return await real(redis_)
+
+    monkeypatch.setattr(unpack, "worker_converters", cancelled_meanwhile)
+
+    run_unpack(redis, storage)
+
+    assert stored_batch(redis).status is BatchStatus.CANCELLED
+    assert extracted_files(redis) == []
+    assert conv_keys(redis) == []
+    assert run(redis.exists(keys.quota(OWNER))) == 0  # the quota was given back
+
+
+def test_unpack_skips_a_batch_past_unpacking(redis, storage, seed_zip):
+    seed_zip(make_zip([("a.png", image())]), status=BatchStatus.IN_PROGRESS)
+    before = run(redis.hgetall(keys.batch(BATCH)))
+
+    run_unpack(redis, storage)
+
+    assert run(redis.hgetall(keys.batch(BATCH))) == before
+    assert extracted_files(redis) == []
+    assert conv_keys(redis) == []
+
+
+def test_unpack_drops_a_malformed_message(redis, storage):
+    run(unpack.unpack({"batch_id": ""}, redis=redis, storage=storage))  # no raise: not redelivered

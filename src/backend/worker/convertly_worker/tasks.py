@@ -27,7 +27,7 @@ import logging
 import shutil
 import threading
 import uuid
-from pathlib import PurePath
+from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, ValidationError
@@ -295,8 +295,9 @@ async def _finish(
 
 async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -> str:
     source_name = await redis.hget(keys.file(conv.source_file), "name")
-    stem = PurePath(str(source_name)).stem if source_name is not None else "result"
-    return f"{stem}{output.suffix}"
+    # A file taken from a zip is named by its path there (`photos/a.png`): keep the folders.
+    named = PurePosixPath(str(source_name) if source_name is not None else "result")
+    return str(named.with_suffix(output.suffix))
 
 
 async def _succeed(

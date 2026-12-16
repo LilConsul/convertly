@@ -6,7 +6,7 @@ from taskiq import TaskiqState
 from taskiq.acks import AcknowledgeType
 from taskiq_redis import RedisStreamBroker
 
-from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.framework import Module, registry
 from convertly_core.infra.records import now_ms
 from convertly_core.settings import Settings
@@ -17,6 +17,7 @@ def test_broker_reads_the_fast_stream_with_acks():
     assert isinstance(app.broker, RedisStreamBroker)
     assert app.broker.queue_name == "queue:fast"
     assert app.broker.find_task(CONVERT_TASK) is not None
+    assert app.broker.find_task(UNPACK_TASK) is not None
 
 
 def test_consumer_group_starts_at_the_beginning_of_the_stream():

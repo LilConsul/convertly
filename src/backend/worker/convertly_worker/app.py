@@ -16,12 +16,12 @@ from redis.asyncio import Redis
 from taskiq import Context, TaskiqDepends, TaskiqEvents, TaskiqState
 from taskiq_redis import RedisStreamBroker
 
-from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_worker import heartbeat, tasks
+from convertly_worker import heartbeat, tasks, unpack
 
 logger = logging.getLogger(__name__)
 
@@ -94,3 +94,12 @@ async def convert(
         worker_id=state.worker_id,
         broker=context.broker,
     )
+
+
+@broker.task(task_name=UNPACK_TASK)
+async def unpack_zip(
+    payload: dict[str, JsonValue], context: Annotated[Context, TaskiqDepends()]
+) -> None:
+    """Unpack the zip of one batch into its held items."""
+    state = context.state
+    await unpack.unpack(payload, redis=state.redis, storage=state.storage)

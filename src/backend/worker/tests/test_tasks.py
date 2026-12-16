@@ -4,6 +4,7 @@ import json
 import logging
 import threading
 import time
+from pathlib import PurePath
 from typing import TYPE_CHECKING, override
 
 import pytest
@@ -82,6 +83,15 @@ def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, stor
     assert run(redis.hget(keys.blob(result.sha256), "refs")) == "1"
     assert run(redis.zscore(keys.files_owner("owner1"), result.id)) is not None
     assert run(redis.zscore(keys.FILES_EXPIRY, result.id)) == result.expires_at
+
+
+def test_result_name_keeps_zip_folders(seed, redis):
+    seed()
+    run(redis.hset(keys.file("src1"), "name", "photos/a.png"))
+
+    name = run(tasks._result_name(redis, conversion(redis), PurePath("a.jpg")))
+
+    assert name == "photos/a.jpg"
 
 
 def jpg_bytes() -> bytes:

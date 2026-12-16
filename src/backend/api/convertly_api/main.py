@@ -11,6 +11,7 @@ from redis.asyncio import Redis
 
 from convertly_api.common import docs, handlers, logfilter, openapi
 from convertly_api.common.csrf import CsrfMiddleware
+from convertly_api.common.jobs import make_unpack_broker
 from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.common.ratelimit import RateLimitMiddleware
 from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
@@ -68,7 +69,7 @@ async def _stop(task: asyncio.Task[None]) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Create the Redis clients and start the stream reader; stop and close them on shutdown."""
+    """Create the Redis clients, start the stream reader and unpack broker; stop them on shutdown."""
     warn_about_insecure_settings(settings)
     # Undone in reverse order on shutdown, each step even if an earlier one raised.
     async with AsyncExitStack() as stack:
@@ -77,6 +78,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.reader = StreamReader(reader_redis)
         reading = asyncio.create_task(app.state.reader.run(), name="stream-reader")
         stack.push_async_callback(_stop, reading)
+        app.state.unpack_broker = make_unpack_broker(settings)
+        await app.state.unpack_broker.startup()
+        stack.push_async_callback(app.state.unpack_broker.shutdown)
         yield
 
 

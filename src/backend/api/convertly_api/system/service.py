@@ -78,4 +78,6 @@ def limits() -> LimitsOut:
         file_ttl_seconds=settings.file_ttl_seconds,
         session_storage_quota=settings.session_storage_quota,
         max_active_conversions=settings.max_active_conversions,
+        max_zip_uncompressed_size=settings.zip_uncompressed_limit,
+        max_zip_ratio=settings.max_zip_ratio,
     )

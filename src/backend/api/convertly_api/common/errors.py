@@ -70,6 +70,9 @@ class ErrorCode(StrEnum):
     STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
+    # Batch-level codes stored on the batch record (not raised as HTTP errors themselves).
+    ZIP_UNSAFE = "zip_unsafe"
+    ZIP_TOO_LARGE = "zip_too_large"
 
 
 ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"
@@ -443,6 +446,20 @@ class StorageUnavailableHttpError(ServiceUnavailableHttpError):
 
     code = ErrorCode.STORAGE_UNAVAILABLE
     message = "File storage is temporarily unavailable. Retry later."
+
+
+class ZipUnsafeHttpError(BadRequestHttpError):
+    """``400``: a zip is unsafe (path traversal, zip bomb); stored on the batch, not HTTP."""
+
+    code = ErrorCode.ZIP_UNSAFE
+    message = "The zip archive is not safe to unpack."
+
+
+class ZipTooLargeHttpError(BadRequestHttpError):
+    """``400``: a zip would exceed the uncompressed size limit; stored on the batch, not HTTP."""
+
+    code = ErrorCode.ZIP_TOO_LARGE
+    message = "The zip archive would unpack to too many bytes."
 
 
 class ToolTimeoutHttpError(ApiError):

@@ -25,7 +25,7 @@ from convertly_api.batches.schemas import (
     BatchSummaryOut,
     batch_href,
 )
-from convertly_api.common.dependencies import RedisDep, StorageDep
+from convertly_api.common.dependencies import RedisDep, StorageDep, UnpackBrokerDep
 from convertly_api.common.errors import error_responses
 from convertly_api.common.pagination import PageQuery, PageStart
 from convertly_api.conversions.openapi import IdempotencyKeyHeader
@@ -38,23 +38,26 @@ POLL_AFTER_SECONDS: Final = 1
 
 
 @router.post("", status_code=HTTPStatus.ACCEPTED, responses=error_responses(*SUBMIT_ERRORS))
-async def create_batch(
+async def create_batch(  # noqa: PLR0913, PLR0917 - FastAPI endpoint: dependencies count as parameters
     submitted: BatchIn,
     response: Response,
     session: SessionDep,
     redis: RedisDep,
+    broker: UnpackBrokerDep,
     idempotency_key: IdempotencyKeyHeader = None,
 ) -> BatchOut:
     """Queue a conversion of every (file, target) pair; poll ``Location``.
 
-    Pairs are planned by the CLI's batch rules: options apply where they fit, and a pair that
-    needs no conversion or has none is listed in `skipped` instead of refusing the batch. It is
-    refused only for an option no converter has, a value every one rejects (naming
-    ``items[3].options`` for an item's own options), or when nothing can be converted.
-    Items beyond the session's free active slots wait as ``held`` and start as slots free up.
+    With `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where
+    they fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused
+    only for an option no converter has, a value every one rejects, or when nothing can be
+    converted. Items beyond the session's free active slots wait as ``held``.
+
+    With `archive_file_id`: the zip is unpacked by a worker; the batch starts as ``unpacking``
+    and transitions to ``in_progress`` (or ``failed``) once the worker finishes.
     """
     record = await service.create(
-        redis, submitted, owner=session.owner, idempotency_key=idempotency_key
+        redis, submitted, owner=session.owner, idempotency_key=idempotency_key, broker=broker
     )
     view = await service.view(redis, record, limit=FIRST_PAGE)
     response.headers["Location"] = batch_href(record.id)

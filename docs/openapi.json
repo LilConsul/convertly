@@ -109,6 +109,32 @@
         "title": "BatchDoneEventOut",
         "type": "object"
       },
+      "BatchErrorOut": {
+        "description": "Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).",
+        "properties": {
+          "code": {
+            "description": "Batch-level failure code.",
+            "examples": [
+              "zip_too_large"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "The zip archive would unpack to too many bytes."
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "BatchErrorOut",
+        "type": "object"
+      },
       "BatchEventOut": {
         "description": "Where a batch's items stand: sent when its counts change, and as its stream's snapshot.",
         "properties": {
@@ -149,8 +175,24 @@
       },
       "BatchIn": {
         "additionalProperties": false,
-        "description": "Convert several uploaded files; each (file, target) pair is one item.\n\nGive `file_ids` with shared `targets` and `options`, or `items` with their own.",
+        "description": "Convert several uploaded files; each (file, target) pair is one item.\n\nGive `file_ids` with shared `targets` and `options`, or `items` with their own,\nor `archive_file_id` to unpack a zip and convert all entries to `targets`.",
         "properties": {
+          "archive_file_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A zip file to unpack; each entry converts to every `target`.",
+            "examples": [
+              null
+            ],
+            "title": "Archive File Id"
+          },
           "file_ids": {
             "anyOf": [
               {
@@ -225,7 +267,7 @@
                 "type": "null"
               }
             ],
-            "description": "Default target formats, e.g. [\"webp\"]; required with `file_ids`.",
+            "description": "Default target formats, e.g. [\"webp\"]; required with `file_ids` or `archive_file_id`.",
             "examples": [
               [
                 "webp"
@@ -464,6 +506,20 @@
             "title": "Created At",
             "type": "string"
           },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).",
+            "examples": [
+              null
+            ]
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -535,10 +591,21 @@
           },
           "status": {
             "$ref": "#/components/schemas/BatchStatus",
-            "description": "`in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
+            "description": "`unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
             "examples": [
               "in_progress"
             ]
+          },
+          "unpack_errors": {
+            "description": "Zip entries that could not become batch items.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchUnpackErrorOut"
+            },
+            "title": "Unpack Errors",
+            "type": "array"
           }
         },
         "required": [
@@ -641,6 +708,20 @@
             "title": "Created At",
             "type": "string"
           },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).",
+            "examples": [
+              null
+            ]
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -709,10 +790,21 @@
           },
           "status": {
             "$ref": "#/components/schemas/BatchStatus",
-            "description": "`in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
+            "description": "`unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
             "examples": [
               "in_progress"
             ]
+          },
+          "unpack_errors": {
+            "description": "Zip entries that could not become batch items.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchUnpackErrorOut"
+            },
+            "title": "Unpack Errors",
+            "type": "array"
           }
         },
         "required": [
@@ -728,6 +820,56 @@
           "expires_at"
         ],
         "title": "BatchSummaryOut",
+        "type": "object"
+      },
+      "BatchUnpackErrorOut": {
+        "description": "A zip entry (or entry+target) that could not become a batch item, and why.",
+        "properties": {
+          "code": {
+            "description": "Why the entry was skipped (`skipped`, `unsupported`, `encrypted`, ...).",
+            "examples": [
+              "skipped"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "entry": {
+            "description": "The zip entry path that could not be used.",
+            "examples": [
+              "photos/broken.dat"
+            ],
+            "title": "Entry",
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "already jpg"
+            ],
+            "title": "Message",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The target format, when the error is pair-specific.",
+            "examples": [
+              null
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "entry",
+          "code",
+          "message"
+        ],
+        "title": "BatchUnpackErrorOut",
         "type": "object"
       },
       "CategoryInfo": {
@@ -1280,7 +1422,9 @@
           "service_unavailable",
           "storage_full",
           "storage_unavailable",
-          "internal_error"
+          "internal_error",
+          "zip_unsafe",
+          "zip_too_large"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -1754,6 +1898,22 @@
             "title": "Max Upload Size",
             "type": "integer"
           },
+          "max_zip_ratio": {
+            "description": "Most an entry of 1 MiB or more may expand vs its compressed size.",
+            "examples": [
+              100
+            ],
+            "title": "Max Zip Ratio",
+            "type": "integer"
+          },
+          "max_zip_uncompressed_size": {
+            "description": "Bytes a zip batch archive may unpack to in total.",
+            "examples": [
+              2000000000
+            ],
+            "title": "Max Zip Uncompressed Size",
+            "type": "integer"
+          },
           "session_storage_quota": {
             "description": "Bytes one session's uploads and results may take together.",
             "examples": [
@@ -1769,7 +1929,9 @@
           "session_storage_quota",
           "max_active_conversions",
           "max_batch_items",
-          "max_batch_bytes"
+          "max_batch_bytes",
+          "max_zip_uncompressed_size",
+          "max_zip_ratio"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -2726,7 +2888,7 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nPairs are planned by the CLI's batch rules: options apply where they fit, and a pair that\nneeds no conversion or has none is listed in `skipped` instead of refusing the batch. It is\nrefused only for an option no converter has, a value every one rejects (naming\n``items[3].options`` for an item's own options), or when nothing can be converted.\nItems beyond the session's free active slots wait as ``held`` and start as slots free up.",
+        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nWith `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where\nthey fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused\nonly for an option no converter has, a value every one rejects, or when nothing can be\nconverted. Items beyond the session's free active slots wait as ``held``.\n\nWith `archive_file_id`: the zip is unpacked by a worker; the batch starts as ``unpacking``\nand transitions to ``in_progress`` (or ``failed``) once the worker finishes.",
         "operationId": "create_batch",
         "parameters": [
           {

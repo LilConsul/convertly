@@ -10,7 +10,13 @@ from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, Window
 from convertly_api.common.urls import API_V1
 from convertly_api.conversions.schemas import ConversionOut
-from convertly_core.infra.records import BatchRecord, BatchStatus, BatchSummary, ConversionRecord
+from convertly_core.infra.records import (
+    BatchRecord,
+    BatchStatus,
+    BatchSummary,
+    ConversionRecord,
+    UnpackError,
+)
 
 BATCHES_HREF: Final = f"{API_V1}/batches"
 # How many items `BatchOut` holds; the rest are on `GET /batches/{id}/items`.
@@ -42,7 +48,8 @@ class BatchItemIn(BaseModel):
 class BatchIn(BaseModel):
     """Convert several uploaded files; each (file, target) pair is one item.
 
-    Give `file_ids` with shared `targets` and `options`, or `items` with their own.
+    Give `file_ids` with shared `targets` and `options`, or `items` with their own,
+    or `archive_file_id` to unpack a zip and convert all entries to `targets`.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -59,10 +66,16 @@ class BatchIn(BaseModel):
         description="Files with their own `targets` or `options`; instead of `file_ids`.",
         examples=[None],
     )
+    archive_file_id: str | None = Field(
+        None,
+        min_length=1,
+        description="A zip file to unpack; each entry converts to every `target`.",
+        examples=[None],
+    )
     targets: list[str] | None = Field(
         None,
         min_length=1,
-        description='Default target formats, e.g. ["webp"]; required with `file_ids`.',
+        description='Default target formats, e.g. ["webp"]; required with `file_ids` or `archive_file_id`.',
         examples=[["webp"]],
     )
     options: dict[str, JsonValue] | None = Field(
@@ -71,10 +84,13 @@ class BatchIn(BaseModel):
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
-        if (self.file_ids is None) == (self.items is None):
-            raise ValueError("Give exactly one of `file_ids` and `items`.")
+        sources = sum(x is not None for x in (self.file_ids, self.items, self.archive_file_id))
+        if sources != 1:
+            raise ValueError("Give exactly one of `file_ids`, `items` and `archive_file_id`.")
         if self.file_ids is not None and self.targets is None:
             raise ValueError("`targets` is required with `file_ids`.")
+        if self.archive_file_id is not None and self.targets is None:
+            raise ValueError("`targets` is required with `archive_file_id`.")
         return self
 
 
@@ -118,14 +134,47 @@ class BatchSkippedOut(BaseModel):
     message: str = Field(examples=["already png"])
 
 
+class BatchUnpackErrorOut(BaseModel):
+    """A zip entry (or entry+target) that could not become a batch item, and why."""
+
+    entry: str = Field(
+        description="The zip entry path that could not be used.",
+        examples=["photos/broken.dat"],
+    )
+    target: str | None = Field(
+        None,
+        description="The target format, when the error is pair-specific.",
+        examples=[None],
+    )
+    code: str = Field(
+        description="Why the entry was skipped (`skipped`, `unsupported`, `encrypted`, ...).",
+        examples=["skipped"],
+    )
+    message: str = Field(examples=["already jpg"])
+
+    @classmethod
+    def of(cls, error: UnpackError) -> Self:
+        return cls.model_validate(dict(error))
+
+
+class BatchErrorOut(BaseModel):
+    """Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...)."""
+
+    code: str = Field(
+        description="Batch-level failure code.",
+        examples=["zip_too_large"],
+    )
+    message: str = Field(examples=["The zip archive would unpack to too many bytes."])
+
+
 class BatchSummaryOut(BaseModel):
     """A batch and where its items stand."""
 
     id: str = Field(examples=["ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d"])
     href: str = Field(examples=[batch_href("ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d")])
     status: BatchStatus = Field(
-        description="`in_progress` until every item finished, then `succeeded`, "
-        "`partially_succeeded`, `failed` or `cancelled`.",
+        description="`unpacking` while the worker unpacks the zip, `in_progress` until every "
+        "item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.",
         examples=["in_progress"],
     )
     counts: BatchCountsOut
@@ -142,6 +191,16 @@ class BatchSummaryOut(BaseModel):
     skipped: list[BatchSkippedOut] = Field(
         description="Pairs not converted, as the CLI skips them; the rest of the batch runs.",
         examples=[[]],
+    )
+    unpack_errors: list[BatchUnpackErrorOut] = Field(
+        default_factory=list,
+        description="Zip entries that could not become batch items.",
+        examples=[[]],
+    )
+    error: BatchErrorOut | None = Field(
+        None,
+        description="Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).",
+        examples=[None],
     )
     created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
     finished_at: datetime | None = Field(examples=[None])
@@ -161,6 +220,8 @@ class BatchSummaryOut(BaseModel):
             percent=summary.percent,
             archive=archive_href(record.id) if ready else None,
             skipped=[BatchSkippedOut.model_validate(pair) for pair in record.skipped],
+            unpack_errors=[BatchUnpackErrorOut.of(e) for e in record.unpack_errors],
+            error=BatchErrorOut.model_validate(record.error) if record.error else None,
             created_at=from_ms(record.created_at),
             finished_at=_maybe(record.finished_at),
             expires_at=_maybe(record.expires_at),

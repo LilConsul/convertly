@@ -9,9 +9,12 @@ releases them as slots free up.
 """
 
 import json
+import logging
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
+
+from taskiq.exceptions import SendTaskError
 
 from convertly_api.batches import repository
 from convertly_api.batches.archive import Entry
@@ -24,10 +27,12 @@ from convertly_api.common.errors import (
     InvalidFieldHttpError,
     ItemHttpError,
     NotFoundHttpError,
+    ServiceUnavailableHttpError,
     UnsupportedHttpError,
 )
 from convertly_api.common.handlers import core_errors_out
 from convertly_api.common.ids import new_id
+from convertly_api.common.jobs import kick_unpack
 from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
 from convertly_api.conversions import repository as conversions_repository
 from convertly_api.conversions import service as conversions
@@ -35,6 +40,8 @@ from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import ConvertlyError, InvalidOptionsError
 from convertly_core.engine.batch import PairPlan, number_clashes, plan_pairs
+from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob  # noqa: F401 - used in kick
+from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize
 from convertly_core.infra.records import (
@@ -45,18 +52,23 @@ from convertly_core.infra.records import (
     ConversionStatus,
     ProgressStage,
     SkippedPair,
+    StoredError,
     now_ms,
 )
+from convertly_core.infra.scripts import END_UNPACK, end_unpack_args
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
     from redis.asyncio import Redis
+    from taskiq_redis import RedisStreamBroker
 
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
     from convertly_core.infra.records import FileRecord
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,9 +194,25 @@ def _skipped(pair: _Pair, plan: PairPlan) -> SkippedPair:
 
 
 async def create(
-    redis: Redis, body: BatchIn, *, owner: str, idempotency_key: str | None = None
+    redis: Redis,
+    body: BatchIn,
+    *,
+    owner: str,
+    idempotency_key: str | None = None,
+    broker: RedisStreamBroker | None = None,
 ) -> BatchRecord:
     """Validate every item, store the batch and its items, and release what fits."""
+    if body.archive_file_id is not None:
+        return await conversions.idempotent(
+            redis,
+            owner,
+            idempotency_key,
+            body,
+            create=lambda: _create_from_zip(redis, body, owner=owner, broker=broker),
+            load=lambda batch_id: repository.get_batch(redis, batch_id, owner=owner),
+            ident=lambda record: record.id,
+            namespace="batch:",
+        )
     return await conversions.idempotent(
         redis,
         owner,
@@ -195,6 +223,67 @@ async def create(
         ident=lambda record: record.id,
         namespace="batch:",
     )
+
+
+async def _create_from_zip(
+    redis: Redis, body: BatchIn, *, owner: str, broker: RedisStreamBroker | None
+) -> BatchRecord:
+    """Validate the archive, store the batch as ``unpacking``, pin the zip and kick the worker.
+
+    Raises:
+        NotFoundHttpError: The file is gone or belongs to another session.
+        InvalidFieldHttpError: The file is not a zip.
+        UnsupportedHttpError: A target has no sources at all in the catalog.
+        ServiceUnavailableHttpError: The unpack task could not be kicked.
+    """
+    archive_id = body.archive_file_id
+    if archive_id is None:
+        raise NotFoundHttpError("File")  # unreachable: caller checked; guard for type narrowing
+    now = now_ms()
+    archive = await files.get_file(redis, archive_id, owner=owner, now=now)
+    if archive is None:
+        raise NotFoundHttpError("File")
+    if archive.format != "zip":
+        raise InvalidFieldHttpError(
+            "The file is not a zip archive.",
+            target=ErrorTargetOut(type="field", name="archive_file_id"),
+        )
+    targets = body.targets or []
+    for i, target in enumerate(targets):
+        if not sources_for(target):
+            raise UnsupportedHttpError(
+                f"No format converts to {target!r}.",
+                target=ErrorTargetOut(type="field", name=f"targets[{i}]"),
+            )
+    batch = BatchRecord(
+        id=new_id(),
+        owner=owner,
+        status=BatchStatus.UNPACKING,
+        created_at=now,
+        source_archive=archive_id,
+        targets=targets,
+        options=dict(body.options or {}),
+    )
+    stored = await repository.create_unpacking_batch(redis, batch, archive, now=now)
+    if not stored:
+        raise NotFoundHttpError("File")
+    job = UnpackJob(batch_id=batch.id)
+    try:
+        if broker is None:
+            raise ServiceUnavailableHttpError("No unpack broker is available.")
+        await kick_unpack(broker, job)
+    except SendTaskError:
+        logger.exception("Failed to kick unpack job for batch %s", batch.id)
+        # Roll back: end the batch as failed with service_unavailable.
+        script_keys, argv = end_unpack_args(
+            batch,
+            BatchStatus.FAILED,
+            StoredError(code="service_unavailable", message="The unpack task could not be queued."),
+            now=now_ms(),
+        )
+        await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
+        raise ServiceUnavailableHttpError("The unpack task could not be queued.") from None
+    return batch
 
 
 async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:

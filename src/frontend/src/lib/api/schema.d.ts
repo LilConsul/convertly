@@ -21,11 +21,13 @@ export interface paths {
          * Create Batch
          * @description Queue a conversion of every (file, target) pair; poll ``Location``.
          *
-         *     Pairs are planned by the CLI's batch rules: options apply where they fit, and a pair that
-         *     needs no conversion or has none is listed in `skipped` instead of refusing the batch. It is
-         *     refused only for an option no converter has, a value every one rejects (naming
-         *     ``items[3].options`` for an item's own options), or when nothing can be converted.
-         *     Items beyond the session's free active slots wait as ``held`` and start as slots free up.
+         *     With `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where
+         *     they fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused
+         *     only for an option no converter has, a value every one rejects, or when nothing can be
+         *     converted. Items beyond the session's free active slots wait as ``held``.
+         *
+         *     With `archive_file_id`: the zip is unpacked by a worker; the batch starts as ``unpacking``
+         *     and transitions to ``in_progress`` (or ``failed``) once the worker finishes.
          */
         post: operations["create_batch"];
         delete?: never;
@@ -547,6 +549,23 @@ export interface components {
             status: components["schemas"]["BatchStatus"];
         };
         /**
+         * BatchErrorOut
+         * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+         */
+        BatchErrorOut: {
+            /**
+             * Code
+             * @description Batch-level failure code.
+             * @example zip_too_large
+             */
+            code: string;
+            /**
+             * Message
+             * @example The zip archive would unpack to too many bytes.
+             */
+            message: string;
+        };
+        /**
          * BatchEventOut
          * @description Where a batch's items stand: sent when its counts change, and as its stream's snapshot.
          */
@@ -569,9 +588,16 @@ export interface components {
          * BatchIn
          * @description Convert several uploaded files; each (file, target) pair is one item.
          *
-         *     Give `file_ids` with shared `targets` and `options`, or `items` with their own.
+         *     Give `file_ids` with shared `targets` and `options`, or `items` with their own,
+         *     or `archive_file_id` to unpack a zip and convert all entries to `targets`.
          */
         BatchIn: {
+            /**
+             * Archive File Id
+             * @description A zip file to unpack; each entry converts to every `target`.
+             * @example null
+             */
+            archive_file_id?: string | null;
             /**
              * File Ids
              * @description Files uploaded in this session; each converts to every target.
@@ -599,7 +625,7 @@ export interface components {
             } | null;
             /**
              * Targets
-             * @description Default target formats, e.g. ["webp"]; required with `file_ids`.
+             * @description Default target formats, e.g. ["webp"]; required with `file_ids` or `archive_file_id`.
              * @example [
              *       "webp"
              *     ]
@@ -722,6 +748,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+             * @example null
+             */
+            error?: components["schemas"]["BatchErrorOut"] | null;
+            /**
              * Expires At
              * @description When the batch is deleted: with its last item, once it ended.
              * @example null
@@ -756,10 +787,16 @@ export interface components {
              */
             skipped: components["schemas"]["BatchSkippedOut"][];
             /**
-             * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @description `unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
              * @example in_progress
              */
             status: components["schemas"]["BatchStatus"];
+            /**
+             * Unpack Errors
+             * @description Zip entries that could not become batch items.
+             * @example []
+             */
+            unpack_errors?: components["schemas"]["BatchUnpackErrorOut"][];
         };
         /**
          * BatchSkippedOut
@@ -813,6 +850,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+             * @example null
+             */
+            error?: components["schemas"]["BatchErrorOut"] | null;
+            /**
              * Expires At
              * @description When the batch is deleted: with its last item, once it ended.
              * @example null
@@ -846,10 +888,45 @@ export interface components {
              */
             skipped: components["schemas"]["BatchSkippedOut"][];
             /**
-             * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @description `unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
              * @example in_progress
              */
             status: components["schemas"]["BatchStatus"];
+            /**
+             * Unpack Errors
+             * @description Zip entries that could not become batch items.
+             * @example []
+             */
+            unpack_errors?: components["schemas"]["BatchUnpackErrorOut"][];
+        };
+        /**
+         * BatchUnpackErrorOut
+         * @description A zip entry (or entry+target) that could not become a batch item, and why.
+         */
+        BatchUnpackErrorOut: {
+            /**
+             * Code
+             * @description Why the entry was skipped (`skipped`, `unsupported`, `encrypted`, ...).
+             * @example skipped
+             */
+            code: string;
+            /**
+             * Entry
+             * @description The zip entry path that could not be used.
+             * @example photos/broken.dat
+             */
+            entry: string;
+            /**
+             * Message
+             * @example already jpg
+             */
+            message: string;
+            /**
+             * Target
+             * @description The target format, when the error is pair-specific.
+             * @example null
+             */
+            target?: string | null;
         };
         /**
          * CategoryInfo
@@ -1125,7 +1202,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error" | "zip_unsafe" | "zip_too_large";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -1404,6 +1481,18 @@ export interface components {
              * @example 104857600
              */
             max_upload_size: number;
+            /**
+             * Max Zip Ratio
+             * @description Most an entry of 1 MiB or more may expand vs its compressed size.
+             * @example 100
+             */
+            max_zip_ratio: number;
+            /**
+             * Max Zip Uncompressed Size
+             * @description Bytes a zip batch archive may unpack to in total.
+             * @example 2000000000
+             */
+            max_zip_uncompressed_size: number;
             /**
              * Session Storage Quota
              * @description Bytes one session's uploads and results may take together.

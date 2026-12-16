@@ -5,17 +5,50 @@ active-conversions limit in one Lua script, so Redis applies it all at once. Cou
 stored as counters: they are computed from the items (`convertly_core.infra.batches`).
 """
 
+import json
 from typing import TYPE_CHECKING
 
 from convertly_api.conversions import repository as conversions
 from convertly_core.infra import keys
 from convertly_core.infra.records import BatchRecord, RecordError
-from convertly_core.infra.scripts import CREATE_BATCH, CreateBatchOutcome, create_batch_args
+from convertly_core.infra.scripts import (
+    CREATE_BATCH,
+    CreateBatchOutcome,
+    create_batch_args,
+    load_lua,
+)
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-    from convertly_core.infra.records import ConversionRecord
+    from convertly_core.infra.records import ConversionRecord, FileRecord
+
+_CREATE_UNPACKING: str = load_lua("convertly_api.batches", "create_unpacking.lua")
+
+
+async def create_unpacking_batch(
+    redis: Redis, batch: BatchRecord, archive: FileRecord, *, now: int
+) -> bool:
+    """Store `batch` as ``unpacking``, pin the zip and register in the owner's index.
+
+    Returns:
+        False when the zip is gone, expired or another session's; True on success.
+    """
+    script_keys = [
+        keys.batch(batch.id),
+        keys.file_pins(archive.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(batch.owner),
+        keys.file(archive.id),
+    ]
+    argv = [
+        batch.owner,
+        str(now),
+        json.dumps(batch.to_hash()),
+        batch.id,
+    ]
+    result = await redis.eval(_CREATE_UNPACKING, len(script_keys), *script_keys, *argv)
+    return bool(result)
 
 
 async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limit

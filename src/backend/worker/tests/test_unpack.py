@@ -208,6 +208,23 @@ def test_unpack_symlink_and_unknown_format_go_to_unpack_errors(redis, storage, s
     assert [i.target for i in items(redis)] == ["jpg"]
 
 
+def test_unpack_sanitizes_entry_names_and_keeps_folders(redis, storage, seed_zip):
+    seed_zip(
+        make_zip(
+            [
+                ("photos/a:b.png", image()),
+                ("con.png", image((9, 9, 9))),
+                ("dir/c\x01d.png", image((7, 7, 7))),
+            ]
+        )
+    )
+
+    run_unpack(redis, storage)
+
+    assert stored_batch(redis).status is BatchStatus.IN_PROGRESS
+    assert [f.name for f in extracted_files(redis)] == ["photos/a_b.png", "_con.png", "dir/cd.png"]
+
+
 def test_unpack_same_format_pair_is_skipped(redis, storage, seed_zip):
     seed_zip(make_zip([("a.jpg", image(fmt="JPEG")), ("b.png", image())]))
 

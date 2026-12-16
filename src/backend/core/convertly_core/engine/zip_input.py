@@ -45,6 +45,8 @@ def open_zip(path: Path) -> zipfile.ZipFile:
         return zipfile.ZipFile(path, "r")
     except zipfile.BadZipFile as exc:
         raise InvalidInputError("The archive is not a valid zip file") from exc
+    except UnicodeDecodeError as exc:  # an entry name flagged UTF-8 that is not
+        raise InvalidInputError("The archive has an entry name that is not valid UTF-8") from exc
 
 
 def _check_path_safety(raw: str) -> None:
@@ -71,6 +73,21 @@ def _is_junk(raw: str) -> bool:
     return bool(non_empty and non_empty[-1] in JUNK_NAMES)
 
 
+def _skip_reason(info: zipfile.ZipInfo, raw_name: str, norm_path: str) -> str | None:
+    """Why the entry cannot become a file, or None when it can."""
+    if info.is_dir():
+        return f"{norm_path} is a directory"
+    # A file entry that names the folder itself ("." or "./.") has no file name
+    if norm_path == ".":
+        return f"{raw_name} has no file name"
+    # Symlink check (POSIX S_IFLNK)
+    if (info.external_attr >> 16) & _S_IFMT == _S_IFLNK:
+        return f"{norm_path} is a symbolic link"
+    if info.flag_bits & 0x1:
+        return f"{norm_path} is encrypted"
+    return None
+
+
 def list_entries(
     zf: zipfile.ZipFile,
     *,
@@ -92,18 +109,8 @@ def list_entries(
 
         norm_path = posixpath.normpath(raw_name)
 
-        if info.is_dir():
-            skipped.append((norm_path, "skipped", f"{norm_path} is a directory"))
-            continue
-
-        # Symlink check (POSIX S_IFLNK)
-        if (info.external_attr >> 16) & _S_IFMT == _S_IFLNK:
-            skipped.append((norm_path, "skipped", f"{norm_path} is a symbolic link"))
-            continue
-
-        # Encrypted entry check
-        if bool(info.flag_bits & 0x1):
-            skipped.append((norm_path, "skipped", f"{norm_path} is encrypted"))
+        if (reason := _skip_reason(info, raw_name, norm_path)) is not None:
+            skipped.append((norm_path, "skipped", reason))
             continue
 
         # Compression ratio check on entries of 1 MiB or more

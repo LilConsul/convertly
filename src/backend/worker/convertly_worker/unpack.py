@@ -34,6 +34,7 @@ from convertly_core.formats.detection import detect_format
 from convertly_core.infra import keys
 from convertly_core.infra.items import build_item, entry_file_id, worker_converters
 from convertly_core.infra.logs import request_id
+from convertly_core.infra.names import sanitize_entry_path
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -264,7 +265,7 @@ async def _take_entry(  # noqa: PLR0913 - the zip, the entry and where it goes
     record = FileRecord(
         id=file_id,
         owner=batch.owner,
-        name=entry.path,
+        name=sanitize_entry_path(entry.path),
         size=found.size,
         format=found.format,
         sha256=found.sha256,

@@ -151,6 +151,30 @@ def test_junk_is_dropped_silently() -> None:
     assert len(listing.skipped) == 0
 
 
+@pytest.mark.parametrize("name", [".", "./."])
+def test_a_file_entry_naming_the_folder_itself_is_skipped(name: str) -> None:
+    data = make_zip([(name, b"x"), ("a.png", b"image-data")])
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
+    assert [e.path for e in listing.entries] == ["a.png"]
+    assert [(s[0], s[1]) for s in listing.skipped] == [(".", "skipped")]
+    assert listing.skipped[0][2] == f"{name} has no file name"
+
+
+def test_a_non_utf8_name_flagged_utf8_is_invalid_input(tmp_path: Path) -> None:
+    data = bytearray(raw_name_zip(b"\xff\xfe.png"))
+    for signature, flag_offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        start = data.find(signature)
+        flags = struct.unpack_from("<H", data, start + flag_offset)[0]
+        struct.pack_into("<H", data, start + flag_offset, flags | 0x800)  # the UTF-8 flag
+    path = tmp_path / "bad_name.zip"
+    path.write_bytes(data)
+    with pytest.raises(InvalidInputError) as excinfo:
+        open_zip(path)
+    assert isinstance(excinfo.value.__cause__, UnicodeDecodeError)
+    assert str(excinfo.value) == "The archive has an entry name that is not valid UTF-8"
+
+
 def test_ratio_bomb_is_too_large() -> None:
     data = ratio_bomb_zip(size=8 << 20)
     zf = zipfile.ZipFile(io.BytesIO(data))

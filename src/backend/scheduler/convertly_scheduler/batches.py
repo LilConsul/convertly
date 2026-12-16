@@ -28,6 +28,7 @@ from convertly_core.infra.records import (
     StoredError,
 )
 from convertly_core.infra.scripts import (
+    END_BATCH_FN,
     END_UNPACK,
     EVENTS_MAXLEN,
     RELEASE_HELD,
@@ -49,9 +50,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_FINISH_BATCH: Final = load_lua("convertly_scheduler", "finish_batch.lua").replace(
-    "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
-)
+_FINISH_BATCH: Final = END_BATCH_FN + load_lua("convertly_scheduler", "finish_batch.lua")
 _MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
 UNPACK_TIMED_OUT: Final = StoredError(
     code="timeout", message="The zip waited too long in the queue to be unpacked."

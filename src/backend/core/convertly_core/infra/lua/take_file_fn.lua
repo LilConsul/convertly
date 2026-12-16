@@ -19,3 +19,21 @@ local function take_file(file_key, owner_key, blob_key, expiry_key, orphan_key, 
     redis.call('PEXPIREAT', quota_key, expires_at, 'GT')
   end
 end
+
+-- `take_file` unless the file would take the owner past `quota` bytes: true taken, false
+-- refused. A refused file whose blob nothing else references (no blob:{sha}) puts the blob on
+-- blobs:orphan (`orphan_key`), so the cleanup deletes its bytes.
+local function take_file_within_quota(quota, file_key, owner_key, blob_key, expiry_key,
+                                      orphan_key, quota_key, id, created_at, expires_at, sha256,
+                                      size, fields)
+  local used = tonumber(redis.call('HGET', quota_key, 'bytes')) or 0
+  if used + tonumber(size) > tonumber(quota) then
+    if redis.call('EXISTS', blob_key) == 0 then
+      redis.call('ZADD', orphan_key, created_at, sha256)
+    end
+    return false
+  end
+  take_file(file_key, owner_key, blob_key, expiry_key, orphan_key, quota_key,
+            id, created_at, expires_at, sha256, size, fields)
+  return true
+end

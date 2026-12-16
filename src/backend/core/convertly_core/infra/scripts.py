@@ -126,10 +126,14 @@ CREATE_BATCH: Final = (
     JOIN_ROTATION_FN + EMIT_FN + RELEASE_HELD_FN + load_lua(_PACKAGE, "create_batch.lua")
 )
 
-# End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
-END_UNPACK: Final = load_lua(_PACKAGE, "end_unpack.lua").replace(
+# Embedded: what every batch's end shares (leave the open set and the zip's pins, emit `done`,
+# expire), used by END_UNPACK and the scheduler's finish_batch.lua.
+END_BATCH_FN: Final = load_lua(_PACKAGE, "end_batch_fn.lua").replace(
     "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
 )
+
+# End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
+END_UNPACK: Final = END_BATCH_FN + load_lua(_PACKAGE, "end_unpack.lua")
 
 # Take a file reference for a file with a chosen id, within the storage quota: 1 taken, 0 the id
 # exists already (nothing done), -1 over the quota.

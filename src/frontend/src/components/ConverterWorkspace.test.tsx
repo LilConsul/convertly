@@ -1,38 +1,67 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useConversion } from '@/hooks/useConversion'
+import { useRestoredConversions } from '@/hooks/useRestoredConversions'
+import { useUpload } from '@/hooks/useUpload'
+import { startConversion } from '@/lib/converter/startConversion'
+import type { ConversionState, RestoredConversion, UploadResult } from '@/lib/converter/types'
 import { renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { ConverterWorkspace } from './ConverterWorkspace'
 
-/** A `/api/v1/formats` body where every listed target is available, except `unavailable` ones. */
-const formatsBody = (targetsBySource: Record<string, string[]>, unavailable: string[] = []) => ({
-  formats: Object.entries(targetsBySource).map(([format, targets]) => ({
-    format,
-    category: 'document',
-    aliases: [],
-    extensions: [`.${format}`],
-    mime: 'application/octet-stream',
-    targets: targets.map((target) => ({
-      format: target,
-      converter: 'pandoc',
-      available: !unavailable.includes(target),
-      reason: null,
-    })),
-  })),
-  converters: [],
+vi.mock('@/hooks/useUpload', () => ({ useUpload: vi.fn() }))
+vi.mock('@/hooks/useConversion', () => ({ useConversion: vi.fn() }))
+vi.mock('@/hooks/useRestoredConversions', () => ({ useRestoredConversions: vi.fn() }))
+vi.mock('@/lib/converter/startConversion', () => ({ startConversion: vi.fn() }))
+
+const upload = vi.fn<(file: File) => Promise<UploadResult>>()
+let liveState: ConversionState | undefined
+let restored: RestoredConversion[] = []
+
+beforeEach(() => {
+  liveState = undefined
+  restored = []
+  upload.mockImplementation(async (file) => ({ fileId: `id-${file.name}`, format: 'md' }))
+  vi.mocked(useUpload).mockImplementation(() => ({
+    state: { status: 'idle' },
+    upload,
+    abort: () => undefined,
+  }))
+  vi.mocked(useConversion).mockImplementation((id) => ({
+    state: id === null ? undefined : liveState,
+    cancel: () => undefined,
+  }))
+  vi.mocked(useRestoredConversions).mockImplementation(() => restored)
+  vi.mocked(startConversion).mockImplementation(async ({ fileId }) => `c-${fileId}`)
 })
 
+const formatsBody = {
+  formats: [
+    {
+      format: 'md',
+      category: 'document',
+      aliases: [],
+      extensions: ['.md'],
+      mime: 'text/markdown',
+      targets: [
+        { format: 'html', converter: 'pandoc', available: true, reason: null },
+        { format: 'pdf', converter: 'pandoc', available: true, reason: null },
+      ],
+    },
+  ],
+  converters: [],
+}
+
 function stubWorkspaceApi(
-  formats: () => Response | Promise<Response> = () =>
-    Response.json(formatsBody({ md: ['html', 'pdf'], html: ['txt'] })),
   health = () => Response.json({ status: 'ok' }),
+  maxUploadSize = 50_000_000,
 ) {
   return stubApi({
     '/api/v1/health': health,
     '/api/v1/limits': () =>
-      Response.json({ max_upload_size: 50_000_000, file_ttl_seconds: 86_400 }),
-    '/api/v1/formats': formats,
+      Response.json({ max_upload_size: maxUploadSize, file_ttl_seconds: 86_400 }),
+    '/api/v1/formats': () => Response.json(formatsBody),
   })
 }
 
@@ -44,141 +73,147 @@ function fileInput() {
   return input
 }
 
-function markdown(name: string) {
-  return new File(['# hi'], name, { type: 'text/markdown' })
+const markdown = (name: string) => new File(['# hi'], name, { type: 'text/markdown' })
+
+async function addFiles(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
+  await waitFor(() => expect(fileInput()).toBeEnabled())
+  await user.upload(fileInput(), names.map(markdown))
 }
 
+const render = () => renderWithClient(<ConverterWorkspace />)
+
 describe('ConverterWorkspace', () => {
-  it('enables Convert once a file and an output format are chosen', async () => {
+  it('starts with the drop zone only', () => {
     stubWorkspaceApi()
-    const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
-
-    expect(screen.getByRole('button', { name: 'Convert file' })).toBeDisabled()
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
-
-    await screen.findByRole('radio', { name: 'HTML' })
-    expect(screen.getByRole('button', { name: 'Convert file' })).toBeDisabled()
-
-    await user.click(screen.getByRole('radio', { name: 'HTML' }))
-
-    expect(screen.getByRole('button', { name: 'Convert file' })).toBeEnabled()
-  })
-
-  it('clears the chosen format when the file changes', async () => {
-    stubWorkspaceApi()
-    const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
-
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
-    await user.click(await screen.findByRole('radio', { name: 'HTML' }))
-    await user.click(screen.getByRole('button', { name: 'Remove notes.md' }))
-    await user.upload(fileInput(), markdown('other.md'))
-
-    for (const radio of await screen.findAllByRole('radio')) {
-      expect(radio).not.toBeChecked()
-    }
-    expect(screen.getByRole('button', { name: 'Convert file' })).toBeDisabled()
-  })
-
-  it('is a level-2 section with Input file and Output format under it', () => {
-    stubWorkspaceApi()
-
-    renderWithClient(<ConverterWorkspace />)
+    render()
 
     expect(screen.getByRole('heading', { level: 2, name: 'Convert a file' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 3, name: 'Input file' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 3, name: 'Output format' })).toBeInTheDocument()
+    expect(screen.getByText('Choose files')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Convert/ })).not.toBeInTheDocument()
   })
 
-  it('says when the API is unreachable and keeps Convert disabled', async () => {
-    stubWorkspaceApi(undefined, () => new Response(null, { status: 503 }))
+  it('shows a card per file and uploads each', async () => {
+    stubWorkspaceApi()
     const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
+    render()
 
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
+    await addFiles(user, 'a.md', 'b.md')
+
+    expect(await screen.findByText('a.md')).toBeInTheDocument()
+    expect(screen.getByText('b.md')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(upload).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts the uploaded files with a chosen target on the Convert button', async () => {
+    stubWorkspaceApi()
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md', 'b.md')
+    const [first, second] = await screen.findAllByRole('radio', { name: 'HTML' })
+    expect(screen.getByRole('button', { name: 'Convert' })).toBeDisabled()
+
+    if (!first || !second) {
+      throw new Error('Expected two HTML cards')
+    }
+    await user.click(first)
+    expect(await screen.findByRole('button', { name: 'Convert 1 file' })).toBeEnabled()
+    await user.click(second)
+    expect(screen.getByRole('button', { name: 'Convert 2 files' })).toBeEnabled()
+  })
+
+  it('does not count a file whose upload has not finished', async () => {
+    stubWorkspaceApi()
+    upload.mockReturnValue(new Promise(() => undefined))
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md')
+
     await user.click(await screen.findByRole('radio', { name: 'HTML' }))
+
+    expect(screen.getByRole('button', { name: 'Convert' })).toBeDisabled()
+  })
+
+  it('starts each ready file once, even on a double click', async () => {
+    stubWorkspaceApi()
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md', 'b.md')
+    const [first, second] = await screen.findAllByRole('radio', { name: 'PDF' })
+    if (!first || !second) {
+      throw new Error('Expected two PDF cards')
+    }
+    await user.click(first)
+    await user.click(second)
+
+    await user.dblClick(screen.getByRole('button', { name: 'Convert 2 files' }))
+
+    expect(startConversion).toHaveBeenCalledTimes(2)
+    expect(startConversion).toHaveBeenCalledWith({ fileId: 'id-a.md', target: 'pdf' })
+    expect(startConversion).toHaveBeenCalledWith({ fileId: 'id-b.md', target: 'pdf' })
+    expect(await screen.findAllByText(/To PDF • Queued/)).toHaveLength(2)
+  })
+
+  it('leaves the drop zone behind when the last file is removed', async () => {
+    stubWorkspaceApi()
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md')
+
+    await user.click(await screen.findByRole('button', { name: 'Remove a.md' }))
+
+    expect(screen.queryByText('a.md')).not.toBeInTheDocument()
+    expect(screen.getByText('Choose files')).toBeInTheDocument()
+  })
+
+  it('says when the API is unreachable and disables the picker', async () => {
+    stubWorkspaceApi(() => new Response(null, { status: 503 }))
+    render()
+
     expect(await screen.findByText('The converter can’t be reached right now.')).toBeInTheDocument()
-
-    expect(screen.getByRole('button', { name: 'Convert file' })).toBeDisabled()
+    expect(fileInput()).toBeDisabled()
   })
 
-  it('offers each target once, in API order', async () => {
-    stubWorkspaceApi(() => Response.json(formatsBody({ md: ['pdf', 'html'], html: ['pdf'] })))
+  it('shows the upload limit and checks file sizes against it', async () => {
+    stubWorkspaceApi(undefined, 10)
     const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
+    render()
 
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
-    await screen.findByRole('radio', { name: 'PDF' })
+    expect(await screen.findByText(/up to 10 byte/i)).toBeInTheDocument()
+    await waitFor(() => expect(fileInput()).toBeEnabled())
+    await user.upload(fileInput(), [
+      new File(['x'.repeat(11)], 'big.md', { type: 'text/markdown' }),
+    ])
 
-    const radios = screen.getAllByRole('radio')
-    expect(radios).toHaveLength(2)
-    expect(radios[0]).toHaveAccessibleName('PDF')
-    expect(radios[1]).toHaveAccessibleName('HTML')
+    expect(await screen.findByText(/big\.md is .* over the 10 byte limit/)).toBeInTheDocument()
+    expect(screen.getByText('Choose files')).toBeInTheDocument()
+    expect(upload).not.toHaveBeenCalled()
   })
 
-  it('identifies a file picked before the formats load', async () => {
-    let release: () => void = () => undefined
-    const gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    stubWorkspaceApi(async () => {
-      await gate
-      return Response.json(formatsBody({ md: ['html'] }))
-    })
+  it('rejects an empty file with its own message', async () => {
+    stubWorkspaceApi()
     const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
-    release()
+    render()
+    await waitFor(() => expect(fileInput()).toBeEnabled())
 
-    expect(await screen.findByText('Looks like Markdown (estimated)')).toBeInTheDocument()
-    expect(await screen.findByRole('radio', { name: 'HTML' })).toBeInTheDocument()
-  })
-
-  it('hides unavailable targets and the source itself', async () => {
-    stubWorkspaceApi(() => Response.json(formatsBody({ md: ['md', 'html', 'pdf'] }, ['pdf'])))
-    const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
-
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
-    await screen.findByRole('radio', { name: 'HTML' })
-
-    expect(screen.getAllByRole('radio')).toHaveLength(1)
-  })
-
-  it('says no formats are available when every target is down', async () => {
-    stubWorkspaceApi(() => Response.json(formatsBody({ md: ['html'] }, ['html'])))
-    const user = userEvent.setup()
-    renderWithClient(<ConverterWorkspace />)
-
-    await screen.findByText('up to 50 MB')
-    await user.upload(fileInput(), markdown('notes.md'))
+    await user.upload(fileInput(), [new File([], 'empty.md', { type: 'text/markdown' })])
 
     expect(
-      await screen.findByText('No output formats are available right now.'),
+      await screen.findByText('empty.md is empty. Choose a file with content.'),
     ).toBeInTheDocument()
   })
 
-  it.each(['README', 'notes.xyz'])(
-    'says a file without a known extension can’t be converted (%s)',
-    async (name) => {
-      stubWorkspaceApi()
-      const user = userEvent.setup()
-      renderWithClient(<ConverterWorkspace />)
+  it('shows a conversion restored after a reload by name, with its download', async () => {
+    stubWorkspaceApi()
+    restored = [{ conversionId: 'old', name: 'old.png', target: 'jpg' }]
+    liveState = { status: 'done', resultFileId: 'out' }
+    render()
 
-      await screen.findByText('up to 50 MB')
-      await user.upload(fileInput(), markdown(name))
-
-      expect(
-        await screen.findByText('Convertly can’t convert this type of file.'),
-      ).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Convert file' })).toBeDisabled()
-    },
-  )
+    expect(await screen.findByText('old.png')).toBeInTheDocument()
+    expect(screen.getByText(/To JPEG • Done/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+      'href',
+      '/api/v1/files/out/content',
+    )
+  })
 })

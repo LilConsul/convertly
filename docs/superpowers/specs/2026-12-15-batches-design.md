@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-15 | 2026-12-15 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Approved | 2026-12-15 | 2026-12-16 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Design for issue [#51](https://github.com/LilConsul/convertly/issues/51), stream D of the
 [API epic overview](2026-12-09-api-epic-remaining-overview.md). Decision 7 of that overview (counts, zip extraction,
@@ -88,6 +88,35 @@ The user picked A.
   The batch counts (`infra/batches.py`) stay apart from the CLI's `Tally` (`engine/batch_events.py`): `Tally`
   counts finished items only and cannot hold the live states (`held`, `queued`, `running`, `cancelled`), and its
   shape is the CLI's `--json` output. They share the meaning of `skipped`, which is never a failure.
+
+## Decisions taken during plan-2 implementation
+
+- **Decision 2 (plan 2). Skipped pairs go into `skipped`, entry-level errors into `unpack_errors`.**
+  A same-format or unsupported (entry, target) pair becomes a `SkippedPair` with the extracted file's id, exactly
+  as plan 1 does. `unpack_errors` holds what is about an entry: symlink, directory, encrypted, unknown format,
+  quota hit, missing tool — each `{entry, target?, code, message}`. Per-entry codes from core's `Skipped`/`Failed`
+  vocabulary: `skipped`, `unsupported`, `invalid_field`, `storage_quota_exceeded`, `unknown_format`,
+  `missing_tool`, `encrypted`.
+
+- **Decision 4 (plan 2). The batch gets a batch-level `error` field.**  `BatchOut.error` (a `StoredError`:
+  `code` + `message`) appears when the whole batch fails. Batch-level codes: `zip_unsafe`, `zip_too_large`,
+  `invalid_input` (not a zip or corrupt), `invalid_options`, `unsupported` (nothing usable), `timeout`,
+  `service_unavailable` (kick failed), `internal_error` (unexpected worker crash). `internal_error` is set when
+  an unexpected exception escapes the unpack task; the worker logs it and ends the batch failed rather than leaving
+  it stuck in `unpacking` for the scheduler timeout.
+
+- **Decision 5 (plan 2). Compression-ratio check only for entries of 1 MiB or more.**  (`RATIO_MIN_SIZE = 1 << 20`
+  in `convertly_core/engine/zip_input.py`.) A 2 KB blank BMP or text file compresses past 100× and is not a
+  bomb; the declared-total limit and real-byte counting still cap every entry regardless of size.
+
+- **Decision 6 (plan 2). Extracted file ids are derived.**  `entry_file_id(batch_id, index)` =
+  `uuid5(NAMESPACE_URL, f"convertly:{batch_id}:{index}").hex`. The batch stores `extracted` (one past the
+  highest zip entry index taken), so `DELETE` finds every extracted file without an extra key. `extracted` is
+  not a count: junk, directories and skipped entries leave gaps in the index sequence.
+
+- **R5. `core` gained a `zip` format in a new `archive` category.**  `convertly_core/formats/archive.py`
+  (class `Zip`, family `ArchiveFormat` in `formats/base.py`). A zip given to the CLI's `convert` now says
+  "unsupported" instead of "cannot tell what kind of file".
 
 ## Design
 
@@ -218,10 +247,10 @@ The `convertly.unpack` task:
 6. The items are created with the same `create_batch` logic (status `unpacking` → `in_progress`); if no entry is
    usable the batch fails.
 
-The safety checks (path rules, ratio, real-size counting) live in `core` (a new `convertly_core.archive` module
-or similar) so the CLI can reuse them later. The item-building logic `POST /v1/batches` uses (check, queue choice,
-record) moves from `convertly_api.conversions.service` into a pure function in `core` that both the API and the
-worker call, with each service doing its own Redis reads. Where exactly is the builder's call.
+The safety checks (path rules, ratio, real-size counting) live in `convertly_core/engine/zip_input.py` (pure, no
+Redis) so the CLI can reuse them. The item-building logic `POST /v1/batches` uses (check, queue choice, record)
+lives in `convertly_core/infra/items.py` (`build_item`, `entry_file_id`, `worker_converters`), called by both
+the API and the unpack worker.
 
 ### Releasing held items (scheduler)
 
@@ -301,7 +330,11 @@ single-target: more than one target stays `400 batch_not_supported`, and the mes
 New `ErrorCode`s, each with its `...HttpError` subclass: `batch_too_large` (400), `batch_not_finished` (409),
 `zip_unsafe` and `zip_too_large` (stored on the batch, not HTTP errors of the request, since the zip is checked by
 the worker). Per-entry codes in `unpack_errors` (each with the entry path and, where it applies, the target): `skipped`,
-`unsupported`, `invalid_field`, `storage_quota_exceeded`. The batch-level `timeout` reuses the existing code.
+`unsupported`, `invalid_field`, `storage_quota_exceeded`, `unknown_format`, `missing_tool`, `encrypted`.
+Batch-level codes on `batch:{id}.error`: `zip_unsafe`, `zip_too_large`, `invalid_input`, `invalid_options`,
+`unsupported`, `timeout`, `service_unavailable`, `internal_error` (unexpected worker crash — ends the batch
+`failed` instead of leaving it in `unpacking` for the timeout). The batch-level `timeout` and `service_unavailable`
+reuse existing codes.
 
 ### Settings and limits
 
@@ -326,10 +359,8 @@ Two plans:
 
 ## Left to the builder
 
-- Module layout of the new `batches/` API domain (router, service, repository, schemas, openapi, lua) following the
-  existing domains.
-- How `idem:` records a batch id.
-- Where the shared item-building function and the zip safety module live in `core`.
-- Whether the archive compresses text targets.
-- Test fixtures: tiny generated images and hand-built malicious zips (zip-slip path, ratio bomb, lying size header,
-  symlink).
+- ~~Module layout of the new `batches/` API domain~~ (done: `api/convertly_api/batches/`).
+- ~~How `idem:` records a batch id~~ (done: same `idem:` hash, `conv_id` field holds the batch id).
+- ~~Where the shared item-building function and zip safety module live in `core`~~ (done: `infra/items.py` and `engine/zip_input.py`; see Decisions taken during plan-2 implementation).
+- Whether the archive compresses text targets (not done; stored uncompressed for now).
+- ~~Test fixtures~~ (done: plan-2 task tests cover zip-slip, ratio bomb, real-size, symlink, encrypted, corrupt).

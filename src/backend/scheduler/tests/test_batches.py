@@ -220,3 +220,64 @@ async def test_the_older_batch_gets_a_freed_slot_first(redis):
     await redis.sadd(keys.convs_active("o"), "busy")  # one of the two slots taken
     await tick_batches(redis, now=NOW)
     assert await stages(redis, "old", "new") == ["queued", "held"]
+
+
+async def make_zip_batch(redis, status: BatchStatus, *, created_at: int) -> None:
+    batch = BatchRecord(
+        id="b1",
+        owner="o",
+        status=status,
+        created_at=created_at,
+        source_archive="zip1",
+        targets=["jpg"],
+    )
+    await redis.hset(keys.batch("b1"), mapping=batch.to_hash())
+    await redis.sadd(keys.BATCHES_OPEN, "b1")
+    await redis.zadd(keys.batches_owner("o"), {"b1": created_at})
+    await redis.sadd(keys.file_pins("zip1"), "b1", "other")
+
+
+@sync
+async def test_unpacking_batch_times_out(redis, settings):
+    timeout_ms = int(settings.queue_timeout_seconds * 1000)
+    await make_zip_batch(redis, BatchStatus.UNPACKING, created_at=NOW - timeout_ms)
+
+    await tick_batches(redis, now=NOW)
+
+    batch = BatchRecord.from_hash(
+        "b1", {str(k): str(v) for k, v in (await redis.hgetall(keys.batch("b1"))).items()}
+    )
+    assert batch.status is BatchStatus.FAILED
+    assert batch.error is not None
+    assert batch.error["code"] == "timeout"
+    assert batch.finished_at == NOW
+    assert not await redis.sismember(keys.BATCHES_OPEN, "b1")
+    assert await redis.smembers(keys.file_pins("zip1")) == {"other"}
+    done = [e for e in await entries(redis, keys.batch_events("b1")) if e["event"] == "done"]
+    assert done == [{"event": "done", "batch_id": "b1", "status": "failed"}]
+
+
+@sync
+async def test_young_unpacking_batch_is_left_alone(redis, settings):
+    timeout_ms = int(settings.queue_timeout_seconds * 1000)
+    await make_zip_batch(redis, BatchStatus.UNPACKING, created_at=NOW - timeout_ms + 1)
+
+    await tick_batches(redis, now=NOW)
+
+    assert await redis.hget(keys.batch("b1"), "status") == "unpacking"
+    assert await redis.sismember(keys.BATCHES_OPEN, "b1")
+    assert await redis.smembers(keys.file_pins("zip1")) == {"b1", "other"}
+    assert await entries(redis, keys.batch_events("b1")) == []
+
+
+@sync
+async def test_finish_releases_the_zip_pin(redis):
+    await make_zip_batch(redis, BatchStatus.IN_PROGRESS, created_at=NOW)
+    await store(redis, conv("a"))
+    await redis.rpush(keys.batch_items("b1"), "a")
+    await finish(redis, "a")
+
+    await tick_batches(redis, now=NOW)
+
+    assert await redis.hget(keys.batch("b1"), "status") == "succeeded"
+    assert await redis.smembers(keys.file_pins("zip1")) == {"other"}

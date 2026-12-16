@@ -3,9 +3,10 @@
 -- Stores the status, `finished_at`, `expires_at` and the final summary; the batch's keys expire
 -- with its latest item; it leaves `batches:open`; its held list (empty by now) is deleted; the
 -- owner's batch index lives at least as long. Emits `done` to the batch's stream and
--- `batch_done` to the session's.
+-- `batch_done` to the session's. A zip batch stops pinning its zip (the batch id leaves the
+-- zip's pin set; for any other batch KEYS[8] is a set that never exists, so this does nothing).
 -- KEYS: batch:{id}, batch:{id}:items, batch:{id}:held, batch:{id}:events, batches:open,
---       batches:owner:{owner}, session:{owner}:events
+--       batches:owner:{owner}, session:{owner}:events, file:{zip}:pins
 -- ARGV: batch id, final status, finished_at, expires_at, session TTL (ms), the summary as JSON
 local status = redis.call('HGET', KEYS[1], 'status')
 if status ~= 'in_progress' then return 0 end
@@ -13,6 +14,7 @@ redis.call('HSET', KEYS[1], 'status', ARGV[2], 'finished_at', ARGV[3], 'expires_
   'summary', ARGV[6])
 redis.call('DEL', KEYS[3])
 redis.call('SREM', KEYS[5], ARGV[1])
+redis.call('SREM', KEYS[8], ARGV[1])
 redis.call('XADD', KEYS[4], 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*',
   'event', 'done', 'batch_id', ARGV[1], 'status', ARGV[2])
 redis.call('XADD', KEYS[7], 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*',

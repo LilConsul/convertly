@@ -14,10 +14,18 @@ from redis.exceptions import RedisError
 
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize
-from convertly_core.infra.records import BatchRecord, BatchStatus, ConversionRecord, RecordError
+from convertly_core.infra.records import (
+    BatchRecord,
+    BatchStatus,
+    ConversionRecord,
+    RecordError,
+    StoredError,
+)
 from convertly_core.infra.scripts import (
+    END_UNPACK,
     EVENTS_MAXLEN,
     RELEASE_HELD,
+    end_unpack_args,
     load_lua,
     release_held_args,
     session_ttl_ms,
@@ -36,6 +44,9 @@ logger = logging.getLogger(__name__)
 
 _FINISH_BATCH: Final = load_lua("convertly_scheduler", "finish_batch.lua").replace(
     "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
+)
+UNPACK_TIMED_OUT: Final = StoredError(
+    code="timeout", message="The zip waited too long in the queue to be unpacked."
 )
 
 
@@ -111,6 +122,8 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
         keys.BATCHES_OPEN,
         keys.batches_owner(batch.owner),
         keys.session_events(batch.owner),
+        # A zip batch's zip pin; a key that never exists (a batch id is no file id) otherwise.
+        keys.file_pins(batch.source_archive or batch.id),
     ]
     argv = [
         batch.id,
@@ -123,14 +136,26 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
     return bool(await redis.eval(_FINISH_BATCH, len(script_keys), *script_keys, *argv))
 
 
+async def _time_out_unpack(redis: Redis, batch: BatchRecord, *, now: int) -> None:
+    """Fail a batch still unpacking `queue_timeout_seconds` or more after it was created."""
+    if now - batch.created_at < int(settings.queue_timeout_seconds * 1000):
+        return
+    script_keys, argv = end_unpack_args(batch, BatchStatus.FAILED, UNPACK_TIMED_OUT, now=now)
+    if await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv):
+        logger.warning(f"Batch {batch.id} waited too long to be unpacked")
+
+
 async def _tick(redis: Redis, batch_id: str, *, now: int) -> None:
     fields = await redis.hgetall(keys.batch(batch_id))
     if not fields:
         await redis.srem(keys.BATCHES_OPEN, batch_id)
         return
     batch = BatchRecord.from_hash(batch_id, _decoded(fields))
+    if batch.status is BatchStatus.UNPACKING:
+        await _time_out_unpack(redis, batch, now=now)  # its items do not exist yet
+        return
     if batch.status is not BatchStatus.IN_PROGRESS:
-        return  # unpacking (its items do not exist yet), or final but not yet off the set
+        return  # final but not yet off the set
     # The owner's batch index lives while any of its batches is open: another batch's finish
     # may have set a TTL on it, which would drop this one from the list.
     await redis.persist(keys.batches_owner(batch.owner))

@@ -9,15 +9,19 @@ import json
 from typing import TYPE_CHECKING
 
 from convertly_api.conversions import repository as conversions
+from convertly_api.files import repository as files
 from convertly_core.infra import keys
+from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, StoredError
 from convertly_core.infra.scripts import (
     CREATE_BATCH,
     END_UNPACK,
+    RELEASE_FILE,
     CreateBatchOutcome,
     create_batch_args,
     end_unpack_args,
     load_lua,
+    release_file_args,
 )
 
 if TYPE_CHECKING:
@@ -68,6 +72,22 @@ async def end_unpack(
     script_keys, argv = end_unpack_args(batch, status, error, now=now)
     result = await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
     return bool(result)
+
+
+async def release_extracted(redis: Redis, batch: BatchRecord, *, now: int) -> None:
+    """Release the uploads the worker extracted from `batch`'s zip, as far as nothing pins them.
+
+    A file a running item still pins (``-1``) stays for the expiry sweep; one already gone or not
+    the batch owner's is skipped.
+    """
+    ids = [entry_file_id(batch.id, i) for i in range(batch.extracted)]
+    for record in await files.load_files(redis, ids):
+        if record is None:
+            continue
+        script_keys, argv = release_file_args(
+            record.id, owner=batch.owner, sha256=record.sha256, now=now
+        )
+        await redis.eval(RELEASE_FILE, len(script_keys), *script_keys, *argv)
 
 
 async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limit

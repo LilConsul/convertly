@@ -432,14 +432,23 @@ async def cancel(
     Held and queued items are cancelled at once (`CANCEL`, as `DELETE /conversions/{id}`); a
     running one gets a cancel request its worker acts on. Returns the batch, its counts, and
     whether an item is still running. The scheduler sets the final status on its next tick.
+
+    A batch still ``unpacking`` ends ``cancelled`` at once (the worker releases what it extracts
+    later). Of a zip batch, the extracted files nothing pins any more are released; a pinned one
+    is left to the expiry sweep.
     """
     batch = await owned_batch(redis, batch_id, session)
     await redis.hset(keys.batch(batch.id), "cancel", 1)
     now = now_ms()
+    if batch.status is BatchStatus.UNPACKING:
+        await repository.end_unpack(redis, batch, BatchStatus.CANCELLED, None, now=now)
+        batch = await owned_batch(redis, batch_id, session)
     for _, record in await repository.load_items(redis, batch.id):
         if record is not None and not record.status.finished:
             await conversions_repository.cancel_conversion(redis, record, now=now)
     await redis.delete(keys.batch_held(batch.id))
+    if batch.source_archive is not None:
+        await repository.release_extracted(redis, batch, now=now)
     loaded = [record for _, record in await repository.load_items(redis, batch.id)]
     running = any(r is not None and r.status is ConversionStatus.IN_PROGRESS for r in loaded)
     return batch, summarize(loaded, skipped=len(batch.skipped)), running

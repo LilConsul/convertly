@@ -202,3 +202,12 @@ def test_batch_limits_default_to_500_items_and_the_storage_quota():
     assert s.max_batch_items == 500
     assert s.batch_bytes_limit == 123
     assert Settings(_env_file=None, max_batch_bytes=7).batch_bytes_limit == 7
+
+
+def test_zip_uncompressed_limit_defaults_to_the_storage_quota():
+    from convertly_core.settings import Settings
+
+    assert Settings(_env_file=None, session_storage_quota=10).zip_uncompressed_limit == 10
+    s = Settings(_env_file=None, session_storage_quota=10, max_zip_uncompressed_size=5)
+    assert s.zip_uncompressed_limit == 5
+    assert Settings(_env_file=None).max_zip_ratio == 100

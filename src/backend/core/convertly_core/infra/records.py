@@ -9,7 +9,7 @@ import hashlib
 import json
 import time
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, Self, TypedDict
+from typing import TYPE_CHECKING, Literal, NotRequired, Self, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -127,6 +127,8 @@ class FileRecord(_Record):
     created_at: int
     expires_at: int
     kind: Literal["upload", "result"]
+    # The batch whose zip this upload was extracted from, if any.
+    batch: str | None = None
 
     def expired(self, *, now: int) -> bool:
         """Whether the file is past its `expires_at` at `now` (epoch ms)."""
@@ -220,6 +222,15 @@ class SkippedPair(TypedDict):
     message: str
 
 
+class UnpackError(TypedDict):
+    """A zip entry (or an entry and target) that could not become an item, and why."""
+
+    entry: str
+    target: NotRequired[str]
+    code: str
+    message: str
+
+
 class BatchRecord(_Record):
     """``batch:{id}``: a batch of conversions; its items are in ``batch:{id}:items``."""
 
@@ -234,12 +245,24 @@ class BatchRecord(_Record):
     summary: BatchSummary | None = None
     # Pairs planned but not converted; counted in `summary.skipped`.
     skipped: list[SkippedPair] = []
+    # The uploaded zip this batch unpacks, and what the unpacking worker needs from the request.
+    source_archive: str | None = None
+    targets: list[str] = []
+    options: dict[str, JsonValue] = {}
+    # Zip entries that could not become items.
+    unpack_errors: list[UnpackError] = []
+    # Why the whole batch failed (zip_unsafe, zip_too_large, ...), if it did.
+    error: StoredError | None = None
+    # How many zip entries were taken as files, so a cancel finds them by their derived ids.
+    extracted: int = 0
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
         return int(value)
 
-    @field_validator("summary", "skipped", mode="before")
+    @field_validator(
+        "summary", "skipped", "targets", "options", "unpack_errors", "error", mode="before"
+    )
     @classmethod
     def _decode_json(cls, value: object) -> object:
         return json.loads(value) if isinstance(value, str) else value

@@ -183,3 +183,28 @@ def test_conversion_record_keeps_its_batch_and_held_stage():
     back = ConversionRecord.from_hash("c1", record.to_hash())
     assert back.batch == "b1"
     assert back.stage is ProgressStage.HELD
+
+
+def test_batch_record_round_trips_zip_fields():
+    from convertly_core.infra.records import BatchRecord, BatchStatus
+
+    record = BatchRecord(
+        id="b1",
+        owner="o",
+        status=BatchStatus.UNPACKING,
+        created_at=1,
+        source_archive="z1",
+        targets=["webp"],
+        options={"quality": 80},
+        unpack_errors=[
+            {"entry": "a/b.txt", "target": "webp", "code": "unsupported", "message": "m"}
+        ],
+        error={"code": "zip_unsafe", "message": "m"},
+        extracted=3,
+    )
+    assert BatchRecord.from_hash("b1", record.to_hash()) == record
+
+
+def test_file_record_batch_is_optional():
+    fields = {k: v for k, v in FILE.to_hash().items() if k != "batch"}
+    assert FileRecord.from_hash("f1", fields).batch is None

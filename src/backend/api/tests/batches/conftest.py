@@ -1,78 +1,18 @@
 """Fixtures for the batch tests: several distinct uploads and a batch made of them."""
 
 import asyncio
-from typing import override
 
 import pytest
 
 from convertly_api.common import dependencies as deps
 from convertly_api.common.urls import API_V1
 from convertly_api.main import app
-from convertly_core.infra import keys
-
-
-def _broker_defaults():
-    """Return (middlewares, formatter, id_generator, result_backend) built from AsyncBroker."""
-    from taskiq.abc.broker import AsyncBroker
-
-    class _M(AsyncBroker):
-        @override
-        async def kick(self, message) -> None:
-            pass
-
-        @override
-        def listen(self):
-            return
-            yield
-
-    b = _M()
-    return b.middlewares, b.formatter, b.id_generator, b.result_backend
-
-
-class _FakeUnpackBroker:
-    """Records jobs kicked in a test by XADDing them to fakeredis queue:fast.
-
-    Has id_generator / formatter / middlewares from AsyncBroker so AsyncKicker works.
-    """
-
-    def __init__(self, redis_server) -> None:
-        self._redis_server = redis_server
-        self.middlewares, self.formatter, self.id_generator, self.result_backend = (
-            _broker_defaults()
-        )
-
-    async def startup(self) -> None:
-        pass
-
-    async def shutdown(self) -> None:
-        pass
-
-    async def kick(self, message) -> None:  # type: ignore[override]
-        """Append the message to queue:fast in fakeredis, the same way RedisStreamBroker does."""
-        import fakeredis
-
-        redis = fakeredis.FakeAsyncRedis(server=self._redis_server, decode_responses=True)
-        try:
-            msg_bytes = message.message
-            data = (
-                msg_bytes.decode("utf-8", "replace")
-                if isinstance(msg_bytes, bytes)
-                else str(msg_bytes)
-            )
-            await redis.xadd(keys.queue_stream("fast"), {"data": data})
-        finally:
-            await redis.aclose()
-
-    def listen(self):  # type: ignore[override]
-        return
-        yield
 
 
 @pytest.fixture(autouse=True)
-def _override_unpack_broker(client, redis_server):  # noqa: ARG001
+def _override_unpack_broker(client, recording_unpack_broker):  # noqa: ARG001
     """Override the unpack broker dependency with a recording fake (runs after client sets up)."""
-    broker = _FakeUnpackBroker(redis_server)
-    app.dependency_overrides[deps.get_unpack_broker] = lambda: broker
+    app.dependency_overrides[deps.get_unpack_broker] = lambda: recording_unpack_broker
     yield
     app.dependency_overrides.pop(deps.get_unpack_broker, None)
 

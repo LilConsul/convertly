@@ -1,11 +1,13 @@
 """POST /v1/batches with archive_file_id: a zip batch that gets unpacked by the worker."""
 
 import asyncio
+import json
 from http import HTTPStatus
 
 import pytest
 
 from convertly_api.common.urls import API_V1
+from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
 
 
@@ -15,7 +17,7 @@ def run(coro):
 
 @pytest.fixture
 def upload_zip(client, make_png):
-    """Upload a minimal zip file (not a real zip, but format=zip is what matters)."""
+    """Upload a minimal zip file and return its file id."""
     import io
     import zipfile
 
@@ -47,6 +49,17 @@ def submit_zip(client, archive_file_id, targets=None, **kwargs):
     return client.post(f"{API_V1}/batches", json=body)
 
 
+def _read_queue_messages(redis):
+    """Return all raw messages on queue:fast."""
+    return run(redis.xrange(keys.queue_stream("fast"), "-", "+"))
+
+
+def _decode_message(msg):
+    """Decode a taskiq message from an XSTREAM entry dict."""
+    data = msg[1].get("data", "")
+    return json.loads(data) if data else {}
+
+
 def test_zip_batch_answers_202_unpacking(client, upload_zip, redis):
     """202, status unpacking, all counts 0, items empty, one message on queue:fast."""
     response = submit_zip(client, upload_zip)
@@ -54,25 +67,22 @@ def test_zip_batch_answers_202_unpacking(client, upload_zip, redis):
     body = response.json()
     assert body["status"] == "unpacking"
     # All counts are 0 (items created by worker, not yet)
-    assert body["counts"]["total"] == 0
-    assert body["counts"]["held"] == 0
-    assert body["counts"]["queued"] == 0
-    assert body["counts"]["running"] == 0
-    assert body["counts"]["succeeded"] == 0
-    assert body["counts"]["failed"] == 0
-    assert body["counts"]["cancelled"] == 0
+    for key in ("total", "held", "queued", "running", "succeeded", "failed", "cancelled"):
+        assert body["counts"][key] == 0
     assert body["items"]["items"] == []
     # Location header present
     assert response.headers["Location"] == f"{API_V1}/batches/{body['id']}"
-    # One message on queue:fast with the batch id in the payload
-    messages = run(redis.xrange(keys.queue_stream("fast"), "-", "+"))
+    # Exactly one message on queue:fast
+    messages = _read_queue_messages(redis)
     assert len(messages) == 1, f"Expected 1 message on queue:fast, got {messages}"
-    # Taskiq encodes the message; check the batch id appears in the message data
-    msg_data = str(messages[0][1])
-    assert body["id"] in msg_data
+    # Message carries the right task name and batch_id
+    decoded = _decode_message(messages[0])
+    assert decoded.get("task_name") == UNPACK_TASK
+    args = decoded.get("args", [])
+    assert len(args) == 1
+    assert args[0]["batch_id"] == body["id"]
     # Nothing on pending: (not a normal conversion)
-    pending_keys = run(redis.keys("pending:*"))
-    assert pending_keys == []
+    assert run(redis.keys("pending:*")) == []
 
 
 def test_zip_batch_pins_the_zip(client, upload_zip, redis):
@@ -108,18 +118,17 @@ def test_unknown_target_is_400_unsupported(client, upload_zip):
     assert errors[0]["code"] == "unsupported"
 
 
-def test_archive_file_id_with_file_ids_is_422(client, upload_zip, upload_png):
-    """Cannot give both archive_file_id and file_ids."""
+def test_archive_file_id_with_file_ids_is_400(client, upload_zip, upload_png):
+    """Cannot give both archive_file_id and file_ids — model_validator returns 400."""
     response = client.post(
         f"{API_V1}/batches",
         json={"archive_file_id": upload_zip, "file_ids": [upload_png], "targets": ["jpg"]},
     )
-    # Pydantic validation error (model_validator) should be 400
     assert response.status_code == HTTPStatus.BAD_REQUEST, response.json()
 
 
 def test_failed_kick_is_503_and_fails_the_batch(client, upload_zip, redis, monkeypatch):
-    """When kick_unpack raises SendTaskError, the batch is failed with service_unavailable."""
+    """When kick_unpack raises SendTaskError the batch is failed; GET confirms the state."""
     from taskiq.exceptions import SendTaskError
 
     import convertly_api.batches.service as svc
@@ -130,21 +139,49 @@ def test_failed_kick_is_503_and_fails_the_batch(client, upload_zip, redis, monke
     monkeypatch.setattr(svc, "kick_unpack", _raise)
     response = submit_zip(client, upload_zip)
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE, response.json()
-    # GET should show batch as failed with service_unavailable
-    # Find the batch in redis
+
+    # Find the batch that was stored (filter out :events, :items, :held keys)
     batch_keys = run(redis.keys("batch:*"))
-    # Filter out :events, :items, :held keys
     batch_ids = [
         k.removeprefix("batch:") for k in batch_keys if ":" not in k.removeprefix("batch:")
     ]
     assert len(batch_ids) == 1
     bid = batch_ids[0]
-    batch_data = run(redis.hgetall(f"batch:{bid}"))
-    assert batch_data["status"] == "failed"
-    import json
 
-    error = json.loads(batch_data["error"])
-    assert error["code"] == "service_unavailable"
+    # GET the batch and confirm it is failed with service_unavailable
+    get_resp = client.get(f"{API_V1}/batches/{bid}")
+    assert get_resp.status_code == HTTPStatus.OK, get_resp.json()
+    batch_body = get_resp.json()
+    assert batch_body["status"] == "failed"
+    assert batch_body["error"]["code"] == "service_unavailable"
+
+    # Zip pin must be released and batch removed from batches:open
+    pins = run(redis.smembers(keys.file_pins(upload_zip)))
+    assert bid not in pins
+    open_set = run(redis.smembers(keys.BATCHES_OPEN))
+    assert bid not in open_set
+
+
+def test_unknown_archive_id_is_404(client):
+    """An archive_file_id that does not exist returns 404."""
+    response = client.post(
+        f"{API_V1}/batches",
+        json={"archive_file_id": "00000000000000000000000000", "targets": ["jpg"]},
+    )
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.json()
+
+
+def test_idempotent_zip_submit_leaves_one_message(client, upload_zip, redis):
+    """Retrying with the same Idempotency-Key returns 202 and leaves exactly one queue message."""
+    body = {"archive_file_id": upload_zip, "targets": ["jpg"]}
+    headers = {"Idempotency-Key": "test-idem-zip-1"}
+    r1 = client.post(f"{API_V1}/batches", json=body, headers=headers)
+    assert r1.status_code == HTTPStatus.ACCEPTED
+    r2 = client.post(f"{API_V1}/batches", json=body, headers=headers)
+    assert r2.status_code == HTTPStatus.ACCEPTED
+    assert r1.json()["id"] == r2.json()["id"]
+    messages = _read_queue_messages(redis)
+    assert len(messages) == 1, f"Expected 1 message after retry, got {messages}"
 
 
 def test_limits_report_zip_settings(client):
@@ -152,7 +189,5 @@ def test_limits_report_zip_settings(client):
     response = client.get(f"{API_V1}/limits")
     assert response.status_code == HTTPStatus.OK, response.json()
     body = response.json()
-    assert "max_zip_uncompressed_size" in body
-    assert "max_zip_ratio" in body
     assert isinstance(body["max_zip_uncompressed_size"], int)
     assert isinstance(body["max_zip_ratio"], int)

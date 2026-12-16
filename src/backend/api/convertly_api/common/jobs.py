@@ -6,7 +6,6 @@ for kick-only use on `queue:fast`, started in the app lifespan as `app.state.unp
 
 from typing import TYPE_CHECKING
 
-from taskiq.exceptions import SendTaskError  # noqa: F401 - re-exported for callers
 from taskiq.kicker import AsyncKicker
 from taskiq_redis import RedisStreamBroker
 

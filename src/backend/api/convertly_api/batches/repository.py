@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING
 
 from convertly_api.conversions import repository as conversions
 from convertly_core.infra import keys
-from convertly_core.infra.records import BatchRecord, RecordError
+from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, StoredError
 from convertly_core.infra.scripts import (
     CREATE_BATCH,
+    END_UNPACK,
     CreateBatchOutcome,
     create_batch_args,
+    end_unpack_args,
     load_lua,
 )
 
@@ -48,6 +50,23 @@ async def create_unpacking_batch(
         batch.id,
     ]
     result = await redis.eval(_CREATE_UNPACKING, len(script_keys), *script_keys, *argv)
+    return bool(result)
+
+
+async def end_unpack(
+    redis: Redis,
+    batch: BatchRecord,
+    status: BatchStatus,
+    error: StoredError | None,
+    *,
+    now: int,
+) -> bool:
+    """Mark `batch` as `status` (``failed`` or ``cancelled``), releasing the zip pin.
+
+    Returns the Lua result (non-zero on success).
+    """
+    script_keys, argv = end_unpack_args(batch, status, error, now=now)
+    result = await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
     return bool(result)
 
 

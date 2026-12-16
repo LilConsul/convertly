@@ -51,7 +51,6 @@ def _make_broker_defaults():
     """Return (middlewares, formatter, id_generator, result_backend) from AsyncBroker defaults."""
     from taskiq.abc.broker import AsyncBroker
 
-    # Build a minimal concrete subclass once to access defaults.
     class _Minimal(AsyncBroker):
         @override
         async def kick(self, message) -> None:
@@ -66,10 +65,15 @@ def _make_broker_defaults():
     return _broker.middlewares, _broker.formatter, _broker.id_generator, _broker.result_backend
 
 
-class _FakeUnpackBroker:
-    """A no-op broker for tests: holds AsyncBroker defaults so AsyncKicker works."""
+class FakeUnpackBroker:
+    """Fake broker for tests.
 
-    def __init__(self) -> None:
+    When ``redis_server`` is given, kicked messages are XADDed to ``queue:fast`` in that
+    fakeredis server so tests can inspect them. Without it the broker is a no-op.
+    """
+
+    def __init__(self, redis_server=None) -> None:
+        self._redis_server = redis_server
         self.middlewares, self.formatter, self.id_generator, self.result_backend = (
             _make_broker_defaults()
         )
@@ -80,10 +84,26 @@ class _FakeUnpackBroker:
     async def shutdown(self) -> None:
         pass
 
-    async def kick(self, message) -> None:  # type: ignore[override]
-        pass
+    async def kick(self, message) -> None:
+        if self._redis_server is None:
+            return
+        import fakeredis as _fakeredis
 
-    def listen(self):  # type: ignore[override]
+        from convertly_core.infra import keys
+
+        redis = _fakeredis.FakeAsyncRedis(server=self._redis_server, decode_responses=True)
+        try:
+            msg_bytes = message.message
+            data = (
+                msg_bytes.decode("utf-8", "replace")
+                if isinstance(msg_bytes, bytes)
+                else str(msg_bytes)
+            )
+            await redis.xadd(keys.queue_stream("fast"), {"data": data})
+        finally:
+            await redis.aclose()
+
+    def listen(self):
         return
         yield
 
@@ -93,15 +113,11 @@ def client(settings, use_settings, redis_server, storage, monkeypatch) -> Iterat
     use_settings(settings)
     monkeypatch.setattr(main, "reader_client", lambda _config: make_redis(redis_server))
     monkeypatch.setattr(main, "redis_client", lambda _config: make_redis(redis_server))
-    _broker = _FakeUnpackBroker()
+    _broker = FakeUnpackBroker()
     monkeypatch.setattr(main, "make_unpack_broker", lambda _config: _broker)
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
-    # `get_unpack_broker` is NOT overridden here: batches/conftest.py's autouse fixture installs
-    # a recording fake for batch tests; for all others, the dependency is never called (the
-    # `create` route only reaches kick_unpack when archive_file_id is set, which no non-batch
-    # test does). Without the global override the batches override wins as intended.
-    # Non-batch tests that DO hit the route need an override — add it there if needed.
+    # Default no-op broker: batch tests replace it with a recording fake via their autouse fixture.
     app.dependency_overrides[deps.get_unpack_broker] = lambda: _broker
     try:
         with browser_client() as test_client:
@@ -141,3 +157,9 @@ def make_png():
         return buffer.getvalue()
 
     return factory
+
+
+@pytest.fixture
+def recording_unpack_broker(redis_server):
+    """A `FakeUnpackBroker` that XADDs every kicked message to ``queue:fast`` in fakeredis."""
+    return FakeUnpackBroker(redis_server)

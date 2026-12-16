@@ -177,7 +177,7 @@ async def prepare(
         extraction = await _read_archive(redis, storage, batch, archive, taken)
     except ConvertlyError as exc:
         logger.info(f"Batch {batch.id} cannot be unpacked: {exc.code}")
-        await fail(redis, batch, exc.code, str(exc))
+        await fail_and_release(redis, batch, taken, exc.code, str(exc))
         return None
     return Prepared(batch, extraction)
 
@@ -475,8 +475,14 @@ async def _create(
         case CreateBatchOutcome.CREATED:
             logger.info(f"Batch {batch.id} unpacked into {len(plan.items)} items")
         case CreateBatchOutcome.NOT_UNPACKING:
-            logger.info(f"Batch {batch.id} was ended while it unpacked; releasing its files")
-            await _release(redis, batch, extraction.files)
+            # Another delivery may have won the batch (now in_progress): its items list the files.
+            current = await load_batch(redis, batch.id)
+            if current is not None and current.status in {
+                BatchStatus.CANCELLED,
+                BatchStatus.FAILED,
+            }:
+                logger.info(f"Batch {batch.id} was ended while it unpacked; releasing its files")
+                await _release(redis, batch, extraction.files)
         case CreateBatchOutcome.SOURCE_GONE:
             message = "A file of the zip is gone."
             await fail_and_release(redis, batch, extraction.files, InvalidInputError.code, message)

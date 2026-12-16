@@ -311,13 +311,49 @@ def test_unpack_after_cancel_releases_extracted_files(monkeypatch, redis, storag
     assert run(redis.exists(keys.quota(OWNER))) == 0  # the quota was given back
 
 
-def test_unpack_lying_header_fails_zip_too_large(redis, storage, seed_zip):
-    seed_zip(lying_size_zip())
+def test_unpack_keeps_the_files_when_a_concurrent_delivery_won_the_batch(
+    monkeypatch, redis, storage, seed_zip
+):
+    seed_zip(make_zip([("a.png", image())]))
+    real = unpack.worker_converters
+
+    async def won_by_another_delivery(redis_):
+        await redis_.hset(keys.batch(BATCH), "status", BatchStatus.IN_PROGRESS.value)
+        return await real(redis_)
+
+    monkeypatch.setattr(unpack, "worker_converters", won_by_another_delivery)
+
+    run_unpack(redis, storage)
+
+    assert stored_batch(redis).status is BatchStatus.IN_PROGRESS
+    assert len(extracted_files(redis)) == 1  # the winner lists this file
+    assert quota_bytes(redis) > 0
+
+
+def test_unpack_lying_header_fails_zip_too_large_and_releases_the_files(redis, storage, seed_zip):
+    seed_zip(lying_size_zip(before=[("a.png", image())]))
 
     run_unpack(redis, storage)
 
     assert_failed(redis, "zip_too_large")
     assert items(redis) == []
+    assert_released(redis)  # the entry taken before the lie gave its quota back
+
+
+def test_fail_and_release_releases_the_files_of_a_batch_cancelled_before(redis, storage, seed_zip):
+    batch = seed_zip(make_zip([("a.png", image())]))
+    taken = []
+    prepared = run(unpack.prepare(redis, storage, BATCH, taken=taken))
+    assert prepared is not None
+    assert len(taken) == 1
+    assert quota_bytes(redis) > 0
+    script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
+    run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+
+    run(unpack.fail_and_release(redis, batch, taken, "internal_error", "boom"))
+
+    assert stored_batch(redis).status is BatchStatus.CANCELLED  # fail did not overwrite the cancel
+    assert_released(redis)
 
 
 def test_unpack_unexpected_error_fails_the_batch_and_releases_the_files(

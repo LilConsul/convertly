@@ -6,7 +6,7 @@ from redis.exceptions import ResponseError
 from taskiq.formatters.json_formatter import JSONFormatter
 from taskiq.message import TaskiqMessage
 
-from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -259,13 +259,13 @@ async def queued_conv(redis, conv_id="c1", *, attempts=0, pending=False):
         await redis.rpush(keys.pending_sessions("fast"), "o")
 
 
-async def deliver(redis, consumer, payload):
+async def deliver(redis, consumer, payload, task_name=CONVERT_TASK):
     """Kick `payload` into queue:fast as taskiq does and let `consumer` read it."""
     stream = keys.QUEUE_FAST
     with contextlib.suppress(ResponseError):  # the group exists already
         await redis.xgroup_create(stream, WORKERS_GROUP, id="0", mkstream=True)
     message = JSONFormatter().dumps(
-        TaskiqMessage(task_id="t1", task_name=CONVERT_TASK, labels={}, args=[payload], kwargs={})
+        TaskiqMessage(task_id="t1", task_name=task_name, labels={}, args=[payload], kwargs={})
     )
     await redis.xadd(stream, {"data": message.message})
     await redis.xreadgroup(WORKERS_GROUP, consumer, {stream: ">"}, count=1)
@@ -334,6 +334,24 @@ def test_a_message_of_an_attempt_that_already_started_is_only_acked(redis):
         return await redis.exists(keys.pending("fast", "o")), await consumers(redis)
 
     assert asyncio.run(scenario()) == (0, {})
+
+
+def test_a_dead_consumers_unpack_message_goes_back_on_the_stream(redis):
+    async def scenario():
+        await deliver(redis, "dead", {"batch_id": "b1"}, task_name=UNPACK_TASK)
+        [(old_id, _)] = await redis.xrange(keys.QUEUE_FAST)
+        removed = await reap_dead_consumers(redis)
+        entries = await redis.xrange(keys.QUEUE_FAST)
+        return old_id, removed, entries, await consumers(redis)
+
+    old_id, removed, entries, left = asyncio.run(scenario())
+    assert removed == 1
+    assert left == {}
+    new = [fields for message_id, fields in entries if message_id != old_id]
+    assert len(new) == 1
+    message = TaskiqMessage.model_validate_json(new[0]["data"])
+    assert message.task_name == UNPACK_TASK
+    assert message.args == [{"batch_id": "b1"}]
 
 
 def test_a_dead_consumers_malformed_message_is_acked(redis):

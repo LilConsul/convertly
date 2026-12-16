@@ -44,6 +44,7 @@ from convertly_core.engine.jobs import UnpackJob
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize
+from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -263,7 +264,7 @@ async def _create_from_zip(
     stored = await repository.create_unpacking_batch(redis, batch, archive, now=now)
     if not stored:
         raise NotFoundHttpError("File")
-    job = UnpackJob(batch_id=batch.id)
+    job = UnpackJob(batch_id=batch.id, request_id=request_id.get())
     if broker is None:  # pragma: no cover - checked above; guard for type narrowing
         raise ServiceUnavailableHttpError("No unpack broker is available.")
     try:

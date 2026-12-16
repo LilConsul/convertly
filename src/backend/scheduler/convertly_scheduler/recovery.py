@@ -25,6 +25,7 @@ from pydantic import BaseModel, ValidationError
 from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
+from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -141,23 +142,50 @@ async def recover_lost_jobs(redis: Redis) -> int:
     return moved
 
 
-async def _delivery(redis: Redis, stream: str, message_id: str) -> _Delivery | None:
-    """The conversion and attempt a taskiq stream entry carries; None when gone or malformed."""
+async def _message(
+    redis: Redis, stream: str, message_id: str
+) -> tuple[bytes | str, TaskiqMessage] | None:
+    """A taskiq stream entry's raw data and message; None when gone or malformed."""
     entries = await redis.xrange(stream, message_id, message_id)
     fields = entries[0][1] if entries is not None and len(entries) > 0 else None
     data = None if fields is None else fields.get("data")
     if data is None:
         return None
     try:
-        message = TaskiqMessage.model_validate_json(data)
+        return data, TaskiqMessage.model_validate_json(data)
+    except ValidationError:
+        return None
+
+
+def _delivery(message: TaskiqMessage) -> _Delivery | None:
+    """The conversion and attempt a conversion message carries; None when malformed."""
+    try:
         return _Delivery.model_validate(message.args[0])
     except IndexError, ValidationError:
         return None
 
 
+async def _requeue_unpack(
+    redis: Redis, stream: str, message_id: str, data: bytes | str, message: TaskiqMessage
+) -> None:
+    """Put an unpack message of a dead consumer back on its stream, then ack the old entry.
+
+    Unpacking is idempotent (derived file ids, ``TAKE_UPLOAD`` takes nothing twice), so another
+    worker simply carries on.
+    """
+    batch_id = message.args[0].get("batch_id") if message.args else None
+    logger.info(f"Unpack of batch {batch_id} lost its worker; queued again")
+    await redis.xadd(stream, {"data": data})
+    await redis.xack(stream, WORKERS_GROUP, message_id)
+
+
 async def _release(redis: Redis, stream: str, message_id: str) -> None:
     """Ack one message of a dead consumer, putting an attempt that never started back first."""
-    delivery = await _delivery(redis, stream, message_id)
+    raw = await _message(redis, stream, message_id)
+    if raw is not None and raw[1].task_name == UNPACK_TASK:
+        await _requeue_unpack(redis, stream, message_id, *raw)
+        return
+    delivery = None if raw is None else _delivery(raw[1])
     conv = None if delivery is None else await _load(redis, delivery.conversion_id)
     if delivery is None or conv is None:
         logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")

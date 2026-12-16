@@ -85,6 +85,15 @@ def test_zip_batch_answers_202_unpacking(client, upload_zip, redis):
     assert run(redis.keys("pending:*")) == []
 
 
+def test_zip_batch_unpack_message_carries_the_request_id(client, upload_zip, redis):
+    """The unpack message names the request, so the worker's log lines can be traced."""
+    body = {"archive_file_id": upload_zip, "targets": ["jpg"]}
+    response = client.post(f"{API_V1}/batches", json=body, headers={"X-Request-ID": "trace-zip-1"})
+    assert response.status_code == HTTPStatus.ACCEPTED, response.json()
+    [message] = _read_queue_messages(redis)
+    assert _decode_message(message)["args"][0]["request_id"] == "trace-zip-1"
+
+
 def test_zip_batch_pins_the_zip(client, upload_zip, redis):
     """The zip file is pinned to the batch."""
     response = submit_zip(client, upload_zip)

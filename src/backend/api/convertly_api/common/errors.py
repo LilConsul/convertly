@@ -345,6 +345,20 @@ class InvalidInputHttpError(ApiError):
     message = "The file is not in a format Convertly can read."
 
 
+class PasswordRequiredHttpError(BadRequestHttpError):
+    """A conversion input requires a password."""
+
+    code = ErrorCode.PASSWORD_REQUIRED
+    message = "This PDF requires a password."
+
+
+class WrongPasswordHttpError(BadRequestHttpError):
+    """The supplied password could not open the conversion input."""
+
+    code = ErrorCode.WRONG_PASSWORD
+    message = "The password could not open this PDF."
+
+
 class RateLimitedHttpError(ApiError):
     """``429``: too many requests in this minute; ``Retry-After`` says when the window ends."""
 
@@ -430,6 +444,8 @@ CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
         InvalidOptionsHttpError,
         UnsupportedHttpError,
         InvalidInputHttpError,
+        PasswordRequiredHttpError,
+        WrongPasswordHttpError,
         InputTooLargeHttpError,
         MissingToolHttpError,
         ToolTimeoutHttpError,

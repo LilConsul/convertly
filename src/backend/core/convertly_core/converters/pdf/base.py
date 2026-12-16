@@ -1,7 +1,9 @@
 """Shared PDF opening and validation."""
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
+
+from pydantic import AfterValidator, ConfigDict, PlainSerializer, SecretStr, SerializationInfo
 
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
@@ -11,7 +13,6 @@ from convertly_core.errors import (
     WrongPassword,
 )
 from convertly_core.framework.converter import Converter
-from convertly_core.framework.options import Password
 from convertly_core.framework.requirements import Module
 
 if TYPE_CHECKING:
@@ -21,8 +22,27 @@ if TYPE_CHECKING:
     from pikepdf import Pdf
 
 
+def _validate_password(value: SecretStr) -> SecretStr:
+    try:
+        value.get_secret_value().encode()
+    except UnicodeEncodeError:
+        raise ValueError("The PDF password must be valid Unicode.") from None
+    return value
+
+
+def _dump_password(value: SecretStr, info: SerializationInfo) -> str:
+    if (info.context or {}).get("reveal_secrets") is True:
+        return value.get_secret_value()
+    return str(value)
+
+
+Password = Annotated[SecretStr, AfterValidator(_validate_password), PlainSerializer(_dump_password)]
+
+
 class PdfConverter(Converter):
     """Base for converters that read PDFs."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     sources = frozenset({"pdf"})
     requires = (Module("pikepdf", extra="pdf"),)
@@ -36,6 +56,8 @@ class PdfConverter(Converter):
         from pikepdf import PasswordError, Pdf, PdfError
 
         password = "" if self.password is None else self.password.get_secret_value()
+        if "\0" in password:
+            raise WrongPassword("The password could not open this PDF.")
         try:
             pdf = Pdf.open(src, password=password)
         except PasswordError:

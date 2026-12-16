@@ -1,16 +1,19 @@
 """Protect conversion secrets kept temporarily in Redis."""
 
 import hmac
-from typing import Final
+import json
+from typing import TYPE_CHECKING, Final
 
 from pydantic import TypeAdapter
 
 from convertly_core.errors import PasswordRequired
-from convertly_core.framework.options import Password
 from convertly_core.settings import settings
 
+if TYPE_CHECKING:
+    from pydantic import SecretStr
+
 JOB_SECRET_TTL_SECONDS: Final = 900
-_OPTIONS = TypeAdapter(dict[str, Password])
+_OPTIONS = TypeAdapter(dict[str, str])
 
 
 def _key(purpose: bytes) -> bytes:
@@ -22,13 +25,13 @@ def secret_request_hash(body: bytes) -> str:
     return hmac.digest(_key(b"conversion-idempotency"), body, "sha256").hex()
 
 
-def seal_options(conversion_id: str, secrets: dict[str, Password]) -> str:
+def seal_options(conversion_id: str, secrets: dict[str, SecretStr]) -> str:
     from nacl.encoding import Base64Encoder
     from nacl.secret import SecretBox
 
     box = SecretBox(_key(b"job-secrets:" + conversion_id.encode()))
-    plaintext = _OPTIONS.dump_json(secrets, context={"reveal_secrets": True})
-    return box.encrypt(plaintext, encoder=Base64Encoder).decode("ascii")
+    plaintext = json.dumps({name: secret.get_secret_value() for name, secret in secrets.items()})
+    return box.encrypt(plaintext.encode(), encoder=Base64Encoder).decode("ascii")
 
 
 def open_options(conversion_id: str, sealed: str | None) -> dict[str, str]:
@@ -40,8 +43,7 @@ def open_options(conversion_id: str, sealed: str | None) -> dict[str, str]:
         box = SecretBox(_key(b"job-secrets:" + conversion_id.encode()))
         try:
             plaintext = box.decrypt(sealed.encode("ascii"), encoder=Base64Encoder)
-            secrets = _OPTIONS.validate_json(plaintext)
-            return {name: secret.get_secret_value() for name, secret in secrets.items()}
+            return _OPTIONS.validate_json(plaintext)
         except CryptoError, ValueError:
             pass
     raise PasswordRequired("The queued password is unavailable. Submit the conversion again.")

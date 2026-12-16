@@ -31,6 +31,7 @@ from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
     join_dimensions,
+    secret_flags,
     takes_value,
     user_set,
 )
@@ -143,6 +144,45 @@ def _target(args: Sequence[str], i: int, attached: str | None) -> tuple[str | No
     return None, True, i
 
 
+def _protect_secret_args(args: Sequence[str], *, redact: bool) -> list[str]:
+    """Bind secret values to their flags before other parsers see the arguments."""
+    flags = secret_flags()
+    if not flags.intersection(arg.partition("=")[0] for arg in args):
+        return list(args)
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--":
+            out.extend([arg, *args[i:]])
+            break
+        spec = _value_option(arg) if _is_option_like(arg) else None
+        if spec is None:
+            out.append(arg)
+            continue
+        flag, attached = spec
+        if flag in _TARGET_OPTIONS:
+            value, _, i = _target(args, i, attached)
+        else:
+            value = attached
+            if attached is None and i < len(args):
+                value = args[i]
+                i += 1
+        if flag in flags and value is not None:
+            out.append(f"{flag}={'**********' if redact else value}")
+        else:
+            out.append(arg)
+            if attached is None and value is not None:
+                out.append(value)
+    return out
+
+
+def redact_secret_args(args: Sequence[str]) -> list[str]:
+    """Render the arguments with option values of passwords masked."""
+    return _protect_secret_args(args, redact=True)
+
+
 def prescan(args: Sequence[str]) -> Scan:
     """Find every FILE and the target in raw arguments, skipping every option's value."""
     files: list[str] = []
@@ -230,7 +270,7 @@ class ConvertCommand(rich_click.RichCommand):
         again: a batch keeps every file, one FILE keeps the first word (as before FILE...).
         Converter options (and anything unknown) are left in `ctx.args`.
         """
-        args = join_dimensions(args)
+        args = join_dimensions(_protect_secret_args(args, redact=False))
         scan = prescan(args)
         flags = self._flags(args)
         recursive = flags.get("recursive") is True

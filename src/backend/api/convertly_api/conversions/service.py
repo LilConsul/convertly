@@ -23,6 +23,7 @@ from convertly_api.conversions import repository
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core.engine.jobs import SECRET_OPTION_NAMES
 from convertly_core.infra import keys
 from convertly_core.infra.job_secrets import seal_options, secret_request_hash
 from convertly_core.infra.logs import request_id
@@ -97,8 +98,8 @@ def _valid_key(key: str) -> str:
 
 
 def _request_hash(body: ConversionIn) -> str:
-    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-    if "password" in body.options:
+    canonical = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
+    if SECRET_OPTION_NAMES.intersection(body.options):
         return secret_request_hash(canonical.encode())
     return hashlib.sha256(canonical.encode()).hexdigest()
 

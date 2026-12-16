@@ -93,6 +93,16 @@ def test_secrets_win_over_options(src, tmp_path, echo):  # noqa: ARG001
     assert "('password', 'fresh')" in result.output.read_text()
 
 
+def test_job_omits_passwords_from_options_and_dumps(src, tmp_path):
+    secret = "test-job-password"
+    job = job_for(src, tmp_path, options={"level": 2, "password": secret})
+    assert job.options == {"level": 2}
+    job.options["password"] = secret
+    assert secret not in repr(job)
+    assert job.model_dump()["options"] == {"level": 2}
+    assert secret not in job.model_dump_json(context={"reveal_secrets": True})
+
+
 def test_run_job_reports_progress(src, tmp_path, echo):  # noqa: ARG001
     seen = []
     run_job(job_for(src, tmp_path), progress=seen.append)

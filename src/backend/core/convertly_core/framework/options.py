@@ -16,8 +16,6 @@ from pydantic import (
     JsonValue,
     PlainSerializer,
     PositiveInt,
-    SecretStr,
-    SerializationInfo,
     WithJsonSchema,
 )
 
@@ -118,15 +116,6 @@ def choice_labels(labels: Mapping[str, str]) -> dict[str, JsonValue]:
 
 Quality = Annotated[int, Field(ge=1, le=100)]
 
-
-def _dump_password(value: SecretStr, info: SerializationInfo) -> str:
-    if (info.context or {}).get("reveal_secrets") is True:
-        return value.get_secret_value()
-    return str(value)
-
-
-Password = Annotated[SecretStr, PlainSerializer(_dump_password)]
-"""A password masked in representations and dumps unless serialization explicitly reveals it."""
 
 Ssim = Annotated[float, Field(ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)]
 """Structural similarity to the original, 0.5 to 1.0 (1.0 is identical)."""

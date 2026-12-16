@@ -20,9 +20,8 @@ from convertly_cli.common.output import Failure, Mode
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.batch_options import options_by_converter
 from convertly_cli.convert.batch_output import batch_output, print_plan
-from convertly_cli.convert.command import TARGET_MISSING, converter_class
+from convertly_cli.convert.command import TARGET_MISSING, converter_class, redact_secret_args
 from convertly_cli.convert.inputs import InputsError, expand
-from convertly_cli.convert.options import redact_secret_args
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
 from convertly_core.errors import ConvertlyError

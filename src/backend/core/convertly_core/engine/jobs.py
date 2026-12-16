@@ -5,17 +5,16 @@ the worker calls `run_job`. Secrets (archive or PDF passwords) never go into a `
 fetches them separately and passes them to `run_job`, which merges them in only for the run.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_serializer, field_validator
 
 from convertly_core.engine.conversion import convert
 from convertly_core.framework.cancel import cancel_scope
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from convertly_core.framework.cancel import CancelCheck
     from convertly_core.framework.models import ConversionResult
     from convertly_core.framework.progress import ProgressCallback
@@ -24,6 +23,11 @@ if TYPE_CHECKING:
 JOB_SCHEMA_VERSION: Final = 2
 # taskiq task name: the API enqueues under it, the worker registers its task under it.
 CONVERT_TASK: Final = "convertly.convert"
+SECRET_OPTION_NAMES: Final = frozenset({"password"})
+
+
+def _without_password[T](options: Mapping[str, T]) -> dict[str, T]:
+    return {name: value for name, value in options.items() if name not in SECRET_OPTION_NAMES}
 
 
 class Job(BaseModel):
@@ -46,17 +50,28 @@ class Job(BaseModel):
             an attempt that already ran is skipped.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     schema_version: Literal[1, 2] = JOB_SCHEMA_VERSION
     conversion_id: str = Field(min_length=1)
     source: Path
     source_format: str | None = None
     target: str = Field(min_length=1)
-    options: dict[str, JsonValue] = Field(default_factory=dict)
+    options: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
     out_dir: Path
     request_id: str | None = None
     attempt: int = Field(default=1, ge=1)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _discard_legacy_password(cls, options: object) -> object:
+        """Accept legacy messages while dropping a password sent in their public options."""
+        return _without_password(options) if isinstance(options, Mapping) else options
+
+    @field_serializer("options")
+    def _public_options(self, options: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        """Protect later dumps even if a caller mutates the options dictionary."""
+        return _without_password(options)
 
 
 def run_job(
@@ -88,7 +103,7 @@ def run_job(
         return convert(
             job.source,
             job.target,
-            {**job.options, **(secrets or {})},
+            {**_without_password(job.options), **(secrets or {})},
             out_dir=job.out_dir,
             source_format=job.source_format,
             overwrite=True,

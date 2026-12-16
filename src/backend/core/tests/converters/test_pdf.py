@@ -3,7 +3,7 @@ import traceback
 from pathlib import Path
 
 import pytest
-from pikepdf import PasswordError, Pdf
+from pydantic import ValidationError
 
 from convertly_core import (
     InputTooLargeError,
@@ -20,6 +20,10 @@ from convertly_core.converters.pdf.unlock import PdfUnlockConverter
 from convertly_core.core_settings import CoreSettings
 from convertly_core.engine.jobs import Job, run_job
 from convertly_core.framework import registry
+
+pikepdf = pytest.importorskip("pikepdf")
+Pdf = pikepdf.Pdf
+PasswordError = pikepdf.PasswordError
 
 SAMPLES = Path(__file__).with_name("samples")
 USER_PASSWORD = "open-test-password"
@@ -114,6 +118,8 @@ def test_password_stays_out_of_dumps_errors_and_logs(tmp_path, caplog):
         Pdf.open(src)
     with pytest.raises(InvalidOptionsError) as caught:
         validate_conversion("pdf", "pdf", {"password": [USER_PASSWORD]})
+    with pytest.raises(ValidationError) as validation:
+        PdfUnlockConverter.model_validate({"password": [USER_PASSWORD]})
     rendered = "\n".join(
         [
             repr(converter),
@@ -124,12 +130,19 @@ def test_password_stays_out_of_dumps_errors_and_logs(tmp_path, caplog):
             repr(job),
             job.model_dump_json(),
             "".join(traceback.format_exception(caught.value)),
+            str(validation.value),
             caplog.text,
         ]
     )
     assert USER_PASSWORD not in rendered
     assert converter.model_dump(context={"reveal_secrets": True}) == raw
     assert converter.model_dump(mode="json") == {"password": "**********"}
+
+
+def test_pdf_password_rejects_null_characters(tmp_path):
+    with pytest.raises(WrongPassword):
+        convert(SAMPLES / "plain.pdf", "pdf", {"password": "test\0value"}, out_dir=tmp_path)
+    assert not list(tmp_path.iterdir())
 
 
 def test_same_format_plan_keeps_secret_for_an_in_place_run(tmp_path):

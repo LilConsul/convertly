@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, cast
 import fakeredis
 import pytest
 from fastapi import routing
-from pikepdf import Pdf
 from PIL import Image
 from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
 from taskiq import InMemoryBroker
@@ -184,6 +183,7 @@ _PDF_PASSWORD = "open-test-password"
 def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
     stack, caplog, password, error
 ):
+    pikepdf = pytest.importorskip("pikepdf")
     client, redis, storage, settings = stack
     caplog.set_level("DEBUG")
     asyncio.run(heartbeat.beat(redis(), "w1", settings=settings, started_at=0))
@@ -227,7 +227,7 @@ def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
     else:
         assert finished.json()["status"] == "succeeded"
         download = client.get(f"{finished.json()['result']['href']}/content")
-        with Pdf.open(io.BytesIO(download.content)) as pdf:
+        with pikepdf.Pdf.open(io.BytesIO(download.content)) as pdf:
             assert not pdf.is_encrypted
         # A previous authenticated unlock must not satisfy a new request with a wrong password.
         bad = {**body, "options": {"password": "other-test-password"}}
@@ -255,3 +255,25 @@ def test_cancelling_a_queued_pdf_removes_its_secret(stack):
     cancelled = client.delete(created.headers["location"])
     assert cancelled.json()["status"] == "cancelled"
     assert not asyncio.run(redis().exists(key))
+
+
+@pytest.mark.parametrize("headers", [{}, {"Idempotency-Key": "invalid-pdf-option"}])
+def test_invalid_unicode_in_pdf_password_is_a_public_input_error(stack, headers):
+    client, _, _, _ = stack
+    client.get("/api/v1/session")
+    upload = client.post("/api/v1/files", files={"file": ("locked.pdf", _PDF_SAMPLE.read_bytes())})
+    headers = {"Content-Type": "application/json", **headers}
+    response = client.post(
+        "/api/v1/conversions",
+        headers=headers,
+        content=json.dumps(
+            {
+                "file_id": upload.json()["id"],
+                "targets": ["pdf"],
+                "options": {"password": "test-password\ud800"},
+            }
+        ),
+    )
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["code"] == "invalid_options"
+    assert "test-password" not in response.text

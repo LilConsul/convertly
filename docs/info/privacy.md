@@ -23,7 +23,7 @@ What Convertly keeps about the files you convert and about you, for how long, an
 | Uploads, results, file and conversion records | `FILE_TTL_SECONDS` (24 hours) after upload, or after the conversion finished; or until you delete the file. File contents leave the disk once no file record refers to them. |
 | Session | 7 days (`SESSION_TTL_SECONDS`) from its last use; every request renews it. |
 | Result reuse (`reuse:{owner}:{hash}`) | As long as the result. Within a session, the same file, target and public options can reuse a finished conversion submitted without a password. |
-| PDF passwords (`secret:{conv_id}`) | Up to 15 minutes after submission. Finishing or cancelling the conversion deletes the key. |
+| PDF passwords (`secret:{conv_id}`) | The live Redis key expires after 15 minutes. Finishing or cancelling the conversion deletes the key sooner. Encrypted copies can remain in Redis persistence files or backups until those copies are replaced or removed. |
 | Rate-limit counters | One minute (the rest of the current window). |
 
 ## Metadata in converted files

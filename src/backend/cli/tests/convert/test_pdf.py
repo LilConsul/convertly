@@ -3,11 +3,12 @@ import shutil
 from pathlib import Path
 
 import pytest
-from pikepdf import Pdf
 
 from cli.tests.conftest import run_main
 from convertly_cli.convert import prompts
-from convertly_cli.convert.options import redact_secret_args
+from convertly_cli.convert.command import redact_secret_args
+
+pikepdf = pytest.importorskip("pikepdf")
 
 _SAMPLE = Path(__file__).parents[3] / "core/tests/converters/samples/user-password.pdf"
 _PASSWORD = "open-test-password"
@@ -48,7 +49,7 @@ def test_correct_password_unlocks_and_dry_run_masks_it(locked, tmp_path):
     assert json.loads(planned.stdout)["options"] == {"password": "**********"}
     result = run_main(*args)
     assert result.exit_code == 0
-    with Pdf.open(locked.with_name("locked-1.pdf")) as pdf:
+    with pikepdf.Pdf.open(locked.with_name("locked-1.pdf")) as pdf:
         assert not pdf.is_encrypted
     assert _PASSWORD not in planned.stdout + planned.stderr + result.stdout + result.stderr
     assert _PASSWORD not in log.read_text()
@@ -62,17 +63,24 @@ def test_wizard_prints_a_redacted_command(locked, monkeypatch):
     result = run_main()
     assert result.exit_code == 0
     assert "Next time: convertly" in result.stdout
-    assert "--password '**********'" in result.stdout
+    assert "--password=**********" in result.stdout
     assert _PASSWORD not in result.stdout + result.stderr
 
 
-def test_rerun_args_mask_attached_and_separate_passwords():
-    assert redact_secret_args(["locked.pdf", "--password", _PASSWORD]) == [
-        "locked.pdf",
-        "--password",
-        "**********",
-    ]
-    assert redact_secret_args(["locked.pdf", f"--password={_PASSWORD}"]) == [
-        "locked.pdf",
-        "--password=**********",
-    ]
+@pytest.mark.parametrize("flag", [["--password", _PASSWORD], [f"--password={_PASSWORD}"]])
+@pytest.mark.parametrize("prefix", [["locked.pdf"], ["locked.pdf", "--log-file", "--"]])
+def test_rerun_args_mask_password_values(prefix, flag):
+    assert redact_secret_args([*prefix, *flag]) == [*prefix, "--password=**********"]
+
+
+def test_password_with_a_leading_dash_is_one_value(tmp_path):
+    password = "--example=option-shaped-password"
+    src = tmp_path / "example.pdf"
+    with pikepdf.Pdf.new() as pdf:
+        pdf.add_blank_page()
+        pdf.save(src, encryption=pikepdf.Encryption(owner="test-owner", user=password))
+    result = run_main(src, "--to", "pdf", "--password", password, "--json")
+    assert result.exit_code == 0
+    assert password not in result.stdout + result.stderr
+    with pikepdf.Pdf.open(tmp_path / "example-1.pdf") as pdf:
+        assert not pdf.is_encrypted

@@ -17,8 +17,7 @@ from convertly_cli.completion import catalog, values
 from convertly_cli.completion.command import completion
 from convertly_cli.completion.words import COMPLETE_VAR
 from convertly_cli.convert import prompts, suggest
-from convertly_cli.convert.command import convert, converter_of
-from convertly_cli.convert.options import redact_secret_args
+from convertly_cli.convert.command import convert, converter_of, redact_secret_args
 from convertly_cli.docs.command import docs
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats

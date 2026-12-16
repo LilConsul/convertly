@@ -21,7 +21,7 @@ from convertly_core.infra.records import (
 from convertly_core.infra.scripts import END_UNPACK, end_unpack_args
 from convertly_core.settings import Settings
 from convertly_worker import unpack
-from worker.tests.zips import make_zip, ratio_bomb_zip, raw_name_zip
+from worker.tests.zips import lying_size_zip, make_zip, ratio_bomb_zip, raw_name_zip, symlink_zip
 
 BATCH = "batch1"
 OWNER = "owner1"
@@ -37,16 +37,17 @@ def image(color=(0, 128, 255), fmt="PNG") -> bytes:
     return buffer.getvalue()
 
 
-def zip_with_symlink(entries: list[tuple[str, bytes]]) -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+def add_entries(base: bytes, entries: list[tuple[str, bytes]]) -> bytes:
+    """The zip `base` with more entries appended."""
+    buffer = io.BytesIO(base)
+    with zipfile.ZipFile(buffer, "a", compression=zipfile.ZIP_DEFLATED) as zf:
         for name, data in entries:
             zf.writestr(name, data)
-        link = zipfile.ZipInfo("link.txt")
-        link.create_system = 3  # UNIX
-        link.external_attr = 0o120777 << 16  # S_IFLNK
-        zf.writestr(link, "target.txt")
     return buffer.getvalue()
+
+
+class WorkerDied(BaseException):
+    pass
 
 
 @pytest.fixture
@@ -133,6 +134,13 @@ def assert_failed(redis, code):
     assert run(redis.smembers(keys.file_pins("zip1"))) == set()  # the zip's pin is released
 
 
+def assert_released(redis):
+    """No file of the batch is left and the session's quota is given back."""
+    assert extracted_files(redis) == []
+    assert run(redis.exists(keys.quota(OWNER))) == 0
+    assert conv_keys(redis) == []
+
+
 def test_unpack_creates_files_and_items(redis, storage, seed_zip):
     seed_zip(make_zip([("photos/a.png", image()), ("b.png", image((9, 9, 9)))]))
 
@@ -184,7 +192,9 @@ def test_unpack_not_a_zip_fails_invalid_input(redis, storage, seed_zip):
 
 
 def test_unpack_symlink_and_unknown_format_go_to_unpack_errors(redis, storage, seed_zip):
-    seed_zip(zip_with_symlink([("a.png", image()), ("notes.bin", b"\x00\x01\x02\x03" * 8)]))
+    seed_zip(
+        add_entries(symlink_zip(), [("a.png", image()), ("notes.bin", b"\x00\x01\x02\x03" * 8)])
+    )
 
     run_unpack(redis, storage)
 
@@ -220,6 +230,7 @@ def test_unpack_nothing_to_convert_fails_unsupported(redis, storage, seed_zip):
 
     assert_failed(redis, "unsupported")
     assert items(redis) == []
+    assert_released(redis)
 
 
 def test_unpack_an_option_no_converter_has_fails_invalid_options(redis, storage, seed_zip):
@@ -229,6 +240,7 @@ def test_unpack_an_option_no_converter_has_fails_invalid_options(redis, storage,
 
     assert_failed(redis, "invalid_options")
     assert items(redis) == []
+    assert_released(redis)
 
 
 def test_unpack_quota_hit_fails_remaining_entries_only(monkeypatch, redis, storage, seed_zip):
@@ -261,11 +273,11 @@ def test_unpack_redelivered_creates_no_duplicates(monkeypatch, redis, storage, s
     def crash_on_second(*args, **kwargs):
         calls.append(1)
         if len(calls) == 2:
-            raise RuntimeError("the worker died")
+            raise WorkerDied
         return real(*args, **kwargs)
 
     monkeypatch.setattr(unpack, "extract_entry", crash_on_second)
-    with pytest.raises(RuntimeError, match="the worker died"):
+    with pytest.raises(WorkerDied):
         run_unpack(redis, storage)
     assert [f.name for f in extracted_files(redis)] == ["a.png"]
     assert stored_batch(redis).status is BatchStatus.UNPACKING
@@ -297,6 +309,55 @@ def test_unpack_after_cancel_releases_extracted_files(monkeypatch, redis, storag
     assert extracted_files(redis) == []
     assert conv_keys(redis) == []
     assert run(redis.exists(keys.quota(OWNER))) == 0  # the quota was given back
+
+
+def test_unpack_lying_header_fails_zip_too_large(redis, storage, seed_zip):
+    seed_zip(lying_size_zip())
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "zip_too_large")
+    assert items(redis) == []
+
+
+def test_unpack_unexpected_error_fails_the_batch_and_releases_the_files(
+    monkeypatch, redis, storage, seed_zip
+):
+    seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
+    real = unpack.detect_format
+    calls = []
+
+    def disk_full_on_second(path):
+        calls.append(path)
+        if len(calls) == 2:
+            raise OSError("No space left on device")
+        return real(path)
+
+    monkeypatch.setattr(unpack, "detect_format", disk_full_on_second)
+
+    run_unpack(redis, storage)  # returns normally: the worker does not redeliver a raised task
+
+    assert_failed(redis, "internal_error")
+    assert len(calls) == 2
+    assert_released(redis)
+
+
+def test_unpack_a_file_gone_before_the_items_fails_and_releases(
+    monkeypatch, redis, storage, seed_zip
+):
+    seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
+    real = unpack.worker_converters
+
+    async def expired_meanwhile(redis_):
+        await redis_.hset(keys.file(entry_file_id(BATCH, 0)), "expires_at", 1)
+        return await real(redis_)
+
+    monkeypatch.setattr(unpack, "worker_converters", expired_meanwhile)
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "invalid_input")
+    assert_released(redis)
 
 
 def test_unpack_skips_a_batch_past_unpacking(redis, storage, seed_zip):

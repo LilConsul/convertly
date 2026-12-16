@@ -253,7 +253,9 @@ class BatchRecord(_Record):
     unpack_errors: list[UnpackError] = []
     # Why the whole batch failed (zip_unsafe, zip_too_large, ...), if it did.
     error: StoredError | None = None
-    # How many zip entries were taken as files, so a cancel finds them by their derived ids.
+    # One past the highest zip entry index taken as a file (not a count: junk, folders and
+    # rejected entries leave gaps), so `entry_file_id(id, i)` for `i < extracted` finds every
+    # file a cancel must release. Ruling R7.
     extracted: int = 0
 
     @field_serializer("cancel")

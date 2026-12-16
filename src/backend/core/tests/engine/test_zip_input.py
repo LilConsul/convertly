@@ -43,8 +43,15 @@ def test_zip_slip_paths_are_unsafe(path: str) -> None:
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
 
 
-def test_backslash_in_zip_entry_name_is_unsafe() -> None:
-    data = raw_name_zip(b"a\\..\\x")
+@pytest.mark.parametrize(
+    "raw_name",
+    [
+        b"a\\b.png",
+        b"a\\..\\x",
+    ],
+)
+def test_backslash_in_zip_entry_name_is_unsafe(raw_name: bytes) -> None:
+    data = raw_name_zip(raw_name)
     zf = zipfile.ZipFile(io.BytesIO(data))
     with pytest.raises(ZipUnsafeError):
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)

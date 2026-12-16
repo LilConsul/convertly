@@ -448,20 +448,6 @@ class StorageUnavailableHttpError(ServiceUnavailableHttpError):
     message = "File storage is temporarily unavailable. Retry later."
 
 
-class ZipUnsafeHttpError(BadRequestHttpError):
-    """``400``: a zip is unsafe (path traversal, zip bomb); stored on the batch, not HTTP."""
-
-    code = ErrorCode.ZIP_UNSAFE
-    message = "The zip archive is not safe to unpack."
-
-
-class ZipTooLargeHttpError(BadRequestHttpError):
-    """``400``: a zip would exceed the uncompressed size limit; stored on the batch, not HTTP."""
-
-    code = ErrorCode.ZIP_TOO_LARGE
-    message = "The zip archive would unpack to too many bytes."
-
-
 class ToolTimeoutHttpError(ApiError):
     """``504``: a tool ran too long (the API never runs tools)."""
 

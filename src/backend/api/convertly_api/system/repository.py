@@ -1,7 +1,6 @@
-"""What the system routes read from Redis: whether it answers and what the live workers offer.
+"""What the system routes read from Redis: whether it answers and how many workers live.
 
-What the workers offer (`worker_converters`, `Capabilities`) lives in core, shared with the
-worker, and is re-exported here.
+What the workers offer (`worker_converters`) lives in `convertly_core.infra.items`.
 """
 
 from typing import TYPE_CHECKING
@@ -9,9 +8,6 @@ from typing import TYPE_CHECKING
 from redis.exceptions import RedisError
 
 from convertly_core.infra import keys
-from convertly_core.infra.items import Capabilities, worker_converters
-
-__all__ = ["Capabilities", "live_workers", "redis_answers", "worker_converters"]
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis

@@ -33,12 +33,12 @@ from convertly_api.common.pagination import Cursor, PageStart, Window, walk_inde
 from convertly_api.conversions import repository as conversions_repository
 from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
-from convertly_api.system import repository as workers
 from convertly_core import ConvertlyError, InvalidOptionsError
 from convertly_core.engine.batch import PairPlan, number_clashes, plan_pairs
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize
+from convertly_core.infra.items import worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     BatchRecord,
@@ -58,7 +58,7 @@ if TYPE_CHECKING:
 
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
-    from convertly_api.system.repository import Capabilities
+    from convertly_core.infra.items import Capabilities
     from convertly_core.infra.records import FileRecord
 
 logger = logging.getLogger(__name__)
@@ -279,7 +279,7 @@ async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
         created_at=now,
         skipped=skipped,
     )
-    capable = await workers.worker_converters(redis)
+    capable = await worker_converters(redis)
     items: list[ConversionRecord] = []
     order: list[str] = []
     for pair, plan in todo:

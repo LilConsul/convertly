@@ -21,7 +21,6 @@ from convertly_api.common.errors import (
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
-from convertly_api.system import repository as workers
 from convertly_core import (
     MissingToolError,
     UnsupportedConversionError,
@@ -29,7 +28,7 @@ from convertly_core import (
     validate_conversion,
 )
 from convertly_core.infra import keys
-from convertly_core.infra.items import build_item
+from convertly_core.infra.items import build_item, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -47,8 +46,8 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
-    from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
+    from convertly_core.infra.items import Capabilities
     from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
@@ -230,7 +229,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         body.options,
         owner=owner,
         now=now,
-        capable=await workers.worker_converters(redis),
+        capable=await worker_converters(redis),
     )
     if planned.reused:
         return planned.record

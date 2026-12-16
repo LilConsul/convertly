@@ -8,9 +8,9 @@ from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_api.main import create_app
-from convertly_api.system import repository
 from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
 from convertly_core.framework import Module, registry
+from convertly_core.infra.items import worker_converters
 
 
 def assert_error(response, status, code):
@@ -131,7 +131,7 @@ def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
     add_worker("w1", "fast", ["image"])
     add_worker("w2", "fast", ["other"])
     add_worker("w3", "slow", [])
-    assert asyncio.run(repository.worker_converters(redis)) == {
+    assert asyncio.run(worker_converters(redis)) == {
         "fast": {"image", "other"},
         "slow": set(),
     }
@@ -141,12 +141,12 @@ def test_worker_converters_mark_a_queue_with_an_older_worker_unknown(redis, add_
     add_worker("w1", "fast", ["image"])
     asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
     add_worker("w2", "slow", ["image"])
-    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None, "slow": {"image"}}
+    assert asyncio.run(worker_converters(redis)) == {"fast": None, "slow": {"image"}}
 
 
 def test_worker_converters_treat_an_unreadable_field_as_unknown(redis):
     asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": "not json"}))
-    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None}
+    assert asyncio.run(worker_converters(redis)) == {"fast": None}
 
 
 @pytest.mark.usefixtures("redis_down")

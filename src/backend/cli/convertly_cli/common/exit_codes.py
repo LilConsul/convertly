@@ -7,8 +7,6 @@ EXIT_CODES: dict[str, int] = {
     "usage": 2,
     "invalid_input": 3,
     "input_too_large": 3,
-    "zip_unsafe": 3,
-    "zip_too_large": 3,
     "output_exists": 3,
     "batch_failed": 4,
     "missing_tool": 5,

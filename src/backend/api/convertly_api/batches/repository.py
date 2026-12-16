@@ -9,20 +9,18 @@ import json
 from typing import TYPE_CHECKING
 
 from convertly_api.conversions import repository as conversions
-from convertly_api.files import repository as files
 from convertly_core.infra import keys
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, StoredError
 from convertly_core.infra.scripts import (
     CREATE_BATCH,
     END_UNPACK,
-    RELEASE_FILE,
     CreateBatchOutcome,
     create_batch_args,
     end_unpack_args,
     load_lua,
-    release_file_args,
 )
+from convertly_core.infra.store import load_files, release_files
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -81,13 +79,7 @@ async def release_extracted(redis: Redis, batch: BatchRecord, *, now: int) -> No
     the batch owner's is skipped.
     """
     ids = [entry_file_id(batch.id, i) for i in range(batch.extracted)]
-    for record in await files.load_files(redis, ids):
-        if record is None:
-            continue
-        script_keys, argv = release_file_args(
-            record.id, owner=batch.owner, sha256=record.sha256, now=now
-        )
-        await redis.eval(RELEASE_FILE, len(script_keys), *script_keys, *argv)
+    await release_files(redis, [f for f in await load_files(redis, ids) if f is not None], now=now)
 
 
 async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limit
@@ -130,22 +122,3 @@ async def load_items(redis: Redis, batch_id: str) -> list[tuple[str, ConversionR
     """Every item of the batch in submit order, with None for one whose hash is gone."""
     ids = await item_ids(redis, batch_id)
     return list(zip(ids, await conversions.load_conversions(redis, ids), strict=True))
-
-
-async def load_batches(redis: Redis, batch_ids: list[str]) -> list[BatchRecord | None]:
-    """The batches with these ids, in order; None for one whose hash is gone or malformed."""
-    async with redis.pipeline(transaction=False) as pipe:
-        for batch_id in batch_ids:
-            pipe.hgetall(keys.batch(batch_id))
-        rows = await pipe.execute()
-    found: list[BatchRecord | None] = []
-    for batch_id, row in zip(batch_ids, rows, strict=True):
-        try:
-            found.append(
-                BatchRecord.from_hash(batch_id, {str(k): str(v) for k, v in row.items()})
-                if row
-                else None
-            )
-        except RecordError:
-            found.append(None)
-    return found

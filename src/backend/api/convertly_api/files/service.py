@@ -18,6 +18,7 @@ from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.infra import keys
 from convertly_core.infra.records import FileRecord, now_ms
+from convertly_core.infra.store import load_files
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -173,7 +174,7 @@ async def list_owned(
         walk_index,
         redis,
         keys.files_owner(session.owner),
-        load=partial(repository.load_files, redis),
+        load=partial(load_files, redis),
         keep=keep,
     )
     window = await walk(start=start, limit=query.limit)
@@ -195,7 +196,7 @@ async def _picked_by_id(
     keep: Callable[[FileRecord], bool],
 ) -> Window[FileRecord]:
     """A page of the files named by `file_ids` that `keep` accepts; ``404`` when none is."""
-    loaded = await repository.load_files(redis, list(dict.fromkeys(file_ids)))
+    loaded = await load_files(redis, list(dict.fromkeys(file_ids)))
     kept = sorted(
         (
             (Cursor(score=record.created_at, id=record.id), record)

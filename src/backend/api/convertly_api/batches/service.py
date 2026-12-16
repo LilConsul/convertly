@@ -50,6 +50,7 @@ from convertly_core.infra.records import (
     SkippedPair,
     now_ms,
 )
+from convertly_core.infra.store import load_batches
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -364,7 +365,7 @@ async def list_owned(
         keys.batches_owner(session.owner),
         start=start,
         limit=limit,
-        load=partial(repository.load_batches, redis),
+        load=partial(load_batches, redis),
     )
     items = [(batch, await summary_of(redis, batch)) for batch in window.items]
     return Window(items=items, next=window.next, prev=window.prev)

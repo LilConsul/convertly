@@ -39,7 +39,6 @@ from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
     FileRecord,
-    RecordError,
     SkippedPair,
     StoredError,
     UnpackError,
@@ -48,15 +47,14 @@ from convertly_core.infra.records import (
 from convertly_core.infra.scripts import (
     CREATE_BATCH,
     END_UNPACK,
-    RELEASE_FILE,
     TAKE_UPLOAD,
     CreateBatchOutcome,
     create_batch_args,
     end_unpack_args,
-    release_file_args,
     take_upload_args,
 )
 from convertly_core.infra.storage import sha256_file
+from convertly_core.infra.store import load_batch, load_file, release_files
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -106,30 +104,6 @@ class _Staged:
     sha256: str
 
 
-async def load_batch(redis: Redis, batch_id: str) -> BatchRecord | None:
-    """The batch, or None when it is gone or malformed."""
-    fields = await redis.hgetall(keys.batch(batch_id))
-    if not fields:
-        return None
-    try:
-        return BatchRecord.from_hash(batch_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"Batch {batch_id} has a malformed record")
-        return None
-
-
-async def load_file(redis: Redis, file_id: str) -> FileRecord | None:
-    """The file, or None when it is gone or malformed."""
-    fields = await redis.hgetall(keys.file(file_id))
-    if not fields:
-        return None
-    try:
-        return FileRecord.from_hash(file_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"File {file_id} has a malformed record")
-        return None
-
-
 async def fail(redis: Redis, batch: BatchRecord, code: str, message: str) -> bool:
     """End the unpacking `batch` ``failed`` with this error and release its zip pin.
 
@@ -152,7 +126,7 @@ async def fail_and_release(
         current = await load_batch(redis, batch.id)
         if current is None or current.status not in {BatchStatus.CANCELLED, BatchStatus.FAILED}:
             return
-    await _release(redis, batch, files)
+    await release_files(redis, files, now=now_ms())
 
 
 async def prepare(
@@ -483,17 +457,7 @@ async def _create(
                 BatchStatus.FAILED,
             }:
                 logger.info(f"Batch {batch.id} was ended while it unpacked; releasing its files")
-                await _release(redis, batch, extraction.files)
+                await release_files(redis, extraction.files, now=now_ms())
         case CreateBatchOutcome.SOURCE_GONE:
             message = "A file of the zip is gone."
             await fail_and_release(redis, batch, extraction.files, InvalidInputError.code, message)
-
-
-async def _release(redis: Redis, batch: BatchRecord, files: list[FileRecord]) -> None:
-    """Release the files taken for a batch that ended meanwhile (`RELEASE_FILE`)."""
-    now = now_ms()
-    for file in files:
-        script_keys, argv = release_file_args(
-            file.id, owner=batch.owner, sha256=file.sha256, now=now
-        )
-        await redis.eval(RELEASE_FILE, len(script_keys), *script_keys, *argv)

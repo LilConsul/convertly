@@ -171,6 +171,19 @@ def test_unknown_archive_id_is_404(client):
     assert response.status_code == HTTPStatus.NOT_FOUND, response.json()
 
 
+def test_another_sessions_zip_is_404(client, upload_zip, redis):
+    """A zip uploaded by session A cannot be used as archive_file_id by session B."""
+    # Clear cookies: the next request starts a new anonymous session (session B).
+    client.cookies.clear()
+    response = submit_zip(client, upload_zip)
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.json()
+    # Nothing was stored: no batch key, zip still not pinned to any batch
+    batch_keys = run(redis.keys("batch:*"))
+    assert batch_keys == [], f"Unexpected batch keys: {batch_keys}"
+    pins = run(redis.smembers(keys.file_pins(upload_zip)))
+    assert pins == set(), f"Unexpected pins: {pins}"
+
+
 def test_idempotent_zip_submit_leaves_one_message(client, upload_zip, redis):
     """Retrying with the same Idempotency-Key returns 202 and leaves exactly one queue message."""
     body = {"archive_file_id": upload_zip, "targets": ["jpg"]}

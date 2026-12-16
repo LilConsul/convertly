@@ -30,6 +30,7 @@ from convertly_core.engine.batch import Failed, Skipped, plan_pairs
 from convertly_core.engine.conversion import validate_conversion
 from convertly_core.engine.jobs import UnpackJob
 from convertly_core.engine.zip_input import extract_entry, list_entries, open_zip
+from convertly_core.errors import ErrorCode
 from convertly_core.formats.detection import detect_format
 from convertly_core.infra import keys
 from convertly_core.infra.items import build_item, entry_file_id, worker_converters
@@ -172,7 +173,9 @@ async def prepare(
         return None
     archive = await load_file(redis, batch.source_archive)
     if archive is None:
-        await fail(redis, batch, InvalidInputError.code, "The uploaded zip is no longer available.")
+        await fail(
+            redis, batch, ErrorCode.INVALID_INPUT, "The uploaded zip is no longer available."
+        )
         return None
     try:
         extraction = await _read_archive(redis, storage, batch, archive, taken)
@@ -240,7 +243,9 @@ async def _take_entries(  # noqa: PLR0913 - the zip, its listing and where the f
             over_quota = True
             message = f"{entry.path} does not fit in the storage quota"
             errors.append(
-                UnpackError(entry=entry.path, code="storage_quota_exceeded", message=message)
+                UnpackError(
+                    entry=entry.path, code=ErrorCode.STORAGE_QUOTA_EXCEEDED, message=message
+                )
             )
         elif isinstance(outcome, FileRecord):
             files.append(outcome)
@@ -423,7 +428,7 @@ async def _abort(redis: Redis, batch_id: str, taken: list[FileRecord]) -> None:
         if batch is None or batch.source_archive is None:
             return
         message = "The zip could not be unpacked because of an internal error."
-        await fail_and_release(redis, batch, taken, "internal_error", message)
+        await fail_and_release(redis, batch, taken, ErrorCode.INTERNAL_ERROR, message)
     except Exception:  # noqa: BLE001 - nothing more can be done; the scheduler's timeout ends it
         logger.warning(f"Could not end batch {batch_id} after an error; leaving it to the timeout")
 
@@ -442,7 +447,7 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage, taken: list[Fi
         return
     if not plan.items:
         message = "Nothing in this zip can be converted"
-        await fail_and_release(redis, batch, extraction.files, "unsupported", message)
+        await fail_and_release(redis, batch, extraction.files, ErrorCode.UNSUPPORTED, message)
         return
     await _create(redis, batch, extraction, plan, now=now)
 
@@ -486,7 +491,7 @@ async def _create(
                 await _release(redis, batch, extraction.files)
         case CreateBatchOutcome.SOURCE_GONE:
             message = "A file of the zip is gone."
-            await fail_and_release(redis, batch, extraction.files, InvalidInputError.code, message)
+            await fail_and_release(redis, batch, extraction.files, ErrorCode.INVALID_INPUT, message)
 
 
 async def _release(redis: Redis, batch: BatchRecord, files: list[FileRecord]) -> None:

@@ -13,7 +13,6 @@ turn every error into this body are in `common.handlers`.
 """
 
 import logging
-from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
@@ -23,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
 from convertly_api.common.urls import API_V1, OPENAPI_URL
+from convertly_core.errors import ErrorCode
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
@@ -35,44 +35,6 @@ logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-
-
-class ErrorCode(StrEnum):
-    """Stable machine-readable reasons. Adding one is a breaking change to the contract."""
-
-    INVALID_REQUEST = "invalid_request"
-    MISSING_FIELD = "missing_field"
-    INVALID_FIELD = "invalid_field"
-    DIGEST_MISMATCH = "digest_mismatch"
-    INVALID_OPTIONS = "invalid_options"
-    UNSUPPORTED = "unsupported"
-    BATCH_NOT_SUPPORTED = "batch_not_supported"
-    BATCH_TOO_LARGE = "batch_too_large"
-    INVALID_INPUT = "invalid_input"
-    INPUT_TOO_LARGE = "input_too_large"
-    STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
-    MISSING_TOOL = "missing_tool"
-    TIMEOUT = "timeout"
-    OUTPUT_EXISTS = "output_exists"
-    CONVERSION_FAILED = "conversion_failed"
-    SESSION_EXPIRED = "session_expired"
-    CSRF_HEADER_MISSING = "csrf_header_missing"
-    NOT_FOUND = "not_found"
-    METHOD_NOT_ALLOWED = "method_not_allowed"
-    FILE_IN_USE = "file_in_use"
-    IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
-    REQUEST_IN_PROGRESS = "request_in_progress"
-    RESULT_NOT_READY = "result_not_ready"
-    BATCH_NOT_FINISHED = "batch_not_finished"
-    RATE_LIMITED = "rate_limited"
-    ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
-    SERVICE_UNAVAILABLE = "service_unavailable"
-    STORAGE_FULL = "storage_full"
-    STORAGE_UNAVAILABLE = "storage_unavailable"
-    INTERNAL_ERROR = "internal_error"
-    # Batch-level codes stored on the batch record (not raised as HTTP errors themselves).
-    ZIP_UNSAFE = "zip_unsafe"
-    ZIP_TOO_LARGE = "zip_too_large"
 
 
 ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"

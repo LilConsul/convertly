@@ -36,6 +36,7 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
+from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
@@ -75,7 +76,7 @@ REQUEUE_DELAY_SECONDS: Final = 5  # pause before an unknown-version message goes
 _DEADLINE_GRACE_SECONDS: Final = 30  # how long a thread may take to stop once the deadline passed
 
 UNEXPECTED: Final = StoredError(
-    code="conversion_failed", message="The conversion failed unexpectedly."
+    code=ErrorCode.CONVERSION_FAILED, message="The conversion failed unexpectedly."
 )
 
 
@@ -193,7 +194,7 @@ async def _convert(
         seconds = settings.conversion_timeout_seconds
         logger.warning(f"Conversion {conv.id} ran past the {seconds:g} s conversion timeout")
         error = StoredError(
-            code="timeout", message=f"The conversion took longer than {seconds:g} seconds."
+            code=ErrorCode.TIMEOUT, message=f"The conversion took longer than {seconds:g} seconds."
         )
         await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
     except ConversionCancelledError:

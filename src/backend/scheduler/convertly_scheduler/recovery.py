@@ -26,6 +26,7 @@ from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import UNPACK_TASK
+from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-STOPPED: Final = "conversion_failed"
+STOPPED: Final = ErrorCode.CONVERSION_FAILED
 # Pending entries of a dead consumer read per XPENDING call.
 PENDING_BATCH: Final = 100
 

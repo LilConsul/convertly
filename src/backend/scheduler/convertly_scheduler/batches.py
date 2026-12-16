@@ -18,6 +18,7 @@ from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
+from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize
 from convertly_core.infra.records import (
@@ -54,7 +55,7 @@ _FINISH_BATCH: Final = load_lua("convertly_scheduler", "finish_batch.lua").repla
 )
 _MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
 UNPACK_TIMED_OUT: Final = StoredError(
-    code="timeout", message="The zip waited too long in the queue to be unpacked."
+    code=ErrorCode.TIMEOUT, message="The zip waited too long in the queue to be unpacked."
 )
 
 

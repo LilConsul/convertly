@@ -14,6 +14,16 @@ def make_zip(entries: list[tuple[str, bytes]]) -> bytes:
     return buf.getvalue()
 
 
+def raw_name_zip(name: bytes, content: bytes = b"content") -> bytes:
+    """Create a zip archive with raw un-sanitized filename bytes in headers."""
+    buf = io.BytesIO()
+    placeholder = b"P" * len(name)
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(placeholder.decode("latin1"), content)
+    data = bytearray(buf.getvalue())
+    return bytes(data.replace(placeholder, name))
+
+
 def symlink_zip() -> bytes:
     """Create a zip archive containing a symlink entry."""
     buf = io.BytesIO()

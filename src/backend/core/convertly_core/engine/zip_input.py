@@ -40,11 +40,11 @@ class ZipListing:
 
 
 def open_zip(path: Path) -> zipfile.ZipFile:
-    """Open a zip archive, mapping read or format errors to InvalidInputError."""
+    """Open a zip archive, mapping format errors to InvalidInputError."""
     try:
         return zipfile.ZipFile(path, "r")
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as exc:
-        raise InvalidInputError(f"Cannot read {path.name}: {exc}") from exc
+    except zipfile.BadZipFile as exc:
+        raise InvalidInputError("The archive is not a valid zip file") from exc
 
 
 def _check_path_safety(raw: str) -> None:
@@ -84,7 +84,7 @@ def list_entries(
     skipped: list[tuple[str, str, str]] = []
 
     for idx, info in enumerate(zf.infolist()):
-        raw_name = info.filename
+        raw_name = info.orig_filename
         _check_path_safety(raw_name)
 
         if _is_junk(raw_name):
@@ -92,7 +92,7 @@ def list_entries(
 
         norm_path = posixpath.normpath(raw_name)
 
-        if info.is_dir() or raw_name.endswith("/"):
+        if info.is_dir():
             skipped.append((norm_path, "skipped", f"{norm_path} is a directory"))
             continue
 
@@ -146,19 +146,21 @@ def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path, *, budget: i
     """Safely stream a single zip entry to dest, enforcing declared size and byte budget."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     written = 0
+    success = False
     # Copy info and set file_size large so zipfile doesn't truncate before we can count real bytes
     info = copy.copy(entry.info)
     info.file_size = 1 << 40
     try:
-        with zf.open(info, "r") as src_f, dest.open("wb") as dst_f:
-            while chunk := src_f.read(CHUNK_SIZE):
-                written += len(chunk)
-                _check_extract_limits(written, entry, budget)
-                dst_f.write(chunk)
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, RuntimeError) as exc:
-        dest.unlink(missing_ok=True)
-        raise InvalidInputError(f"Cannot read {entry.path}: {exc}") from exc
-    except ZipTooLargeError, Exception:
-        dest.unlink(missing_ok=True)
-        raise
+        try:
+            with zf.open(info, "r") as src_f, dest.open("wb") as dst_f:
+                while chunk := src_f.read(CHUNK_SIZE):
+                    written += len(chunk)
+                    _check_extract_limits(written, entry, budget)
+                    dst_f.write(chunk)
+            success = True
+        except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
+            raise InvalidInputError(f"Cannot read {entry.path}: {exc}") from exc
+    finally:
+        if not success:
+            dest.unlink(missing_ok=True)
     return written

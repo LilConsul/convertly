@@ -19,6 +19,7 @@ from core.tests.engine.zips import (
     lying_size_zip,
     make_zip,
     ratio_bomb_zip,
+    raw_name_zip,
     symlink_zip,
 )
 
@@ -42,18 +43,16 @@ def test_zip_slip_paths_are_unsafe(path: str) -> None:
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
 
 
-def test_backslash_in_zipinfo_filename_is_unsafe() -> None:
-    data = make_zip([("clean.png", b"content")])
+def test_backslash_in_zip_entry_name_is_unsafe() -> None:
+    data = raw_name_zip(b"a\\..\\x")
     zf = zipfile.ZipFile(io.BytesIO(data))
-    zf.filelist[0].filename = "a\\..\\x"
     with pytest.raises(ZipUnsafeError):
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
 
 
-def test_nul_byte_in_zipinfo_filename_is_unsafe() -> None:
-    data = make_zip([("clean.png", b"content")])
+def test_nul_byte_in_zip_entry_name_is_unsafe() -> None:
+    data = raw_name_zip(b"ok\x00/../x")
     zf = zipfile.ZipFile(io.BytesIO(data))
-    zf.filelist[0].filename = "foo\x00bar.png"
     with pytest.raises(ZipUnsafeError):
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
 
@@ -220,7 +219,7 @@ def test_extract_writes_the_bytes(tmp_path: Path) -> None:
 def test_corrupt_zip_is_invalid_input(tmp_path: Path) -> None:
     corrupt_file = tmp_path / "corrupt.zip"
     corrupt_file.write_bytes(b"PK\x03\x04truncated not a zip")
-    with pytest.raises(InvalidInputError):
+    with pytest.raises(InvalidInputError, match="The archive is not a valid zip file"):
         open_zip(corrupt_file)
 
 

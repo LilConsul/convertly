@@ -25,7 +25,7 @@ from convertly_api.batches.schemas import (
     BatchSummaryOut,
     batch_href,
 )
-from convertly_api.common.dependencies import RedisDep, StorageDep, UnpackBrokerDep
+from convertly_api.common.dependencies import RedisDep, StorageDep
 from convertly_api.common.errors import error_responses
 from convertly_api.common.pagination import PageQuery, PageStart
 from convertly_api.conversions.openapi import IdempotencyKeyHeader
@@ -38,12 +38,11 @@ POLL_AFTER_SECONDS: Final = 1
 
 
 @router.post("", status_code=HTTPStatus.ACCEPTED, responses=error_responses(*SUBMIT_ERRORS))
-async def create_batch(  # noqa: PLR0913, PLR0917 - FastAPI endpoint: dependencies count as parameters
+async def create_batch(
     submitted: BatchIn,
     response: Response,
     session: SessionDep,
     redis: RedisDep,
-    broker: UnpackBrokerDep,
     idempotency_key: IdempotencyKeyHeader = None,
 ) -> BatchOut:
     """Queue a conversion of every (file, target) pair; poll ``Location``.
@@ -53,11 +52,12 @@ async def create_batch(  # noqa: PLR0913, PLR0917 - FastAPI endpoint: dependenci
     only for an option no converter has, a value every one rejects, or when nothing can be
     converted. Items beyond the session's free active slots wait as ``held``.
 
-    With `archive_file_id`: the zip is unpacked by a worker; the batch starts as ``unpacking``
-    and transitions to ``in_progress`` (or ``failed``) once the worker finishes.
+    With `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for
+    a worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the
+    worker has unpacked it.
     """
     record = await service.create(
-        redis, submitted, owner=session.owner, idempotency_key=idempotency_key, broker=broker
+        redis, submitted, owner=session.owner, idempotency_key=idempotency_key
     )
     view = await service.view(redis, record, limit=FIRST_PAGE)
     response.headers["Location"] = batch_href(record.id)

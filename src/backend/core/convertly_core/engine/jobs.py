@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 JOB_SCHEMA_VERSION: Final = 2
 # taskiq task name: the API enqueues under it, the worker registers its task under it.
 CONVERT_TASK: Final = "convertly.convert"
-# taskiq task name of unpacking a batch's zip: the API kicks it, the worker registers it.
+# taskiq task name of unpacking a batch's zip: the scheduler kicks it, the worker registers it.
 UNPACK_TASK: Final = "convertly.unpack"
 
 

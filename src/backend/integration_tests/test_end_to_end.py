@@ -23,7 +23,6 @@ from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
 from convertly_worker import heartbeat, tasks
 from integration_tests.conftest import browser_client
-from integration_tests.fakes import FakeUnpackBroker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -46,7 +45,6 @@ def stack(tmp_path, use_settings, monkeypatch):
 
     use_settings(settings)
     monkeypatch.setattr(main, "reader_client", lambda _config: redis())
-    monkeypatch.setattr(main, "make_unpack_broker", lambda _config: FakeUnpackBroker())
     app.dependency_overrides[deps.get_redis] = redis
     app.dependency_overrides[deps.get_storage] = lambda: storage
     try:

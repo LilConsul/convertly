@@ -2888,7 +2888,7 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nWith `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where\nthey fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused\nonly for an option no converter has, a value every one rejects, or when nothing can be\nconverted. Items beyond the session's free active slots wait as ``held``.\n\nWith `archive_file_id`: the zip is unpacked by a worker; the batch starts as ``unpacking``\nand transitions to ``in_progress`` (or ``failed``) once the worker finishes.",
+        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nWith `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where\nthey fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused\nonly for an option no converter has, a value every one rejects, or when nothing can be\nconverted. Items beyond the session's free active slots wait as ``held``.\n\nWith `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for\na worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the\nworker has unpacked it.",
         "operationId": "create_batch",
         "parameters": [
           {

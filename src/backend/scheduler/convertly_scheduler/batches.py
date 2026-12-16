@@ -1,6 +1,9 @@
-"""Batches: release held items into free slots, publish summaries, set the final status.
+"""Batches: queue zip unpacks, release held items into free slots, publish summaries, finish.
 
-Every tick, for each batch in ``batches:open``: release as many held items as the owner has free
+Every tick, for each batch in ``batches:open``: a zip batch still ``unpacking`` gets its
+``convertly.unpack`` task queued on ``queue:fast`` once (``kicked_at`` marks it; a failed send
+is retried next tick), or fails once it waited `queue_timeout_seconds`. For a batch in progress:
+release as many held items as the owner has free
 active slots (`RELEASE_HELD`), compute the counts from the items, publish them as a ``batch``
 event when they changed, and once nothing is left unfinished set the final status
 (``finish_batch.lua``). Counts are never kept as counters, so a missed event never leaves them
@@ -11,7 +14,10 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from redis.exceptions import RedisError
+from taskiq.exceptions import SendTaskError
+from taskiq.kicker import AsyncKicker
 
+from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize
 from convertly_core.infra.records import (
@@ -37,6 +43,7 @@ if TYPE_CHECKING:
 
     from redis.asyncio import Redis
     from redis.typing import EncodableT, FieldT
+    from taskiq.abc.broker import AsyncBroker
 
     from convertly_core.infra.records import BatchSummary
 
@@ -45,6 +52,7 @@ logger = logging.getLogger(__name__)
 _FINISH_BATCH: Final = load_lua("convertly_scheduler", "finish_batch.lua").replace(
     "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
 )
+_MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
 UNPACK_TIMED_OUT: Final = StoredError(
     code="timeout", message="The zip waited too long in the queue to be unpacked."
 )
@@ -136,23 +144,48 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
     return bool(await redis.eval(_FINISH_BATCH, len(script_keys), *script_keys, *argv))
 
 
-async def _time_out_unpack(redis: Redis, batch: BatchRecord, *, now: int) -> None:
-    """Fail a batch still unpacking `queue_timeout_seconds` or more after it was created."""
+async def _time_out_unpack(redis: Redis, batch: BatchRecord, *, now: int) -> bool:
+    """Fail a batch still unpacking `queue_timeout_seconds` or more after it was created.
+
+    True when it was that old (failed now, or by a worker or a cancel just before).
+    """
     if now - batch.created_at < int(settings.queue_timeout_seconds * 1000):
-        return
+        return False
     script_keys, argv = end_unpack_args(batch, BatchStatus.FAILED, UNPACK_TIMED_OUT, now=now)
     if await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv):
         logger.warning(f"Batch {batch.id} waited too long to be unpacked")
+    return True
 
 
-async def _tick(redis: Redis, batch_id: str, *, now: int) -> None:
+async def kick_unpack(redis: Redis, broker: AsyncBroker, batch: BatchRecord, *, now: int) -> bool:
+    """Queue the unpack task of a zip batch not queued yet, then mark it; True when queued.
+
+    A failed send leaves the batch unmarked, so the next tick tries again. Unpacking is
+    idempotent, so a send whose mark was lost (the scheduler died in between) is safe to repeat.
+    """
+    if batch.kicked_at is not None:
+        return False
+    job = UnpackJob(batch_id=batch.id, request_id=batch.request_id)
+    try:
+        await AsyncKicker(task_name=UNPACK_TASK, broker=broker, labels={}).kiq(
+            job.model_dump(mode="json")
+        )
+    except RedisError, OSError, SendTaskError:
+        logger.exception(f"Queueing the unpack of batch {batch.id} failed; retrying next tick")
+        return False
+    await redis.eval(_MARK_KICKED, 1, keys.batch(batch.id), str(now))
+    return True
+
+
+async def _tick(redis: Redis, broker: AsyncBroker, batch_id: str, *, now: int) -> None:
     fields = await redis.hgetall(keys.batch(batch_id))
     if not fields:
         await redis.srem(keys.BATCHES_OPEN, batch_id)
         return
     batch = BatchRecord.from_hash(batch_id, _decoded(fields))
-    if batch.status is BatchStatus.UNPACKING:
-        await _time_out_unpack(redis, batch, now=now)  # its items do not exist yet
+    if batch.status is BatchStatus.UNPACKING:  # its items do not exist yet
+        if not await _time_out_unpack(redis, batch, now=now):
+            await kick_unpack(redis, broker, batch, now=now)
         return
     if batch.status is not BatchStatus.IN_PROGRESS:
         return  # final but not yet off the set
@@ -184,10 +217,13 @@ async def _oldest_first(redis: Redis) -> list[str]:
     return sorted(ids, key=lambda batch_id: (order[batch_id], batch_id))
 
 
-async def tick_batches(redis: Redis, *, now: int) -> None:
-    """Release, publish and finish every open batch; one failing batch never stops the rest."""
+async def tick_batches(redis: Redis, broker: AsyncBroker, *, now: int) -> None:
+    """Unpack, release, publish and finish every open batch; one failing never stops the rest.
+
+    `broker` is the ``fast`` queue's, which zip unpacks run on.
+    """
     for batch_id in await _oldest_first(redis):
         try:
-            await _tick(redis, batch_id, now=now)
+            await _tick(redis, broker, batch_id, now=now)
         except RedisError, RecordError:
             logger.exception(f"Ticking batch {batch_id} failed")

@@ -15,7 +15,6 @@ from convertly_api.main import app
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from integration_tests.conftest import _fresh_settings, browser_client, use_settings  # noqa: F401 - shared fixtures
-from integration_tests.fakes import FakeUnpackBroker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -53,12 +52,8 @@ def client(settings, use_settings, redis_server, storage, monkeypatch) -> Iterat
     use_settings(settings)
     monkeypatch.setattr(main, "reader_client", lambda _config: make_redis(redis_server))
     monkeypatch.setattr(main, "redis_client", lambda _config: make_redis(redis_server))
-    _broker = FakeUnpackBroker()
-    monkeypatch.setattr(main, "make_unpack_broker", lambda _config: _broker)
     app.dependency_overrides[deps.get_redis] = lambda: make_redis(redis_server)
     app.dependency_overrides[deps.get_storage] = lambda: storage
-    # Default no-op broker: batch tests replace it with a recording fake via their autouse fixture.
-    app.dependency_overrides[deps.get_unpack_broker] = lambda: _broker
     try:
         with browser_client() as test_client:
             yield test_client
@@ -97,9 +92,3 @@ def make_png():
         return buffer.getvalue()
 
     return factory
-
-
-@pytest.fixture
-def recording_unpack_broker(redis_server):
-    """A `FakeUnpackBroker` that XADDs every kicked message to ``queue:fast`` in fakeredis."""
-    return FakeUnpackBroker(redis_server)

@@ -126,7 +126,7 @@ def test_dispatch_job_runs_every_queue_when_a_send_fails(redis, tmp_path, monkey
 
 
 def test_batches_job_runs_every_tick(redis):
-    job = batches_job(redis)
+    job = batches_job(redis, InMemoryBroker())
 
     assert job.name == "batches"
     assert job.every_seconds == settings.scheduler_tick_seconds

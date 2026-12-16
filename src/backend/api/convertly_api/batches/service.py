@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from taskiq.exceptions import SendTaskError
-
 from convertly_api.batches import repository
 from convertly_api.batches.archive import Entry
 from convertly_api.common.errors import (
@@ -27,12 +25,10 @@ from convertly_api.common.errors import (
     InvalidFieldHttpError,
     ItemHttpError,
     NotFoundHttpError,
-    ServiceUnavailableHttpError,
     UnsupportedHttpError,
 )
 from convertly_api.common.handlers import core_errors_out
 from convertly_api.common.ids import new_id
-from convertly_api.common.jobs import kick_unpack
 from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
 from convertly_api.conversions import repository as conversions_repository
 from convertly_api.conversions import service as conversions
@@ -40,7 +36,6 @@ from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import ConvertlyError, InvalidOptionsError
 from convertly_core.engine.batch import PairPlan, number_clashes, plan_pairs
-from convertly_core.engine.jobs import UnpackJob
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize
@@ -53,7 +48,6 @@ from convertly_core.infra.records import (
     ConversionStatus,
     ProgressStage,
     SkippedPair,
-    StoredError,
     now_ms,
 )
 from convertly_core.settings import settings
@@ -61,7 +55,6 @@ from convertly_core.settings import settings
 if TYPE_CHECKING:
     from pydantic import JsonValue
     from redis.asyncio import Redis
-    from taskiq_redis import RedisStreamBroker
 
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
@@ -199,13 +192,12 @@ async def create(
     *,
     owner: str,
     idempotency_key: str | None = None,
-    broker: RedisStreamBroker | None = None,
 ) -> BatchRecord:
     """Validate every item, store the batch and its items, and release what fits."""
 
     async def _create_fn() -> BatchRecord:
         if body.archive_file_id is not None:
-            return await _create_from_zip(redis, body, owner=owner, broker=broker)
+            return await _create_from_zip(redis, body, owner=owner)
         return await _create(redis, body, owner=owner)
 
     return await conversions.idempotent(
@@ -220,22 +212,19 @@ async def create(
     )
 
 
-async def _create_from_zip(
-    redis: Redis, body: BatchIn, *, owner: str, broker: RedisStreamBroker | None
-) -> BatchRecord:
-    """Validate the archive, store the batch as ``unpacking``, pin the zip and kick the worker.
+async def _create_from_zip(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
+    """Validate the archive, store the batch as ``unpacking`` and pin the zip.
+
+    The scheduler queues the unpack task on its next tick (`convertly_scheduler.batches`).
 
     Raises:
         NotFoundHttpError: The file is gone or belongs to another session.
         InvalidFieldHttpError: The file is not a zip.
         UnsupportedHttpError: A target has no sources at all in the catalog.
-        ServiceUnavailableHttpError: The unpack task could not be kicked.
     """
     archive_id = body.archive_file_id
     if archive_id is None:
         raise NotFoundHttpError("File")  # unreachable: caller checked; guard for type narrowing
-    if broker is None:
-        raise ServiceUnavailableHttpError("No unpack broker is available.")
     now = now_ms()
     archive = await files.get_file(redis, archive_id, owner=owner, now=now)
     if archive is None:
@@ -260,26 +249,10 @@ async def _create_from_zip(
         source_archive=archive_id,
         targets=targets,
         options=dict(body.options or {}),
+        request_id=request_id.get(),
     )
-    stored = await repository.create_unpacking_batch(redis, batch, archive, now=now)
-    if not stored:
+    if not await repository.create_unpacking_batch(redis, batch, archive, now=now):
         raise NotFoundHttpError("File")
-    job = UnpackJob(batch_id=batch.id, request_id=request_id.get())
-    if broker is None:  # pragma: no cover - checked above; guard for type narrowing
-        raise ServiceUnavailableHttpError("No unpack broker is available.")
-    try:
-        await kick_unpack(broker, job)
-    except SendTaskError:
-        logger.exception("Failed to kick unpack job for batch %s", batch.id)
-        # Roll back: mark the batch failed and release the zip pin.
-        await repository.end_unpack(
-            redis,
-            batch,
-            BatchStatus.FAILED,
-            StoredError(code="service_unavailable", message="The unpack task could not be queued."),
-            now=now_ms(),
-        )
-        raise ServiceUnavailableHttpError("The unpack task could not be queued.") from None
     return batch
 
 

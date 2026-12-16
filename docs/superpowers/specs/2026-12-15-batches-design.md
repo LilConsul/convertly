@@ -102,7 +102,7 @@ The user picked A.
 - **Decision 4 (plan 2). The batch gets a batch-level `error` field.**  `BatchOut.error` (a `StoredError`:
   `code` + `message`) appears when the whole batch fails. Batch-level codes: `zip_unsafe`, `zip_too_large`,
   `invalid_input` (not a zip or corrupt), `invalid_options`, `unsupported` (nothing usable), `timeout`,
-  `service_unavailable` (kick failed), `internal_error` (unexpected worker crash). `internal_error` is set when
+  `internal_error` (unexpected worker crash). `internal_error` is set when
   an unexpected exception escapes the unpack task; the worker logs it and ends the batch failed rather than leaving
   it stuck in `unpacking` for the scheduler timeout.
 
@@ -214,8 +214,13 @@ Key builders go into `convertly_core.infra.keys`, the record into `convertly_cor
 
 Zip input (`archive_file_id`): the zip is first uploaded with `POST /v1/files` like any file and must have format
 `zip`. The API checks targets only against the format registry (each target must be reachable from at least one
-format), stores `batch:{id}` with status `unpacking`, pins the zip (the pin member is the batch id), and kicks a
-`convertly.unpack` task (payload: the batch id) straight onto `queue:fast`. Then `202` as above.
+format), stores `batch:{id}` with status `unpacking` and the request id, and pins the zip (the pin member is the
+batch id). Then `202` as above. The API queues nothing: the scheduler's `batches` job, which already walks
+`batches:open` every tick, kicks a `convertly.unpack` task (payload: the batch id and request id) onto `queue:fast`
+for an `unpacking` batch it has not kicked yet, then sets `batch:{id}.kicked_at` (only while still `unpacking`). A
+failed send leaves `kicked_at` unset and is retried on the next tick; a send whose mark was lost is repeated, which
+the idempotent unpack absorbs. So only the scheduler puts tasks on the queues, and no batch can be stored but never
+queued. The cost: unpacking starts up to one scheduler tick later.
 
 *Builder-check call:* the unpack job is **not** a conversion and does not go through `pending:` lists, the
 dispatcher, `convs:active`, `START` or `convs:running`, all of which expect a `conv:{id}`. A synthetic conversion
@@ -231,7 +236,8 @@ would leak into `GET /v1/conversions` and the session events. Instead:
   entry index, `TAKE_UPLOAD` takes nothing twice for an id that already exists, and item creation is skipped once
   the batch is past `unpacking`. A failure in the middle of the extraction ends the batch and releases the files
   taken.
-- The scheduler's `batches` job fails a batch still `unpacking` after `QUEUE_TIMEOUT_SECONDS` with `timeout`.
+- The scheduler's `batches` job fails a batch still `unpacking` after `QUEUE_TIMEOUT_SECONDS` with `timeout`
+  (counted from `created_at`, kicked or not), and then does not kick it.
 
 ### Unpacking a zip (worker)
 
@@ -343,9 +349,8 @@ the worker). Per-entry codes in `unpack_errors` (each with the entry path and, w
 `unsupported`, `invalid_field`, `storage_quota_exceeded`, `unknown_format`, `missing_tool` (an encrypted entry is
 `skipped`, message "… is encrypted").
 Batch-level codes on `batch:{id}.error`: `zip_unsafe`, `zip_too_large`, `invalid_input`, `invalid_options`,
-`unsupported`, `timeout`, `service_unavailable`, `internal_error` (unexpected worker crash — ends the batch
-`failed` instead of leaving it in `unpacking` for the timeout). The batch-level `timeout` and `service_unavailable`
-reuse existing codes.
+`unsupported`, `timeout`, `internal_error` (unexpected worker crash — ends the batch `failed` instead of leaving it
+in `unpacking` for the timeout). The batch-level `timeout` reuses the existing code.
 
 ### Settings and limits
 

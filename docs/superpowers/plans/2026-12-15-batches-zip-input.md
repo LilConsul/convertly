@@ -74,6 +74,9 @@ retargets this PR to `master`. Changes pushed to #121 afterwards come in by merg
    `DELETE` finds them without a new key.
 7. **The API kicks with its own kick-only `RedisStreamBroker`** on `queue:fast`, started in the lifespan. A failed
    kick ends the batch `failed` / `service_unavailable` and answers `503`.
+   *Superseded after review:* the API only stores the batch `unpacking`; the scheduler's `batches` job kicks
+   `convertly.unpack` once (`batch:{id}.kicked_at`) and retries a failed send on its next tick. No broker in the
+   API, no `503` on this path (see the spec, "Creating a batch").
 8. **No reuse lookup in the worker.** Extracted entries are new uploads; `reuse:` would rarely hit and would need
    the API's lookup in core. Items still get their `reuse_key`, so later conversions can reuse them.
 

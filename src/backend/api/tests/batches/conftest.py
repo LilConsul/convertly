@@ -4,17 +4,7 @@ import asyncio
 
 import pytest
 
-from convertly_api.common import dependencies as deps
 from convertly_api.common.urls import API_V1
-from convertly_api.main import app
-
-
-@pytest.fixture(autouse=True)
-def _override_unpack_broker(client, recording_unpack_broker):  # noqa: ARG001
-    """Override the unpack broker dependency with a recording fake (runs after client sets up)."""
-    app.dependency_overrides[deps.get_unpack_broker] = lambda: recording_unpack_broker
-    yield
-    app.dependency_overrides.pop(deps.get_unpack_broker, None)
 
 
 @pytest.fixture

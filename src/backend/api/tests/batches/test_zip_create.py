@@ -1,13 +1,14 @@
-"""POST /v1/batches with archive_file_id: a zip batch that gets unpacked by the worker."""
+"""POST /v1/batches with archive_file_id: the batch is stored `unpacking`; nothing is queued.
+
+The scheduler queues the unpack task (`scheduler/tests/test_batches.py`).
+"""
 
 import asyncio
-import json
 from http import HTTPStatus
 
 import pytest
 
 from convertly_api.common.urls import API_V1
-from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
 
 
@@ -49,19 +50,16 @@ def submit_zip(client, archive_file_id, targets=None, **kwargs):
     return client.post(f"{API_V1}/batches", json=body)
 
 
-def _read_queue_messages(redis):
-    """Return all raw messages on queue:fast."""
+def _stored(redis, batch_id):
+    return run(redis.hgetall(keys.batch(batch_id)))
+
+
+def _queued(redis):
     return run(redis.xrange(keys.queue_stream("fast"), "-", "+"))
 
 
-def _decode_message(msg):
-    """Decode a taskiq message from an XSTREAM entry dict."""
-    data = msg[1].get("data", "")
-    return json.loads(data) if data else {}
-
-
 def test_zip_batch_answers_202_unpacking(client, upload_zip, redis):
-    """202, status unpacking, all counts 0, items empty, one message on queue:fast."""
+    """202, status unpacking, all counts 0, items empty; stored for the scheduler, not queued."""
     response = submit_zip(client, upload_zip)
     assert response.status_code == HTTPStatus.ACCEPTED, response.json()
     body = response.json()
@@ -72,26 +70,22 @@ def test_zip_batch_answers_202_unpacking(client, upload_zip, redis):
     assert body["items"]["items"] == []
     # Location header present
     assert response.headers["Location"] == f"{API_V1}/batches/{body['id']}"
-    # Exactly one message on queue:fast
-    messages = _read_queue_messages(redis)
-    assert len(messages) == 1, f"Expected 1 message on queue:fast, got {messages}"
-    # Message carries the right task name and batch_id
-    decoded = _decode_message(messages[0])
-    assert decoded.get("task_name") == UNPACK_TASK
-    args = decoded.get("args", [])
-    assert len(args) == 1
-    assert args[0]["batch_id"] == body["id"]
-    # Nothing on pending: (not a normal conversion)
+    stored = _stored(redis, body["id"])
+    assert stored["status"] == "unpacking"
+    assert stored["source_archive"] == upload_zip
+    assert "kicked_at" not in stored
+    assert run(redis.sismember(keys.BATCHES_OPEN, body["id"]))
+    # The API queues nothing: the scheduler kicks the unpack task on its next tick.
+    assert _queued(redis) == []
     assert run(redis.keys("pending:*")) == []
 
 
-def test_zip_batch_unpack_message_carries_the_request_id(client, upload_zip, redis):
-    """The unpack message names the request, so the worker's log lines can be traced."""
+def test_zip_batch_keeps_the_request_id_for_the_unpack(client, upload_zip, redis):
+    """The batch names the request, so the scheduler's unpack job and the worker's logs trace it."""
     body = {"archive_file_id": upload_zip, "targets": ["jpg"]}
     response = client.post(f"{API_V1}/batches", json=body, headers={"X-Request-ID": "trace-zip-1"})
     assert response.status_code == HTTPStatus.ACCEPTED, response.json()
-    [message] = _read_queue_messages(redis)
-    assert _decode_message(message)["args"][0]["request_id"] == "trace-zip-1"
+    assert _stored(redis, response.json()["id"])["request_id"] == "trace-zip-1"
 
 
 def test_zip_batch_pins_the_zip(client, upload_zip, redis):
@@ -136,41 +130,6 @@ def test_archive_file_id_with_file_ids_is_400(client, upload_zip, upload_png):
     assert response.status_code == HTTPStatus.BAD_REQUEST, response.json()
 
 
-def test_failed_kick_is_503_and_fails_the_batch(client, upload_zip, redis, monkeypatch):
-    """When kick_unpack raises SendTaskError the batch is failed; GET confirms the state."""
-    from taskiq.exceptions import SendTaskError
-
-    import convertly_api.batches.service as svc
-
-    async def _raise(*_args, **_kwargs):
-        raise SendTaskError
-
-    monkeypatch.setattr(svc, "kick_unpack", _raise)
-    response = submit_zip(client, upload_zip)
-    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE, response.json()
-
-    # Find the batch that was stored (filter out :events, :items, :held keys)
-    batch_keys = run(redis.keys("batch:*"))
-    batch_ids = [
-        k.removeprefix("batch:") for k in batch_keys if ":" not in k.removeprefix("batch:")
-    ]
-    assert len(batch_ids) == 1
-    bid = batch_ids[0]
-
-    # GET the batch and confirm it is failed with service_unavailable
-    get_resp = client.get(f"{API_V1}/batches/{bid}")
-    assert get_resp.status_code == HTTPStatus.OK, get_resp.json()
-    batch_body = get_resp.json()
-    assert batch_body["status"] == "failed"
-    assert batch_body["error"]["code"] == "service_unavailable"
-
-    # Zip pin must be released and batch removed from batches:open
-    pins = run(redis.smembers(keys.file_pins(upload_zip)))
-    assert bid not in pins
-    open_set = run(redis.smembers(keys.BATCHES_OPEN))
-    assert bid not in open_set
-
-
 def test_unknown_archive_id_is_404(client):
     """An archive_file_id that does not exist returns 404."""
     response = client.post(
@@ -193,8 +152,8 @@ def test_another_sessions_zip_is_404(client, upload_zip, redis):
     assert pins == set(), f"Unexpected pins: {pins}"
 
 
-def test_idempotent_zip_submit_leaves_one_message(client, upload_zip, redis):
-    """Retrying with the same Idempotency-Key returns 202 and leaves exactly one queue message."""
+def test_idempotent_zip_submit_stores_one_batch(client, upload_zip, redis):
+    """Retrying with the same Idempotency-Key returns 202 and the same, single batch."""
     body = {"archive_file_id": upload_zip, "targets": ["jpg"]}
     headers = {"Idempotency-Key": "test-idem-zip-1"}
     r1 = client.post(f"{API_V1}/batches", json=body, headers=headers)
@@ -202,8 +161,7 @@ def test_idempotent_zip_submit_leaves_one_message(client, upload_zip, redis):
     r2 = client.post(f"{API_V1}/batches", json=body, headers=headers)
     assert r2.status_code == HTTPStatus.ACCEPTED
     assert r1.json()["id"] == r2.json()["id"]
-    messages = _read_queue_messages(redis)
-    assert len(messages) == 1, f"Expected 1 message after retry, got {messages}"
+    assert run(redis.smembers(keys.BATCHES_OPEN)) == {r1.json()["id"]}
 
 
 def test_limits_report_zip_settings(client):

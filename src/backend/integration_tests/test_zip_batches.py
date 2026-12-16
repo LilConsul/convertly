@@ -1,11 +1,9 @@
 """Zip-batch acceptance tests: upload a zip → unpack (worker) → convert (worker) → archive.
 
 Each test follows the same pattern as `test_end_to_end.py`: the API's TestClient on fake Redis,
-the unpack task called in-process from the message the API queued, then the scheduler dispatches
-the conversion jobs and the worker's task runs them.
-
-The unpack message the API kicks is an XADD to `queue:fast` from `FakeUnpackBroker`, so the tests
-read the payload back with `redis.xrange`; `unpack.unpack(payload, ...)` drives the worker side.
+a scheduler tick that queues the unpack task (the API stores the batch, it queues nothing), the
+unpack task run in-process with that payload, then the scheduler dispatches the conversion jobs
+and the worker's task runs them.
 """
 
 import asyncio
@@ -27,13 +25,13 @@ from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.records import now_ms
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
 from convertly_scheduler.batches import tick_batches
 from convertly_worker import heartbeat, tasks, unpack
 from integration_tests.conftest import browser_client
-from integration_tests.fakes import FakeUnpackBroker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,6 +40,10 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# The fast queue's broker for ticks that queue no unpack.
+_IDLE = InMemoryBroker()
 
 
 def _png_bytes(color: tuple[int, int, int] = (10, 200, 30)) -> bytes:
@@ -72,24 +74,22 @@ def _ratio_bomb_zip(size: int = 8 << 20) -> bytes:
     return buf.getvalue()
 
 
-def _read_unpack_payload(redis_server: fakeredis.FakeServer) -> dict[str, JsonValue]:
-    """Read the first UNPACK_TASK message from queue:fast and return its payload dict."""
+def _kick_unpack(redis_server: fakeredis.FakeServer, batch_id: str) -> dict[str, JsonValue]:
+    """Tick the scheduler's batches job once and return the unpack payload it queued for the batch."""
+    payloads: list[dict[str, JsonValue]] = []
+    broker = InMemoryBroker(await_inplace=True)
 
-    async def _read() -> dict[str, JsonValue]:
+    @broker.task(task_name=UNPACK_TASK)
+    async def _record(payload: dict[str, JsonValue]) -> None:
+        payloads.append(payload)
+
+    async def _go() -> None:
         redis = fakeredis.FakeAsyncRedis(server=redis_server, decode_responses=True)
-        messages = await redis.xrange(keys.queue_stream("fast"), "-", "+") or []
-        for _msg_id, fields in messages:
-            if fields is None:
-                continue
-            raw = fields.get("data", "")
-            decoded = json.loads(raw) if raw else {}
-            if decoded.get("task_name") == UNPACK_TASK:
-                args = decoded.get("args", [])
-                if args:
-                    return cast("dict[str, JsonValue]", args[0])
-        raise AssertionError(f"No {UNPACK_TASK} message found on queue:fast")
+        await tick_batches(redis, broker, now=now_ms())
 
-    return asyncio.run(_read())
+    asyncio.run(_go())
+    [payload] = [p for p in payloads if p["batch_id"] == batch_id]
+    return payload
 
 
 def _run_unpack(
@@ -105,9 +105,7 @@ def _run_unpack(
 def _tick(redis_server: fakeredis.FakeServer) -> None:
     async def _go() -> None:
         redis = fakeredis.FakeAsyncRedis(server=redis_server, decode_responses=True)
-        from convertly_core.infra.records import now_ms
-
-        await tick_batches(redis, now=now_ms())
+        await tick_batches(redis, _IDLE, now=now_ms())
 
     asyncio.run(_go())
 
@@ -126,8 +124,6 @@ def _dispatch_and_run(
     """
 
     async def _go() -> None:
-        from convertly_core.infra.records import now_ms
-
         redis = fakeredis.FakeAsyncRedis(server=redis_server, decode_responses=True)
         # Beat with a high concurrency so the dispatcher can kick many jobs per tick.
         high_conc = settings.model_copy(update={"worker_concurrency": 100})
@@ -141,7 +137,7 @@ def _dispatch_and_run(
             payloads.append(payload)
 
         for _ in range(max_rounds):
-            await tick_batches(redis, now=now_ms())
+            await tick_batches(redis, _IDLE, now=now_ms())
             await dispatcher.dispatch(redis, storage, {"fast": broker}, queue="fast")
             # Process all recorded payloads accumulated so far.
             while payloads:
@@ -152,7 +148,7 @@ def _dispatch_and_run(
             if not open_ids:
                 break
         # Final tick to publish the done events.
-        await tick_batches(redis, now=now_ms())
+        await tick_batches(redis, _IDLE, now=now_ms())
 
     asyncio.run(_go())
 
@@ -177,14 +173,10 @@ def stack(tmp_path, use_settings, monkeypatch):
     def redis():
         return fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
 
-    unpack_broker = FakeUnpackBroker(server)
-
     use_settings(settings)
     monkeypatch.setattr(main, "reader_client", lambda _config: redis())
-    monkeypatch.setattr(main, "make_unpack_broker", lambda _config: unpack_broker)
     app.dependency_overrides[deps.get_redis] = redis
     app.dependency_overrides[deps.get_storage] = lambda: storage
-    app.dependency_overrides[deps.get_unpack_broker] = lambda: unpack_broker
     try:
         with browser_client() as client:
             yield client, server, storage, settings
@@ -219,9 +211,8 @@ def test_zip_of_50_images_becomes_an_archive_of_50_webps(stack):
     assert batch["status"] == "unpacking"
     batch_id = batch["id"]
 
-    # Read the unpack payload from queue:fast and run the unpack task
-    payload = _read_unpack_payload(server)
-    assert payload["batch_id"] == batch_id
+    # A scheduler tick queues the unpack task; run it
+    payload = _kick_unpack(server, batch_id)
     _run_unpack(server, storage, payload)
 
     # Tick to release held items, dispatch and run all conversions
@@ -261,7 +252,7 @@ def test_one_corrupt_image_fails_only_its_item(stack):
     assert resp.status_code == 202
     batch_id = resp.json()["id"]
 
-    payload = _read_unpack_payload(server)
+    payload = _kick_unpack(server, batch_id)
     _run_unpack(server, storage, payload)
     _dispatch_and_run(server, storage, settings)
 
@@ -299,7 +290,7 @@ def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack):
     assert resp.status_code == 202
     slip_batch_id = resp.json()["id"]
 
-    payload = _read_unpack_payload(server)
+    payload = _kick_unpack(server, slip_batch_id)
     _run_unpack(server, storage, payload)
 
     slip_final = client.get(f"/api/v1/batches/{slip_batch_id}").json()
@@ -314,18 +305,11 @@ def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack):
     assert up2.status_code == 201
     bomb_id = up2.json()["id"]
 
-    # Clear the previous queue messages so we only read the new one
-    async def _clear_stream() -> None:
-        r = fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
-        await r.delete(keys.queue_stream("fast"))
-
-    asyncio.run(_clear_stream())
-
     resp2 = client.post("/api/v1/batches", json={"archive_file_id": bomb_id, "targets": ["webp"]})
     assert resp2.status_code == 202
     bomb_batch_id = resp2.json()["id"]
 
-    payload2 = _read_unpack_payload(server)
+    payload2 = _kick_unpack(server, bomb_batch_id)
     _run_unpack(server, storage, payload2)
 
     bomb_final = client.get(f"/api/v1/batches/{bomb_batch_id}").json()
@@ -355,9 +339,8 @@ def _next_sse_event(
 def _unpack_then_convert(
     server: fakeredis.FakeServer, storage: LocalStorage, settings: Settings, batch_id: str
 ) -> None:
-    """What the worker does for a new zip batch: unpack it, then run its conversions."""
-    payload = _read_unpack_payload(server)
-    assert payload["batch_id"] == batch_id
+    """What the scheduler and worker do for a new zip batch: queue and unpack it, then convert."""
+    payload = _kick_unpack(server, batch_id)
     _run_unpack(server, storage, payload)
     _dispatch_and_run(server, storage, settings)
 

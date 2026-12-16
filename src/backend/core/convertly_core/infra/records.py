@@ -257,6 +257,10 @@ class BatchRecord(_Record):
     # rejected entries leave gaps), so `entry_file_id(id, i)` for `i < extracted` finds every
     # file a cancel must release. Ruling R7.
     extracted: int = 0
+    # The request that submitted a zip batch, for the unpack job's logs.
+    request_id: str | None = None
+    # When the scheduler queued the zip batch's unpack task; unset until it did.
+    kicked_at: int | None = None
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally

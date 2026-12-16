@@ -26,8 +26,9 @@ export interface paths {
          *     only for an option no converter has, a value every one rejects, or when nothing can be
          *     converted. Items beyond the session's free active slots wait as ``held``.
          *
-         *     With `archive_file_id`: the zip is unpacked by a worker; the batch starts as ``unpacking``
-         *     and transitions to ``in_progress`` (or ``failed``) once the worker finishes.
+         *     With `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for
+         *     a worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the
+         *     worker has unpacked it.
          */
         post: operations["create_batch"];
         delete?: never;

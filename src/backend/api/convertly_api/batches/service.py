@@ -166,7 +166,7 @@ def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[PairPlan]:
         first = pairs[indexes[0]]
         formats = [(sources[pairs[i].file_id].format, pairs[i].target) for i in indexes]
         try:
-            # Workers, not the API image, have the tools: `_queue` asks them who can run it.
+            # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
             plans = plan_pairs(formats, first.options, check_requirements=False)
         except InvalidOptionsError as exc:
             status, errors = core_errors_out(exc)

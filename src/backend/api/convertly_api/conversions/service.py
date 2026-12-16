@@ -18,18 +18,22 @@ from convertly_api.common.errors import (
     RequestInProgressHttpError,
     UnsupportedHttpError,
 )
-from convertly_api.common.ids import new_id
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
-from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core import (
+    MissingToolError,
+    UnsupportedConversionError,
+    __version__,
+    validate_conversion,
+)
 from convertly_core.infra import keys
+from convertly_core.infra.items import build_item
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
-    ProgressStage,
     now_ms,
     reuse_key,
 )
@@ -53,35 +57,10 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
-    """The queue to run on: one whose live workers have the converter, else one that may.
-
-    The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
-    bytes or more, else `fast`. A queue whose live workers list the converter wins, the
-    preferred one first. Otherwise the job waits on a queue whose workers are unknown (none
-    live, as while they restart, or an older worker that lists nothing), the preferred one
-    first, so a deploy never turns a submit into an error.
-
-    Raises:
-        MissingToolHttpError: ``501 missing_tool`` when every queue has live workers that list their
-            converters and none lists this one.
-    """
-    slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
-    order = ("slow", "fast") if slow else ("fast", "slow")
-    for queue in order:
-        known = capable.get(queue)
-        if known is not None and checked.converter in known:
-            return queue
-    for queue in order:
-        if capable.get(queue) is None:
-            return queue
-    raise MissingToolHttpError(checked.converter)
-
-
 def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> CheckedConversion:
     """Validate target and options against the converter, before anything is stored."""
     try:
-        # Workers, not the API image, have the tools: `_queue` asks them who can run it.
+        # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
         return validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
@@ -221,22 +200,18 @@ async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
     earlier = await _reusable(redis, owner, key, now=now)
     if earlier is not None:
         return PlannedItem(earlier, reused=True)
-    record = ConversionRecord(
-        id=new_id(),
-        owner=owner,
-        source_file=source.id,
-        source_format=source.format,
-        target=checked.target,
-        converter=checked.converter,
-        options=options,
-        status=ConversionStatus.NOT_STARTED,
-        stage=ProgressStage.QUEUED,
-        queue=_queue(checked, source.size, capable),
-        created_at=now,
-        expires_at=now + settings.file_ttl_seconds * 1000,
-        request_id=request_id.get(),
-        reuse_key=key,
-    )
+    try:
+        record = build_item(
+            source,
+            checked,
+            options,
+            owner=owner,
+            now=now,
+            capable=capable,
+            request_id=request_id.get(),
+        )
+    except MissingToolError:
+        raise MissingToolHttpError(checked.converter) from None
     return PlannedItem(record, reused=False)
 
 

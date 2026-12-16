@@ -1,0 +1,164 @@
+"""Zip input safety inspection and extraction."""
+
+import copy
+import posixpath
+import re
+import zipfile
+import zlib
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from convertly_core.errors import InvalidInputError, ZipTooLargeError, ZipUnsafeError
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+RATIO_MIN_SIZE: Final = 1 << 20
+JUNK_NAMES: Final = frozenset({".DS_Store", "Thumbs.db"})
+CHUNK_SIZE: Final = 64 * 1024
+
+_S_IFMT: Final = 0o170000
+_S_IFLNK: Final = 0o120000
+
+
+@dataclass(frozen=True, slots=True)
+class ZipEntry:
+    """A usable zip entry ready for extraction."""
+
+    index: int
+    path: str
+    size: int
+    info: zipfile.ZipInfo
+
+
+@dataclass(frozen=True, slots=True)
+class ZipListing:
+    """The result of inspecting a zip archive for usable and skipped entries."""
+
+    entries: list[ZipEntry]
+    skipped: list[tuple[str, str, str]]
+
+
+def open_zip(path: Path) -> zipfile.ZipFile:
+    """Open a zip archive, mapping read or format errors to InvalidInputError."""
+    try:
+        return zipfile.ZipFile(path, "r")
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as exc:
+        raise InvalidInputError(f"Cannot read {path.name}: {exc}") from exc
+
+
+def _check_path_safety(raw: str) -> None:
+    """Ensure the raw zip entry filename is safe and does not escape extraction directory."""
+    if "\\" in raw:
+        raise ZipUnsafeError(f"Zip entry {raw!r} contains backslashes")
+    if "\x00" in raw:
+        raise ZipUnsafeError(f"Zip entry {raw!r} contains a NUL character")
+    if raw.startswith("/"):
+        raise ZipUnsafeError(f"Zip entry {raw!r} is an absolute path")
+    parts = raw.split("/")
+    if parts and re.match(r"^[A-Za-z]:", parts[0]):
+        raise ZipUnsafeError(f"Zip entry {raw!r} starts with a drive letter")
+    if any(part == ".." for part in parts):
+        raise ZipUnsafeError(f"Zip entry {raw!r} contains parent directory reference '..'")
+
+
+def _is_junk(raw: str) -> bool:
+    """Check if the entry is metadata junk that should be dropped silently."""
+    parts = raw.split("/")
+    if any(part == "__MACOSX" for part in parts):
+        return True
+    non_empty = [p for p in parts if p]
+    return bool(non_empty and non_empty[-1] in JUNK_NAMES)
+
+
+def list_entries(
+    zf: zipfile.ZipFile,
+    *,
+    targets: int,
+    max_items: int,
+    max_total: int,
+    max_ratio: int,
+) -> ZipListing:
+    """Inspect and validate zip archive entries for safety, ratio bombs, and item limits."""
+    entries: list[ZipEntry] = []
+    skipped: list[tuple[str, str, str]] = []
+
+    for idx, info in enumerate(zf.infolist()):
+        raw_name = info.filename
+        _check_path_safety(raw_name)
+
+        if _is_junk(raw_name):
+            continue
+
+        norm_path = posixpath.normpath(raw_name)
+
+        if info.is_dir() or raw_name.endswith("/"):
+            skipped.append((norm_path, "skipped", f"{norm_path} is a directory"))
+            continue
+
+        # Symlink check (POSIX S_IFLNK)
+        if (info.external_attr >> 16) & _S_IFMT == _S_IFLNK:
+            skipped.append((norm_path, "skipped", f"{norm_path} is a symbolic link"))
+            continue
+
+        # Encrypted entry check
+        if bool(info.flag_bits & 0x1):
+            skipped.append((norm_path, "skipped", f"{norm_path} is encrypted"))
+            continue
+
+        # Compression ratio check on entries of 1 MiB or more
+        if info.file_size >= RATIO_MIN_SIZE:
+            compressed = max(info.compress_size, 1)
+            if info.file_size > max_ratio * compressed:
+                raise ZipTooLargeError(
+                    f"Zip entry {norm_path!r} exceeds compression ratio limit of {max_ratio}x"
+                )
+
+        entries.append(ZipEntry(index=idx, path=norm_path, size=info.file_size, info=info))
+
+    if len(entries) * targets > max_items:
+        raise ZipTooLargeError(
+            f"Batch would create {len(entries) * targets} items, exceeding the limit of {max_items}"
+        )
+
+    total_size = sum(e.size for e in entries)
+    if total_size > max_total:
+        raise ZipTooLargeError(
+            f"Total uncompressed size ({total_size} bytes) exceeds limit of {max_total} bytes"
+        )
+
+    return ZipListing(entries=entries, skipped=skipped)
+
+
+def _check_extract_limits(written: int, entry: ZipEntry, budget: int) -> None:
+    """Verify extracted byte count against entry's declared size and total budget."""
+    if written > entry.size:
+        raise ZipTooLargeError(
+            f"Zip entry {entry.path!r} exceeded its declared size ({entry.size} bytes)"
+        )
+    if written > budget:
+        raise ZipTooLargeError(
+            f"Zip entry {entry.path!r} exceeded remaining storage budget ({budget} bytes)"
+        )
+
+
+def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path, *, budget: int) -> int:
+    """Safely stream a single zip entry to dest, enforcing declared size and byte budget."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    written = 0
+    # Copy info and set file_size large so zipfile doesn't truncate before we can count real bytes
+    info = copy.copy(entry.info)
+    info.file_size = 1 << 40
+    try:
+        with zf.open(info, "r") as src_f, dest.open("wb") as dst_f:
+            while chunk := src_f.read(CHUNK_SIZE):
+                written += len(chunk)
+                _check_extract_limits(written, entry, budget)
+                dst_f.write(chunk)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, RuntimeError) as exc:
+        dest.unlink(missing_ok=True)
+        raise InvalidInputError(f"Cannot read {entry.path}: {exc}") from exc
+    except ZipTooLargeError, Exception:
+        dest.unlink(missing_ok=True)
+        raise
+    return written

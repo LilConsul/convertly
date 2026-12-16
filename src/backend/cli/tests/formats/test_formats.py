@@ -92,7 +92,7 @@ def test_flag_converter_shows_options():
     assert "Image options" in r.stdout
 
 
-def test_flag_from_without_rows():
+def test_flag_from_without_rows(isolated_registry):  # noqa: ARG001 - start with an empty registry
     assert run("formats", "--from", "pdf").stdout.strip() == "No conversions from pdf yet."
 
 

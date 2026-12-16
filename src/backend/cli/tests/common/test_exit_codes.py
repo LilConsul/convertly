@@ -51,4 +51,5 @@ def test_exit_code_4_in_table():
     from convertly_cli.common.exit_codes import epilog
 
     assert exit_status("batch_failed") == 4
-    assert "4    some files in a batch failed" in epilog()
+    assert exit_status("password_required") == exit_status("wrong_password") == 4
+    assert "4    password required or incorrect, or some files in a batch failed" in epilog()

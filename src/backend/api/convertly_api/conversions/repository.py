@@ -10,6 +10,7 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from convertly_core.infra import keys
+from convertly_core.infra.job_secrets import JOB_SECRET_TTL_SECONDS
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.scripts import (
     CANCEL,
@@ -76,7 +77,12 @@ class CreateOutcome(IntEnum):
 
 
 async def create_conversion(
-    redis: Redis, record: ConversionRecord, *, now: int, limit: int
+    redis: Redis,
+    record: ConversionRecord,
+    *,
+    now: int,
+    limit: int,
+    sealed_secrets: str | None = None,
 ) -> CreateOutcome:
     """Pin the source file and store `record`.
 
@@ -96,6 +102,7 @@ async def create_conversion(
         keys.conv_events(record.id),
         keys.session_events(record.owner),
         keys.convs_active(record.owner),
+        keys.secret(record.id),
     )
     outcome = await redis.eval(
         _CREATE_CONVERSION,
@@ -110,6 +117,8 @@ async def create_conversion(
         session_ttl_ms(),
         str(limit),
         str(len(members)),
+        sealed_secrets or "",
+        str(JOB_SECRET_TTL_SECONDS),
         *(str(member) for member in members),
         *flatten(record.to_hash()),
     )

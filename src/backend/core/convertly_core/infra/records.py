@@ -160,6 +160,8 @@ class ConversionRecord(_Record):
     cancel: bool = False
     # Names reuse:{owner}:{reuse_key}, written on success.
     reuse_key: str | None = None
+    # A worker needs the temporary encrypted options at secret:{id} to run this conversion.
+    has_secrets: bool | None = None
     queue_position: int | None = None
     # What the converter reported about the result (JSON); set by SUCCEED, absent when none.
     report: Report | None = None

@@ -48,8 +48,8 @@ services:
       # The API is not published, so only containers on the compose network (in practice nginx)
       # can reach it. Trust X-Forwarded-* from any of them.
       FORWARDED_ALLOW_IPS: "*"
-      # Signs session tokens; production refuses to start without one (see .env.example).
-      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env (at least 32 random characters)}
+      # Signs session tokens and protects queued passwords (see .env.example).
+      SESSION_SECRET: &session-secret ${SESSION_SECRET:?Set SESSION_SECRET in .env (at least 32 random characters)}
     volumes:
       - storage:/data
     healthcheck:
@@ -78,6 +78,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
+      SESSION_SECRET: *session-secret
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_TOOL_MEMORY_LIMIT:-1GB}
     volumes:
       - storage:/data
@@ -113,6 +114,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
+      SESSION_SECRET: *session-secret
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_SLOW_TOOL_MEMORY_LIMIT:-2GB}
     volumes:

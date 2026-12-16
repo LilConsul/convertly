@@ -5,7 +5,7 @@ is the request id (also in ``X-Request-ID``), and each `code` is an `ErrorCode`.
 errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is ``503`` with
 ``Retry-After``.
 
-Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
+Each code returned as an HTTP failure has a subclass of `ApiError` that carries its
 status, code and default message. Endpoint code raises them (``raise NotFoundHttpError("File")``),
 a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
 routes document theirs with ``responses=error_responses(...)``. The exception handlers that
@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
 from convertly_api.common.urls import API_V1, OPENAPI_URL
+from convertly_core.errors import PasswordRequired, WrongPassword
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
@@ -48,6 +49,8 @@ class ErrorCode(StrEnum):
     UNSUPPORTED = "unsupported"
     BATCH_NOT_SUPPORTED = "batch_not_supported"
     INVALID_INPUT = "invalid_input"
+    PASSWORD_REQUIRED = PasswordRequired.code
+    WRONG_PASSWORD = WrongPassword.code
     INPUT_TOO_LARGE = "input_too_large"
     STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
     MISSING_TOOL = "missing_tool"

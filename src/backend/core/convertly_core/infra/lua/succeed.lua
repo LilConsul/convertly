@@ -8,7 +8,7 @@
 -- The conversion leaves the owner's active set (the active-conversions limit).
 -- KEYS: conv:{id}, the TAKE_FILE keys, file:{source}:pins, convs:running,
 --       conv:{id}:events, session:{owner}:events, convs:active:{owner},
---       reuse:{owner}:{reuse_key} when the conversion has a reuse key, and last convs:owner:{owner}
+--       reuse:{owner}:{reuse_key} when it has a reuse key, convs:owner:{owner}, secret:{id}
 -- ARGV: conv id, worker, now, expires_at, session TTL (ms), the converter's report as JSON
 --       ('' when it reported nothing: no `report` field is set), then the TAKE_FILE arguments
 --       of the result.
@@ -23,8 +23,9 @@ redis.call('SREM', KEYS[8], ARGV[1])
 redis.call('ZREM', KEYS[9], ARGV[1])
 redis.call('SREM', KEYS[12], ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], ARGV[4])
-keep_listed(KEYS[1], KEYS[#KEYS], ARGV[1], ARGV[4])
-if #KEYS == 14 then redis.call('SET', KEYS[13], ARGV[1], 'PXAT', ARGV[4]) end
+keep_listed(KEYS[1], KEYS[#KEYS - 1], ARGV[1], ARGV[4])
+redis.call('DEL', KEYS[#KEYS])
+if #KEYS == 15 then redis.call('SET', KEYS[13], ARGV[1], 'PXAT', ARGV[4]) end
 emit(KEYS[1], KEYS[10], KEYS[11], ARGV[5],
      {'event', 'done', 'conversion_id', ARGV[1], 'status', 'succeeded', 'result_file', ARGV[7]})
 return 1

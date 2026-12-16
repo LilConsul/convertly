@@ -40,6 +40,31 @@ def takes_value(flag: str) -> bool | None:
     return None
 
 
+def redact_secret_args(args: Sequence[str]) -> list[str]:
+    """Mask secret option values in a command displayed as a hint."""
+    flags = {
+        flag
+        for cls in registry.classes()
+        for opt in converter_options(cls)
+        if opt.hide_input
+        for flag in opt.opts
+    }
+    words = iter(args)
+    safe: list[str] = []
+    for word in words:
+        flag, eq, _ = word.partition("=")
+        if flag in flags and eq:
+            safe.append(f"{flag}=**********")
+        else:
+            safe.append(word)
+            if flag in flags and next(words, None) is not None:
+                safe.append("**********")
+            elif word == "--":
+                safe.extend(words)
+                break
+    return safe
+
+
 def dimension_flags() -> frozenset[str]:
     """The flags of every registered converter's dimension options, e.g. `--resize`."""
     flags: set[str] = set()
@@ -125,6 +150,7 @@ def _option(name: str, prop: dict[str, Any], panel: str) -> click.Option:
         type=_click_type(schema),
         default=default,
         show_default=has_default,
+        hide_input=schema.get("format") == "password",
         help=help_text,
         panel=panel,
     )

@@ -83,9 +83,21 @@ class InvalidInputError(ConvertlyError):
 
 
 class InputTooLargeError(ConvertlyError):
-    """The input exceeds a configured limit (bytes, pixels)."""
+    """The input exceeds a configured limit (bytes, pixels, pages)."""
 
     code = "input_too_large"
+
+
+class PasswordRequired(ConvertlyError):  # noqa: N818 - public name
+    """The input needs a password."""
+
+    code = "password_required"
+
+
+class WrongPassword(ConvertlyError):  # noqa: N818 - public name
+    """The supplied password could not open the input."""
+
+    code = "wrong_password"
 
 
 class OutputExistsError(ConvertlyError):

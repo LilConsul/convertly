@@ -1,7 +1,7 @@
 """Batch conversion: the plan types, the `--name` output template and `plan_batch`."""
 
 import string
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -11,6 +11,7 @@ from convertly_core.engine.conversion import (
     _check_requirements,
     _dump_options,
     _Request,
+    _secret_options,
 )
 from convertly_core.errors import (
     InputTooLargeError,
@@ -25,6 +26,8 @@ from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from pydantic import SecretStr
 
     from convertly_core.errors import ErrorDetail
     from convertly_core.framework import Converter
@@ -77,6 +80,7 @@ class BatchItem:
     renamed_from: Path | None
     outcome: Skipped | Failed | None
     in_place: bool = False  # --replace: the original goes to the trash once this is converted
+    secrets: dict[str, SecretStr] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +136,11 @@ def _template_problem(template: str) -> str | None:
         parsed = list(string.Formatter().parse(template))
     except ValueError as err:
         return f"name is not a valid template: {err}"
-    for _, field, spec, conversion in parsed:
-        if field is not None and (problem := _field_problem(field, spec, conversion)) is not None:
+    for _, field_name, spec, conversion in parsed:
+        if (
+            field_name is not None
+            and (problem := _field_problem(field_name, spec, conversion)) is not None
+        ):
             return problem
     try:
         sample = render_name(template, src=Path("a.b"), target_ext="c", n=1)
@@ -282,6 +289,7 @@ class _Fit:
     """The options one converter uses in this batch, and the given ones it does not."""
 
     options: dict[str, object]
+    secrets: dict[str, SecretStr]
     dropped: tuple[str, ...]
 
 
@@ -303,11 +311,11 @@ def _fit_options(
         }
         for key in kept:
             holders[key] = holders.get(key, 0) + 1
-        used, rejected = _validate(cls, kept, _Request(Path(), source, target))
+        converter, rejected = _validate(cls, kept, _Request(Path(), source, target))
         for key, err in rejected.items():
             rejections.setdefault(key, []).append(err)
         dropped = tuple(key for key in given if key not in kept or key in rejected)
-        fits[conv_name] = _Fit(used, dropped)
+        fits[conv_name] = _Fit(_dump_options(converter), _secret_options(converter), dropped)
     for key, errs in rejections.items():
         if len(errs) == holders[key]:
             raise errs[0]
@@ -316,7 +324,7 @@ def _fit_options(
 
 def _validate(
     cls: type[Converter], kept: dict[str, object], request: _Request
-) -> tuple[dict[str, object], dict[str, InvalidOptionsError]]:
+) -> tuple[Converter, dict[str, InvalidOptionsError]]:
     """Validate `kept`, leaving out the options the converter rejects until the rest pass."""
     rejected: dict[str, InvalidOptionsError] = {}
     while True:
@@ -330,12 +338,12 @@ def _validate(
                 rejected[key] = err
             kept = {k: v for k, v in kept.items() if k not in rejected}
         else:
-            return _dump_options(converter), rejected
+            return converter, rejected
 
 
 def _with_fit(item: BatchItem, fits: Mapping[str, _Fit]) -> BatchItem:
     fit = fits[str(item.converter)]
-    return replace(item, options=dict(fit.options), dropped=fit.dropped)
+    return replace(item, options=dict(fit.options), secrets=dict(fit.secrets), dropped=fit.dropped)
 
 
 def _planned_path(

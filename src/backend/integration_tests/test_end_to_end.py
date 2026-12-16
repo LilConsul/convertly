@@ -5,11 +5,13 @@ Redis, with the worker's task called directly on the job the scheduler dispatche
 import asyncio
 import io
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import fakeredis
 import pytest
 from fastapi import routing
+from pikepdf import Pdf
 from PIL import Image
 from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
 from taskiq import InMemoryBroker
@@ -18,6 +20,7 @@ from convertly_api import main
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.infra import keys
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
@@ -168,3 +171,87 @@ def test_upload_convert_streams_progress(stack, monkeypatch):
     percents = [p["percent"] for p in progress if isinstance(p["percent"], int)]
     assert percents == sorted(percents)
     assert "packaging" in [p["stage"] for p in progress]
+
+
+_PDF_SAMPLE = Path(__file__).parents[1] / "core/tests/converters/samples/user-password.pdf"
+_PDF_PASSWORD = "open-test-password"
+
+
+@pytest.mark.parametrize(
+    ("password", "error"),
+    [(None, "password_required"), ("wrong-test-password", "wrong_password"), (_PDF_PASSWORD, None)],
+)
+def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
+    stack, caplog, password, error
+):
+    client, redis, storage, settings = stack
+    caplog.set_level("DEBUG")
+    asyncio.run(heartbeat.beat(redis(), "w1", settings=settings, started_at=0))
+    client.get("/api/v1/session")
+    upload = client.post("/api/v1/files", files={"file": ("locked.pdf", _PDF_SAMPLE.read_bytes())})
+    assert upload.status_code == 201
+    body = {"file_id": upload.json()["id"], "targets": ["pdf"]}
+    if password is not None:
+        body["options"] = {"password": password}
+    idem = {"Idempotency-Key": "pdf-unlock"}
+    created = client.post("/api/v1/conversions", json=body, headers=idem)
+    assert created.status_code == 202
+    assert created.json()["options"] == {}
+    conv_id = created.json()["id"]
+    assert client.post("/api/v1/conversions", json=body, headers=idem).json()["id"] == conv_id
+    secret_key = keys.secret(conv_id)
+    if password is not None:
+        assert 0 < asyncio.run(redis().ttl(secret_key)) <= 900
+        assert password not in str(asyncio.run(redis().get(secret_key)))
+        assert password not in str(asyncio.run(redis().hgetall(keys.conv(conv_id))))
+
+    payloads: list[dict[str, JsonValue]] = []
+    broker = InMemoryBroker(await_inplace=True)
+
+    @broker.task(task_name=CONVERT_TASK)
+    async def record(payload: dict[str, JsonValue]) -> None:
+        payloads.append(payload)
+
+    assert asyncio.run(dispatcher.dispatch(redis(), storage, {"fast": broker}, queue="fast")) == 1
+    [payload] = payloads
+    assert payload["options"] == {}
+    asyncio.run(
+        tasks.process(payload, redis=redis(), storage=storage, worker_id="w1", broker=broker)
+    )
+    finished = client.get(created.headers["location"])
+    assert finished.json()["options"] == {}
+    assert not asyncio.run(redis().exists(secret_key))
+    if error is not None:
+        assert finished.json()["status"] == "failed"
+        assert finished.json()["errors"][0]["code"] == error
+    else:
+        assert finished.json()["status"] == "succeeded"
+        download = client.get(f"{finished.json()['result']['href']}/content")
+        with Pdf.open(io.BytesIO(download.content)) as pdf:
+            assert not pdf.is_encrypted
+        # A previous authenticated unlock must not satisfy a new request with a wrong password.
+        bad = {**body, "options": {"password": "other-test-password"}}
+        assert client.post("/api/v1/conversions", json=bad, headers=idem).status_code == 409
+        assert client.post("/api/v1/conversions", json=bad).json()["id"] != conv_id
+    if password is not None:
+        assert password not in created.text + finished.text + json.dumps(payload) + caplog.text
+
+
+def test_cancelling_a_queued_pdf_removes_its_secret(stack):
+    client, redis, _, _ = stack
+    client.get("/api/v1/session")
+    upload = client.post("/api/v1/files", files={"file": ("locked.pdf", _PDF_SAMPLE.read_bytes())})
+    created = client.post(
+        "/api/v1/conversions",
+        json={
+            "file_id": upload.json()["id"],
+            "targets": ["pdf"],
+            "options": {"password": _PDF_PASSWORD},
+        },
+    )
+    assert created.status_code == 202
+    key = keys.secret(created.json()["id"])
+    assert asyncio.run(redis().exists(key))
+    cancelled = client.delete(created.headers["location"])
+    assert cancelled.json()["status"] == "cancelled"
+    assert not asyncio.run(redis().exists(key))

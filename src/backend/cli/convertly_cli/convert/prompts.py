@@ -125,7 +125,8 @@ _KEEP_TITLE = "keep the default"
 
 def _ask_text(opt: click.Option, check: _Check = _no_check) -> object:
     default = "" if opt.default is None else str(opt.default)
-    question = questionary.text(
+    ask = questionary.password if opt.hide_input else questionary.text
+    question = ask(
         _label(opt), default=default, validate=lambda text: _check_text(opt, text, check)
     )
     text = _answer(question.ask())

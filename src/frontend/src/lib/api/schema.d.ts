@@ -406,7 +406,7 @@ export interface components {
             file_id: string;
             /**
              * Options
-             * @description Converter options, validated before queuing.
+             * @description Converter options, validated before queuing. Use password to open an encrypted PDF.
              * @example {
              *       "quality": 80
              *     }
@@ -516,6 +516,7 @@ export interface components {
             id: string;
             /**
              * Options
+             * @description The submitted converter options with any secrets omitted.
              * @example {
              *       "quality": 80
              *     }
@@ -619,7 +620,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.

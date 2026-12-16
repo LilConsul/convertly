@@ -72,7 +72,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
-            "description": "Converter options, validated before queuing.",
+            "description": "Converter options, validated before queuing. Use password to open an encrypted PDF.",
             "examples": [
               {
                 "quality": 80
@@ -261,6 +261,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
+            "description": "The submitted converter options with any secrets omitted.",
             "examples": [
               {
                 "quality": 80
@@ -498,6 +499,8 @@
           "unsupported",
           "batch_not_supported",
           "invalid_input",
+          "password_required",
+          "wrong_password",
           "input_too_large",
           "storage_quota_exceeded",
           "missing_tool",

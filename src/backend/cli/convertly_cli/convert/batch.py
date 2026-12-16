@@ -22,6 +22,7 @@ from convertly_cli.convert.batch_options import options_by_converter
 from convertly_cli.convert.batch_output import batch_output, print_plan
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
+from convertly_cli.convert.options import redact_secret_args
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
 from convertly_core.errors import ConvertlyError
@@ -202,7 +203,7 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
 
 def _command() -> list[str]:
     """The user's command words, for the rerun hint."""
-    return ["convertly", *sys.argv[1:]]
+    return ["convertly", *redact_secret_args(sys.argv[1:])]
 
 
 def _status(plan: BatchPlan, *, failed: int) -> int:

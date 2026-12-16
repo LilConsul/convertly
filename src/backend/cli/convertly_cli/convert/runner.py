@@ -226,7 +226,7 @@ class _Batch:
             index=index,
             src=item.src,
             target=self.plan.target,
-            options=item.options,
+            options=item.options | item.secrets,
             output=item.output,
             replace=item.replace,
             in_place=item.in_place,

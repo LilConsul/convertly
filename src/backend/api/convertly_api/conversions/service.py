@@ -24,6 +24,7 @@ from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
 from convertly_core.infra import keys
+from convertly_core.infra.job_secrets import seal_options, secret_request_hash
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -95,8 +96,10 @@ def _valid_key(key: str) -> str:
     return key
 
 
-def _hash_of(value: object) -> str:
-    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
+def _request_hash(body: ConversionIn) -> str:
+    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    if "password" in body.options:
+        return secret_request_hash(canonical.encode())
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -115,7 +118,7 @@ async def submit(
     if idempotency_key is None:
         return await _create(redis, body, owner=owner)
     key = _valid_key(idempotency_key)
-    body_hash = _hash_of(body.model_dump(mode="json"))
+    body_hash = _request_hash(body)
     while True:
         outcome, conv_id = await repository.claim_idempotency(
             redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
@@ -156,16 +159,18 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     if source is None:
         raise NotFoundHttpError("File")
     checked = _check(body, source.format)
-    key = reuse_key(
-        sha256=source.sha256,
-        target=checked.target,
-        options=body.options,
-        converter=checked.converter,
-        version=__version__,
-    )
-    earlier = await _reusable(redis, owner, key, now=now)
-    if earlier is not None:
-        return earlier
+    key = None
+    if not checked.secrets:
+        key = reuse_key(
+            sha256=source.sha256,
+            target=checked.target,
+            options=body.options,
+            converter=checked.converter,
+            version=__version__,
+        )
+        earlier = await _reusable(redis, owner, key, now=now)
+        if earlier is not None:
+            return earlier
     queue = _queue(checked, source.size, await workers.worker_converters(redis))
     record = ConversionRecord(
         id=new_id(),
@@ -174,7 +179,10 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         source_format=source.format,
         target=checked.target,
         converter=checked.converter,
-        options=body.options,
+        options={
+            name: value for name, value in body.options.items() if name not in checked.secrets
+        },
+        has_secrets=True if checked.secrets else None,
         status=ConversionStatus.NOT_STARTED,
         stage=ProgressStage.QUEUED,
         queue=queue,
@@ -184,7 +192,11 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         reuse_key=key,
     )
     match await repository.create_conversion(
-        redis, record, now=now, limit=settings.max_active_conversions
+        redis,
+        record,
+        now=now,
+        limit=settings.max_active_conversions,
+        sealed_secrets=seal_options(record.id, checked.secrets) if checked.secrets else None,
     ):
         case repository.CreateOutcome.CREATED:
             return record

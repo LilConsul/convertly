@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-16 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -20,6 +20,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Convert one file](#convert-one-file)
 - [Converter options](#converter-options)
 - [WebP](#webp)
+- [Unlock a PDF](#unlock-a-pdf)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
@@ -132,6 +133,23 @@ A file that is already well compressed can come out bigger: the line then shows 
 (`+8%`) instead of a saving, and the conversion still succeeds. Batch lines, the batch summary's
 per-item `report` in `--json`, and the single-file `--json` object carry the same report
 (`kind`, `mode`, `quality`, `ssim`, `saved_percent`).
+
+## Unlock a PDF
+
+Choose PDF as the target to write a decrypted copy. A PDF that already opens without a password
+can also be copied with its print and copy restrictions removed.
+
+| Flag | Value | Description |
+| ---- | ----- | ----------- |
+| `--password` | TEXT | Password for opening an encrypted PDF. Leave blank if the PDF opens without one. |
+
+```text
+> convertly locked.pdf --to pdf --password open-test-password
+locked.pdf -> locked-1.pdf  1.2 kB -> 629 B (-49%)  0.1 s
+```
+
+In the interactive wizard, choose **Change options?** to enter a password without echoing it to the
+terminal. The default PDF input limit is 500 pages (`CONVERTLY_MAX_PDF_PAGES`).
 
 ## Choose where the result goes
 
@@ -558,7 +576,7 @@ Error: missing.png not found
 | 1    | unexpected error                                                                              |
 | 2    | usage: unknown or unsupported format, invalid option, a folder without `-r`, a glob that matches nothing, a batch where every file is skipped as already in the target format or unable to become it |
 | 3    | input problem: missing, unreadable or too large, or the result exists (one file)              |
-| 4    | some files in a batch failed                                                                  |
+| 4    | password required or incorrect, or some files in a batch failed                               |
 | 5    | a required tool is missing                                                                    |
 | 6    | the conversion failed or timed out                                                            |
 | 130  | interrupted (Ctrl+C, also at a question)                                                      |

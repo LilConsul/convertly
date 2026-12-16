@@ -37,6 +37,7 @@ from taskiq.kicker import AsyncKicker
 from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.infra import keys
+from convertly_core.infra.job_secrets import open_options
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -186,7 +187,11 @@ async def _convert(
     # conversion in progress with its source pinned.
     try:
         reporter = ProgressReporter(redis, conv, worker_id, asyncio.get_running_loop())
-        result = await _run_cancellable(job, redis, reporter)
+        secrets = None
+        if conv.has_secrets is True:
+            sealed = await redis.get(keys.secret(conv.id))
+            secrets = open_options(conv.id, None if sealed is None else str(sealed))
+        result = await _run_cancellable(job, redis, reporter, secrets=secrets)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
     except DeadlineError:
@@ -208,7 +213,9 @@ async def _convert(
         await _crashed(redis, conv, worker_id)
 
 
-async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -> ConversionResult:
+async def _run_cancellable(
+    job: Job, redis: Redis, reporter: ProgressReporter, *, secrets: dict[str, str] | None
+) -> ConversionResult:
     """Run `job` in a thread while a poller watches its cancel flag; the core polls the event.
 
     Raises `DeadlineError` once the deadline has passed, whatever the thread did meanwhile.
@@ -220,7 +227,9 @@ async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -
     try:
         try:
             work = asyncio.ensure_future(
-                asyncio.to_thread(run_job, job, cancelled=cancelled.is_set, progress=reporter)
+                asyncio.to_thread(
+                    run_job, job, secrets=secrets, cancelled=cancelled.is_set, progress=reporter
+                )
             )
             work.add_done_callback(_consume)
             await asyncio.wait([work, deadline], return_when=asyncio.FIRST_COMPLETED)

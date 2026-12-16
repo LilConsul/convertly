@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "HTTP API for convertly: upload, job status, download."
 requires-python = "==3.14.*"
 dependencies = [
-    "convertly-core",
+    "convertly-core[job-secrets]",
     "fastapi[standard]==0.165.2",
     "prometheus-client==0.26.0",
     "redis==8.2.0",

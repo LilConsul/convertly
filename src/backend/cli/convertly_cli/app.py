@@ -18,6 +18,7 @@ from convertly_cli.completion.command import completion
 from convertly_cli.completion.words import COMPLETE_VAR
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.command import convert, converter_of
+from convertly_cli.convert.options import redact_secret_args
 from convertly_cli.docs.command import docs
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
@@ -47,7 +48,7 @@ def no_arguments(ctx: click.Context) -> NoReturn:
         ctx.exit(exit_status("usage"))
     argv = prompts.wizard(frozenset(cli.commands))
     cli.main(args=argv, prog_name="convertly", standalone_mode=False)
-    click.echo(f"Next time: convertly {shlex.join(argv)}")
+    click.echo(f"Next time: convertly {shlex.join(redact_secret_args(argv))}")
     ctx.exit(0)
 
 

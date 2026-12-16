@@ -7,7 +7,13 @@ import logging
 from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import BatchRecord, FileRecord, RecordError, _Record
+from convertly_core.infra.records import (
+    BatchRecord,
+    ConversionRecord,
+    FileRecord,
+    RecordError,
+    _Record,
+)
 from convertly_core.infra.scripts import RELEASE_FILE, release_file_args
 
 if TYPE_CHECKING:
@@ -57,6 +63,11 @@ async def load_batches(redis: Redis, batch_ids: list[str]) -> list[BatchRecord |
 async def load_batch(redis: Redis, batch_id: str) -> BatchRecord | None:
     """The batch, or None when it is gone or malformed."""
     return (await load_batches(redis, [batch_id]))[0]
+
+
+async def load_conversion(redis: Redis, conv_id: str) -> ConversionRecord | None:
+    """The conversion, or None when it is gone or malformed."""
+    return (await _load(redis, [conv_id], keys.conv, ConversionRecord))[0]
 
 
 async def release_files(redis: Redis, files: Iterable[FileRecord], *, now: int) -> None:

@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 from convertly_api.batches import repository
 from convertly_api.batches.archive import Entry
 from convertly_api.common.errors import (
-    ApiError,
     BatchNotFinishedHttpError,
     BatchTooLargeHttpError,
     ErrorOut,
@@ -34,11 +33,11 @@ from convertly_api.conversions import repository as conversions_repository
 from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_core import ConvertlyError, InvalidOptionsError
-from convertly_core.engine.batch import PairPlan, number_clashes, plan_pairs
+from convertly_core.engine.batch import Failed, Skipped, number_clashes
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize
-from convertly_core.infra.items import worker_converters
+from convertly_core.infra.items import PairItem, PlannedItem, plan_batch_items, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     BatchRecord,
@@ -46,7 +45,6 @@ from convertly_core.infra.records import (
     BatchSummary,
     ConversionRecord,
     ConversionStatus,
-    ProgressStage,
     SkippedPair,
     now_ms,
 )
@@ -59,7 +57,6 @@ if TYPE_CHECKING:
 
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
-    from convertly_core.infra.items import Capabilities
     from convertly_core.infra.records import FileRecord
 
 logger = logging.getLogger(__name__)
@@ -123,27 +120,6 @@ def _prefixed(errors: list[ErrorOut], path: str) -> list[ErrorOut]:
     return named
 
 
-async def _plan(  # noqa: PLR0913 - keyword-only: the context of the plan
-    redis: Redis,
-    pair: _Pair,
-    source: FileRecord,
-    *,
-    owner: str,
-    now: int,
-    capable: Capabilities,
-) -> conversions.PlannedItem:
-    """`conversions.plan_item` for one pair; its errors name the pair's path."""
-    try:
-        return await conversions.plan_item(
-            redis, source, pair.target, pair.options, owner=owner, now=now, capable=capable
-        )
-    except ConvertlyError as exc:
-        status, errors = core_errors_out(exc)
-        raise ItemHttpError(status, _prefixed(errors, pair.path)) from None
-    except ApiError as exc:
-        raise ItemHttpError(exc.status_code, _prefixed(exc.errors, pair.path)) from None
-
-
 async def _sources(
     redis: Redis, pairs: list[_Pair], *, owner: str, now: int
 ) -> dict[str, FileRecord]:
@@ -157,34 +133,55 @@ async def _sources(
     return found
 
 
-def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[PairPlan]:
-    """Plan every pair by the CLI's batch rules, each group of pairs sharing options together.
+async def _plan(  # noqa: PLR0913 - keyword-only: the context of the plan
+    redis: Redis,
+    pairs: list[_Pair],
+    sources: dict[str, FileRecord],
+    *,
+    owner: str,
+    now: int,
+    batch: str,
+) -> list[PairItem]:
+    """Plan every pair (`plan_batch_items`), each group of pairs sharing options together.
 
     Raises:
         ItemHttpError: An option no converter has, or a value every one rejects; named under
             ``items[i]`` when the options are that item's own.
     """
+    capable = await worker_converters(redis)
     groups: dict[str, list[int]] = {}
     for index, pair in enumerate(pairs):
         groups.setdefault(json.dumps(pair.options, sort_keys=True), []).append(index)
-    planned: dict[int, PairPlan] = {}
+    planned: dict[int, PairItem] = {}
     for indexes in groups.values():
         first = pairs[indexes[0]]
-        formats = [(sources[pairs[i].file_id].format, pairs[i].target) for i in indexes]
         try:
-            # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
-            plans = plan_pairs(formats, first.options, check_requirements=False)
+            got = await plan_batch_items(
+                redis,
+                [(sources[pairs[i].file_id], pairs[i].target) for i in indexes],
+                first.options,
+                owner=owner,
+                now=now,
+                capable=capable,
+                request_id=request_id.get(),
+                batch=batch,
+            )
         except InvalidOptionsError as exc:
             status, errors = core_errors_out(exc)
             named = _prefixed(errors, first.options_path) if first.options_path else errors
             raise ItemHttpError(status, named) from None
-        planned.update(zip(indexes, plans, strict=True))
+        planned.update(zip(indexes, got, strict=True))
     return [planned[i] for i in range(len(pairs))]
 
 
-def _skipped(pair: _Pair, plan: PairPlan) -> SkippedPair:
-    code, message = ("", "") if plan.outcome is None else (plan.outcome.code, plan.outcome.message)
-    return SkippedPair(file_id=pair.file_id, target=plan.target, code=code, message=message)
+def _skipped(pair: _Pair, planned: PairItem) -> SkippedPair | None:
+    match planned.outcome:
+        case Skipped(code=code, message=message) | Failed(code=code, message=message):
+            return SkippedPair(
+                file_id=pair.file_id, target=planned.target, code=code, message=message
+            )
+        case _:
+            return None
 
 
 async def create(
@@ -265,37 +262,34 @@ async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
     sources = await _sources(redis, pairs, owner=owner, now=now)
     if sum(source.size for source in sources.values()) > settings.batch_bytes_limit:
         raise BatchTooLargeHttpError
-    plans = _fit(pairs, sources)
-    todo = [(pair, plan) for pair, plan in zip(pairs, plans, strict=True) if plan.outcome is None]
-    skipped = [_skipped(p, plan) for p, plan in zip(pairs, plans, strict=True) if plan.outcome]
-    if not todo:
+    batch_id = new_id()
+    planned = await _plan(redis, pairs, sources, owner=owner, now=now, batch=batch_id)
+    skipped = [s for pair, p in zip(pairs, planned, strict=True) if (s := _skipped(pair, p))]
+    if len(skipped) == len(pairs):
         raise UnsupportedHttpError(
             f"Nothing in this batch can be converted: {skipped[0]['message']}.",
             target=ErrorTargetOut(type="field", name="targets"),
         )
+    items: list[ConversionRecord] = []
+    order: list[str] = []
+    for pair, p in zip(pairs, planned, strict=True):
+        match p.outcome:
+            case ConvertlyError() as exc:
+                status, errors = core_errors_out(exc)
+                raise ItemHttpError(status, _prefixed(errors, pair.path))
+            case PlannedItem(record=record, reused=reused):
+                if not reused:
+                    items.append(record)
+                order.append(record.id)
+            case _:
+                pass
     batch = BatchRecord(
-        id=new_id(),
+        id=batch_id,
         owner=owner,
         status=BatchStatus.IN_PROGRESS,
         created_at=now,
         skipped=skipped,
     )
-    capable = await worker_converters(redis)
-    items: list[ConversionRecord] = []
-    order: list[str] = []
-    for pair, plan in todo:
-        # The options as given, less those this converter leaves out: stored like a single
-        # conversion's, so the reuse of earlier results works across both.
-        kept = {k: v for k, v in pair.options.items() if k not in plan.dropped}
-        fitted = _Pair(pair.path, pair.file_id, plan.target, kept)
-        planned = await _plan(
-            redis, fitted, sources[pair.file_id], owner=owner, now=now, capable=capable
-        )
-        record = planned.record
-        if not planned.reused:
-            record = record.model_copy(update={"stage": ProgressStage.HELD, "batch": batch.id})
-            items.append(record)
-        order.append(record.id)
     outcome = await repository.create_batch(
         redis,
         batch,

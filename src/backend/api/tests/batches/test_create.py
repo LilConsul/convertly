@@ -227,3 +227,15 @@ def test_create_keeps_the_owners_batch_index_from_expiring(uploaded_many, submit
     submit(file_ids=[b], targets=["jpg"])
     assert run(redis.pttl(index)) == -1
     assert first["id"] in run(redis.zrange(index, 0, -1))
+
+
+def test_an_item_no_live_worker_can_run_is_501_naming_it(uploaded_many, submit, add_worker, redis):
+    add_worker("w1", "fast", ["nothing"])
+    add_worker("w2", "slow", ["nothing"])
+    [a] = uploaded_many(1)
+    response = submit(file_ids=[a], targets=["jpg"])
+    assert response.status_code == HTTPStatus.NOT_IMPLEMENTED
+    error = response.json()["errors"][0]
+    assert error["code"] == "missing_tool"
+    assert error["target"] == {"type": "field", "name": "file_ids[0].targets.0"}
+    assert run(redis.keys("batch:*")) == []

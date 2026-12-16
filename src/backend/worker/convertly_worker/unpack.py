@@ -26,13 +26,17 @@ from convertly_core import (
     InvalidOptionsError,
     UnsupportedConversionError,
 )
-from convertly_core.engine.batch import Failed, Skipped, plan_pairs
-from convertly_core.engine.conversion import validate_conversion
+from convertly_core.engine.batch import Failed, Skipped
 from convertly_core.engine.jobs import UnpackJob
 from convertly_core.engine.zip_input import extract_entry, list_entries, open_zip
 from convertly_core.formats.detection import detect_format
 from convertly_core.infra import keys
-from convertly_core.infra.items import build_item, entry_file_id, worker_converters
+from convertly_core.infra.items import (
+    PlannedItem,
+    entry_file_id,
+    plan_batch_items,
+    worker_converters,
+)
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.names import sanitize_entry_path
 from convertly_core.infra.records import (
@@ -64,7 +68,6 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from redis.asyncio import Redis
 
-    from convertly_core.engine.batch import PairPlan
     from convertly_core.engine.zip_input import ZipEntry, ZipListing
     from convertly_core.infra.items import Capabilities
     from convertly_core.infra.records import ConversionRecord
@@ -287,14 +290,16 @@ async def _store(
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-    """The items to create for the taken files, and the pairs and entries left out."""
+    """The items to create for the taken files, all items in order, and what was left out."""
 
     items: list[ConversionRecord]
+    order: list[str]
     skipped: list[SkippedPair]
     errors: list[UnpackError]
 
 
-def plan_items(
+async def plan(  # noqa: PLR0913 - keyword-only: the context of the plan
+    redis: Redis,
     batch: BatchRecord,
     files: list[FileRecord],
     capable: Capabilities,
@@ -302,66 +307,46 @@ def plan_items(
     now: int,
     trace: str | None,
 ) -> Plan:
-    """Plan every (file, target) pair by the file batches' rules and build the items.
+    """Plan every (file, target) pair like a file batch (`plan_batch_items`).
 
-    A same-format or unsupported pair goes to `Plan.skipped`; a pair that fails, or has no
-    worker to run it, goes to `Plan.errors` with its entry and target. `trace` is the request
-    id the items carry.
+    An earlier result is reused, as for a file batch; a same-format or unsupported pair goes to
+    `Plan.skipped`. Unlike a file batch, which refuses the request, a pair no worker can run
+    goes to `Plan.errors` with its entry, since the zip's contents were not picked one by one.
+    `trace` is the request id the items carry.
 
     Raises:
         InvalidOptionsError: An option no converter has, or a value every one rejects.
         UnsupportedConversionError: A target is not a known format.
     """
     pairs = [(source, target) for source in files for target in batch.targets]
-    plans = plan_pairs([(s.format, t) for s, t in pairs], batch.options, check_requirements=False)
-    planned = Plan(items=[], skipped=[], errors=[])
-    for (source, _), plan in zip(pairs, plans, strict=True):
-        match plan.outcome:
-            case Skipped(code=code, message=message):
+    planned = Plan(items=[], order=[], skipped=[], errors=[])
+    outcomes = await plan_batch_items(
+        redis,
+        pairs,
+        batch.options,
+        owner=batch.owner,
+        now=now,
+        capable=capable,
+        request_id=trace,
+        batch=batch.id,
+    )
+    for (source, _), pair in zip(pairs, outcomes, strict=True):
+        match pair.outcome:
+            case PlannedItem(record=record, reused=reused):
+                if not reused:
+                    planned.items.append(record)
+                planned.order.append(record.id)
+            case Skipped(code=code, message=message) | Failed(code=code, message=message):
                 planned.skipped.append(
-                    SkippedPair(file_id=source.id, target=plan.target, code=code, message=message)
+                    SkippedPair(file_id=source.id, target=pair.target, code=code, message=message)
                 )
-            case Failed(code=code, message=message):
+            case ConvertlyError() as exc:
                 planned.errors.append(
-                    UnpackError(entry=source.name, target=plan.target, code=code, message=message)
+                    UnpackError(
+                        entry=source.name, target=pair.target, code=exc.code, message=str(exc)
+                    )
                 )
-            case None:
-                _add_item(planned, batch, source, plan, capable, now=now, trace=trace)
     return planned
-
-
-def _add_item(  # noqa: PLR0913 - keyword-only: the context of the item
-    planned: Plan,
-    batch: BatchRecord,
-    source: FileRecord,
-    plan: PairPlan,
-    capable: Capabilities,
-    *,
-    now: int,
-    trace: str | None,
-) -> None:
-    """Build the item of one pair into `planned`; a ConvertlyError becomes an entry error."""
-    # The options as given, less those this converter leaves out: stored like a single
-    # conversion's, so the reuse of earlier results works across both.
-    kept: dict[str, JsonValue] = {k: v for k, v in batch.options.items() if k not in plan.dropped}
-    try:
-        checked = validate_conversion(source.format, plan.target, kept, check_requirements=False)
-        item = build_item(
-            source,
-            checked,
-            kept,
-            owner=batch.owner,
-            now=now,
-            capable=capable,
-            request_id=trace,
-            batch=batch.id,
-        )
-    except ConvertlyError as exc:  # a missing tool is `missing_tool`
-        planned.errors.append(
-            UnpackError(entry=source.name, target=plan.target, code=exc.code, message=str(exc))
-        )
-        return
-    planned.items.append(item)
 
 
 async def unpack(payload: dict[str, JsonValue], *, redis: Redis, storage: Storage) -> None:
@@ -410,15 +395,15 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage, taken: list[Fi
     now = now_ms()
     capable = await worker_converters(redis)
     try:
-        plan = plan_items(batch, extraction.files, capable, now=now, trace=job.request_id)
+        planned = await plan(redis, batch, extraction.files, capable, now=now, trace=job.request_id)
     except (InvalidOptionsError, UnsupportedConversionError) as exc:  # `as` needs parentheses
         await fail_and_release(redis, batch, extraction.files, exc.code, str(exc))
         return
-    if not plan.items:
+    if not planned.order:
         message = "Nothing in this zip can be converted"
         await fail_and_release(redis, batch, extraction.files, "unsupported", message)
         return
-    await _create(redis, batch, extraction, plan, now=now)
+    await _create(redis, batch, extraction, planned, now=now)
 
 
 async def _create(
@@ -437,7 +422,7 @@ async def _create(
     script_keys, argv = create_batch_args(
         stored,
         plan.items,
-        [item.id for item in plan.items],
+        list(dict.fromkeys(plan.order)),
         members,
         now=now,
         limit=settings.max_active_conversions,

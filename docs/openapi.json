@@ -826,7 +826,7 @@
         "description": "A zip entry (or entry+target) that could not become a batch item, and why.",
         "properties": {
           "code": {
-            "description": "Why the entry was skipped (`skipped`, `unsupported`, `encrypted`, ...).",
+            "description": "Why the entry was not used (`skipped`: a directory, link or encrypted entry; `unknown_format`, `storage_quota_exceeded`, ...).",
             "examples": [
               "skipped"
             ],

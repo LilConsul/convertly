@@ -4,9 +4,8 @@ Each test follows the same pattern as `test_end_to_end.py`: the API's TestClient
 the unpack task called in-process from the message the API queued, then the scheduler dispatches
 the conversion jobs and the worker's task runs them.
 
-The zip pin on `queue:fast` is an XADD from `FakeUnpackBroker` (copied from `api/tests/conftest.py`)
-so we can read the unpack payload with `redis.xrange`.  `unpack.unpack(payload, ...)` drives the
-worker side.
+The unpack message the API kicks is an XADD to `queue:fast` from `FakeUnpackBroker`, so the tests
+read the payload back with `redis.xrange`; `unpack.unpack(payload, ...)` drives the worker side.
 """
 
 import asyncio
@@ -14,7 +13,7 @@ import io
 import json
 import threading
 import zipfile
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import fakeredis
 import pytest
@@ -34,11 +33,10 @@ from convertly_scheduler import dispatcher
 from convertly_scheduler.batches import tick_batches
 from convertly_worker import heartbeat, tasks, unpack
 from integration_tests.conftest import browser_client
+from integration_tests.fakes import FakeUnpackBroker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-pytest.importorskip("numpy")  # WebP converter requires numpy; skip if not installed
 
 
 # ---------------------------------------------------------------------------
@@ -61,50 +59,17 @@ def _make_zip(entries: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
-class _FakeUnpackBroker:
-    """Minimal broker that XADDs kicked messages to `queue:fast` on the fake Redis server."""
+def _png_header_then_garbage() -> bytes:
+    """Bytes that detect as PNG (signature and IHDR) but cannot be converted."""
+    return _png_bytes()[:33] + b"garbage where the image data should be"
 
-    def __init__(self, redis_server: fakeredis.FakeServer) -> None:
-        self._redis_server = redis_server
-        # Satisfy the duck-type checks the API's service does via `isinstance`.
-        from typing import override
 
-        from taskiq.abc.broker import AsyncBroker
-
-        class _Minimal(AsyncBroker):
-            @override
-            async def kick(self, message: Any) -> None:
-                pass
-
-            @override
-            def listen(self) -> Any:
-                return
-                yield
-
-        _broker = _Minimal()
-        self.middlewares = _broker.middlewares
-        self.formatter = _broker.formatter
-        self.id_generator = _broker.id_generator
-        self.result_backend = _broker.result_backend
-
-    async def startup(self) -> None:
-        pass
-
-    async def shutdown(self) -> None:
-        pass
-
-    async def kick(self, message: Any) -> None:
-        redis = fakeredis.FakeAsyncRedis(server=self._redis_server, decode_responses=True)
-        try:
-            msg_bytes = message.message
-            data = (
-                msg_bytes.decode("utf-8", "replace")
-                if isinstance(msg_bytes, bytes)
-                else str(msg_bytes)
-            )
-            await redis.xadd(keys.queue_stream("fast"), {"data": data})
-        finally:
-            await redis.aclose()
+def _ratio_bomb_zip(size: int = 8 << 20) -> bytes:
+    """A zip with one entry of `size` zero bytes: far over the compression ratio limit."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("bomb.bin", b"\x00" * size)
+    return buf.getvalue()
 
 
 def _read_unpack_payload(redis_server: fakeredis.FakeServer) -> dict[str, JsonValue]:
@@ -117,9 +82,9 @@ def _read_unpack_payload(redis_server: fakeredis.FakeServer) -> dict[str, JsonVa
             if fields is None:
                 continue
             raw = fields.get("data", "")
-            decoded: dict[str, Any] = json.loads(raw) if raw else {}
+            decoded = json.loads(raw) if raw else {}
             if decoded.get("task_name") == UNPACK_TASK:
-                args: list[Any] = decoded.get("args", [])
+                args = decoded.get("args", [])
                 if args:
                     return cast("dict[str, JsonValue]", args[0])
         raise AssertionError(f"No {UNPACK_TASK} message found on queue:fast")
@@ -212,7 +177,7 @@ def stack(tmp_path, use_settings, monkeypatch):
     def redis():
         return fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
 
-    unpack_broker = _FakeUnpackBroker(server)
+    unpack_broker = FakeUnpackBroker(server)
 
     use_settings(settings)
     monkeypatch.setattr(main, "reader_client", lambda _config: redis())
@@ -280,14 +245,12 @@ def test_zip_of_50_images_becomes_an_archive_of_50_webps(stack):
 
 
 def test_one_corrupt_image_fails_only_its_item(stack):
-    """49 good PNGs + 1 junk file named .png → 49 succeeded, 1 failed, batch partially_succeeded."""
+    """49 good PNGs + 1 PNG-looking file that cannot be converted: one item fails, 49 WebPs."""
     client, server, storage, settings = stack
     client.get("/api/v1/session")
 
-    entries: dict[str, bytes] = {
-        f"img_{i:02d}.png": _png_bytes((i * 5, 100, 200)) for i in range(49)
-    }
-    entries["broken.png"] = b"\x00\xff\xfe junk bytes not a png at all"
+    entries = {f"img_{i:02d}.png": _png_bytes((i * 5, 100, 200)) for i in range(49)}
+    entries["broken.png"] = _png_header_then_garbage()
     zip_data = _make_zip(entries)
 
     up = client.post("/api/v1/files", files={"file": ("mixed.zip", zip_data, "application/zip")})
@@ -303,16 +266,22 @@ def test_one_corrupt_image_fails_only_its_item(stack):
     _dispatch_and_run(server, storage, settings)
 
     final = client.get(f"/api/v1/batches/{batch_id}").json()
-    # Junk file: format undetectable → unpack_errors entry, so only 49 items created
-    assert final["status"] in {"partially_succeeded", "succeeded"}, final
-    total = final["counts"]["total"]
-    assert total == 49, f"Expected 49 items (junk skipped at extract), got {total}"
+    # The file detects as a PNG, so it becomes an item; converting it fails.
+    assert final["status"] == "partially_succeeded", final
+    assert final["counts"]["total"] == 50
     assert final["counts"]["succeeded"] == 49
+    assert final["counts"]["failed"] == 1
+    arch = client.get(f"/api/v1/batches/{batch_id}/archive")
+    assert arch.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(arch.content)) as zf:
+        names = zf.namelist()
+    assert len(names) == 49
+    assert all(n.endswith(".webp") for n in names)
 
 
-def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack, use_settings):
-    """Zip-slip → batch failed/zip_unsafe; a declared-bomb zip → batch failed/zip_too_large."""
-    client, server, storage, settings = stack
+def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack):
+    """Zip-slip → batch failed/zip_unsafe; a ratio bomb → batch failed/zip_too_large."""
+    client, server, storage, _settings = stack
     client.get("/api/v1/session")
 
     # --- zip-slip ---
@@ -338,22 +307,10 @@ def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack, use_setting
     assert slip_final["error"] is not None
     assert slip_final["error"]["code"] == "zip_unsafe", slip_final["error"]
 
-    # --- zip bomb: lower the size limit so a normal PNG zip looks "too large" ---
-    use_settings(
-        settings.model_copy(
-            update={
-                "max_zip_uncompressed_size": 10,  # tiny limit: 10 bytes total
-            }
-        )
+    # --- zip bomb: 8 MiB of zeros deflate to a few KiB, far over the default ratio limit ---
+    up2 = client.post(
+        "/api/v1/files", files={"file": ("bomb.zip", _ratio_bomb_zip(), "application/zip")}
     )
-    # Build a zip whose single entry's declared uncompressed size exceeds the new limit.
-    # A 4x4 PNG is ~100+ bytes uncompressed, which is well over 10.
-    bomb_buf = io.BytesIO()
-    with zipfile.ZipFile(bomb_buf, "w") as zf:
-        zf.writestr("img.png", _png_bytes())
-    bomb_zip = bomb_buf.getvalue()
-
-    up2 = client.post("/api/v1/files", files={"file": ("bomb.zip", bomb_zip, "application/zip")})
     assert up2.status_code == 201
     bomb_id = up2.json()["id"]
 
@@ -377,7 +334,9 @@ def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack, use_setting
     assert bomb_final["error"]["code"] == "zip_too_large", bomb_final["error"]
 
 
-def _next_sse_event(lines: Iterator[str], max_pings: int = 50) -> tuple[str, dict[str, Any]] | None:
+def _next_sse_event(
+    lines: Iterator[str], max_pings: int = 50
+) -> tuple[str, dict[str, JsonValue]] | None:
     """Read the next Server-Sent Event from `lines`; None when pings exceed `max_pings`."""
     name = ""
     pings = 0
@@ -389,12 +348,22 @@ def _next_sse_event(lines: Iterator[str], max_pings: int = 50) -> tuple[str, dic
         elif line.startswith("event: "):
             name = line.removeprefix("event: ")
         elif line.startswith("data: "):
-            return name, json.loads(line.removeprefix("data: "))
+            return name, cast("dict[str, JsonValue]", json.loads(line.removeprefix("data: ")))
     return None
 
 
+def _unpack_then_convert(
+    server: fakeredis.FakeServer, storage: LocalStorage, settings: Settings, batch_id: str
+) -> None:
+    """What the worker does for a new zip batch: unpack it, then run its conversions."""
+    payload = _read_unpack_payload(server)
+    assert payload["batch_id"] == batch_id
+    _run_unpack(server, storage, payload)
+    _dispatch_and_run(server, storage, settings)
+
+
 def test_batch_events_show_unpacking_then_progress(stack):
-    """Batch SSE snapshot says `unpacking` or `in_progress`, then `batch` events, then `done`."""
+    """The event stream opened before the unpack: `unpacking` snapshot, `batch` events, `done`."""
     client, server, storage, settings = stack
     client.get("/api/v1/session")
 
@@ -409,17 +378,13 @@ def test_batch_events_show_unpacking_then_progress(stack):
     assert resp.status_code == 202
     batch_id = resp.json()["id"]
 
-    # Unpack before opening the SSE stream so we start in `in_progress`.
-    payload = _read_unpack_payload(server)
-    _run_unpack(server, storage, payload)
-
     # Short ping interval so the stream generator does not stall the test.
     orig_ping = routing._PING_INTERVAL
     routing._PING_INTERVAL = 0.1
     try:
-        events: list[tuple[str, dict[str, Any]]] = []
+        events: list[tuple[str, dict[str, JsonValue]]] = []
         worker_thread = threading.Thread(
-            target=_dispatch_and_run, args=(server, storage, settings), daemon=True
+            target=_unpack_then_convert, args=(server, storage, settings, batch_id), daemon=True
         )
         with client.stream("GET", f"/api/v1/batches/{batch_id}/events") as response:
             assert response.status_code == 200
@@ -427,7 +392,7 @@ def test_batch_events_show_unpacking_then_progress(stack):
             first = _next_sse_event(lines)
             assert first is not None
             assert first[0] == "snapshot", first
-            assert first[1]["status"] in {"unpacking", "in_progress"}, first[1]
+            assert first[1]["status"] == "unpacking", first[1]  # the worker has not started yet
             worker_thread.start()
             while True:
                 evt = _next_sse_event(lines)
@@ -442,6 +407,7 @@ def test_batch_events_show_unpacking_then_progress(stack):
         routing._PING_INTERVAL = orig_ping
 
     event_names = [e[0] for e in events]
-    assert "done" in event_names, event_names
-    done_evt = next(e for e in events if e[0] == "done")
-    assert done_evt[1]["status"] == "succeeded", done_evt
+    assert event_names[-1] == "done", event_names
+    assert "batch" in event_names, event_names
+    assert set(event_names[:-1]) == {"batch"}, event_names
+    assert events[-1][1]["status"] == "succeeded", events[-1]

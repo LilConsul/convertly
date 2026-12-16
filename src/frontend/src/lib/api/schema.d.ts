@@ -906,7 +906,7 @@ export interface components {
         BatchUnpackErrorOut: {
             /**
              * Code
-             * @description Why the entry was skipped (`skipped`, `unsupported`, `encrypted`, ...).
+             * @description Why the entry was not used (`skipped`: a directory, link or encrypted entry; `unknown_format`, `storage_quota_exceeded`, ...).
              * @example skipped
              */
             code: string;

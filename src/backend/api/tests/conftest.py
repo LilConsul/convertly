@@ -3,7 +3,7 @@
 import asyncio
 import io
 import json
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import fakeredis
 import pytest
@@ -15,6 +15,7 @@ from convertly_api.main import app
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from integration_tests.conftest import _fresh_settings, browser_client, use_settings  # noqa: F401 - shared fixtures
+from integration_tests.fakes import FakeUnpackBroker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -45,67 +46,6 @@ def storage(settings):
 
 def make_redis(server):
     return fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
-
-
-def _make_broker_defaults():
-    """Return (middlewares, formatter, id_generator, result_backend) from AsyncBroker defaults."""
-    from taskiq.abc.broker import AsyncBroker
-
-    class _Minimal(AsyncBroker):
-        @override
-        async def kick(self, message) -> None:
-            pass
-
-        @override
-        def listen(self):
-            return
-            yield
-
-    _broker = _Minimal()
-    return _broker.middlewares, _broker.formatter, _broker.id_generator, _broker.result_backend
-
-
-class FakeUnpackBroker:
-    """Fake broker for tests.
-
-    When ``redis_server`` is given, kicked messages are XADDed to ``queue:fast`` in that
-    fakeredis server so tests can inspect them. Without it the broker is a no-op.
-    """
-
-    def __init__(self, redis_server=None) -> None:
-        self._redis_server = redis_server
-        self.middlewares, self.formatter, self.id_generator, self.result_backend = (
-            _make_broker_defaults()
-        )
-
-    async def startup(self) -> None:
-        pass
-
-    async def shutdown(self) -> None:
-        pass
-
-    async def kick(self, message) -> None:
-        if self._redis_server is None:
-            return
-        import fakeredis as _fakeredis
-
-        from convertly_core.infra import keys
-
-        redis = _fakeredis.FakeAsyncRedis(server=self._redis_server, decode_responses=True)
-        try:
-            msg_bytes = message.message
-            data = (
-                msg_bytes.decode("utf-8", "replace")
-                if isinstance(msg_bytes, bytes)
-                else str(msg_bytes)
-            )
-            await redis.xadd(keys.queue_stream("fast"), {"data": data})
-        finally:
-            await redis.aclose()
-
-    def listen(self):
-        return
-        yield
 
 
 @pytest.fixture

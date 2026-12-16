@@ -14,7 +14,6 @@ from PIL import Image
 from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
 from taskiq import InMemoryBroker
 
-from api.tests.conftest import FakeUnpackBroker
 from convertly_api import main
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
@@ -24,6 +23,7 @@ from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
 from convertly_worker import heartbeat, tasks
 from integration_tests.conftest import browser_client
+from integration_tests.fakes import FakeUnpackBroker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

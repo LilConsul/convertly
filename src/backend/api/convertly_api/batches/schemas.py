@@ -147,7 +147,10 @@ class BatchUnpackErrorOut(BaseModel):
         examples=[None],
     )
     code: str = Field(
-        description="Why the entry was skipped (`skipped`, `unsupported`, `encrypted`, ...).",
+        description=(
+            "Why the entry was not used (`skipped`: a directory, link or encrypted entry; "
+            "`unknown_format`, `storage_quota_exceeded`, ...)."
+        ),
         examples=["skipped"],
     )
     message: str = Field(examples=["already jpg"])

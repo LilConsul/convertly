@@ -20,11 +20,12 @@ is in ``docs/info/redis-keys.md``.
 """
 
 import json
+from enum import IntEnum
 from importlib.resources import files
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionStatus
+from convertly_core.infra.records import BatchStatus, ConversionStatus
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 
     from convertly_core.framework.models import Report
     from convertly_core.infra.records import (
+        BatchRecord,
         ConversionRecord,
         FileRecord,
         ProgressStage,
@@ -117,6 +119,29 @@ RELEASE_HELD_FN: Final = load_lua(_PACKAGE, "release_held_fn.lua")
 RELEASE_HELD: Final = (
     JOIN_ROTATION_FN + EMIT_FN + RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
 )
+
+
+# Create a batch and its held items, pin their sources and release what fits: a `CreateBatchOutcome`.
+CREATE_BATCH: Final = (
+    JOIN_ROTATION_FN + EMIT_FN + RELEASE_HELD_FN + load_lua(_PACKAGE, "create_batch.lua")
+)
+
+# End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
+END_UNPACK: Final = load_lua(_PACKAGE, "end_unpack.lua").replace(
+    "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
+)
+
+# Take a file reference for a file with a chosen id, within the storage quota: 1 taken, 0 the id
+# exists already (nothing done), -1 over the quota.
+TAKE_UPLOAD: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_upload.lua")
+
+
+class CreateBatchOutcome(IntEnum):
+    """What `CREATE_BATCH` did; the values are the codes ``create_batch.lua`` returns."""
+
+    SOURCE_GONE = 0
+    CREATED = 1
+    NOT_UNPACKING = 2
 
 
 def release_held_args(  # noqa: PLR0913 - keyword-only: the head and how to read it
@@ -225,6 +250,12 @@ def release_file_args(
         keys.quota(index_owner),
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
+
+
+def take_upload_args(record: FileRecord, *, quota: int) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `TAKE_UPLOAD`: take `record` unless its id exists, within `quota` bytes."""
+    file_keys, argv = take_file_args(record)
+    return file_keys, [str(quota), *argv]
 
 
 def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str], list[str]]:
@@ -395,3 +426,108 @@ def repend_args(
         keys.pending_sessions(conv.queue),
     ]
     return script_keys, [group, message_id, conv.id, str(attempt), conv.owner]
+
+
+def create_batch_args(  # noqa: PLR0913 - keyword-only: the clock, the limit and the guard
+    batch: BatchRecord,
+    items: list[ConversionRecord],
+    order: list[str],
+    members: list[str],
+    *,
+    now: int,
+    limit: int,
+    expect: str = "",
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `CREATE_BATCH`: store `batch` and its new `items` (stage ``held``).
+
+    Args:
+        batch: The batch to store; its hash overwrites a stored one's fields.
+        items: The new conversions, with ``batch`` set.
+        order: Every item id in submit order, reused conversions included.
+        members: The sorted ids in ``convs:active:{owner}``, as the caller read them.
+        now: Epoch milliseconds.
+        limit: The active-conversions limit; the first `limit` items are release candidates.
+        expect: Run only when the stored batch has this status (the script answers
+            `CreateBatchOutcome.NOT_UNPACKING` otherwise); "" for any.
+    """
+    sources = list(dict.fromkeys(item.source_file for item in items))
+    index = {source: i for i, source in enumerate(sources, start=1)}
+    candidates = items[:limit]
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_items(batch.id),
+        keys.batch_held(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(batch.owner),
+        keys.convs_owner(batch.owner),
+        keys.convs_active(batch.owner),
+        keys.session_events(batch.owner),
+    ]
+    for source in sources:
+        script_keys += [keys.file(source), keys.file_pins(source)]
+    for item in items:
+        script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
+    script_keys += [keys.conv(member) for member in members]
+    for item in candidates:
+        script_keys += [
+            keys.conv(item.id),
+            keys.conv_events(item.id),
+            keys.pending(item.queue, batch.owner),
+            keys.pending_sessions(item.queue),
+        ]
+    expires_at = max((item.expires_at for item in items), default=now)
+    argv = [
+        batch.owner,
+        str(now),
+        session_ttl_ms(),
+        str(limit),
+        json.dumps({"id": batch.id, "hash": batch.to_hash()}),
+        str(expires_at),
+        str(len(sources)),
+        str(len(items)),
+        str(len(members)),
+        str(len(candidates)),
+        json.dumps(order),
+        *sources,
+        *(
+            json.dumps({"id": i.id, "hash": i.to_hash(), "source": index[i.source_file]})
+            for i in items
+        ),
+        *members,
+        *(item.id for item in candidates),
+        expect,
+    ]
+    return script_keys, argv
+
+
+def end_unpack_args(
+    batch: BatchRecord, status: BatchStatus, error: StoredError | None, *, now: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `END_UNPACK`: end `batch` as `status` at `now`, with `error` if any.
+
+    The batch expires `finished_expiry` of `now`.
+
+    Raises:
+        ValueError: `status` is not ``failed`` or ``cancelled``, or `batch` has no zip.
+    """
+    if status not in {BatchStatus.FAILED, BatchStatus.CANCELLED}:
+        raise ValueError(f"END_UNPACK sets failed or cancelled, not {status}")
+    if batch.source_archive is None:
+        raise ValueError(f"Batch {batch.id} has no zip to release")
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_events(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(batch.owner),
+        keys.session_events(batch.owner),
+        keys.file_pins(batch.source_archive),
+    ]
+    argv = [
+        batch.id,
+        status,
+        "" if error is None else json.dumps(error),
+        str(now),
+        str(finished_expiry(now)),
+        session_ttl_ms(),
+    ]
+    return script_keys, argv

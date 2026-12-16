@@ -1,6 +1,8 @@
 -- Create a batch and its items at once, then release as many held items as the owner has free
--- active slots: 1 created, 0 when a source file is gone, expired or another session's (then
--- nothing is written).
+-- active slots: 1 created, 0 when a source file is gone, expired or another session's, 2 when
+-- the caller expects the stored batch to have a status (the last ARGV) and it has another (then
+-- nothing is written). The unpacking worker expects `unpacking`: the batch hash it passes then
+-- overwrites the status and the other fields it carries (`in_progress`, the skipped pairs, ...).
 -- Every new item is a `not_started` conversion with stage `held` and `batch` set: its source is
 -- pinned, it joins the owner's index and gets a `progress` / `held` event. Reused items (an
 -- earlier succeeded conversion) only take their place in `batch:{id}:items`.
@@ -14,13 +16,17 @@
 -- ARGV: owner, now, session TTL (ms), the active-conversions limit, the batch as a JSON
 --       object {id, hash = {...}}, the items' expires_at, S, N, M, R, the batch's ordered item ids as a JSON array,
 --       then the S source ids, the N items (each a JSON object {id, hash = {...}, source = <index of
---       its source, 1-based>}), the M member ids, the R candidate ids
+--       its source, 1-based>}), the M member ids, the R candidate ids, the status the stored
+--       batch must have ('' for any, also a batch not stored yet)
 -- Runs after join_rotation_fn.lua, emit_fn.lua and release_held_fn.lua (core).
 local owner, now, ttl, limit = ARGV[1], tonumber(ARGV[2]), ARGV[3], ARGV[4]
 local expires_at = ARGV[6]
 local s, n, m, r = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
 local a = 11 -- ARGV index of the ordered ids; the lists follow it
 local fk = 8 -- KEYS before the sources
+
+local expect = ARGV[a + s + n + m + r + 1]
+if expect ~= '' and redis.call('HGET', KEYS[1], 'status') ~= expect then return 2 end
 
 for i = 1, s do
   local f = redis.call('HMGET', KEYS[fk + 2 * i - 1], 'owner', 'expires_at')

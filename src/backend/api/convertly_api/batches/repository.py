@@ -5,39 +5,17 @@ active-conversions limit in one Lua script, so Redis applies it all at once. Cou
 stored as counters: they are computed from the items (`convertly_core.infra.batches`).
 """
 
-import json
-from enum import IntEnum
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from convertly_api.conversions import repository as conversions
 from convertly_core.infra import keys
 from convertly_core.infra.records import BatchRecord, RecordError
-from convertly_core.infra.scripts import (
-    EMIT_FN,
-    JOIN_ROTATION_FN,
-    RELEASE_HELD_FN,
-    load_lua,
-    session_ttl_ms,
-)
+from convertly_core.infra.scripts import CREATE_BATCH, CreateBatchOutcome, create_batch_args
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
     from convertly_core.infra.records import ConversionRecord
-
-_CREATE_BATCH: Final = (
-    JOIN_ROTATION_FN
-    + EMIT_FN
-    + RELEASE_HELD_FN
-    + load_lua("convertly_api.batches", "create_batch.lua")
-)
-
-
-class CreateBatchOutcome(IntEnum):
-    """What `create_batch` did; the values are the codes ``create_batch.lua`` returns."""
-
-    CREATED = 1
-    SOURCE_GONE = 0
 
 
 async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limit
@@ -53,54 +31,9 @@ async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limit
 
     `order` is every item id in submit order, reused conversions included.
     """
-    sources = list(dict.fromkeys(item.source_file for item in items))
-    index = {source: i for i, source in enumerate(sources, start=1)}
     members = sorted(str(m) for m in await redis.smembers(keys.convs_active(batch.owner)))
-    candidates = items[:limit]
-    script_keys = [
-        keys.batch(batch.id),
-        keys.batch_items(batch.id),
-        keys.batch_held(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_owner(batch.owner),
-        keys.convs_owner(batch.owner),
-        keys.convs_active(batch.owner),
-        keys.session_events(batch.owner),
-    ]
-    for source in sources:
-        script_keys += [keys.file(source), keys.file_pins(source)]
-    for item in items:
-        script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
-    script_keys += [keys.conv(member) for member in members]
-    for item in candidates:
-        script_keys += [
-            keys.conv(item.id),
-            keys.conv_events(item.id),
-            keys.pending(item.queue, batch.owner),
-            keys.pending_sessions(item.queue),
-        ]
-    expires_at = max((item.expires_at for item in items), default=now)
-    argv = [
-        batch.owner,
-        str(now),
-        session_ttl_ms(),
-        str(limit),
-        json.dumps({"id": batch.id, "hash": batch.to_hash()}),
-        str(expires_at),
-        str(len(sources)),
-        str(len(items)),
-        str(len(members)),
-        str(len(candidates)),
-        json.dumps(order),
-        *sources,
-        *(
-            json.dumps({"id": i.id, "hash": i.to_hash(), "source": index[i.source_file]})
-            for i in items
-        ),
-        *members,
-        *(item.id for item in candidates),
-    ]
-    outcome = await redis.eval(_CREATE_BATCH, len(script_keys), *script_keys, *argv)
+    script_keys, argv = create_batch_args(batch, items, order, members, now=now, limit=limit)
+    outcome = await redis.eval(CREATE_BATCH, len(script_keys), *script_keys, *argv)
     return CreateBatchOutcome(int(outcome))
 
 

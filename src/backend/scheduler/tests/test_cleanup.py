@@ -7,7 +7,13 @@ import time
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
+from convertly_core.infra.records import (
+    BatchRecord,
+    BatchStatus,
+    ConversionRecord,
+    ConversionStatus,
+    FileRecord,
+)
 from convertly_core.infra.scripts import CLAIM_ORPHAN, TAKE_FILE, take_file_args
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
@@ -115,6 +121,27 @@ def test_pinned_expired_file_waits_for_its_conversion(redis):
         return first, kept, second, await redis.exists(keys.file("f1"))
 
     assert asyncio.run(scenario()) == (0, 1, 1, 0)
+
+
+def test_zip_stays_while_its_batch_unpacks(redis):
+    async def scenario():
+        await take(redis)
+        batch = BatchRecord(
+            id="b1",
+            owner="o",
+            status=BatchStatus.UNPACKING,
+            created_at=1_000,
+            source_archive="f1",
+        )
+        await redis.hset(keys.batch("b1"), mapping=batch.to_hash())
+        await pin(redis, "b1")
+        first = await sweep_expired_files(redis, now=NOW)
+        kept = await redis.exists(keys.file("f1")), await redis.smembers(keys.file_pins("f1"))
+        await redis.hset(keys.batch("b1"), "status", BatchStatus.IN_PROGRESS)
+        second = await sweep_expired_files(redis, now=NOW + 1)
+        return first, kept, second, await redis.exists(keys.file("f1"))
+
+    assert asyncio.run(scenario()) == (0, (1, {"b1"}), 1, 0)
 
 
 def test_running_conversion_keeps_its_pin(redis):

@@ -17,7 +17,8 @@ import sys
 import time
 import unicodedata
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+
+from convertly_cli.common import powershell
 
 logger = logging.getLogger(__name__)
 
@@ -37,17 +38,6 @@ _MB_OK_ICONERROR = 0x10
 # Nothing of ours has a window in front, so the box would open behind the others.
 _MB_SETFOREGROUND = 0x10000
 _MB_TOPMOST = 0x40000
-_TOAST_SCRIPT = """\
-$ErrorActionPreference = 'Stop'
-$manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
-$xml = $manager::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-$text = $xml.GetElementsByTagName('text')
-[void]$text.Item(0).AppendChild($xml.CreateTextNode($env:CONVERTLY_TITLE))
-[void]$text.Item(1).AppendChild($xml.CreateTextNode($env:CONVERTLY_BODY))
-$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-if ($env:CONVERTLY_TAG) { $toast.Tag = $env:CONVERTLY_TAG; $toast.Group = 'convertly' }
-$manager::CreateToastNotifier($env:CONVERTLY_APP_ID).Show($toast)
-"""
 _OSASCRIPT = (
     "on run argv",
     "display notification (item 2 of argv) with title (item 1 of argv)",
@@ -72,9 +62,7 @@ def command_for(notice: Notice, platform: str, app_id: str) -> tuple[list[str], 
     """The program to start for `notice` on `platform`, and the variables to add to its environment."""
     match platform:
         case "win32":
-            root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
-            powershell = root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-            argv = [str(powershell), "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT]
+            argv = powershell.command("convertly_cli.common", "toast.ps1")
             env = {
                 "CONVERTLY_TITLE": notice.title,
                 "CONVERTLY_BODY": notice.body,

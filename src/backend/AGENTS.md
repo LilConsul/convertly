@@ -57,9 +57,14 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, logging setup, and `show` (prints renderables to stdout).                           |
 | `common/errors.py`     | Renders a core error on stderr and exits with its status; the "cannot read" wording.                                         |
 | `common/exit_codes.py` | The exit status for each error code, and the exit-code table in `--help`.                          |
+| `common/powershell.py` | Runs one of the CLI's PowerShell scripts: `command(package, name)` reads `ps1/<name>` next to the module and passes its text with `-Command` (`-File` obeys the execution policy, which refuses script files on a default Windows). |
 
 A new command gets its own folder with a `command.py`; a module moves to `common/` once a second command
 needs it.
+
+PowerShell always lives in `.ps1` files, never in Python strings: a module's scripts go in a `ps1/` folder
+next to it and run through `common/powershell.py`. Data reaches a script through its environment, never
+as part of its text.
 
 The user guide is [`docs/cli/`](../../docs/cli/README.md), one page per command. A change to a command's
 flags, output or exit codes updates its page in the same PR: the flag tables copy `--help` word for word,

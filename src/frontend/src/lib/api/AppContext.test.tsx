@@ -8,7 +8,7 @@ const json = (body: unknown) => () => Response.json(body)
 const routes = {
   '/api/v1/health': json({ status: 'ok' }),
   '/api/v1/limits': json({ max_upload_size: 1000, file_ttl_seconds: 60 }),
-  '/api/v1/formats': json({ formats: [], converters: [] }),
+  '/api/v1/formats': json({ formats: [], categories: [], converters: [] }),
 }
 
 afterEach(() => {

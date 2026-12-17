@@ -57,7 +57,10 @@ describe('sourceFormatOf', () => {
 
 describe('targetsOf', () => {
   it('lists only the available targets of the format', () => {
-    expect(targetsOf('png', rows)).toEqual(['jpg', 'webp'])
+    expect(targetsOf('png', rows)).toEqual([
+      { format: 'jpg', label: 'JPG' },
+      { format: 'webp', label: 'WEBP' },
+    ])
   })
 
   it('is empty for an unknown or missing format', () => {

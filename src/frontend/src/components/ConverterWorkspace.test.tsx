@@ -40,28 +40,31 @@ const formatsBody = {
   formats: [
     {
       format: 'md',
+      label: 'Markdown',
       category: 'document',
       aliases: [],
       extensions: ['.md'],
       mime: 'text/markdown',
       targets: [
-        { format: 'html', converter: 'pandoc', available: true, reason: null },
-        { format: 'pdf', converter: 'pandoc', available: true, reason: null },
+        { format: 'html', label: 'HTML', converter: 'pandoc', available: true, reason: null },
+        { format: 'pdf', label: 'PDF', converter: 'pandoc', available: true, reason: null },
       ],
     },
   ],
+  categories: [],
   converters: [],
 }
 
 function stubWorkspaceApi(
   health = () => Response.json({ status: 'ok' }),
   maxUploadSize = 50_000_000,
+  formats: object = formatsBody,
 ) {
   return stubApi({
     '/api/v1/health': health,
     '/api/v1/limits': () =>
       Response.json({ max_upload_size: maxUploadSize, file_ttl_seconds: 86_400 }),
-    '/api/v1/formats': () => Response.json(formatsBody),
+    '/api/v1/formats': () => Response.json(formats),
   })
 }
 
@@ -203,14 +206,46 @@ describe('ConverterWorkspace', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the API’s label for a format the frontend has never heard of', async () => {
+    stubWorkspaceApi(undefined, undefined, {
+      formats: [
+        {
+          format: 'avif',
+          label: 'AVIF',
+          category: 'image',
+          aliases: [],
+          extensions: ['.avif'],
+          mime: 'image/avif',
+          targets: [
+            { format: 'jxl', label: 'JPEG XL', converter: 'image', available: true, reason: null },
+          ],
+        },
+      ],
+      categories: [],
+      converters: [],
+    })
+    upload.mockImplementation(async (file) => ({ fileId: `id-${file.name}`, format: 'avif' }))
+    const user = userEvent.setup()
+    render()
+    await waitFor(() => expect(fileInput()).toBeEnabled())
+
+    await user.upload(
+      fileInput(),
+      // With no type, react-dropzone guesses image/avif, and jsdom can't decode an image preview.
+      new File(['x'], 'photo.avif', { type: 'application/octet-stream' }),
+    )
+
+    expect(await screen.findByRole('radio', { name: 'JPEG XL' })).toBeInTheDocument()
+  })
+
   it('shows a conversion restored after a reload by name, with its download', async () => {
     stubWorkspaceApi()
-    restored = [{ conversionId: 'old', name: 'old.png', target: 'jpg' }]
+    restored = [{ conversionId: 'old', name: 'old.md', target: 'pdf' }]
     liveState = { status: 'done', resultFileId: 'out' }
     render()
 
-    expect(await screen.findByText('old.png')).toBeInTheDocument()
-    expect(screen.getByText(/To JPEG • Done/)).toBeInTheDocument()
+    expect(await screen.findByText('old.md')).toBeInTheDocument()
+    expect(await screen.findByText(/To PDF • Done/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
       '/api/v1/files/out/content',

@@ -48,9 +48,21 @@ beforeEach(() => {
     '/api/v1/formats': () =>
       Response.json({
         formats: [
-          { format: 'png', extensions: ['.png'], targets: [{ format: 'jpg', available: true }] },
-          { format: 'jpg', extensions: ['.jpg'], targets: [{ format: 'png', available: true }] },
-          { format: 'webp', extensions: ['.webp'], targets: [{ format: 'jpg', available: true }] },
+          {
+            format: 'png',
+            extensions: ['.png'],
+            targets: [{ format: 'jpg', label: 'JPEG', available: true }],
+          },
+          {
+            format: 'jpg',
+            extensions: ['.jpg'],
+            targets: [{ format: 'png', label: 'PNG', available: true }],
+          },
+          {
+            format: 'webp',
+            extensions: ['.webp'],
+            targets: [{ format: 'jpg', label: 'JPEG', available: true }],
+          },
         ],
       }),
   })
@@ -212,7 +224,7 @@ describe('WorkspaceRow', () => {
 
     const row = await screen.findByRole('listitem')
     expect(within(row).getByText('old.png')).toBeVisible()
-    expect(within(row).getByText('To JPEG • Queued')).toBeVisible()
+    expect(await within(row).findByText('To JPEG • Queued')).toBeVisible()
     expect(within(row).queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument()
     expect(within(row).queryByRole('radiogroup')).not.toBeInTheDocument()
     expect(upload).not.toHaveBeenCalled()

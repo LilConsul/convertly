@@ -17,15 +17,15 @@ const okFormats = () =>
         format: 'png',
         extensions: ['.png'],
         targets: [
-          { format: 'jpg', available: true },
-          { format: 'webp', available: true },
-          { format: 'gif', available: false },
+          { format: 'jpg', label: 'JPEG', available: true },
+          { format: 'webp', label: 'WebP', available: true },
+          { format: 'gif', label: 'GIF', available: false },
         ],
       },
       {
         format: 'jpg',
         extensions: ['.jpg', '.jpeg'],
-        targets: [{ format: 'png', available: true }],
+        targets: [{ format: 'png', label: 'PNG', available: true }],
       },
     ],
   })
@@ -76,7 +76,11 @@ describe('TargetCards', () => {
     stubFormats(() =>
       Response.json({
         formats: [
-          { format: 'png', extensions: ['.png'], targets: [{ format: 'gif', available: false }] },
+          {
+            format: 'png',
+            extensions: ['.png'],
+            targets: [{ format: 'gif', label: 'GIF', available: false }],
+          },
         ],
       }),
     )

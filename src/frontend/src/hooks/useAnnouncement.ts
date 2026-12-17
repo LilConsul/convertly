@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import type { components } from '@/lib/api/schema'
+import { targetLabel } from '@/lib/converter/describe'
 import type { ConversionState } from '@/lib/converter/types'
-import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
 
 const OUTCOME: Partial<Record<ConversionState['status'], string>> = {
   done: 'is done',
@@ -16,6 +17,7 @@ export function useAnnouncement(
   name: string,
   target: string | undefined,
   state: ConversionState | undefined,
+  rows: components['schemas']['FormatRow'][] | undefined,
 ) {
   const status = state?.status
   const [previous, setPrevious] = useState(status)
@@ -24,8 +26,7 @@ export function useAnnouncement(
     setPrevious(status)
     const outcome = status && OUTCOME[status]
     if (outcome && target !== undefined) {
-      const label = isFileFormat(target) ? labelOfFileFormat(target) : target
-      setMessage(`${name} to ${label} ${outcome}`)
+      setMessage(`${name} to ${targetLabel(target, rows)} ${outcome}`)
     }
   }
   return message

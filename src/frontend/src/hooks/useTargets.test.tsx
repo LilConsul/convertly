@@ -13,8 +13,8 @@ beforeEach(() => {
             format: 'png',
             extensions: ['.png'],
             targets: [
-              { format: 'jpg', available: true },
-              { format: 'gif', available: false },
+              { format: 'jpg', label: 'JPEG', available: true },
+              { format: 'gif', label: 'GIF', available: false },
             ],
           },
         ],
@@ -26,7 +26,7 @@ describe('useTargets', () => {
   it('lists the available targets of the source once the formats load', async () => {
     const { result } = renderHookWithClient(() => useTargets('png'))
     expect(result.current.isPending).toBe(true)
-    await waitFor(() => expect(result.current.options).toEqual(['jpg']))
+    await waitFor(() => expect(result.current.options).toEqual([{ format: 'jpg', label: 'JPEG' }]))
     expect(result.current.isPending).toBe(false)
   })
 

@@ -13,5 +13,9 @@ export function sourceFormatOf(fileName: string, rows: FormatRow[] | undefined) 
 /** The targets `format` converts to right now. */
 export function targetsOf(format: string | undefined, rows: FormatRow[] | undefined) {
   const row = rows?.find((candidate) => candidate.format === format)
-  return row?.targets.filter((target) => target.available).map((target) => target.format) ?? []
+  return (
+    row?.targets
+      .filter((target) => target.available)
+      .map((target) => ({ format: target.format, label: target.label })) ?? []
+  )
 }

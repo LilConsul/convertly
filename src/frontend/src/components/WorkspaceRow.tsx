@@ -7,6 +7,7 @@ import { useConversion } from '@/hooks/useConversion'
 import { useUpload } from '@/hooks/useUpload'
 import { useWorkspace, type WorkspaceItem } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
+import type { components } from '@/lib/api/schema'
 import {
   conversionStatusText,
   detectedLabel,
@@ -16,6 +17,8 @@ import {
 import { sourceFormatOf, targetsOf } from '@/lib/converter/targets'
 import type { ConversionState, UploadState } from '@/lib/converter/types'
 import { cn } from '@/lib/utils'
+
+type FormatRow = components['schemas']['FormatRow']
 
 const UPLOAD_STATUS = {
   idle: undefined,
@@ -64,10 +67,11 @@ function conversionStateOf(
 
 function conversionView(
   target: string,
+  rows: FormatRow[] | undefined,
   state: ConversionState,
   buttons: { cancel: () => void; retry: (() => void) | undefined },
 ) {
-  const label = targetLabel(target)
+  const label = targetLabel(target, rows)
   const failed = state.status === 'failed'
   let actions: ReactNode = null
   if (state.status === 'queued' || state.status === 'running') {
@@ -139,15 +143,17 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
   const state = conversionStateOf(conversion, live.state)
   const locked = state !== undefined && state.status !== 'failed' && state.status !== 'cancelled'
   const picked =
-    item.target !== null && targetsOf(source, rows).includes(item.target) ? item.target : null
-  const announcement = useAnnouncement(item.name, conversion?.target, state)
+    item.target !== null && targetsOf(source, rows).some(({ format }) => format === item.target)
+      ? item.target
+      : null
+  const announcement = useAnnouncement(item.name, conversion?.target, state, rows)
 
   const shownUpload: UploadState = item.uploaded
     ? { status: 'ready', ...item.uploaded }
     : uploadState
   const { text, ...shown } =
     conversion && state
-      ? conversionView(conversion.target, state, {
+      ? conversionView(conversion.target, rows, state, {
           cancel: live.cancel,
           retry: file ? () => retry(key) : undefined,
         })

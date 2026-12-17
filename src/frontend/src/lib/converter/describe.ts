@@ -1,8 +1,13 @@
+import type { components } from '@/lib/api/schema'
 import type { ConversionState, UploadState } from '@/lib/converter/types'
-import { extensionOf, isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
+import { extensionOf } from '@/lib/fileFormats'
 
-export const targetLabel = (target: string) =>
-  isFileFormat(target) ? labelOfFileFormat(target) : target
+type FormatRow = components['schemas']['FormatRow']
+
+/** The API's label for `target`, from any format that converts to it; the key until one does. */
+export const targetLabel = (target: string, rows: FormatRow[] | undefined) =>
+  rows?.flatMap((row) => row.targets).find((candidate) => candidate.format === target)?.label ??
+  target
 
 export function conversionStatusText(state: ConversionState) {
   switch (state.status) {
@@ -44,11 +49,11 @@ export function uploadStatusText(upload: UploadState, detected?: string) {
 export function detectedLabel(
   fileName: string,
   format: string | undefined,
-  rows: { format: string; extensions: string[] }[] | undefined,
+  rows: Pick<FormatRow, 'format' | 'label' | 'extensions'>[] | undefined,
 ) {
   const row = rows?.find((candidate) => candidate.format === format)
   if (format === undefined || !row || row.extensions.includes(extensionOf(fileName))) {
     return undefined
   }
-  return targetLabel(format)
+  return row.label
 }

@@ -4,10 +4,7 @@ import { Field, FieldContent, FieldLabel, FieldTitle } from '@/components/ui/fie
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTargets } from '@/hooks/useTargets'
-import { isFileFormat, labelOfFileFormat } from '@/lib/fileFormats'
 import { cn } from '@/lib/utils'
-
-const labelOf = (format: string) => (isFileFormat(format) ? labelOfFileFormat(format) : format)
 
 /** The output format of one file, picked from choice cards; `locked` ignores picks. */
 export function TargetCards({
@@ -68,7 +65,7 @@ export function TargetCards({
       value={value}
       onValueChange={(target) => onValueChange(String(target))}
     >
-      {options.map((format) => (
+      {options.map(({ format, label }) => (
         <FieldLabel
           key={format}
           htmlFor={`${groupId}-${format}`}
@@ -76,7 +73,7 @@ export function TargetCards({
         >
           <Field orientation="horizontal">
             <FieldContent>
-              <FieldTitle className="font-mono">{labelOf(format)}</FieldTitle>
+              <FieldTitle className="font-mono">{label}</FieldTitle>
             </FieldContent>
             <RadioGroupItem value={format} id={`${groupId}-${format}`} />
           </Field>

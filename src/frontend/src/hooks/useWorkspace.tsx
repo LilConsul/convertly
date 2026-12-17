@@ -138,7 +138,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       items.flatMap((item) =>
         item.uploaded &&
         item.target !== null &&
-        targetsOf(item.uploaded.format, rows).includes(item.target)
+        targetsOf(item.uploaded.format, rows).some(({ format }) => format === item.target)
           ? [{ key: item.key, fileId: item.uploaded.fileId, target: item.target }]
           : [],
       ),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conversionStatusText, detectedLabel, uploadStatusText } from './describe'
+import { conversionStatusText, detectedLabel, targetLabel, uploadStatusText } from './describe'
 import type { ConversionState, UploadState } from './types'
 
 describe('conversionStatusText', () => {
@@ -42,8 +42,8 @@ describe('uploadStatusText', () => {
 
 describe('detectedLabel', () => {
   const rows = [
-    { format: 'png', extensions: ['.png'] },
-    { format: 'jpg', extensions: ['.jpg', '.jpeg'] },
+    { format: 'png', label: 'PNG', extensions: ['.png'] },
+    { format: 'jpg', label: 'JPEG', extensions: ['.jpg', '.jpeg'] },
   ]
 
   it('names the format only when the extension disagrees', () => {
@@ -54,5 +54,30 @@ describe('detectedLabel', () => {
   it('names nothing before the upload detects a format or without format rows', () => {
     expect(detectedLabel('photo.png', undefined, rows)).toBeUndefined()
     expect(detectedLabel('photo.png', 'jpg', undefined)).toBeUndefined()
+  })
+})
+
+describe('targetLabel', () => {
+  const rows = [
+    {
+      format: 'avif',
+      label: 'AVIF',
+      category: 'image',
+      aliases: [],
+      extensions: ['.avif'],
+      mime: 'image/avif',
+      targets: [
+        { format: 'jxl', label: 'JPEG XL', converter: 'image', available: false, reason: null },
+      ],
+    },
+  ]
+
+  it('takes the label of a target from any format that converts to it', () => {
+    expect(targetLabel('jxl', rows)).toBe('JPEG XL')
+  })
+
+  it('falls back to the key for an unknown target or without format rows', () => {
+    expect(targetLabel('bmp', rows)).toBe('bmp')
+    expect(targetLabel('jxl', undefined)).toBe('jxl')
   })
 })

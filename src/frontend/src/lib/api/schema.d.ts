@@ -561,7 +561,7 @@ export interface components {
          *     A code an HTTP error has too keeps its `ErrorCode` value.
          * @enum {string}
          */
-        BatchErrorCode: "invalid_input" | "invalid_options" | "unsupported" | "missing_tool" | "storage_quota_exceeded" | "timeout" | "internal_error" | "zip_unsafe" | "zip_too_large" | "unpack_lost";
+        BatchErrorCode: "invalid_input" | "invalid_options" | "unsupported" | "missing_tool" | "storage_quota_exceeded" | "storage_full" | "timeout" | "internal_error" | "zip_unsafe" | "zip_too_large" | "unpack_lost";
         /**
          * BatchErrorOut
          * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).

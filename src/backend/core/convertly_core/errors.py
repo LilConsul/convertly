@@ -55,6 +55,7 @@ class BatchErrorCode(StrEnum):
     UNSUPPORTED = ErrorCode.UNSUPPORTED.value
     MISSING_TOOL = ErrorCode.MISSING_TOOL.value
     STORAGE_QUOTA_EXCEEDED = ErrorCode.STORAGE_QUOTA_EXCEEDED.value
+    STORAGE_FULL = ErrorCode.STORAGE_FULL.value
     TIMEOUT = ErrorCode.TIMEOUT.value
     INTERNAL_ERROR = ErrorCode.INTERNAL_ERROR.value
     ZIP_UNSAFE = "zip_unsafe"

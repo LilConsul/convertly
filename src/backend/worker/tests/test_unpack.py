@@ -440,6 +440,23 @@ def test_unpack_unexpected_error_fails_the_batch_and_releases_the_files(
     assert_released(redis)
 
 
+def test_unpack_stops_when_the_disk_gets_too_full(monkeypatch, redis, storage, seed_zip):
+    seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
+    monkeypatch.setattr(
+        unpack,
+        "settings",
+        Settings(_env_file=None, min_free_space=1_000, max_zip_uncompressed_size=10**6),
+    )
+    frees = iter([10**9, 1_000])  # room for the first entry, not for the second
+    monkeypatch.setattr(storage, "free_space", lambda: next(frees))
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "storage_full")
+    assert items(redis) == []
+    assert_released(redis)  # the first entry gave its quota back
+
+
 def test_unpack_a_file_gone_before_the_items_fails_and_releases(
     monkeypatch, redis, storage, seed_zip
 ):

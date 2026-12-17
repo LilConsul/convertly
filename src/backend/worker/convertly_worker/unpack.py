@@ -110,6 +110,10 @@ class _Stopped(Exception):  # noqa: N818 - a signal, not an error
     """The batch stopped unpacking (cancelled, timed out) while its entries were taken."""
 
 
+class _DiskFull(Exception):  # noqa: N818 - a signal, not an error
+    """Extracting the next entry would leave the disk with less than `min_free_space`."""
+
+
 async def fail(redis: Redis, batch: BatchRecord, code: BatchErrorCode, message: str) -> None:
     """End the unpacking `batch` ``failed`` with this error, releasing every file taken for it.
 
@@ -146,6 +150,10 @@ async def prepare(redis: Redis, storage: Storage, batch_id: str) -> Prepared | N
     except _Stopped:
         logger.info(f"Batch {batch.id} stopped unpacking; releasing its files")
         await release_extracted(redis, batch.id, now=now_ms())
+        return None
+    except _DiskFull:
+        message = "The storage disk is too full to unpack this zip."
+        await fail(redis, batch, BatchErrorCode.STORAGE_FULL, message)
         return None
     return Prepared(batch, extraction)
 
@@ -187,6 +195,7 @@ async def _take_entries(
         InvalidInputError: An entry's data cannot be read, or it holds more bytes than it
             declared. The entries already taken are released when the batch fails.
         _Stopped: The batch stopped unpacking; nothing more is taken.
+        _DiskFull: The disk is too full for the next entry; nothing more is taken.
     """
     files: list[FileRecord] = []
     errors = [UnpackError(entry=p, code=c, message=m) for p, c, m in listing.skipped]
@@ -219,7 +228,17 @@ async def _take_entries(
 async def _take_entry(
     redis: Redis, storage: Storage, zf: ZipFile, batch: BatchRecord, entry: ZipEntry
 ) -> FileRecord | UnpackError | None:
-    """Take one entry: its file, an error for the entry, or None when the quota is used up."""
+    """Take one entry: its file, an error for the entry, or None when the quota is used up.
+
+    Raises:
+        _DiskFull: The entry would leave the disk with less than `min_free_space`, as the API
+            refuses an upload (`storage_full`).
+        _Stopped: The batch no longer unpacks, so the file was not taken.
+    """
+    free = await asyncio.to_thread(storage.free_space)
+    if free - entry.size < settings.min_free_space:
+        logger.warning(f"Not unpacking batch {batch.id} further: {free} bytes free on the disk")
+        raise _DiskFull
     file_id = entry_file_id(batch.id, entry.index)
     staged = storage.temp_path(suffix=PurePosixPath(entry.path).suffix)
     found = await asyncio.to_thread(_stage, zf, entry, staged)

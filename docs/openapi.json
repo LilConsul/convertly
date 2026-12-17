@@ -117,6 +117,7 @@
           "unsupported",
           "missing_tool",
           "storage_quota_exceeded",
+          "storage_full",
           "timeout",
           "internal_error",
           "zip_unsafe",

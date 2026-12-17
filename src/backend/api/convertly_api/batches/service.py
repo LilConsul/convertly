@@ -40,6 +40,7 @@ from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_core import InvalidOptionsError
 from convertly_core.engine.batch import number_clashes, plan_pairs
+from convertly_core.formats.archive import Zip
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
@@ -211,7 +212,7 @@ async def _create_from_zip(
     archive = await files.get_file(redis, archive_id, owner=owner, now=now)
     if archive is None:
         raise NotFoundHttpError("File")
-    if archive.format != "zip":
+    if archive.format != Zip.name:
         raise InvalidFieldHttpError(
             "The file is not a zip archive.",
             target=ErrorTargetOut(type="field", name="archive_file_id"),

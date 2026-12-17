@@ -37,6 +37,7 @@ from taskiq.kicker import AsyncKicker
 from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.errors import ErrorCode
+from convertly_core.formats.archive import Zip
 from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.reads import load_conversion
@@ -301,7 +302,7 @@ async def _succeed(
     output = result.output
     sha = await asyncio.to_thread(sha256_file, output)
     size = (await asyncio.to_thread(output.stat)).st_size
-    fmt = "zip" if result.files else result.target_format  # several outputs are zipped
+    fmt = Zip.name if result.files else result.target_format  # several outputs are zipped
     name = await _result_name(redis, conv, output)
     now = now_ms()
     record = FileRecord(

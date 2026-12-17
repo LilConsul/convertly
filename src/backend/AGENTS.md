@@ -50,7 +50,7 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `integrate/menu.py`    | The menu as plain data, from core's catalog: the targets each file extension offers.                |
 | `integrate/windows.py` | The menu as registry values below `HKCU\Software\Classes`, behind a small `Registry` protocol (in memory in tests). |
 | `integrate/gather.py`  | One click starts a process per file: they hand their files over to one of them. Standard library only. |
-| `integrate/windowless.py` | `convertlyw TARGET FILE` (or `--pick FILE`), which the menu starts: no console, so every ending is one notification. Moves to the home folder before settings load, gathers the click's files, then runs `convert --notify` in this process and logs to `right-click.log` in the cache folder. Imports the app only once it has files. |
+| `integrate/windowless.py` | `convertlyw TARGET FILE` (or `--pick FILE`), which the menu starts: no console, so every ending is one notification. Gathers the click's files, moves to the home folder before settings load, then runs `convert --notify` in this process and logs to `right-click.log` in the cache folder. Imports the app only once it has files. |
 | `integrate/console.py` | The console window behind "Other...": `convert` without a target, then it waits for Enter.          |
 | `common/detection.py`  | A quick guess at a file's format from its first 4 KB that never raises, for the `convert` pre-scan and tab completion. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, logging setup, and `show` (prints renderables to stdout).                           |

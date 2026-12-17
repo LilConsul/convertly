@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Approved | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue #43, part 1. The issue is separate pieces of work, done in this order with one branch and PR
 each: right-click and `--notify` (this page), `--modern-menu` (Windows 11's new menu), `convertly clip`,
@@ -113,6 +113,10 @@ formats, so it also removes what an older version added. Then it removes parent 
 with no values and no subkeys, and keeps any that hold something else. With nothing to remove it says
 "Nothing to remove." and exits 0.
 
+A running conversion holds its log or a lock open, and Windows then refuses to delete it. Once the menu and
+the record are gone, such a file does not fail the command: it exits 0 and says in one line which file
+stays. An error in the registry or the record still fails.
+
 `make uninstall-cli` runs it before removing the CLI, as it does for tab completion. Both `integrate`
 commands take `--json`, like `completion`.
 
@@ -137,9 +141,11 @@ Rules:
 - A file that arrives too late gets its own run and its own notification.
 - An output that already exists is never overwritten. That file fails and the notification says why
   *(call)*.
-- The working directory becomes the user's home folder before settings load. Explorer may start the
-  command in the clicked folder, and the engine reads `.env` and `convertly.toml` from the working
-  directory: a file in Downloads must not configure Convertly.
+- The working directory becomes the user's home folder once the files are gathered, before the app is
+  imported and settings load: a home folder that cannot be reached gives one notification for the
+  click, not one per file. Explorer may start the command in the clicked folder, and the engine reads
+  `.env` and `convertly.toml` from the working directory: a file in Downloads must not configure
+  Convertly.
 - A GUI program has no `stdout` or `stderr`, so both are pointed at the null device first.
 - `run_tool` starts programs without a window on Windows, or a future ffmpeg conversion would flash a
   console.
@@ -162,6 +168,7 @@ long the run took *(call)*: whoever types the flag wants the notification.
 | nothing to do | Nothing converted | the first reason, e.g. "photo.jpg: already png" |
 
 - Skipped files are counted in the text ("2 skipped").
+- The text holds file names only. An error's paths lose their folders, or the reason would be cut off.
 - Every ending notifies, except Ctrl+C, `--dry-run` and a command line that does not parse.
 - The output modes, `--json` included, and the exit codes do not change.
 - No new dependency: Windows PowerShell's access to the toast API on Windows, `osascript` on macOS,

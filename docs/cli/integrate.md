@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `integrate` adds "Convert with Convertly" to the right-click menu of Windows Explorer. Right-click one
 or more files, pick a format, and the results appear next to the originals, with one notification and
@@ -22,20 +22,24 @@ Error: right-click integration supports only Windows for now
 ## Install
 
 ```sh
+uv tool install convertly-cli     # once, if convertly is not installed yet
 convertly integrate install
 ```
+
+pipx and pip work too: see [Install](README.md#install). `uvx` is not enough: it runs convertly from a
+temporary environment, and the menu needs a program that stays where it is.
 
 ```text
 Added "Convert with Convertly" for 9 file types.
 On Windows 11 it is under "Show more options" (Shift+F10).
 ```
 
-The menu starts `convertlyw.exe`, which `make install-cli` installs next to `convertly`. If it is missing,
-for example because convertly was installed before this command existed, `install` says so and exits `5`:
+The menu starts `convertlyw.exe`, which is installed together with `convertly`. If it is missing, `install`
+says how to repair the installation, for the installer you used, and exits `5`:
 
 ```text
 Error: C:\Users\you\AppData\Roaming\uv\tools\convertly-cli\Scripts\convertlyw.exe is missing
-Run 'make install-cli' in the repository again, then 'convertly integrate install'.
+Reinstall convertly: uv tool install --reinstall convertly-cli. Then run 'convertly integrate install'.
 ```
 
 Running `install` again is safe: it rewrites the menu. If convertly is installed in several Python
@@ -115,10 +119,21 @@ convertly integrate uninstall
 Removed "Convert with Convertly".
 ```
 
+**Run it before you uninstall convertly.** uv, pipx and pip remove only the program: the menu would stay, and
+its entries would start a program that is gone.
+
 It removes the menu from every file type, also one that an older version or another Python environment added,
 then the record, the files that clicks leave in convertly's cache folder (`clicks` and `right-click.log`), and
-the folders that are then empty. Entries of other programs stay. `make uninstall-cli` runs it for you before
-it removes convertly.
+the folders that are then empty. Entries of other programs stay. In a clone, `make uninstall-cli` runs it for
+you before it removes convertly.
+
+While a conversion is running, Windows does not let its log be deleted. The menu is removed all the same, and
+a line on stderr (not with `--json`) names the file that stays. You can delete it later:
+
+```text
+Removed "Convert with Convertly".
+C:\Users\you\AppData\Local\convertly\right-click.log stays: a conversion is using it.
+```
 
 With nothing left to remove it prints `Nothing to remove.` With `--json` it lists the registry keys (below
 `HKCU\Software\Classes`) and the files it removed:
@@ -129,12 +144,12 @@ With nothing left to remove it prints `Nothing to remove.` With `--json` it list
 
 ## Exit codes
 
-| Exit | Meaning                                                                 |
-| ---- | ----------------------------------------------------------------------- |
-| 0    | done, also when there was nothing to remove                             |
-| 2    | usage: not on Windows                                                   |
-| 3    | the menu or a file could not be written or removed                      |
-| 5    | `install` only: `convertlyw.exe` is missing, or no converter can run    |
+| Exit | Meaning                                                                  |
+| ---- | ------------------------------------------------------------------------ |
+| 0    | done, also when there was nothing to remove, or a log in use stays       |
+| 2    | usage: not on Windows                                                    |
+| 3    | the menu or its record could not be written or removed                   |
+| 5    | `install` only: `convertlyw.exe` is missing, or no converter can run     |
 
 ## All flags
 

@@ -236,17 +236,7 @@ def test_lying_header_aborts_extraction(tmp_path: Path) -> None:
     listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
     dest = tmp_path / "extracted.txt"
     with pytest.raises(ZipTooLargeError):
-        extract_entry(zf, listing.entries[0], dest, budget=1 << 30)
-    assert not dest.exists()
-
-
-def test_extract_budget_limit_aborts_extraction(tmp_path: Path) -> None:
-    data = make_zip([("data.bin", b"0123456789")])
-    zf = zipfile.ZipFile(io.BytesIO(data))
-    listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
-    dest = tmp_path / "budget_test.bin"
-    with pytest.raises(ZipTooLargeError):
-        extract_entry(zf, listing.entries[0], dest, budget=5)
+        extract_entry(zf, listing.entries[0], dest)
     assert not dest.exists()
 
 
@@ -256,7 +246,7 @@ def test_extract_writes_the_bytes(tmp_path: Path) -> None:
     zf = zipfile.ZipFile(io.BytesIO(data))
     listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
     dest = tmp_path / "subdir" / "out.txt"
-    written = extract_entry(zf, listing.entries[0], dest, budget=1 << 30)
+    written = extract_entry(zf, listing.entries[0], dest)
     assert written == len(payload)
     assert dest.read_bytes() == payload
 
@@ -285,5 +275,5 @@ def test_corrupt_entry_during_extraction_raises_invalid_input(tmp_path: Path) ->
     )
     dest = tmp_path / "corrupt_out.txt"
     with pytest.raises(InvalidInputError):
-        extract_entry(zf, entry, dest, budget=1 << 30)
+        extract_entry(zf, entry, dest)
     assert not dest.exists()

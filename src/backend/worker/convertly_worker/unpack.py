@@ -195,32 +195,29 @@ async def _take_entries(
     errors = [UnpackError(entry=p, code=c, message=m) for p, c, m in listing.skipped]
     extracted = 0
     over_quota = False
-    used = 0
     for entry in listing.entries:
-        budget = settings.zip_uncompressed_limit - used
         outcome = await load_file(redis, entry_file_id(batch.id, entry.index))
         if outcome is None and not over_quota:
-            outcome = await _take_entry(redis, storage, zf, batch, entry, budget=budget)
+            outcome = await _take_entry(redis, storage, zf, batch, entry)
         if outcome is None:
             over_quota = True
             message = f"{entry.path} does not fit in the storage quota"
             errors.append(UnpackError(entry=entry.path, code=QUOTA_EXCEEDED, message=message))
         elif isinstance(outcome, FileRecord):
             files.append(outcome)
-            used += outcome.size
             extracted = entry.index + 1
         else:
             errors.append(outcome)
     return Extraction(files=files, errors=errors, extracted=extracted)
 
 
-async def _take_entry(  # noqa: PLR0913 - the zip, the entry and where it goes
-    redis: Redis, storage: Storage, zf: ZipFile, batch: BatchRecord, entry: ZipEntry, *, budget: int
+async def _take_entry(
+    redis: Redis, storage: Storage, zf: ZipFile, batch: BatchRecord, entry: ZipEntry
 ) -> FileRecord | UnpackError | None:
     """Take one entry: its file, an error for the entry, or None when the quota is used up."""
     file_id = entry_file_id(batch.id, entry.index)
     staged = storage.temp_path(suffix=PurePosixPath(entry.path).suffix)
-    found = await asyncio.to_thread(_stage, zf, entry, staged, budget)
+    found = await asyncio.to_thread(_stage, zf, entry, staged)
     if found is None:
         message = f"Cannot tell what kind of file {entry.path} is"
         return UnpackError(entry=entry.path, code="unknown_format", message=message)
@@ -240,9 +237,9 @@ async def _take_entry(  # noqa: PLR0913 - the zip, the entry and where it goes
     return await _store(redis, storage, record, staged, index=entry.index)
 
 
-def _stage(zf: ZipFile, entry: ZipEntry, staged: Path, budget: int) -> _Staged | None:
+def _stage(zf: ZipFile, entry: ZipEntry, staged: Path) -> _Staged | None:
     """Extract the entry to `staged` and detect its format; None (staged removed) if unknown."""
-    size = extract_entry(zf, entry, staged, budget=budget)
+    size = extract_entry(zf, entry, staged)
     try:
         fmt = detect_format(staged)
     except InvalidInputError:

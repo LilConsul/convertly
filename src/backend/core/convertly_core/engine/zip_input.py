@@ -147,20 +147,16 @@ def list_entries(
     return ZipListing(entries=entries, skipped=skipped)
 
 
-def _check_extract_limits(written: int, entry: ZipEntry, budget: int) -> None:
-    """Verify extracted byte count against entry's declared size and total budget."""
-    if written > entry.size:
-        raise ZipTooLargeError(
-            f"Zip entry {entry.path!r} exceeded its declared size ({entry.size} bytes)"
-        )
-    if written > budget:
-        raise ZipTooLargeError(
-            f"Zip entry {entry.path!r} exceeded remaining storage budget ({budget} bytes)"
-        )
+def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path) -> int:
+    """Stream one entry to `dest`, never past the size it declared; the bytes written.
 
+    The declared sizes were checked against the zip's limit by `list_entries`, so holding each
+    entry to its own keeps the whole zip within it.
 
-def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path, *, budget: int) -> int:
-    """Safely stream a single zip entry to dest, enforcing declared size and byte budget."""
+    Raises:
+        ZipTooLargeError: The entry holds more bytes than it declared (`dest` is removed).
+        InvalidInputError: The entry's data cannot be read.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
     written = 0
     success = False
@@ -172,7 +168,10 @@ def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path, *, budget: i
             with zf.open(info, "r") as src_f, dest.open("wb") as dst_f:
                 while chunk := src_f.read(CHUNK_SIZE):
                     written += len(chunk)
-                    _check_extract_limits(written, entry, budget)
+                    if written > entry.size:
+                        raise ZipTooLargeError(
+                            f"Zip entry {entry.path!r} exceeded its declared size ({entry.size} bytes)"
+                        )
                     dst_f.write(chunk)
             success = True
         except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:

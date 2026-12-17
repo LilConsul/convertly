@@ -119,7 +119,7 @@ class ConversionCancelledError(ConvertlyError):
 
 
 class ZipUnsafeError(ConvertlyError):
-    """A zip is unsafe to unpack (path escaping the folder, too many entries, a zip bomb).
+    """A zip entry's name would escape the folder it unpacks into (``..``, absolute, a drive).
 
     A zip batch's unpack stores it as the batch's error.
     """
@@ -128,7 +128,11 @@ class ZipUnsafeError(ConvertlyError):
 
 
 class ZipTooLargeError(ConvertlyError):
-    """A zip would unpack to more bytes than the configured limit (stored like `ZipUnsafeError`)."""
+    """A zip is too big to unpack (stored like `ZipUnsafeError`).
+
+    Too many bytes or entries, a bomb's compression ratio, or an entry holding more than it
+    declared.
+    """
 
     code = "zip_too_large"
 

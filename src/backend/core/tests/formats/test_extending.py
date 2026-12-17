@@ -151,7 +151,7 @@ def test_category_comes_from_the_family_base(base, category):
 
 
 def test_families_register_their_categories_in_order():
-    assert list(CATEGORIES) == ["image", "audio", "video", "document", "text"]
+    assert list(CATEGORIES) == ["image", "audio", "video", "document", "archive", "text"]
 
 
 def test_a_new_family_adds_a_category():

@@ -16,7 +16,7 @@ import click
 
 from convertly_cli.common import notify
 from convertly_cli.common.detection import detect_source
-from convertly_cli.common.exit_codes import exit_status
+from convertly_cli.common.exit_codes import CliCode, exit_status
 from convertly_cli.common.output import Failure, Mode
 from convertly_cli.convert import notices, prompts, suggest, undo
 from convertly_cli.convert.batch_options import options_by_converter
@@ -25,7 +25,7 @@ from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, SkipCode
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
         ExistingPolicy,
     )
 
-_NOTHING_TO_DO = frozenset({"unsupported", "same_format", "unknown_format"})
+_NOTHING_TO_DO = frozenset({SkipCode.UNSUPPORTED, SkipCode.SAME_FORMAT, SkipCode.UNKNOWN_FORMAT})
 """Skip reasons that mean the user's request could not happen for that file (exit 2 if all)."""
 
 
@@ -73,7 +73,9 @@ class BatchRequest:
 def run_batch_command(ctx: click.Context, printer: Printer, request: BatchRequest) -> NoReturn:
     """Convert every input of `request`, then exit with the batch's status."""
     if request.open_:
-        printer.fail(Failure("usage", "--open works with one file; use --reveal", [], [], None))
+        printer.fail(
+            Failure(CliCode.USAGE, "--open works with one file; use --reveal", [], [], None)
+        )
     inputs = _inputs(request, printer)
     sources = [detect_source(item.src) for item in inputs]
     target = _target(request, inputs, sources, printer)
@@ -137,9 +139,11 @@ def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
             literal=request.literal,
         )
     except InputsError as err:
-        printer.fail(Failure("usage", err.message, [], [], err.hint))
+        printer.fail(Failure(CliCode.USAGE, err.message, [], [], err.hint))
     if not inputs:
-        printer.fail(Failure("usage", f"no files to convert in {' '.join(names)}", [], [], None))
+        printer.fail(
+            Failure(CliCode.USAGE, f"no files to convert in {' '.join(names)}", [], [], None)
+        )
     return inputs
 
 
@@ -175,7 +179,7 @@ def _missing_target(inputs: Sequence[BatchInput], sources: Sequence[str | None])
     for item, source in zip(inputs, sources, strict=True):
         if source is not None:
             return suggest.missing_target(item.src.name, source)
-    return Failure("usage", "--to needs a format", [], [], None)
+    return Failure(CliCode.USAGE, "--to needs a format", [], [], None)
 
 
 class _FirstOutput:
@@ -229,7 +233,7 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
     finally:
         output.close(_command())
     if finished is None:  # interrupted with --json
-        sys.exit(exit_status("interrupted"))
+        sys.exit(exit_status(CliCode.INTERRUPTED))
     return finished, listener
 
 
@@ -245,10 +249,10 @@ def _status(plan: BatchPlan, *, failed: int) -> int:
     for what planning alone decides.
     """
     if failed:
-        return exit_status("batch_failed")
+        return exit_status(CliCode.BATCH_FAILED)
     if all(
         isinstance(item.outcome, Skipped) and item.outcome.code in _NOTHING_TO_DO
         for item in plan.items
     ):
-        return exit_status("usage")
+        return exit_status(CliCode.USAGE)
     return 0

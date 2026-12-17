@@ -4,8 +4,9 @@ The API (status reads) and the scheduler (summary events, the final status) both
 the two never disagree. Pure data: no Redis import.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from convertly_core.errors import UnpackErrorCode
 from convertly_core.infra.records import (
     BatchStatus,
     BatchSummary,
@@ -17,6 +18,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from convertly_core.infra.records import BatchRecord, ConversionRecord
+
+
+# Codes of zip entries nothing could have converted: they count like skipped pairs.
+_UNPACK_SKIPS: Final = frozenset({UnpackErrorCode.SKIPPED, UnpackErrorCode.UNKNOWN_FORMAT})
 
 
 def _percent(item: ConversionRecord | None) -> int:
@@ -47,8 +52,15 @@ def summarize(
 
 
 def summarize_batch(batch: BatchRecord, items: Sequence[ConversionRecord | None]) -> BatchSummary:
-    """`summarize` for `batch`, counting its skipped and failed pairs too."""
-    return summarize(items, skipped=len(batch.skipped), failed=len(batch.failed))
+    """`summarize` for `batch`, counting its skipped and failed pairs and its zip's entries too.
+
+    A zip entry that could not become a file counts once, whatever the targets: as skipped when
+    nothing could have converted it (a link, an unknown format: an unsupported pair of a file
+    batch is skipped too), else as failed (it did not fit in the storage quota).
+    """
+    lost = sum(1 for error in batch.unpack_errors if error["code"] not in _UNPACK_SKIPS)
+    passed = len(batch.unpack_errors) - lost
+    return summarize(items, skipped=len(batch.skipped) + passed, failed=len(batch.failed) + lost)
 
 
 def _bucket(item: ConversionRecord | None) -> str:

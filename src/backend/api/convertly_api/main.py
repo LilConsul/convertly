@@ -68,7 +68,7 @@ async def _stop(task: asyncio.Task[None]) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Create the Redis clients and start the stream reader; stop and close them on shutdown."""
+    """Create the Redis clients, start the stream reader; stop them on shutdown."""
     warn_about_insecure_settings(settings)
     # Undone in reverse order on shutdown, each step even if an earlier one raised.
     async with AsyncExitStack() as stack:

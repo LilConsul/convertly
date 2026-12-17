@@ -2,14 +2,15 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-11 | 2026-12-17 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 What Convertly keeps about the files you convert and about you, for how long, and what it writes to its logs. The Redis side of it, key by key, is in [Redis keys](redis-keys.md). Durations below are the defaults; an operator can change them in `.env`.
 
 ## What is stored
 
 - **Uploads and results.** The file contents, on the shared storage volume. Contents are stored once per distinct file (by their SHA-256), so two sessions that upload the same bytes share one copy on disk; neither can see the other's file.
-- **File records** (`file:{id}`): the file name you uploaded, its size, format, SHA-256, kind (upload or result) and when it was created and expires.
+- **File records** (`file:{id}`): the file name you uploaded, its size, format, SHA-256, kind (upload or result) and when it was created and expires. A file taken from a zip you sent as a batch is an upload of its own, named by its path in the zip (folders included) and tied to the batch.
+- **Batch records** (`batch:{id}`): the batch's targets and options, its counts, and for a zip batch the zip's file id and the names of the entries that could not be unpacked, with why.
 - **Conversion records** (`conv:{id}`): the source file id, source and target formats, converter, the options you chose, status and progress, error messages (without storage paths), the request id and which worker ran it.
 - **Your session**: only the SHA-256 of the session token, with when it was created and last used. The token itself is never stored; it lives in your browser's `convertly_session` cookie (or with the script that asked for a bearer token).
 - **Usage counters per session**: the bytes your files take (`quota:{owner}`) and your queued or running conversions (`convs:active:{owner}`), for the quotas in `GET /api/v1/limits`.

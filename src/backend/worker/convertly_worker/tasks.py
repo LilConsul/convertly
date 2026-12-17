@@ -27,7 +27,7 @@ import logging
 import shutil
 import threading
 import uuid
-from pathlib import PurePath
+from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, ValidationError
@@ -36,6 +36,8 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
+from convertly_core.errors import ErrorCode
+from convertly_core.formats.archive import Zip
 from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.reads import load_conversion
@@ -60,6 +62,7 @@ from convertly_core.infra.scripts import (
 from convertly_core.infra.storage import sha256_file
 from convertly_core.settings import settings
 from convertly_worker import heartbeat
+from convertly_worker.blobs import keep_blob
 from convertly_worker.progress import ProgressReporter
 
 if TYPE_CHECKING:
@@ -75,7 +78,7 @@ REQUEUE_DELAY_SECONDS: Final = 5  # pause before an unknown-version message goes
 _DEADLINE_GRACE_SECONDS: Final = 30  # how long a thread may take to stop once the deadline passed
 
 UNEXPECTED: Final = StoredError(
-    code="conversion_failed", message="The conversion failed unexpectedly."
+    code=ErrorCode.CONVERSION_FAILED, message="The conversion failed unexpectedly."
 )
 
 
@@ -182,7 +185,7 @@ async def _convert(
         seconds = settings.conversion_timeout_seconds
         logger.warning(f"Conversion {conv.id} ran past the {seconds:g} s conversion timeout")
         error = StoredError(
-            code="timeout", message=f"The conversion took longer than {seconds:g} seconds."
+            code=ErrorCode.TIMEOUT, message=f"The conversion took longer than {seconds:g} seconds."
         )
         await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
     except ConversionCancelledError:
@@ -284,8 +287,9 @@ async def _finish(
 
 async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -> str:
     source_name = await redis.hget(keys.file(conv.source_file), "name")
-    stem = PurePath(str(source_name)).stem if source_name is not None else "result"
-    return f"{stem}{output.suffix}"
+    # A file taken from a zip is named by its path there (`photos/a.png`): keep the folders.
+    named = PurePosixPath(str(source_name) if source_name is not None else "result")
+    return str(named.with_suffix(output.suffix))
 
 
 async def _succeed(
@@ -298,9 +302,8 @@ async def _succeed(
     output = result.output
     sha = await asyncio.to_thread(sha256_file, output)
     size = (await asyncio.to_thread(output.stat)).st_size
-    fmt = "zip" if result.files else result.target_format  # several outputs are zipped
+    fmt = Zip.name if result.files else result.target_format  # several outputs are zipped
     name = await _result_name(redis, conv, output)
-    await asyncio.to_thread(storage.save_file, output, sha)
     now = now_ms()
     record = FileRecord(
         id=_new_id(),
@@ -314,19 +317,11 @@ async def _succeed(
         kind="result",
     )
     script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now, report=result.report)
-    # A blob already stored kept `output` until SUCCEED took its reference: the scheduler may
-    # have deleted that orphan blob meanwhile, so put the bytes back. When SUCCEED raised, it may
-    # have taken the reference all the same: keep the bytes too (reconciliation removes a blob
-    # nothing references). Only a definite 0 discards them.
-    try:
-        done = await redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)
-    except BaseException:
-        await asyncio.to_thread(storage.finish_save, output, sha)
-        raise
-    if done:
-        await asyncio.to_thread(storage.finish_save, output, sha)
-    else:
-        await asyncio.to_thread(output.unlink, missing_ok=True)
+
+    async def succeed() -> bool:
+        return bool(await redis.eval(SUCCEED, len(script_keys), *script_keys, *argv))
+
+    done = await keep_blob(storage, output, sha, succeed, taken=bool)
     if done:
         logger.info(f"Conversion {conv.id} succeeded")
     else:

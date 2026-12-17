@@ -15,6 +15,7 @@ import rich_click
 
 from convertly_cli.common import notify as notifier
 from convertly_cli.common.detection import detect_source
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import (
     Failure,
     Mode,
@@ -38,7 +39,7 @@ from convertly_cli.convert.options import (
 from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, ErrorCode, SkipCode
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConversionResult
@@ -290,7 +291,7 @@ class ConvertCommand(rich_click.RichCommand):
             if not isinstance(printer, Printer):
                 raise
             logger.exception("unexpected error")
-            printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
+            printer.fail(Failure(CliCode.ERROR, f"unexpected error: {err}", [], [], None))
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -318,7 +319,9 @@ def _input(ctx: click.Context, bound: Path, printer: Printer) -> Path:
     shown = str(bound) if scanned is None else scanned
     path = Path(shown)
     if path.is_dir():
-        printer.fail(Failure("invalid_input", f"{shown} is a folder, not a file", [], [], None))
+        printer.fail(
+            Failure(ErrorCode.INVALID_INPUT, f"{shown} is a folder, not a file", [], [], None)
+        )
     if path.is_file():
         return path
     typo = _typo_before_file(ctx, str(bound), scanned)
@@ -370,7 +373,9 @@ def _no_strays(ctx: click.Context, printer: Printer) -> None:
     """Report a stray word now, before the picker asks a question it would make pointless."""
     if (stray := _stray_argument(ctx.args)) is not None:
         hint = f"Try '{ctx.command_path} --help' for help."
-        printer.fail(Failure("usage", f"Got unexpected extra argument ({stray})", [], [], hint))
+        printer.fail(
+            Failure(CliCode.USAGE, f"Got unexpected extra argument ({stray})", [], [], hint)
+        )
 
 
 def _parsed_options(args: Sequence[str], cls: type[Converter]) -> dict[str, object]:
@@ -571,7 +576,11 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     except OSError as err:
         printer.fail(
             Failure(
-                "invalid_input", f"cannot open log file {log_file}: {err.strerror}", [], [], None
+                ErrorCode.INVALID_INPUT,
+                f"cannot open log file {log_file}: {err.strerror}",
+                [],
+                [],
+                None,
             )
         )
     existing = _existing_policy(
@@ -579,7 +588,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     )
     if in_place and (output_dir is not None or name_template is not None):
         message = "--replace converts in place, so it cannot be combined with -o or --name"
-        printer.fail(Failure("usage", message, [], [], None))
+        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
     # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
     can_prompt = prompts.is_interactive() and not json
     if ctx.meta.get(BATCH_KEY):
@@ -717,7 +726,7 @@ def _existing_policy(
     """What to do with an output that exists; `--overwrite`, `--skip-existing`, `--update` exclude."""
     if overwrite + skip_existing + update > 1:
         message = "--overwrite, --skip-existing and --update cannot be combined"
-        printer.fail(Failure("usage", message, [], [], None))
+        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
     if overwrite:
         return "overwrite"
     if skip_existing:
@@ -770,7 +779,11 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
         return False
     if existing == "update" and output.stat().st_mtime < path.stat().st_mtime:
         return True
-    reason, said = ("exists", "exists") if existing == "skip" else ("up_to_date", "is up to date")
+    reason, said = (
+        (SkipCode.EXISTS, "exists")
+        if existing == "skip"
+        else (SkipCode.UP_TO_DATE, "is up to date")
+    )
     _print_skip(printer.mode, plan, reason, f"skipped {path.name}: {output.name} {said}")
     if notify_tag is not None:
         notifier.show(replace(notices.skipped(path.name, f"{output.name} {said}"), tag=notify_tag))

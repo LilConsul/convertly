@@ -13,6 +13,8 @@ ALL = {
     e.ConversionFailedError: "conversion_failed",
     e.ToolTimeoutError: "timeout",
     e.ConversionCancelledError: "cancelled",
+    e.ZipUnsafeError: "zip_unsafe",
+    e.ZipTooLargeError: "zip_too_large",
 }
 
 

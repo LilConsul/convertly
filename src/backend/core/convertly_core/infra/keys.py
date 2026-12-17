@@ -32,7 +32,13 @@ def file(file_id: str) -> str:
 
 
 def file_pins(file_id: str) -> str:
+    """The conversions reading this file (their ids): it is kept while any is unfinished."""
     return f"file:{file_id}:pins"
+
+
+def file_unpacking(file_id: str) -> str:
+    """The zip batches still unpacking this zip (their ids): it is kept while any is listed."""
+    return f"file:{file_id}:unpacking"
 
 
 def files_owner(owner: str) -> str:

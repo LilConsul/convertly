@@ -8,6 +8,7 @@ from convertly_api.common.errors import ServiceUnavailableHttpError
 from convertly_api.system import repository
 from convertly_api.system.schemas import FormatsOut, LimitsOut, ReadyOut
 from convertly_core.framework.catalog import catalog
+from convertly_core.infra.items import worker_converters
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -57,7 +58,7 @@ async def supported_formats(redis: Redis) -> FormatsOut:
     A queue whose workers are unknown (an older worker without ``converters``) may run
     anything, so it makes every conversion available. The API's own image is not asked.
     """
-    capable = await repository.worker_converters(redis)
+    capable = await worker_converters(redis)
     unknown = any(known is None for known in capable.values())
     names = set().union(*(known for known in capable.values() if known is not None))
 
@@ -79,4 +80,6 @@ def limits() -> LimitsOut:
         file_ttl_seconds=settings.file_ttl_seconds,
         session_storage_quota=settings.session_storage_quota,
         max_active_conversions=settings.max_active_conversions,
+        max_zip_uncompressed_size=settings.zip_uncompressed_limit,
+        max_zip_ratio=settings.max_zip_ratio,
     )

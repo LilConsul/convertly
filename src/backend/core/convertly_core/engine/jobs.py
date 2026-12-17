@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 JOB_SCHEMA_VERSION: Final = 2
 # taskiq task name: the API enqueues under it, the worker registers its task under it.
 CONVERT_TASK: Final = "convertly.convert"
+# taskiq task name of unpacking a batch's zip: the scheduler kicks it, the worker registers it.
+UNPACK_TASK: Final = "convertly.unpack"
 
 
 class Job(BaseModel):
@@ -57,6 +59,22 @@ class Job(BaseModel):
     out_dir: Path
     request_id: str | None = None
     attempt: int = Field(default=1, ge=1)
+
+
+class UnpackJob(BaseModel):
+    """A batch's zip to unpack, as it travels through the queue.
+
+    Attributes:
+        schema_version: Message format version; a worker rejects versions it does not know.
+        batch_id: The batch (status `unpacking`) whose archive to unpack.
+        request_id: Id of the HTTP request that created the batch, for tracing in logs.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal[1] = 1
+    batch_id: str = Field(min_length=1)
+    request_id: str | None = None
 
 
 def run_job(

@@ -156,3 +156,14 @@ def test_without_a_known_format_a_text_blob_cannot_be_detected(blob, tmp_path):
     job = Job(conversion_id="c1", source=blob, target="md", out_dir=tmp_path / "out")
     with pytest.raises(errors.InvalidInputError):
         run_job(job)
+
+
+def test_unpack_job_rejects_unknown_fields():
+    from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
+
+    assert UNPACK_TASK == "convertly.unpack"
+    assert UnpackJob.model_validate({"batch_id": "b"}).schema_version == 1
+    with pytest.raises(ValidationError):
+        UnpackJob.model_validate({"batch_id": "b", "x": 1})
+    with pytest.raises(ValidationError):
+        UnpackJob.model_validate({"batch_id": ""})

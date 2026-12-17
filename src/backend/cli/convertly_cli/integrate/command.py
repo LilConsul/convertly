@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING, NoReturn
 import click
 import rich_click
 
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure, printer_for
 from convertly_cli.integrate import installed
+from convertly_core.errors import ErrorCode
 from convertly_core.install_hint import reinstall_command
 
 if TYPE_CHECKING:
@@ -20,7 +22,7 @@ def _integration(printer: Printer) -> Integration:
     found = installed.current()
     if found is None:
         message = "right-click integration supports only Windows for now"
-        printer.fail(Failure("usage", message, [], [], None))
+        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
     return found
 
 
@@ -28,7 +30,7 @@ def _fail_to_change(printer: Printer, err: OSError) -> NoReturn:
     # A failed rename names the temporary file first, then the real one; a registry error names none.
     what = err.filename2 or err.filename or "the right-click menu"
     message = f"cannot change {what}: {err.strerror or err}"
-    printer.fail(Failure("invalid_input", message, [], [], None))
+    printer.fail(Failure(ErrorCode.INVALID_INPUT, message, [], [], None))
 
 
 @click.group(cls=rich_click.RichGroup)
@@ -47,12 +49,12 @@ def install(*, as_json: bool) -> None:
         hint = (
             f"Reinstall convertly: {reinstall_command()}. Then run 'convertly integrate install'."
         )
-        printer.fail(Failure("missing_tool", f"{program} is missing", [], [], hint))
+        printer.fail(Failure(ErrorCode.MISSING_TOOL, f"{program} is missing", [], [], hint))
     try:
         installed.install(menu)
     except installed.NothingToOfferError:
         message = "no converter can run here, so the menu would be empty: see 'convertly doctor'"
-        printer.fail(Failure("missing_tool", message, [], [], None))
+        printer.fail(Failure(ErrorCode.MISSING_TOOL, message, [], [], None))
     except OSError as err:
         _fail_to_change(printer, err)
     # Imported here: only an install needs the menu's contents.

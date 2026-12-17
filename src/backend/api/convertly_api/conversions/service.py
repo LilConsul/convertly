@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -18,20 +17,17 @@ from convertly_api.common.errors import (
     RequestInProgressHttpError,
     UnsupportedHttpError,
 )
-from convertly_api.common.ids import new_id
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
-from convertly_api.system import repository as workers
-from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core import UnsupportedConversionError, validate_conversion
+from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
+from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
-    ConversionStatus,
-    ProgressStage,
     now_ms,
-    reuse_key,
 )
 from convertly_core.settings import settings
 
@@ -43,8 +39,6 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
-    from convertly_api.system.repository import Capabilities
-    from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -52,50 +46,17 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-@dataclass(frozen=True, slots=True)
-class ItemPlan:
-    """A conversion already validated, ready to plan.
+def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> PairPlan[JsonValue]:
+    """Validate target and options against the converter, before anything is stored.
 
-    Its target, converter, the converter's queue, and the options as given (stored, and part
-    of the reuse key).
+    The plan keeps the options as given: they are stored and part of the reuse key.
     """
-
-    target: str
-    converter: str
-    queue: str
-    options: dict[str, JsonValue]
-
-
-def _pick_queue(item: ItemPlan, size: int, capable: Capabilities) -> str | None:
-    """The queue to run on: one whose live workers have the converter, else one that may.
-
-    The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
-    bytes or more, else `fast`. A queue whose live workers list the converter wins, the
-    preferred one first. Otherwise the job waits on a queue whose workers are unknown (none
-    live, as while they restart, or an older worker that lists nothing), the preferred one
-    first, so a deploy never turns a submit into an error. None when every queue has live
-    workers that list their converters and none lists this one.
-    """
-    slow = item.queue == "slow" or size >= settings.slow_queue_min_size
-    order = ("slow", "fast") if slow else ("fast", "slow")
-    for queue in order:
-        known = capable.get(queue)
-        if known is not None and item.converter in known:
-            return queue
-    for queue in order:
-        if capable.get(queue) is None:
-            return queue
-    return None
-
-
-def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> ItemPlan:
-    """Validate target and options against the converter, before anything is stored."""
     try:
-        # Workers, not the API image, have the tools: `_pick_queue` asks them who can run it.
+        # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
         checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
-    return ItemPlan(checked.target, checked.converter, checked.queue, options)
+    return PairPlan(checked.target, checked.converter, checked.queue, options)
 
 
 def _valid_key(key: str) -> str:
@@ -195,63 +156,6 @@ async def _create_claimed[T](
     return made
 
 
-@dataclass(frozen=True, slots=True)
-class PlannedItem:
-    """A conversion ready to store (`reused` False), or the earlier one to return instead."""
-
-    record: ConversionRecord
-    reused: bool
-
-
-async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
-    redis: Redis,
-    source: FileRecord,
-    item: ItemPlan,
-    *,
-    owner: str,
-    now: int,
-    capable: Capabilities,
-) -> PlannedItem | None:
-    """Pick the queue of converting `source` as `item` says; nothing is stored.
-
-    `item` is already validated (`_check` for a single conversion, `plan_pairs` for a batch's
-    items). An earlier succeeded conversion of the same content, target, options and converter
-    whose result is still there is returned instead (`reused`). None when no live worker can
-    run the converter (and nothing can be reused): the caller decides what that means.
-    """
-    key = reuse_key(
-        sha256=source.sha256,
-        target=item.target,
-        options=item.options,
-        converter=item.converter,
-        version=__version__,
-    )
-    earlier = await _reusable(redis, owner, key, now=now)
-    if earlier is not None:
-        return PlannedItem(earlier, reused=True)
-    queue = _pick_queue(item, source.size, capable)
-    if queue is None:
-        return None
-    record = ConversionRecord(
-        id=new_id(),
-        owner=owner,
-        source_file=source.id,
-        source_format=source.format,
-        target=item.target,
-        converter=item.converter,
-        options=item.options,
-        status=ConversionStatus.NOT_STARTED,
-        stage=ProgressStage.QUEUED,
-        queue=queue,
-        created_at=now,
-        queued_at=now,
-        expires_at=now + settings.file_ttl_seconds * 1000,
-        request_id=request_id.get(),
-        reuse_key=key,
-    )
-    return PlannedItem(record, reused=False)
-
-
 async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it."""
     if len(body.targets) > 1:
@@ -262,7 +166,13 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         raise NotFoundHttpError("File")
     item = _check(source.format, body.targets[0], body.options)
     planned = await plan_item(
-        redis, source, item, owner=owner, now=now, capable=await workers.worker_converters(redis)
+        redis,
+        source,
+        item,
+        owner=owner,
+        now=now,
+        capable=await worker_converters(redis),
+        request_id=request_id.get(),
     )
     if planned is None:
         raise MissingToolHttpError(item.converter)
@@ -278,20 +188,6 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
             raise ActiveConversionsLimitHttpError
         case _:
             raise NotFoundHttpError("File")
-
-
-async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> ConversionRecord | None:
-    """The session's earlier succeeded conversion for `key`, if its result is still there."""
-    conv_id = await repository.get_reuse(redis, owner, key)
-    if conv_id is None:
-        return None
-    earlier = await repository.get_conversion(redis, conv_id, owner=owner)
-    if earlier is None or earlier.status is not ConversionStatus.SUCCEEDED:
-        return None
-    if earlier.result_file is None:
-        return None
-    result = await files.get_file(redis, earlier.result_file, owner=owner, now=now)
-    return earlier if result is not None else None
 
 
 async def owned_conversion(

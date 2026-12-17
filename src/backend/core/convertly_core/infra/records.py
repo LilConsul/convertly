@@ -20,6 +20,7 @@ from pydantic import (
     field_validator,
 )
 
+from convertly_core.errors import BatchErrorCode, SkipCode, UnpackErrorCode  # noqa: TC001 - Pydantic reads the TypedDicts at runtime
 from convertly_core.framework.models import Report
 
 if TYPE_CHECKING:
@@ -127,6 +128,8 @@ class FileRecord(_Record):
     created_at: int
     expires_at: int
     kind: Literal["upload", "result"]
+    # The batch whose zip this upload was extracted from, if any.
+    batch: str | None = None
 
     def expired(self, *, now: int) -> bool:
         """Whether the file is past its `expires_at` at `now` (epoch ms)."""
@@ -187,8 +190,12 @@ class ConversionRecord(_Record):
 
 
 class BatchStatus(StrEnum):
-    """Where a batch is; the final ones come from its items' counts (see `infra.batches`)."""
+    """Where a batch is; the final ones come from its items' counts (see `infra.batches`).
 
+    A zip batch is ``unpacking`` until the worker has made its items.
+    """
+
+    UNPACKING = "unpacking"
     IN_PROGRESS = "in_progress"
     SUCCEEDED = "succeeded"
     PARTIALLY_SUCCEEDED = "partially_succeeded"
@@ -198,7 +205,7 @@ class BatchStatus(StrEnum):
     @property
     def finished(self) -> bool:
         """True for the final statuses."""
-        return self is not BatchStatus.IN_PROGRESS
+        return self not in {BatchStatus.UNPACKING, BatchStatus.IN_PROGRESS}
 
 
 class BatchSummary(BaseModel):
@@ -226,7 +233,26 @@ class SkippedPair(TypedDict):
 
     file_id: str
     target: str
-    code: str
+    code: SkipCode
+    message: str
+
+
+class UnpackError(TypedDict):
+    """A zip entry that could not become a file of its batch, and why.
+
+    A file taken from the zip whose pair cannot be converted is a batch's `skipped` or `failed`
+    pair, as in a file batch.
+    """
+
+    entry: str
+    code: UnpackErrorCode
+    message: str
+
+
+class BatchError(TypedDict):
+    """Why a whole batch failed: a `BatchErrorCode` and a message for developers."""
+
+    code: BatchErrorCode
     message: str
 
 
@@ -252,16 +278,44 @@ class BatchRecord(_Record):
     skipped: list[SkippedPair] = []
     # Pairs that could not start (no worker has the converter); counted in `summary.failed`.
     failed: list[FailedPair] = []
-    # When an item last left `held` (its creation before that); held items fail when nothing
-    # was released for `queue_timeout_seconds`.
+    # When an item last left `held`, or a zip batch's items were created (the batch's creation
+    # before either); held items fail when nothing was released for `queue_timeout_seconds`.
     released_at: int | None = None
     # When the scheduler last counted the items, and the newest ``session:{owner}:events`` id
     # that count saw ("" for an empty stream): it counts again after a newer event, or once the
     # count is a minute old.
     counted_at: int | None = None
     counted_at_event: str | None = None
+    # The uploaded zip this batch unpacks, and what the unpacking worker needs from the request.
+    source_archive: str | None = None
+    targets: list[str] = []
+    options: dict[str, JsonValue] = {}
+    # Zip entries that could not become items.
+    unpack_errors: list[UnpackError] = []
+    # Why the whole batch failed, if it did.
+    error: BatchError | None = None
+    # One past the highest zip entry index taken as a file (not a count: junk, folders and
+    # rejected entries leave gaps), so `entry_file_id(id, i)` for `i < extracted` finds every
+    # file a cancel must release.
+    extracted: int = 0
+    # The request that submitted a zip batch, for the unpack job's logs.
+    request_id: str | None = None
+    # When the scheduler queued the zip batch's unpack task; unset until it did.
+    kicked_at: int | None = None
+    # How many times a worker unpacking the zip stopped (the scheduler counts them); the batch
+    # fails at `job_max_attempts`.
+    unpack_attempts: int = 0
 
-    @field_validator("summary", "skipped", "failed", mode="before")
+    @field_validator(
+        "summary",
+        "skipped",
+        "failed",
+        "targets",
+        "options",
+        "unpack_errors",
+        "error",
+        mode="before",
+    )
     @classmethod
     def _decode_json(cls, value: object) -> object:
         return json.loads(value) if isinstance(value, str) else value

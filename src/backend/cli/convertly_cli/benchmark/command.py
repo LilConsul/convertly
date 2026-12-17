@@ -11,7 +11,7 @@ import rich_click
 
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, show
 from convertly_core.core_settings import HIGHEST_MIN_SSIM, LOWEST_MIN_SSIM, core_settings
-from convertly_core.errors import InvalidInputError
+from convertly_core.errors import ErrorCode, InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework.requirements import NUMPY, PILLOW, check
 from convertly_core.sizes import human_size
@@ -175,7 +175,7 @@ def benchmark(
     printer = Printer(mode)
     for req in (PILLOW, NUMPY):
         if (reason := check(req)) is not None:
-            printer.fail(Failure("missing_tool", f"benchmark needs {reason}", [], [], None))
+            printer.fail(Failure(ErrorCode.MISSING_TOOL, f"benchmark needs {reason}", [], [], None))
     from convertly_core.optimize.benchmark import run_benchmark, sample_images
 
     skipped: list[str] = []

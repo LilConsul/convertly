@@ -55,7 +55,8 @@ async def _drop_stale_pins(redis: Redis, file_id: str) -> None:
     """Unpin the conversions that finished or are gone; queued and running ones keep theirs.
 
     Not atomic, and need not be: a finished conversion never runs again and a conversion id is
-    never reused, so a pin judged stale stays stale.
+    never reused, so a pin judged stale stays stale. A zip batch still unpacking keeps its zip
+    through ``file:{id}:unpacking``, which only the batch's own scripts change.
     """
     pins_key = keys.file_pins(file_id)
     for member in await redis.smembers(pins_key):

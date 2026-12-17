@@ -19,6 +19,7 @@ from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
+from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
@@ -53,10 +54,10 @@ WORKERS_GROUP: Final = "workers"
 # dead entries is worked off over a few ticks instead of holding one tick forever.
 MAX_SKIPS: Final = 100
 SOURCE_GONE: Final = StoredError(
-    code="conversion_failed", message="The source file of this conversion is gone."
+    code=ErrorCode.CONVERSION_FAILED, message="The source file of this conversion is gone."
 )
 NOT_DISPATCHED: Final = StoredError(
-    code="conversion_failed", message="This conversion could not be queued."
+    code=ErrorCode.CONVERSION_FAILED, message="This conversion could not be queued."
 )
 
 # Set a waiting conversion's queue position and emit it when it changed.

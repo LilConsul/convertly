@@ -13,7 +13,7 @@ import rich_click
 from convertly_cli.common.errors import cannot_read
 from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Failure, Mode, choose_mode, error_body, show
-from convertly_core.errors import InvalidInputError
+from convertly_core.errors import ErrorCode, InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import catalog, registry
 from convertly_core.framework.requirements import check
@@ -78,7 +78,7 @@ def inspect(path: Path) -> Info:
 
 def _json(i: Info) -> dict[str, object]:
     if i.error is not None:
-        failure = Failure(InvalidInputError.code, i.error, [], [], None)
+        failure = Failure(ErrorCode.INVALID_INPUT, i.error, [], [], None)
         return {"file": str(i.file), **error_body(failure)}
     return {
         "file": str(i.file),
@@ -148,4 +148,4 @@ def info(ctx: click.Context, files: tuple[Path, ...], *, as_json: bool, no_color
     else:
         show(_text(infos, mode), mode)
     if any(i.error is not None for i in infos):
-        ctx.exit(exit_status(InvalidInputError.code))
+        ctx.exit(exit_status(ErrorCode.INVALID_INPUT))

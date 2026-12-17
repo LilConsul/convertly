@@ -2,8 +2,9 @@ import fakeredis
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.batches import final_status, summarize
+from convertly_core.infra.batches import final_status, summarize, summarize_batch
 from convertly_core.infra.records import (
+    BatchRecord,
     BatchStatus,
     BatchSummary,
     ConversionRecord,
@@ -215,3 +216,23 @@ def test_failed_pairs_count_as_failed() -> None:
 def test_skipped_pairs_with_a_failure_is_failed() -> None:
     summary = summarize([make_conv("f", status=ConversionStatus.FAILED)], skipped=2)
     assert final_status(summary) is BatchStatus.FAILED
+
+
+def test_a_zip_entry_lost_to_the_quota_counts_as_failed() -> None:
+    batch = BatchRecord(
+        id="b1",
+        owner="o",
+        status=BatchStatus.IN_PROGRESS,
+        created_at=1_000,
+        source_archive="zip1",
+        unpack_errors=[
+            {"entry": "big.png", "code": "storage_quota_exceeded", "message": "no room"},
+            {"entry": "notes.txt", "code": "unknown_format", "message": "unknown"},
+            {"entry": "link", "code": "skipped", "message": "a symbolic link"},
+        ],
+    )
+
+    summary = summarize_batch(batch, [make_conv("s", status=ConversionStatus.SUCCEEDED)])
+
+    assert (summary.total, summary.succeeded, summary.failed, summary.skipped) == (4, 1, 1, 2)
+    assert final_status(summary) is BatchStatus.PARTIALLY_SUCCEEDED

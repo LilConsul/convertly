@@ -144,6 +144,10 @@ class DocumentFormat(Format, family="document"):
     """Base for document formats (pdf, office files)."""
 
 
+class ArchiveFormat(Format, family="archive"):
+    """Base for archive formats (zip, tar, ...)."""
+
+
 class TextFormat(Format, family="text"):
     """Base for text formats: chosen by extension, then confirmed by content."""
 

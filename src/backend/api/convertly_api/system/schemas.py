@@ -38,6 +38,14 @@ class LimitsOut(BaseModel):
         description="Source bytes one batch may convert, its files counted once each.",
         examples=[2000000000],
     )
+    max_zip_uncompressed_size: int = Field(
+        description="Bytes a zip batch archive may unpack to in total.",
+        examples=[2000000000],
+    )
+    max_zip_ratio: int = Field(
+        description="Most an entry of 1 MiB or more may expand vs its compressed size.",
+        examples=[100],
+    )
     max_open_batches: int = Field(
         description="Unfinished batches one session may have at once; their items beyond "
         "`max_active_conversions` wait as `held`.",

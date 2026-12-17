@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from convertly_core import (
-    InputTooLargeError,
     InvalidInputError,
     InvalidOptionsError,
     PasswordRequired,
@@ -17,7 +16,6 @@ from convertly_core import (
 )
 from convertly_core.converters.pdf.base import PdfConverter
 from convertly_core.converters.pdf.unlock import PdfUnlockConverter
-from convertly_core.core_settings import CoreSettings
 from convertly_core.engine.jobs import Job, run_job
 from convertly_core.framework import registry
 
@@ -76,17 +74,15 @@ def test_base_reads_restricted_pdf_and_keeps_its_permissions():
         assert not pdf.allow.print_highres
 
 
-def test_page_limit(use_core_settings, tmp_path):
-    use_core_settings(CoreSettings(max_pdf_pages=1))
-    src = tmp_path / "two.pdf"
+def test_unlock_accepts_pdfs_with_more_than_500_pages(tmp_path):
+    src = tmp_path / "many.pdf"
     with Pdf.new() as pdf:
-        pdf.add_blank_page()
-        pdf.add_blank_page()
+        for _ in range(501):
+            pdf.add_blank_page()
         pdf.save(src)
-    with pytest.raises(InputTooLargeError, match=r"This PDF has 2 pages. The limit is 1."):
-        convert(src, "pdf")
-    assert not (tmp_path / "two-1.pdf").exists()
-    assert convert(SAMPLES / "plain.pdf", "pdf", out_dir=tmp_path).output.is_file()
+    result = convert(src, "pdf")
+    with Pdf.open(result.output) as pdf:
+        assert len(pdf.pages) == 501
 
 
 def test_corrupt_pdf_is_invalid_input(tmp_path):

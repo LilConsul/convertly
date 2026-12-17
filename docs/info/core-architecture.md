@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-16 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -178,8 +178,7 @@ validated by the converter only when the job runs), `out_dir` and an optional `r
 for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
 `Job` (it is stored in the queue stream). The worker decrypts them from
 `secret:{conv_id}` after acquiring the job lease and passes them to `run_job`.
-The shared PDF converter uses the password to open the input for reading and checks
-`CONVERTLY_MAX_PDF_PAGES` before handing it to a converter. [Redis keys](redis-keys.md)
+The shared PDF converter uses the password to open the input for reading. [Redis keys](redis-keys.md)
 
 ```python
 def run_job(

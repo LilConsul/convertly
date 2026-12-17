@@ -42,7 +42,6 @@ class CoreSettings(BaseSettings):
         temp_dir: Where per-conversion work directories are created.
         max_input_size: Largest accepted input file (accepts "200MB").
         max_image_pixels: Pillow decompression-bomb guard.
-        max_pdf_pages: Maximum number of pages in a PDF input.
         tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
         tool_memory_limit: Address-space limit per external program (accepts "1GB"); unset
             means none. Applied on Linux only, through ``prlimit``.
@@ -57,7 +56,6 @@ class CoreSettings(BaseSettings):
     temp_dir: Path = Field(default_factory=lambda: Path(tempfile.gettempdir()))
     max_input_size: ByteSize = ByteSize(DEFAULT_MAX_INPUT_SIZE)
     max_image_pixels: int = 100_000_000
-    max_pdf_pages: int = Field(default=500, gt=0)
     tool_timeout_seconds: float = Field(default=300, gt=0)
     tool_memory_limit: ByteSize | None = None
     default_min_ssim: float = Field(default=0.97, ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)

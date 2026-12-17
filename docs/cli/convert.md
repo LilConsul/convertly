@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-16 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -149,7 +149,7 @@ locked.pdf -> locked-1.pdf  1.2 kB -> 629 B (-49%)  0.1 s
 ```
 
 In the interactive wizard, choose **Change options?** to enter a password without echoing it to the
-terminal. The default PDF input limit is 500 pages (`CONVERTLY_MAX_PDF_PAGES`).
+terminal.
 
 ## Choose where the result goes
 

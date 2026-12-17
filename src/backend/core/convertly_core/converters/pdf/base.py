@@ -5,9 +5,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import AfterValidator, ConfigDict, PlainSerializer, SecretStr, SerializationInfo
 
-from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
-    InputTooLargeError,
     InvalidInputError,
     PasswordRequired,
     WrongPassword,
@@ -69,13 +67,6 @@ class PdfConverter(Converter):
             error = InvalidInputError("Cannot read this PDF.")
         else:
             with pdf:
-                try:
-                    pages = len(pdf.pages)
-                except PdfError:
-                    raise InvalidInputError("Cannot read the pages of this PDF.") from None
-                limit = core_settings.max_pdf_pages
-                if pages > limit:
-                    raise InputTooLargeError(f"This PDF has {pages} pages. The limit is {limit}.")
                 yield pdf
             return
         # Library errors stay out of public errors and tracebacks.

@@ -4,11 +4,11 @@
 -- batches; 2 when the caller expects the stored batch to have a status and it has another.
 -- Nothing is written unless it returns 1.
 -- The API creates a file batch (no status expected, the open-batches limit checked), and stores a
--- zip batch `unpacking` with no items yet, which pins its zip (the pin's member is the batch id)
+-- zip batch `unpacking` with no items yet, which lists itself in its zip's file:{zip}:unpacking
 -- so the zip outlives the wait for the worker. The unpacking worker then creates that batch's
 -- items, expecting `unpacking`, with no limit (the batch was counted when the API stored it): the
 -- batch hash it passes overwrites the status and the other fields it carries (`in_progress`, the
--- skipped pairs, ...) and the batch stops pinning its zip: its items pin their own files.
+-- skipped pairs, ...) and the batch leaves file:{zip}:unpacking: its items pin their own files.
 -- Every new item is a `not_started` conversion with stage `held` and `batch` set: its source is
 -- pinned, it joins the owner's index and gets a `progress` / `held` event. Reused items (an
 -- earlier succeeded conversion) only take their place in `batch:{id}:items`.
@@ -17,7 +17,7 @@
 --       then file:{id} and file:{id}:pins per source (S of them),
 --       then conv:{id} and conv:{id}:events per new item (N),
 --       then batch:{id} per listed open batch of the owner (M),
---       then file:{zip} and file:{zip}:pins when the batch has a zip,
+--       then file:{zip} and file:{zip}:unpacking when the batch has a zip,
 --       then the KEYS of `release_held_args` (scripts.py) for the first new items
 -- ARGV: owner, now, session TTL (ms), the open-batches limit ('' for none), the batch as a JSON
 --       object {id, hash = {...}}, the items' latest expires_at, S, N, M, the batch's ordered

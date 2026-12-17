@@ -5,7 +5,7 @@
 -- batch like any other (`end_batch`) and drops its pin on the zip (a batch that went on dropped it
 -- when its items were created).
 -- KEYS: batch:{id}, batch:{id}:events, batches:open, batches:open:{owner},
---       batches:owner:{owner}, session:{owner}:events, file:{zip}:pins
+--       batches:owner:{owner}, session:{owner}:events, file:{zip}:unpacking
 -- ARGV: batch id, final status, the error as JSON ('' for none), finished_at, expires_at,
 --       session TTL (ms)
 -- Runs after end_batch_fn.lua (core).

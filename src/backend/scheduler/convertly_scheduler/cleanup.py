@@ -20,7 +20,7 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import BatchStatus, ConversionStatus, FileRecord, RecordError
+from convertly_core.infra.records import ConversionStatus, FileRecord, RecordError
 from convertly_core.infra.scripts import (
     CLAIM_ORPHAN,
     RELEASE_FILE,
@@ -54,24 +54,16 @@ def _cutoff_seconds(now: int) -> float:
 async def _drop_stale_pins(redis: Redis, file_id: str) -> None:
     """Unpin the conversions that finished or are gone; queued and running ones keep theirs.
 
-    A zip's pin member is the id of the batch unpacking it: it stays while that batch is
-    ``unpacking`` (a batch past it no longer reads the zip, its items pin their own files).
-
     Not atomic, and need not be: a finished conversion never runs again and a conversion id is
-    never reused, so a pin judged stale stays stale. The same holds for a batch past
-    ``unpacking``.
+    never reused, so a pin judged stale stays stale. A zip batch still unpacking keeps its zip
+    through ``file:{id}:unpacking``, which only the batch's own scripts change.
     """
     pins_key = keys.file_pins(file_id)
     for member in await redis.smembers(pins_key):
         conv_id = str(member)
         status = await redis.hget(keys.conv(conv_id), "status")
-        if status is not None and str(status) not in _DONE:
-            continue
-        if status is None and await redis.hget(keys.batch(conv_id), "status") == (
-            BatchStatus.UNPACKING
-        ):
-            continue
-        await redis.srem(pins_key, conv_id)
+        if status is None or str(status) in _DONE:
+            await redis.srem(pins_key, conv_id)
 
 
 async def _release_expired(redis: Redis, file_id: str, *, now: int) -> int:

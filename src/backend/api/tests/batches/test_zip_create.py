@@ -92,7 +92,7 @@ def test_zip_batch_pins_the_zip(client, upload_zip, redis):
     """The zip file is pinned to the batch."""
     response = submit_zip(client, upload_zip)
     batch_id = response.json()["id"]
-    pins = run(redis.smembers(keys.file_pins(upload_zip)))
+    pins = run(redis.smembers(keys.file_unpacking(upload_zip)))
     assert batch_id in pins
 
 
@@ -172,7 +172,7 @@ def test_another_sessions_zip_is_404(client, upload_zip, redis):
     # Nothing was stored: no batch key, zip still not pinned to any batch
     batch_keys = run(redis.keys("batch:*"))
     assert batch_keys == [], f"Unexpected batch keys: {batch_keys}"
-    pins = run(redis.smembers(keys.file_pins(upload_zip)))
+    pins = run(redis.smembers(keys.file_unpacking(upload_zip)))
     assert pins == set(), f"Unexpected pins: {pins}"
 
 

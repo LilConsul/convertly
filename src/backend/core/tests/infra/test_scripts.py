@@ -1059,7 +1059,7 @@ def store_batch(redis: fakeredis.FakeRedis, batch: BatchRecord) -> None:
     redis.sadd(keys.BATCHES_OPEN, batch.id)
     redis.sadd(keys.batches_open_owner(batch.owner), batch.id)
     redis.zadd(keys.batches_owner(batch.owner), {batch.id: batch.created_at})
-    redis.sadd(keys.file_pins("zip1"), batch.id)
+    redis.sadd(keys.file_unpacking("zip1"), batch.id)
 
 
 def create_batch(
@@ -1129,13 +1129,13 @@ def test_create_batch_expecting_unpacking_turns_it_in_progress(
 def test_create_batch_of_an_unpacked_zip_stops_pinning_the_zip(redis: fakeredis.FakeRedis) -> None:
     take(redis, live_file("extracted"))
     store_batch(redis, unpacking_batch())
-    redis.sadd(keys.file_pins("zip1"), "another-batch")
+    redis.sadd(keys.file_unpacking("zip1"), "another-batch")
 
     create_batch(
         redis, unpacking_batch(status=BatchStatus.IN_PROGRESS), expect=BatchStatus.UNPACKING
     )
 
-    assert redis.smembers(keys.file_pins("zip1")) == {"another-batch"}
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"another-batch"}
 
 
 def test_create_batch_of_an_unpacked_zip_refused_keeps_the_zip_pinned(
@@ -1148,7 +1148,7 @@ def test_create_batch_of_an_unpacked_zip_refused_keeps_the_zip_pinned(
         redis, unpacking_batch(status=BatchStatus.IN_PROGRESS), expect=BatchStatus.UNPACKING
     )
 
-    assert redis.smembers(keys.file_pins("zip1")) == {"b1"}
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"b1"}
 
 
 def test_create_batch_without_expectation_ignores_the_status(
@@ -1204,7 +1204,7 @@ def end_unpack(
 
 def test_end_unpack_fails_once_and_releases_the_zip_pin(redis: fakeredis.FakeRedis) -> None:
     store_batch(redis, unpacking_batch())
-    redis.sadd(keys.file_pins("zip1"), "b2")
+    redis.sadd(keys.file_unpacking("zip1"), "b2")
     error = BatchError(code=BatchErrorCode.ZIP_UNSAFE, message="bad zip")
 
     assert end_unpack(redis, BatchStatus.FAILED, error) == 1
@@ -1219,7 +1219,7 @@ def test_end_unpack_fails_once_and_releases_the_zip_pin(redis: fakeredis.FakeRed
     assert batch.expires_at == finished_expiry(NOW)
     assert redis.pexpiretime(keys.batch("b1")) == finished_expiry(NOW)
     assert redis.pexpiretime(keys.batches_owner("o")) == finished_expiry(NOW)
-    assert redis.smembers(keys.file_pins("zip1")) == {"b2"}
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"b2"}
     assert not redis.sismember(keys.BATCHES_OPEN, "b1")
     assert not redis.sismember(keys.batches_open_owner("o"), "b1")
     [done] = entries(redis, keys.batch_events("b1"))

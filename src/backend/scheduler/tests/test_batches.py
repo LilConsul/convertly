@@ -274,7 +274,7 @@ async def make_zip_batch(
     await redis.hset(keys.batch("b1"), mapping=batch.to_hash())
     await redis.sadd(keys.BATCHES_OPEN, "b1")
     await redis.zadd(keys.batches_owner("o"), {"b1": created_at})
-    await redis.sadd(keys.file_pins("zip1"), "b1", "other")
+    await redis.sadd(keys.file_unpacking("zip1"), "b1", "other")
 
 
 @sync
@@ -292,7 +292,7 @@ async def test_unpacking_batch_times_out(redis, settings):
     assert batch.error["code"] == "timeout"
     assert batch.finished_at == NOW
     assert not await redis.sismember(keys.BATCHES_OPEN, "b1")
-    assert await redis.smembers(keys.file_pins("zip1")) == {"other"}
+    assert await redis.smembers(keys.file_unpacking("zip1")) == {"other"}
     done = [e for e in await entries(redis, keys.batch_events("b1")) if e["event"] == "done"]
     assert done == [{"event": "done", "batch_id": "b1", "status": "failed"}]
 
@@ -344,7 +344,7 @@ async def test_young_unpacking_batch_is_not_failed(redis, settings, unpacks):
 
     assert await redis.hget(keys.batch("b1"), "status") == "unpacking"
     assert await redis.sismember(keys.BATCHES_OPEN, "b1")
-    assert await redis.smembers(keys.file_pins("zip1")) == {"b1", "other"}
+    assert await redis.smembers(keys.file_unpacking("zip1")) == {"b1", "other"}
     assert await entries(redis, keys.batch_events("b1")) == []
 
 

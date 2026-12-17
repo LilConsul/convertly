@@ -216,7 +216,7 @@ def test_store_batch_stores_a_zip_batch_unpacking_and_pins_its_zip(redis):
 
     assert outcome is CreateBatchOutcome.CREATED
     assert run(load_batch(redis, "b1")).status is BatchStatus.UNPACKING
-    assert run(redis.smembers(keys.file_pins("zip1"))) == {"b1"}
+    assert run(redis.smembers(keys.file_unpacking("zip1"))) == {"b1"}
     assert run(redis.smembers(keys.batches_open_owner(OWNER))) == {"b1"}
     assert run(redis.zscore(keys.batches_owner(OWNER), "b1")) == NOW
     assert run(redis.exists(keys.batch_items("b1"))) == 0
@@ -231,7 +231,7 @@ def test_store_batch_refuses_a_zip_that_is_gone(redis, zip_file):
 
     assert outcome is CreateBatchOutcome.SOURCE_GONE
     assert run(redis.exists(keys.batch("b1"))) == 0
-    assert run(redis.exists(keys.file_pins("zip1"))) == 0
+    assert run(redis.exists(keys.file_unpacking("zip1"))) == 0
 
 
 def test_store_batch_counts_a_zip_batch_against_the_open_limit(redis):

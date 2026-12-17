@@ -61,14 +61,14 @@ def seed_extracted(redis, batch_id: str, count: int) -> list[str]:
 def test_delete_while_unpacking_cancels(client, zip_batch, redis):
     batch, archive_id = zip_batch
     assert batch["status"] == "unpacking"
-    assert batch["id"] in run(redis.smembers(keys.file_pins(archive_id)))
+    assert batch["id"] in run(redis.smembers(keys.file_unpacking(archive_id)))
 
     response = client.delete(f"{API_V1}/batches/{batch['id']}")
 
     assert response.status_code == HTTPStatus.OK
     assert response.json()["status"] == "cancelled"
     assert run(redis.hget(keys.batch(batch["id"]), "status")) == "cancelled"
-    assert run(redis.smembers(keys.file_pins(archive_id))) == set()
+    assert run(redis.smembers(keys.file_unpacking(archive_id))) == set()
     assert batch["id"] not in run(redis.smembers(keys.BATCHES_OPEN))
     owner = run(redis.hget(keys.batch(batch["id"]), "owner"))
     assert batch["id"] not in run(redis.smembers(keys.batches_open_owner(owner)))

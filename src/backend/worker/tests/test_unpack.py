@@ -92,7 +92,7 @@ def seed_zip(redis, storage):
         async def write():
             await redis.hset(keys.file("zip1"), mapping=archive.to_hash())
             await redis.hset(keys.blob(sha), mapping={"refs": 1, "size": len(data)})
-            await redis.sadd(keys.file_pins("zip1"), BATCH)
+            await redis.sadd(keys.file_unpacking("zip1"), BATCH)
             await redis.hset(keys.batch(BATCH), mapping=batch.to_hash())
             await redis.sadd(keys.BATCHES_OPEN, BATCH)
 
@@ -139,7 +139,7 @@ def assert_failed(redis, code):
     assert batch.status is BatchStatus.FAILED
     assert batch.error is not None
     assert batch.error["code"] == code
-    assert run(redis.smembers(keys.file_pins("zip1"))) == set()  # the zip's pin is released
+    assert run(redis.smembers(keys.file_unpacking("zip1"))) == set()  # the zip's pin is released
 
 
 def assert_released(redis):

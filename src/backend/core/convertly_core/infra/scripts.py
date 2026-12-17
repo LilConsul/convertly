@@ -280,6 +280,7 @@ def release_file_args(
         keys.blob(sha256),
         keys.BLOBS_ORPHAN,
         keys.quota(index_owner),
+        keys.file_unpacking(file_id),
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
 
@@ -524,7 +525,7 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
         script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
     script_keys += [keys.batch(open_id) for open_id in open_batches]
     if batch.source_archive is not None:
-        script_keys += [keys.file(batch.source_archive), keys.file_pins(batch.source_archive)]
+        script_keys += [keys.file(batch.source_archive), keys.file_unpacking(batch.source_archive)]
     script_keys += release_keys
     argv = [
         owner,
@@ -572,7 +573,7 @@ def end_unpack_args(
         keys.batches_open_owner(batch.owner),
         keys.batches_owner(batch.owner),
         keys.session_events(batch.owner),
-        keys.file_pins(batch.source_archive),
+        keys.file_unpacking(batch.source_archive),
     ]
     argv = [
         batch.id,

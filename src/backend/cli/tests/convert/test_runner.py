@@ -289,7 +289,9 @@ def test_interrupt_in_pool_reports_every_item(tmp_path, register):
 
     def listener(event):
         events.append(event)
-        if isinstance(event, ItemProgress) and event.index == 0 and event.stage == "start":
+        # Emitted here, before item 1 is submitted, so items 2 and 3 never start: a child's own
+        # progress arrives late, and an instant conversion could let item 2 finish before it.
+        if isinstance(event, ItemStarted) and event.index == 1:
             raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):

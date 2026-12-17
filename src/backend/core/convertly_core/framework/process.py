@@ -33,7 +33,9 @@ _STDERR_TAIL = 500  # characters of stderr kept in a failure message
 _REAP_SECONDS = 5  # how long to wait for a killed tree to release its pipes
 _CPU_HARD_MARGIN = 5  # seconds between the CPU soft limit (SIGXCPU) and the hard one (SIGKILL)
 _POLL_SECONDS = 0.25  # how often a running program's cancel check is polled
-_NEW_GROUP_FLAGS = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+# A console program started by a program without a console (`convertlyw`) would open a window.
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+_NEW_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
 
 
 def run_tool(
@@ -127,7 +129,7 @@ def _start(
             cwd=cwd,
             env=env,
             # Lead a new process group, so the whole tree can be killed on timeout.
-            creationflags=_NEW_GROUP_FLAGS,
+            creationflags=_NEW_GROUP | _NO_WINDOW,
             start_new_session=sys.platform != "win32",
         )
     except FileNotFoundError:
@@ -170,7 +172,10 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
     if sys.platform == "win32":
         taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
         subprocess.run(  # noqa: S603 - fixed program, pid from Popen
-            [taskkill, "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+            [taskkill, "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            check=False,
+            creationflags=_NO_WINDOW,
         )
     else:
         with contextlib.suppress(ProcessLookupError):

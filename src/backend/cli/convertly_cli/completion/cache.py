@@ -66,12 +66,16 @@ def read(env: Mapping[str, str] = os.environ) -> Catalog | None:
 
 
 def write(data: Mapping[str, object], env: Mapping[str, str] = os.environ) -> None:
-    """Store `data` atomically: a reader sees the old file or the new one, never half of it."""
+    """Store `data` as this environment's catalog."""
+    write_json(cache_path(env), data)
+
+
+def write_json(path: Path, data: Mapping[str, object]) -> None:
+    """Write `data` to `path` atomically: a reader sees the old file or the new one, never half of it."""
     import tempfile
 
-    path = cache_path(env)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".completion-", suffix=".tmp", dir=path.parent)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.stem}-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as file:
             json.dump(data, file, ensure_ascii=False, separators=(",", ":"))

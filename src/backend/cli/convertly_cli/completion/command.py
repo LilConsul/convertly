@@ -2,14 +2,13 @@
 
 import json
 import os
-import sys
 from typing import TYPE_CHECKING
 
 import click
 import rich_click
 from click.shell_completion import get_completion_class
 
-from convertly_cli.common.output import Failure, Printer, choose_mode
+from convertly_cli.common.output import Failure, Printer, printer_for
 
 # Importing bash and powershell registers them with Click (bash replaces Click's own).
 from convertly_cli.completion import bash, cache, powershell  # noqa: F401 - registers them
@@ -57,14 +56,6 @@ def _with_compinit(source: str, func_name: str) -> str:
         raise ValueError("Click's zsh script no longer calls compdef")
     indent = head[len(head.rstrip(" ")) :]
     return f"{head}{_ZSH_PREAMBLE}{indent}{found}{tail}"
-
-
-def printer_for(*, as_json: bool) -> Printer:
-    """A printer in the mode the flags and the terminal ask for."""
-    mode = choose_mode(
-        json=as_json, quiet=False, no_color=False, isatty=sys.stdout.isatty(), env=os.environ
-    )
-    return Printer(mode)
 
 
 def resolve_shell(shell: str | None, printer: Printer) -> str:

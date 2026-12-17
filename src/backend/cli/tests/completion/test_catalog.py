@@ -11,6 +11,8 @@ from convertly_cli.app import cli
 from convertly_cli.completion import cache, catalog
 from convertly_core.framework import registry
 
+HOME = Path.home()
+
 
 def test_cache_path_is_per_environment(monkeypatch, tmp_path):
     env = {"CONVERTLY_CACHE_DIR": str(tmp_path)}
@@ -25,14 +27,15 @@ def test_cache_path_is_per_environment(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     ("env", "platform", "expected"),
     [
-        ({"LOCALAPPDATA": str(Path.home() / "L")}, "win32", Path.home() / "L" / "convertly"),
-        ({}, "darwin", Path.home() / "Library" / "Caches" / "convertly"),
-        ({"XDG_CACHE_HOME": str(Path.home() / "x")}, "linux", Path.home() / "x" / "convertly"),
-        ({"XDG_CACHE_HOME": "relative"}, "linux", Path.home() / ".cache" / "convertly"),
-        ({}, "linux", Path.home() / ".cache" / "convertly"),
+        ({"LOCALAPPDATA": str(HOME / "L")}, "win32", HOME / "L" / "convertly"),
+        ({}, "darwin", HOME / "Library" / "Caches" / "convertly"),
+        ({"XDG_CACHE_HOME": str(HOME / "x")}, "linux", HOME / "x" / "convertly"),
+        ({"XDG_CACHE_HOME": "relative"}, "linux", HOME / ".cache" / "convertly"),
+        ({}, "linux", HOME / ".cache" / "convertly"),
     ],
 )
 def test_cache_dir_rules(monkeypatch, env, platform, expected):
+    monkeypatch.setattr(Path, "home", lambda: HOME)  # conftest moves it on macOS
     monkeypatch.setattr(sys, "platform", platform)
     assert cache.cache_dir(env) == expected
 

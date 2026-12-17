@@ -31,6 +31,7 @@ beforeEach(() => {
   vi.mocked(useConversion).mockImplementation((id) => ({
     state: id === null ? undefined : liveState,
     cancel: () => undefined,
+    cancelError: null,
   }))
   vi.mocked(useRestoredConversions).mockImplementation(() => restored)
   vi.mocked(startConversion).mockImplementation(async ({ fileId }) => `c-${fileId}`)

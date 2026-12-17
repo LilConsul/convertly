@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { errorBody } from '@/test/stubApi'
-import { isErrorResponse, messageOf } from './errors'
+import { isErrorResponse, messageOf, statusOf } from './errors'
 
 describe('messageOf', () => {
   it('takes the API’s message from an error body', () => {
@@ -31,5 +31,16 @@ describe('isErrorResponse', () => {
   it('refuses errors without a message', () => {
     const body = errorBody('invalid_input', 415, 'Not an image.')
     expect(isErrorResponse({ ...body, errors: [{ code: 'invalid_input' }] })).toBe(false)
+  })
+})
+
+describe('statusOf', () => {
+  it('takes the status of an error body', () => {
+    expect(statusOf(errorBody('rate_limited', 429, 'Too many requests.'))).toBe(429)
+  })
+
+  it('has none for an Error or a plain value', () => {
+    expect(statusOf(new Error('Boom'))).toBeUndefined()
+    expect(statusOf('x')).toBeUndefined()
   })
 })

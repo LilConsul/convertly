@@ -8,6 +8,7 @@ from PyPI as usual. DIST holds one wheel of `convertly-cli` and one of `convertl
 """
 
 import argparse
+import configparser
 import json
 import os
 import struct
@@ -96,6 +97,17 @@ def install(
     return work / "bin" / ("convertly.exe" if sys.platform == "win32" else "convertly")
 
 
+def check_windowless(env_dir: Path, platform: str) -> None:
+    """Check that `convertlyw`, which the right-click menu starts, was installed. It is never run."""
+    found = list(env_dir.rglob("convertly_cli-*.dist-info/entry_points.txt"))
+    entry_points = configparser.ConfigParser(delimiters=("=",))
+    entry_points.read(found, "utf-8")
+    if not entry_points.has_option("gui_scripts", "convertlyw"):
+        raise SmokeError("the installed convertly-cli has no convertlyw entry point")
+    if platform == "win32" and not list(env_dir.rglob("Scripts/convertlyw.exe")):
+        raise SmokeError(f"no Scripts/convertlyw.exe in {env_dir}")
+
+
 def check(
     convertly: Path, python: str, cli: Path, core: Path, work: Path, env: dict[str, str]
 ) -> None:
@@ -106,6 +118,8 @@ def check(
     ]
     if len(sources) != 1 or not sources[0].endswith(f"/{core.name}"):
         raise SmokeError(f"convertly-core was not installed from {core.name}: {sources}")
+
+    check_windowless(work / "env", sys.platform)
 
     wanted = cli.name.split("-")[1]
     version = run([str(convertly), "--version"], work, env).strip()

@@ -35,7 +35,9 @@ Each of them installs everything the converters need. The package is `convertly-
 | pipx           | `pipx upgrade convertly-cli`                       | `pipx uninstall convertly-cli`          |
 | pip            | `python -m pip install --upgrade convertly-cli`    | `python -m pip uninstall convertly-cli` |
 
-Before uninstalling, run `convertly completion uninstall` if you installed Tab completion.
+Before uninstalling, run `convertly completion uninstall` if you installed Tab completion, and
+`convertly integrate uninstall` if you added the [right-click menu](integrate.md): uv, pipx and pip leave
+both behind.
 
 ### From a clone
 
@@ -46,8 +48,8 @@ convertly completion install
 
 `make install-cli` installs the command from this checkout, so code changes are live. Rerun it when
 dependencies or the entry points in `src/backend/{cli,core}/pyproject.toml` change; `make
-uninstall-cli` removes it with its tab completion. Without a global install, run it from
-`src/backend` as `uv run convertly`.
+uninstall-cli` removes it with its tab completion and right-click menu. Without a global install, run
+it from `src/backend` as `uv run convertly`.
 
 ## Commands
 
@@ -61,6 +63,7 @@ uninstall-cli` removes it with its tab completion. Without a global install, run
 | [`convertly doctor`](doctor.md)                | check the tools and modules the converters need, and how to install them |
 | [`convertly docs`](docs.md)                    | print every format, conversion and option as Markdown             |
 | [`convertly completion`](completion.md)        | set up Tab completion for bash, zsh, fish and PowerShell          |
+| [`convertly integrate`](integrate.md)          | convert from the right-click menu of Windows Explorer             |
 | [`convertly`, `convertly FILE`](wizard.md)     | the wizard, and the target picker when `-t` is left out           |
 | `convertly version`                            | print the version, like `convertly --version`                     |
 

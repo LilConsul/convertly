@@ -7,6 +7,7 @@ colour or escapes; QUIET prints nothing but still signals failure through the ex
 
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -342,10 +343,15 @@ def progress(mode: Mode) -> Generator[ProgressRecorder]:
 
 
 class Printer:
-    """Writes everything the CLI says, in one mode."""
+    """Writes everything the CLI says, in one mode.
 
-    def __init__(self, mode: Mode) -> None:
+    `on_failure`, if given, is called with each failure `fail` reports, just before it exits:
+    `--notify` uses it so every way a command can end tells the user.
+    """
+
+    def __init__(self, mode: Mode, on_failure: Callable[[Failure], None] | None = None) -> None:
         self.mode = mode
+        self._on_failure = on_failure
 
     def success(self, o: Outcome, *, verbose: bool) -> None:
         """Report a finished conversion on stdout (JSON object) or as one result line."""
@@ -380,6 +386,12 @@ class Printer:
 
     def fail(self, f: Failure) -> NoReturn:
         """Render an error, then exit with the status for its code."""
+        self._render_failure(f)
+        if self._on_failure is not None:
+            self._on_failure(f)
+        sys.exit(exit_status(f.code))
+
+    def _render_failure(self, f: Failure) -> None:
         match self.mode:
             case Mode.JSON:
                 click.echo(json.dumps(error_body(f)))
@@ -389,7 +401,6 @@ class Printer:
                 self._plain_failure(f)
             case Mode.QUIET:
                 self._plain_failure(f)  # quiet silences results, never errors (spec 5.6)
-        sys.exit(exit_status(f.code))
 
     def note(self, text: str) -> None:
         """A side remark on stderr; silent in JSON and QUIET modes."""
@@ -415,6 +426,14 @@ class Printer:
             console.print(Text(_field_line(e), style="dim"))
         if f.hint is not None:
             console.print(Text(f.hint, style="dim"))
+
+
+def printer_for(*, as_json: bool) -> Printer:
+    """A printer in the mode the flags and the terminal ask for."""
+    mode = choose_mode(
+        json=as_json, quiet=False, no_color=False, isatty=sys.stdout.isatty(), env=os.environ
+    )
+    return Printer(mode)
 
 
 def show(

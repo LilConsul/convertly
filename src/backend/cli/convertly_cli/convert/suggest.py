@@ -6,10 +6,12 @@ from typing import TYPE_CHECKING
 
 import click
 
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure
 from convertly_cli.convert.options import converter_options
 from convertly_core.errors import (
     ConvertlyError,
+    ErrorCode,
     InvalidOptionsError,
     OutputExistsError,
     UnsupportedConversionError,
@@ -70,13 +72,13 @@ def missing_file(shown: str) -> Failure:
     message = f"{shown} not found"
     if similar:
         message += f". Did you mean: {', '.join(similar)}?"
-    return Failure("invalid_input", message, [], similar, None)
+    return Failure(ErrorCode.INVALID_INPUT, message, [], similar, None)
 
 
 def missing_target(file_name: str, source: str) -> Failure:
     """No target given: list what this file can become."""
     message = f"--to needs a format. {can_become(file_name, source)}"
-    return Failure("usage", message, [], available_targets(source), None)
+    return Failure(CliCode.USAGE, message, [], available_targets(source), None)
 
 
 def _unknown_format(
@@ -145,13 +147,14 @@ def unknown_option(cls: type[Converter] | None, typed: str, extra: Iterable[str]
     """An option the converter `cls` (or, when None, no converter) does not take.
 
     `extra` adds flags the converter does not own (the group's `--version`) to the candidates.
-    The message keeps Click's "Did you mean" wording; the hint lists the valid options.
+    The message is core's `unknown_option_message` (Click's wording, shared with the API's
+    batches); the hint lists the valid options.
     """
     candidates = list(dict.fromkeys([*_flags(cls), *extra]))
-    possible = difflib.get_close_matches(typed, candidates, n=_SIMILAR, cutoff=_CUTOFF)
-    message = click.NoSuchOption(typed, possibilities=possible).format_message()
+    possible = catalog.suggest_option(typed, candidates, n=_SIMILAR)
+    message = catalog.unknown_option_message(typed, possible)
     hint = None if cls is None else _options_hint(cls)
-    return Failure("usage", message, [], possible, hint)
+    return Failure(CliCode.USAGE, message, [], possible, hint)
 
 
 def from_click(err: click.UsageError, cls: type[Converter] | None) -> Failure:
@@ -162,4 +165,4 @@ def from_click(err: click.UsageError, cls: type[Converter] | None) -> Failure:
     if err.ctx is not None:
         lines.append(f"Try '{err.ctx.command_path} {err.ctx.help_option_names[0]}' for help.")
     possible = list(err.possibilities or []) if isinstance(err, click.NoSuchOption) else []
-    return Failure("usage", err.format_message(), [], possible, "\n".join(lines) or None)
+    return Failure(CliCode.USAGE, err.format_message(), [], possible, "\n".join(lines) or None)

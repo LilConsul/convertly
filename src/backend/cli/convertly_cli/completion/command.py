@@ -2,19 +2,20 @@
 
 import json
 import os
-import sys
 from typing import TYPE_CHECKING
 
 import click
 import rich_click
 from click.shell_completion import get_completion_class
 
-from convertly_cli.common.output import Failure, Printer, choose_mode
+from convertly_cli.common.exit_codes import CliCode
+from convertly_cli.common.output import Failure, Printer, printer_for
 
 # Importing bash and powershell registers them with Click (bash replaces Click's own).
 from convertly_cli.completion import bash, cache, powershell  # noqa: F401 - registers them
 from convertly_cli.completion import install as install_mod
 from convertly_cli.completion.words import COMPLETE_VAR, SHELLS
+from convertly_core.errors import ErrorCode
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -59,21 +60,13 @@ def _with_compinit(source: str, func_name: str) -> str:
     return f"{head}{_ZSH_PREAMBLE}{indent}{found}{tail}"
 
 
-def printer_for(*, as_json: bool) -> Printer:
-    """A printer in the mode the flags and the terminal ask for."""
-    mode = choose_mode(
-        json=as_json, quiet=False, no_color=False, isatty=sys.stdout.isatty(), env=os.environ
-    )
-    return Printer(mode)
-
-
 def resolve_shell(shell: str | None, printer: Printer) -> str:
     """The shell named on the command line, else the detected one; a usage error if neither."""
     found = shell or detect_shell(os.environ, windows=os.name == "nt")
     if found is None:
         printer.fail(
             Failure(
-                "usage",
+                CliCode.USAGE,
                 "cannot tell which shell you use",
                 [],
                 list(SHELLS),
@@ -135,7 +128,7 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
     except install_mod.HookError as err:
         printer.fail(
             Failure(
-                "error",
+                CliCode.ERROR,
                 str(err),
                 [],
                 [],
@@ -145,7 +138,7 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
     except OSError as err:
         where = err.filename or "a completion file"
         printer.fail(
-            Failure("invalid_input", f"cannot write {where}: {err.strerror}", [], [], None)
+            Failure(ErrorCode.INVALID_INPUT, f"cannot write {where}: {err.strerror}", [], [], None)
         )
     _warm_cache(ctx)
     if as_json:
@@ -177,7 +170,9 @@ def uninstall(shell: str | None, *, as_json: bool) -> None:
         except OSError as err:
             where = err.filename or "a completion file"
             printer.fail(
-                Failure("invalid_input", f"cannot change {where}: {err.strerror}", [], [], None)
+                Failure(
+                    ErrorCode.INVALID_INPUT, f"cannot change {where}: {err.strerror}", [], [], None
+                )
             )
         removed += map(str, done.files)
         unhooked += map(str, done.unhooked)

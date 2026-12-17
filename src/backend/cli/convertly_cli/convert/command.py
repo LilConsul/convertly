@@ -5,7 +5,7 @@ import logging
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
@@ -13,7 +13,9 @@ from typing import TYPE_CHECKING, cast, override
 import click
 import rich_click
 
+from convertly_cli.common import notify as notifier
 from convertly_cli.common.detection import detect_source
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import (
     Failure,
     Mode,
@@ -26,7 +28,7 @@ from convertly_cli.common.output import (
     safe_echo,
 )
 from convertly_cli.completion import values
-from convertly_cli.convert import prompts, runner, suggest
+from convertly_cli.convert import notices, prompts, runner, suggest, undo
 from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
@@ -37,13 +39,13 @@ from convertly_cli.convert.options import (
 from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
-from convertly_core.errors import ConvertlyError, PasswordRequired
+from convertly_core.errors import ConvertlyError, ErrorCode, PasswordRequired, SkipCode
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConversionResult
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from convertly_core.engine import ExistingPolicy
     from convertly_core.engine.conversion import ConversionPlan
@@ -54,6 +56,7 @@ TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
 FILE_KEY = "convertly.file"
 BATCH_KEY = "convertly.batch"
+PRINTER_KEY = "convertly.printer"
 TYPO_KEY = "convertly.typo"  # an unknown option in what would be a batch
 
 _TARGET_OPTIONS = frozenset({"-t", "--to"})
@@ -234,16 +237,20 @@ class ConvertCommand(rich_click.RichCommand):
         scan = prescan(args)
         flags = self._flags(args)
         recursive = flags.get("recursive") is True
+        literal = flags.get("literal") is True
         # --replace always runs the batch flow, so one file gets the same trash handling.
         in_place = flags.get("in_place") is True
-        batch = not scan.unknown_option and (in_place or is_batch(scan.files, recursive=recursive))
+        batch = not scan.unknown_option and (
+            in_place or is_batch(scan.files, recursive=recursive, literal=literal)
+        )
         one = None if batch or not scan.files else scan.files[0]
         cls = converter_class(detect_source(one), scan.target)
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch
         # A typo with several files, or with a folder, glob or -r: report it before the inputs.
         ctx.meta[TYPO_KEY] = scan.several_beside_typos or (
-            scan.unknown_option and any(is_batch([f], recursive=recursive) for f in scan.files)
+            scan.unknown_option
+            and any(is_batch([f], recursive=recursive, literal=literal) for f in scan.files)
         )
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
@@ -268,6 +275,23 @@ class ConvertCommand(rich_click.RichCommand):
             allow_extra_args=True,
         )
         return probe.params
+
+    @override
+    def invoke(self, ctx: click.Context) -> object:
+        """Run `convert`; an unexpected error ends through the printer, so `--notify` hears of it.
+
+        Click's own exceptions (usage errors, `Abort`, `Exit`), Ctrl+C and `SystemExit` pass through.
+        """
+        try:
+            return super().invoke(ctx)
+        except click.ClickException, click.Abort, click.exceptions.Exit:
+            raise
+        except Exception as err:
+            printer = ctx.meta.get(PRINTER_KEY)
+            if not isinstance(printer, Printer):
+                raise
+            logger.exception("unexpected error")
+            printer.fail(Failure(CliCode.ERROR, f"unexpected error: {err}", [], [], None))
 
     @override
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:
@@ -295,7 +319,9 @@ def _input(ctx: click.Context, bound: Path, printer: Printer) -> Path:
     shown = str(bound) if scanned is None else scanned
     path = Path(shown)
     if path.is_dir():
-        printer.fail(Failure("invalid_input", f"{shown} is a folder, not a file", [], [], None))
+        printer.fail(
+            Failure(ErrorCode.INVALID_INPUT, f"{shown} is a folder, not a file", [], [], None)
+        )
     if path.is_file():
         return path
     typo = _typo_before_file(ctx, str(bound), scanned)
@@ -347,7 +373,9 @@ def _no_strays(ctx: click.Context, printer: Printer) -> None:
     """Report a stray word now, before the picker asks a question it would make pointless."""
     if (stray := _stray_argument(ctx.args)) is not None:
         hint = f"Try '{ctx.command_path} --help' for help."
-        printer.fail(Failure("usage", f"Got unexpected extra argument ({stray})", [], [], hint))
+        printer.fail(
+            Failure(CliCode.USAGE, f"Got unexpected extra argument ({stray})", [], [], hint)
+        )
 
 
 def _parsed_options(args: Sequence[str], cls: type[Converter]) -> dict[str, object]:
@@ -489,6 +517,15 @@ EXAMPLES = (
 )
 @click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
 @click.option("--reveal", is_flag=True, help="Show the result in the file manager when done.")
+@click.option(
+    "--notify", is_flag=True, help="Show desktop notifications when the conversion starts and ends."
+)
+# For the right-click menu, whose files are names: one that is gone must not match others.
+@click.option("--literal", is_flag=True, hidden=True, help="Never read a FILE as a glob.")
+# For the right-click menu: Explorer's Ctrl+Z removes the files the click created.
+@click.option(
+    "--undoable", is_flag=True, hidden=True, help="Let Explorer undo the new files (Windows)."
+)
 @output_options
 @click.pass_context
 def convert(  # noqa: PLR0913 - one parameter per flag
@@ -501,6 +538,8 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     skip_existing: bool,
     update: bool,
     recursive: bool,
+    literal: bool,
+    undoable: bool,
     jobs: int | None,
     name_template: str | None,
     fail_fast: bool,
@@ -509,6 +548,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     keep_times: bool,
     open_: bool,
     reveal: bool,
+    notify: bool,
     quiet: bool,
     verbose: bool,
     json: bool,
@@ -528,13 +568,20 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         isatty=sys.stdout.isatty(),
         env=os.environ,
     )
-    printer = Printer(mode)
+    # A dry run never notifies, not even a failure. The notices of one run share a tag.
+    tag = notifier.new_tag() if notify and not dry_run else None
+    printer = Printer(mode, _failure_notifier(files, output_dir, tag=tag))
+    ctx.meta[PRINTER_KEY] = printer
     try:
         configure_logging(verbose=verbose, log_file=log_file)
     except OSError as err:
         printer.fail(
             Failure(
-                "invalid_input", f"cannot open log file {log_file}: {err.strerror}", [], [], None
+                ErrorCode.INVALID_INPUT,
+                f"cannot open log file {log_file}: {err.strerror}",
+                [],
+                [],
+                None,
             )
         )
     existing = _existing_policy(
@@ -542,7 +589,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     )
     if in_place and (output_dir is not None or name_template is not None):
         message = "--replace converts in place, so it cannot be combined with -o or --name"
-        printer.fail(Failure("usage", message, [], [], None))
+        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
     # --json keeps stdout for the JSON object alone, so it never prompts.
     can_prompt = prompts.is_interactive() and not json
     if ctx.meta.get(BATCH_KEY):
@@ -554,6 +601,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             output_dir=output_dir,
             existing=existing,
             recursive=recursive,
+            literal=literal,
             jobs=jobs,
             name=name_template,
             fail_fast=fail_fast,
@@ -562,6 +610,8 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             keep_times=keep_times,
             open_=open_,
             reveal=reveal,
+            notify_tag=tag,
+            undoable=undoable and existing == "fail" and not in_place,
             verbose=verbose,
             log_file=log_file,
             can_prompt=can_prompt,
@@ -574,18 +624,31 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     target, cls = _converter(path, target, printer, can_prompt=can_prompt, args=ctx.args)
     options = _options(ctx, cls, printer)
     file_name = _file_name(name_template, path, target, printer)
-    replace = _replace_output(
-        path, target, options, printer, existing=existing, out_dir=output_dir, name=file_name
+    overwrite_output = _replace_output(
+        path,
+        target,
+        options,
+        printer,
+        existing=existing,
+        out_dir=output_dir,
+        name=file_name,
+        notify_tag=tag,
     )
     if dry_run:
         try:
             plan = plan_conversion(
-                path, target, options, out_dir=output_dir, overwrite=replace, name=file_name
+                path,
+                target,
+                options,
+                out_dir=output_dir,
+                overwrite=overwrite_output,
+                name=file_name,
             )
         except ConvertlyError as err:
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
         printer.plan(plan)
         return
+    _notify_starting(path, target, output_dir or path.parent, tag=tag)
     logger.debug("converting %s to %s with %s", path, target, cls.__name__)
     outcome = _convert_one(
         path,
@@ -593,15 +656,18 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         options,
         printer,
         out_dir=output_dir,
-        overwrite=replace,
+        overwrite=overwrite_output,
         name=file_name,
         can_prompt=can_prompt,
     )
+    result = outcome.result
     if keep_times:
-        runner.keep_times(path, outcome.result.output)
-    printer.success(outcome, verbose=verbose)
+        runner.keep_times(path, result.output)
+    result, kept = _placed(result) if undoable and existing == "fail" else (result, [])
+    printer.success(replace(outcome, result=result), verbose=verbose)
+    _notify_converted(result, kept, tag=tag)
     if open_ or reveal:
-        click.launch(str(outcome.result.output), locate=reveal)
+        click.launch(str(result.output), locate=reveal)
 
 
 def _convert_one(  # noqa: PLR0913 - one keyword per conversion setting
@@ -650,13 +716,51 @@ def _convert_one(  # noqa: PLR0913 - one keyword per conversion setting
     )
 
 
+def _placed(result: ConversionResult) -> tuple[ConversionResult, list[tuple[Path, Path]]]:
+    """Put the output in place for Explorer's undo; the result where it is now, and if kept aside."""
+    where = undo.place_undoable([result.output])
+    return result.model_copy(update={"output": where[result.output]}), undo.kept_aside(where)
+
+
+def _notify_starting(path: Path, target: str, folder: Path, *, tag: str | None) -> None:
+    """Under `--notify`, say that `path` is being converted; the end notice will replace it."""
+    if tag is not None:
+        notifier.start(replace(notices.starting([path], target, [folder]), tag=tag))
+
+
+def _notify_converted(
+    result: ConversionResult, kept: Sequence[tuple[Path, Path]], *, tag: str | None
+) -> None:
+    if tag is not None:
+        notice = notices.converted(result.output, result.target_format)
+        notifier.show(replace(notices.with_kept(notice, kept), tag=tag))
+
+
+def _failure_notifier(
+    files: Sequence[Path], output_dir: Path | None, *, tag: str | None
+) -> Callable[[Failure], None] | None:
+    """What `Printer.fail` calls under `--notify` (a `tag`): one notice naming the file, or the count."""
+    if tag is None:
+        return None
+    name = files[0].name if len(files) == 1 else f"{len(files)} files"
+
+    def notify_failure(failure: Failure) -> None:
+        named = [*files, *map(Path, failure.suggestions)]
+        folders = [path.parent for path in named]
+        if output_dir is not None:
+            folders.append(output_dir)
+        notifier.show(replace(notices.failed(name, failure.message, folders), tag=tag))
+
+    return notify_failure
+
+
 def _existing_policy(
     printer: Printer, *, overwrite: bool, skip_existing: bool, update: bool
 ) -> ExistingPolicy:
     """What to do with an output that exists; `--overwrite`, `--skip-existing`, `--update` exclude."""
     if overwrite + skip_existing + update > 1:
         message = "--overwrite, --skip-existing and --update cannot be combined"
-        printer.fail(Failure("usage", message, [], [], None))
+        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
     if overwrite:
         return "overwrite"
     if skip_existing:
@@ -695,8 +799,9 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
     existing: ExistingPolicy,
     out_dir: Path | None,
     name: str | None,
+    notify_tag: str | None,
 ) -> bool:
-    """Whether to replace the output of one file; a skip is reported and exits 0."""
+    """Whether to replace the output of one file; a skip is reported (and notified) and exits 0."""
     if existing in ("fail", "overwrite"):
         return existing == "overwrite"
     try:
@@ -708,8 +813,14 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
         return False
     if existing == "update" and output.stat().st_mtime < path.stat().st_mtime:
         return True
-    reason, said = ("exists", "exists") if existing == "skip" else ("up_to_date", "is up to date")
+    reason, said = (
+        (SkipCode.EXISTS, "exists")
+        if existing == "skip"
+        else (SkipCode.UP_TO_DATE, "is up to date")
+    )
     _print_skip(printer.mode, plan, reason, f"skipped {path.name}: {output.name} {said}")
+    if notify_tag is not None:
+        notifier.show(replace(notices.skipped(path.name, f"{output.name} {said}"), tag=notify_tag))
     sys.exit(0)
 
 

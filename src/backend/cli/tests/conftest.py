@@ -1,4 +1,5 @@
 import io
+import sys
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 
@@ -23,6 +24,78 @@ def _cache_dir(tmp_path, monkeypatch):
     """Every CLI test gets its own completion cache folder: `main` refreshes it after a run."""
     monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(tmp_path / "cache"))
     return tmp_path / "cache"
+
+
+def _isolate_data_dir(monkeypatch, folder):
+    """Put convertly's data folder (completion scripts, the right-click menu's record) in `folder`.
+
+    Set in the environment, so the processes a test starts get it too.
+    """
+    for var in ("APPDATA", "XDG_CONFIG_HOME"):
+        monkeypatch.setenv(var, str(folder / "appdata"))
+    if sys.platform == "darwin":  # no variable for the folder itself there
+        monkeypatch.setenv("HOME", str(folder / "home"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_folders(tmp_path_factory):
+    """No real data or cache folder in wider fixtures either: pytest sets them up before per-test ones."""
+    folder = tmp_path_factory.mktemp("session")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _isolate_data_dir(monkeypatch, folder)
+        monkeypatch.setenv("CONVERTLY_CACHE_DIR", str(folder / "cache"))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _data_dir(tmp_path, monkeypatch):
+    """Every CLI test gets its own data folder."""
+    _isolate_data_dir(monkeypatch, tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_registry(monkeypatch):
+    """No CLI test may open the user's real right-click menu: the registry needs a throwaway root."""
+    if sys.platform == "win32":
+        from convertly_cli.integrate import windows
+
+        def refuse():
+            raise AssertionError("a test opened the real registry")
+
+        monkeypatch.setattr(windows, "WinRegistry", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_shell_copy(monkeypatch):
+    """No CLI test may add to the user's undo history in Explorer: `--undoable` places nothing.
+
+    Tests that check the placing replace `undo.system_copier` themselves.
+    """
+    from convertly_cli.convert import undo
+
+    monkeypatch.setattr(undo, "system_copier", lambda: None)
+
+
+class _ShownNotifier:
+    """A start notifier that has already finished, without having shown anything."""
+
+    def wait(self, timeout=None):  # noqa: ARG002 - the signature of Popen.wait
+        return 0
+
+    def kill(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _no_real_start_notice(monkeypatch):
+    """No CLI test may show a real notification: a start notice's program is never started.
+
+    Tests that check notices replace `notify.start` and `notify.show` themselves.
+    """
+    from convertly_cli.common import notify
+
+    monkeypatch.setattr(notify, "_launch", lambda _argv, _env: _ShownNotifier())
+    monkeypatch.setattr(notify, "_starting", [])
 
 
 @pytest.fixture(autouse=True)

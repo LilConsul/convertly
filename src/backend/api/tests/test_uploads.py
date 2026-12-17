@@ -4,29 +4,7 @@ from convertly_api.common.errors import (
     MalformedBodyHttpError,
     MissingFilePartHttpError,
 )
-from convertly_api.files.uploads import MultipartFileReader, sanitize_filename
-
-
-@pytest.mark.parametrize(
-    ("raw", "clean"),
-    [
-        ("cat.png", "cat.png"),
-        ("../../etc/passwd", "passwd"),
-        ("C:\\Users\\me\\photo.jpg", "photo.jpg"),
-        ("bad\x00na\x1fme.png", "badname.png"),
-        ('a<b>c:d"e|f?g*.png', "a_b_c_d_e_f_g_.png"),
-        ("CON.txt", "_CON.txt"),
-        ("lpt1", "_lpt1"),
-        ("...hidden", "hidden"),
-        ("  spaced  ", "spaced"),
-        ("", "file"),
-        ("../", "file"),
-        ("x" * 300 + ".png", "x" * 251 + ".png"),
-    ],
-)
-def test_sanitize_filename(raw, clean):
-    assert sanitize_filename(raw) == clean
-
+from convertly_api.files.uploads import MultipartFileReader
 
 BOUNDARY = "XyZ"
 

@@ -18,33 +18,30 @@ from convertly_api.common.errors import (
     RequestInProgressHttpError,
     UnsupportedHttpError,
 )
-from convertly_api.common.ids import new_id
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
-from convertly_api.system import repository as workers
-from convertly_core import UnsupportedConversionError, __version__, validate_conversion
+from convertly_core import UnsupportedConversionError, validate_conversion
+from convertly_core.engine.batch import PairPlan
 from convertly_core.framework import registry
 from convertly_core.infra import keys
-from convertly_core.infra.job_secrets import seal_options
+from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
-    ConversionStatus,
-    ProgressStage,
     now_ms,
-    reuse_key,
 )
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from pydantic import BaseModel, JsonValue
     from redis.asyncio import Redis
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
-    from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
-    from convertly_core.framework.converter import Converter
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -52,40 +49,10 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
-    """The queue to run on: one whose live workers have the converter, else one that may.
-
-    The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
-    bytes or more, else `fast`. A queue whose live workers list the converter wins, the
-    preferred one first. Otherwise the job waits on a queue whose workers are unknown (none
-    live, as while they restart, or an older worker that lists nothing), the preferred one
-    first, so a deploy never turns a submit into an error.
-
-    Raises:
-        MissingToolHttpError: ``501 missing_tool`` when every queue has live workers that list their
-            converters and none lists this one.
-    """
-    slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
-    order = ("slow", "fast") if slow else ("fast", "slow")
-    for queue in order:
-        known = capable.get(queue)
-        if known is not None and checked.converter in known:
-            return queue
-    for queue in order:
-        if capable.get(queue) is None:
-            return queue
-    raise MissingToolHttpError(checked.converter)
-
-
-def _check(body: ConversionIn, source_format: str) -> CheckedConversion:
-    """Validate target and options against the converter, before anything is stored."""
-    if len(body.targets) > 1:
-        raise BatchNotSupportedHttpError
+def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> CheckedConversion:
+    """Validate target and options without checking tools on the API container."""
     try:
-        # Workers, not the API image, have the tools: `_queue` asks them who can run it.
-        return validate_conversion(
-            source_format, body.targets[0], body.options, check_requirements=False
-        )
+        return validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
 
@@ -99,20 +66,9 @@ def _valid_key(key: str) -> str:
     return key
 
 
-def _secret_option_names(cls: type[Converter]) -> set[str]:
-    names = cls.secret_fields()
-    return names | {
-        alias for name in names if isinstance(alias := cls.model_fields[name].validation_alias, str)
-    }
-
-
-def _request_hash(body: ConversionIn) -> str:
+def _request_hash(body: BaseModel, *, has_secrets: bool) -> str:
     canonical = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
-    # The source may have expired by the time an idempotent request is retried.
-    # Use a keyed hash for any known secret option without looking up the file.
-    if body.options and any(
-        _secret_option_names(cls) & body.options.keys() for cls in registry.classes()
-    ):
+    if has_secrets:
         key = hmac.digest(
             settings.session_secret.get_secret_value().encode(), b"conversion-idempotency", "sha256"
         )
@@ -132,12 +88,44 @@ async def submit(
     With an `idempotency_key`, a retry of the same request returns the original conversion;
     the same key with another body is ``409``, and so is the key while its first request runs.
     """
+    return await idempotent(
+        redis,
+        owner,
+        idempotency_key,
+        body,
+        create=partial(_create, redis, body, owner=owner),
+        load=partial(repository.get_conversion, redis, owner=owner),
+        ident=lambda record: record.id,
+        namespace="conversion",
+        has_secrets=bool(body.options and body.options.keys() & registry.secret_input_names()),
+    )
+
+
+async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find and name a T
+    redis: Redis,
+    owner: str,
+    idempotency_key: str | None,
+    body: BaseModel,
+    *,
+    create: Callable[[], Awaitable[T]],
+    load: Callable[[str], Awaitable[T | None]],
+    ident: Callable[[T], str],
+    namespace: str,
+    has_secrets: bool,
+) -> T:
+    """`create` once per `Idempotency-Key`: a retry with the same key and body gets the first T.
+
+    The same key with another body is ``409``, and so is the key while its first request runs.
+    `load` finds the T a finished request made by its id (`ident`); when it is gone, the request
+    runs again. `namespace` (``conversion``, ``batch``) keeps each resource's keys apart: the
+    same key on a conversion and on a batch are two keys, whatever characters it has.
+    """
     if idempotency_key is None:
-        return await _create(redis, body, owner=owner)
-    key = _valid_key(idempotency_key)
-    body_hash = _request_hash(body)
+        return await create()
+    key = f"{namespace}:{_valid_key(idempotency_key)}"
+    body_hash = _request_hash(body, has_secrets=has_secrets)
     while True:
-        outcome, conv_id = await repository.claim_idempotency(
+        outcome, made_id = await repository.claim_idempotency(
             redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
         )
         match outcome:
@@ -146,70 +134,59 @@ async def submit(
             case "in_progress":
                 raise RequestInProgressHttpError
             case "done":
-                original = await repository.get_conversion(redis, conv_id or "", owner=owner)
+                original = await load(made_id or "")
                 if original is not None:
                     return original
                 await repository.release_idempotency(redis, owner, key)  # it expired: go again
             case "new":
-                return await _create_claimed(redis, body, owner=owner, key=key)
+                return await _create_claimed(redis, owner, key, create, ident)
 
 
-async def _create_claimed(
-    redis: Redis, body: ConversionIn, *, owner: str, key: str
-) -> ConversionRecord:
-    """Create the conversion for a claimed key; any failure frees the key for a retry."""
+async def _create_claimed[T](
+    redis: Redis,
+    owner: str,
+    key: str,
+    create: Callable[[], Awaitable[T]],
+    ident: Callable[[T], str],
+) -> T:
+    """Create for a claimed key; any failure frees the key for a retry."""
     try:
-        record = await _create(redis, body, owner=owner)
+        made = await create()
         await repository.complete_idempotency(
-            redis, owner, key, record.id, ttl_ms=settings.idempotency_ttl_seconds * 1000
+            redis, owner, key, ident(made), ttl_ms=settings.idempotency_ttl_seconds * 1000
         )
     except BaseException:
         await repository.release_idempotency(redis, owner, key)
         raise
-    return record
+    return made
 
 
 async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it."""
+    if len(body.targets) > 1:
+        raise BatchNotSupportedHttpError
     now = now_ms()
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
         raise NotFoundHttpError("File")
-    checked = _check(body, source.format)
-    secret_names = _secret_option_names(registry.find(source.format, checked.target))
+    checked = _check(source.format, body.targets[0], body.options)
+    secret_names = registry.find(source.format, checked.target).secret_input_names()
     options = {name: value for name, value in body.options.items() if name not in secret_names}
-    key = None
-    if not checked.secrets:
-        key = reuse_key(
-            sha256=source.sha256,
-            target=checked.target,
-            options=options,
-            converter=checked.converter,
-            version=__version__,
-        )
-        earlier = await _reusable(redis, owner, key, now=now)
-        if earlier is not None:
-            return earlier
-    queue = _queue(checked, source.size, await workers.worker_converters(redis))
-    conv_id = new_id()
-    record = ConversionRecord(
-        id=conv_id,
+    item = PairPlan(checked.target, checked.converter, checked.queue, options, checked.secrets)
+    planned = await plan_item(
+        redis,
+        source,
+        item,
         owner=owner,
-        source_file=source.id,
-        source_format=source.format,
-        target=checked.target,
-        converter=checked.converter,
-        options=options,
-        has_secrets=bool(checked.secrets),
-        sealed_secrets=seal_options(conv_id, checked.secrets) if checked.secrets else None,
-        status=ConversionStatus.NOT_STARTED,
-        stage=ProgressStage.QUEUED,
-        queue=queue,
-        created_at=now,
-        expires_at=now + settings.file_ttl_seconds * 1000,
+        now=now,
+        capable=await worker_converters(redis),
         request_id=request_id.get(),
-        reuse_key=key,
     )
+    if planned is None:
+        raise MissingToolHttpError(item.converter)
+    if planned.reused:
+        return planned.record
+    record = planned.record
     match await repository.create_conversion(
         redis,
         record,
@@ -222,20 +199,6 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
             raise ActiveConversionsLimitHttpError
         case _:
             raise NotFoundHttpError("File")
-
-
-async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> ConversionRecord | None:
-    """The session's earlier succeeded conversion for `key`, if its result is still there."""
-    conv_id = await repository.get_reuse(redis, owner, key)
-    if conv_id is None:
-        return None
-    earlier = await repository.get_conversion(redis, conv_id, owner=owner)
-    if earlier is None or earlier.status is not ConversionStatus.SUCCEEDED:
-        return None
-    if earlier.result_file is None:
-        return None
-    result = await files.get_file(redis, earlier.result_file, owner=owner, now=now)
-    return earlier if result is not None else None
 
 
 async def owned_conversion(

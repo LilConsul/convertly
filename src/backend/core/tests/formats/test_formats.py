@@ -120,12 +120,12 @@ def test_detect_rejects(tmp_path, name, data):
         detect_format(p)
 
 
-def test_unknown_zip_rejected(tmp_path):
+def test_plain_zip_detected_as_zip(tmp_path):
+    """A zip that is not a docx/xlsx/odt is detected as 'zip', not rejected."""
     p = tmp_path / "a.zip"
     with zipfile.ZipFile(p, "w") as z:
         z.writestr("readme.txt", "x")
-    with pytest.raises(InvalidInputError):
-        detect_format(p)
+    assert detect_format(p) == "zip"
 
 
 def test_compressed_flags():
@@ -255,5 +255,6 @@ def test_category_labels():
         "audio": "Audio",
         "video": "Video",
         "document": "Document",
+        "archive": "Archive",
         "text": "Text",
     }

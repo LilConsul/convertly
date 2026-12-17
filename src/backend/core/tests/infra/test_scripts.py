@@ -3,9 +3,13 @@ import json
 import fakeredis
 import pytest
 
+from convertly_core.errors import BatchErrorCode
 from convertly_core.framework import WebpReport
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
+    BatchError,
+    BatchRecord,
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
     FileRecord,
@@ -17,6 +21,9 @@ from convertly_core.infra.scripts import (
     ADVANCE,
     CANCEL,
     CLAIM_ORPHAN,
+    CREATE_BATCH,
+    CREATE_UNPACKED,
+    END_UNPACK,
     EVENTS_MAXLEN,
     FINISH,
     PROGRESS,
@@ -25,9 +32,15 @@ from convertly_core.infra.scripts import (
     START,
     SUCCEED,
     TAKE_FILE,
+    TAKE_UPLOAD,
+    CreateBatchOutcome,
+    TakeUploadOutcome,
     advance_args,
     cancel_args,
     claim_orphan_args,
+    create_batch_args,
+    create_unpacked_args,
+    end_unpack_args,
     finish_args,
     finished_expiry,
     flatten,
@@ -37,8 +50,10 @@ from convertly_core.infra.scripts import (
     start_args,
     succeed_args,
     take_file_args,
+    take_upload_args,
 )
 from convertly_core.settings import settings
+from core.tests.infra.factories import zip_batch
 
 SHA = "a" * 64
 # A real time: a finishing script expires the conversion FILE_TTL after it, so it must be ahead.
@@ -1021,3 +1036,291 @@ def test_requeue_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
     assert requeue(redis, conv) == 1
 
     assert redis.smembers(ACTIVE) == {"c1", "other"}
+
+
+@pytest.mark.parametrize(("batch", "expected"), [("b1", "b1"), (None, None)])
+def test_emit_tags_events_of_a_batch_item(
+    redis: fakeredis.FakeRedis, batch: str | None, expected: str | None
+) -> None:
+    from convertly_core.infra.scripts import EMIT_FN
+
+    store(redis, make_conv(batch=batch))
+    script = EMIT_FN + "emit(KEYS[1], KEYS[2], KEYS[3], ARGV[1], {'event', 'progress'})"
+    redis.eval(script, 3, keys.conv("c1"), keys.conv_events("c1"), keys.session_events("o"), "1000")
+    for stream in (keys.conv_events("c1"), keys.session_events("o")):
+        [fields] = entries(redis, stream)
+        assert fields.get("batch_id") == expected
+
+
+def unpacking_batch(**changes: object) -> BatchRecord:
+    return zip_batch(**({"created_at": NOW, "targets": ["webp"]} | changes))
+
+
+def store_batch(redis: fakeredis.FakeRedis, batch: BatchRecord) -> None:
+    redis.hset(keys.batch(batch.id), items=flatten(batch.to_hash()))
+    redis.sadd(keys.BATCHES_OPEN, batch.id)
+    redis.sadd(keys.batches_open_owner(batch.owner), batch.id)
+    redis.zadd(keys.batches_owner(batch.owner), {batch.id: batch.created_at})
+    redis.sadd(keys.file_unpacking("zip1"), batch.id)
+
+
+def held_item(batch: BatchRecord, source: str = "extracted") -> ConversionRecord:
+    return make_conv(
+        id="c1",
+        source_file=source,
+        target="webp",
+        stage=ProgressStage.HELD,
+        batch=batch.id,
+        created_at=NOW,
+        expires_at=NOW + TTL,
+    )
+
+
+def create_batch(
+    redis: fakeredis.FakeRedis,
+    batch: BatchRecord,
+    *,
+    source: str = "extracted",
+    open_limit: int = 5,
+    open_batches: tuple[str, ...] = (),
+) -> int:
+    item = held_item(batch, source)
+    script_keys, argv = create_batch_args(
+        batch,
+        [item],
+        [item.id],
+        active_members=[],
+        open_batches=list(open_batches),
+        now=NOW,
+        active_limit=5,
+        open_limit=open_limit,
+    )
+    return int(redis.eval(CREATE_BATCH, len(script_keys), *script_keys, *argv))
+
+
+def create_unpacked(redis: fakeredis.FakeRedis, batch: BatchRecord) -> int:
+    item = held_item(batch)
+    script_keys, argv = create_unpacked_args(
+        batch, [item], [item.id], active_members=[], now=NOW, active_limit=5
+    )
+    return int(redis.eval(CREATE_UNPACKED, len(script_keys), *script_keys, *argv))
+
+
+def file_batch(**changes: object) -> BatchRecord:
+    return unpacking_batch(
+        **({"status": BatchStatus.IN_PROGRESS, "source_archive": None} | changes)
+    )
+
+
+def test_create_batch_stores_a_file_batch_open_and_listed(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+
+    outcome = create_batch(redis, file_batch())
+
+    assert outcome == CreateBatchOutcome.CREATED
+    assert redis.hget(keys.batch("b1"), "status") == "in_progress"
+    assert redis.lrange(keys.batch_items("b1"), 0, -1) == ["c1"]
+    assert redis.sismember(keys.file_pins("extracted"), "c1")
+    assert redis.smembers(keys.batches_open_owner("o")) == {"b1"}
+    assert redis.zscore(keys.batches_owner("o"), "b1") == NOW
+
+
+def test_create_batch_refuses_a_gone_source(redis: fakeredis.FakeRedis) -> None:
+    outcome = create_batch(redis, file_batch())
+
+    assert outcome == CreateBatchOutcome.SOURCE_GONE
+    assert not redis.exists(keys.batch("b1"))
+    assert redis.keys("conv:*") == []
+
+
+def test_create_batch_counts_an_unpacking_batch_as_open(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch(id="zip-batch"))
+
+    refused = create_batch(redis, file_batch(), open_limit=1, open_batches=("zip-batch",))
+
+    assert refused == CreateBatchOutcome.TOO_MANY_OPEN
+    assert redis.smembers(keys.batches_open_owner("o")) == {"zip-batch"}
+    assert redis.keys("conv:*") == []
+
+
+def test_create_unpacked_skips_a_started_batch(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    outcome = create_unpacked(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert outcome == CreateBatchOutcome.NOT_UNPACKING == 2
+    assert redis.keys("conv:*") == []
+    assert redis.llen(keys.batch_items("b1")) == 0
+
+
+def test_create_unpacked_turns_the_batch_in_progress(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch())
+
+    outcome = create_unpacked(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert outcome == CreateBatchOutcome.CREATED
+    assert redis.hget(keys.batch("b1"), "status") == "in_progress"
+    assert redis.lrange(keys.batch_items("b1"), 0, -1) == ["c1"]
+    assert redis.hget(keys.conv("c1"), "batch") == "b1"
+    assert redis.sismember(keys.file_pins("extracted"), "c1")
+
+
+def test_create_unpacked_refuses_a_gone_file(redis: fakeredis.FakeRedis) -> None:
+    store_batch(redis, unpacking_batch())
+
+    outcome = create_unpacked(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert outcome == CreateBatchOutcome.SOURCE_GONE
+    assert redis.hget(keys.batch("b1"), "status") == "unpacking"
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"b1"}
+
+
+def test_create_unpacked_stops_keeping_the_zip(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch())
+    redis.sadd(keys.file_unpacking("zip1"), "another-batch")
+
+    create_unpacked(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"another-batch"}
+
+
+def test_create_unpacked_refused_keeps_the_zip(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch(status=BatchStatus.CANCELLED))
+
+    create_unpacked(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"b1"}
+
+
+def test_create_unpacked_checks_no_limit(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch())
+
+    outcome = create_unpacked(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert outcome == CreateBatchOutcome.CREATED
+    assert redis.smembers(keys.batches_open_owner("o")) == {"b1"}
+
+
+def end_unpack(
+    redis: fakeredis.FakeRedis,
+    status: BatchStatus = BatchStatus.FAILED,
+    error: BatchError | None = None,
+) -> int:
+    script_keys, argv = end_unpack_args(unpacking_batch(), status, error, now=NOW)
+    return int(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+
+
+def test_end_unpack_fails_once_and_releases_the_zip_pin(redis: fakeredis.FakeRedis) -> None:
+    store_batch(redis, unpacking_batch())
+    redis.sadd(keys.file_unpacking("zip1"), "b2")
+    error = BatchError(code=BatchErrorCode.ZIP_UNSAFE, message="bad zip")
+
+    assert end_unpack(redis, BatchStatus.FAILED, error) == 1
+    assert end_unpack(redis, BatchStatus.FAILED, error) == 0
+
+    batch = BatchRecord.from_hash(
+        "b1", {str(k): str(v) for k, v in redis.hgetall(keys.batch("b1")).items()}
+    )
+    assert batch.status == BatchStatus.FAILED
+    assert batch.error == error
+    assert batch.finished_at == NOW
+    assert batch.expires_at == finished_expiry(NOW)
+    assert redis.pexpiretime(keys.batch("b1")) == finished_expiry(NOW)
+    assert redis.pexpiretime(keys.batches_owner("o")) == finished_expiry(NOW)
+    assert redis.smembers(keys.file_unpacking("zip1")) == {"b2"}
+    assert not redis.sismember(keys.BATCHES_OPEN, "b1")
+    assert not redis.sismember(keys.batches_open_owner("o"), "b1")
+    [done] = entries(redis, keys.batch_events("b1"))
+    assert done == {"event": "done", "batch_id": "b1", "status": "failed"}
+    [batch_done] = entries(redis, keys.session_events("o"))
+    assert batch_done == {"event": "batch_done", "batch_id": "b1", "status": "failed"}
+
+
+def test_end_unpack_cancels_without_an_error(redis: fakeredis.FakeRedis) -> None:
+    store_batch(redis, unpacking_batch())
+
+    assert end_unpack(redis, BatchStatus.CANCELLED) == 1
+
+    assert redis.hget(keys.batch("b1"), "status") == "cancelled"
+    assert redis.hget(keys.batch("b1"), "error") is None
+
+
+def test_end_unpack_leaves_a_started_batch(redis: fakeredis.FakeRedis) -> None:
+    store_batch(redis, unpacking_batch(status=BatchStatus.IN_PROGRESS))
+
+    assert end_unpack(redis) == 0
+
+    assert redis.hget(keys.batch("b1"), "status") == "in_progress"
+    assert redis.sismember(keys.BATCHES_OPEN, "b1")
+    assert entries(redis, keys.batch_events("b1")) == []
+
+
+def take_upload(
+    redis: fakeredis.FakeRedis, record: FileRecord, *, quota: int = 100, index: int = 0
+) -> int:
+    if not redis.exists(keys.batch("b1")):
+        store_batch(redis, unpacking_batch())
+    entry = record.model_copy(update={"batch": "b1"})
+    script_keys, argv = take_upload_args(entry, index=index, quota=quota)
+    return int(redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv))
+
+
+def test_take_upload_records_how_far_the_batch_extracted(redis: fakeredis.FakeRedis) -> None:
+    assert take_upload(redis, live_file("f3"), index=3) == TakeUploadOutcome.TAKEN
+    assert take_upload(redis, live_file("f1"), index=1) == TakeUploadOutcome.TAKEN
+
+    assert redis.hget(keys.batch("b1"), "extracted") == "4"
+
+
+def test_take_upload_refuses_once_the_batch_stopped_unpacking(redis: fakeredis.FakeRedis) -> None:
+    store_batch(redis, unpacking_batch(status=BatchStatus.CANCELLED))
+
+    assert take_upload(redis, live_file("f1"), index=0) == TakeUploadOutcome.NOT_UNPACKING == -2
+
+    assert not redis.exists(keys.file("f1"))
+    assert used(redis) == 0
+    assert redis.hget(keys.batch("b1"), "extracted") == "0"
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is not None
+
+
+def test_take_upload_needs_the_batch_of_the_file() -> None:
+    with pytest.raises(ValueError, match="batch"):
+        take_upload_args(live_file("f1"), index=0, quota=100)
+
+
+def test_take_upload_is_idempotent_and_charges_quota_once(redis: fakeredis.FakeRedis) -> None:
+    record = live_file("f1", size=10)
+
+    assert take_upload(redis, record) == 1
+    assert take_upload(redis, record) == 0
+
+    assert used(redis) == 10
+    assert redis.hget(keys.blob(SHA), "refs") == "1"
+    assert redis.hget(keys.file("f1"), "name") == "cat.png"
+
+
+def test_take_upload_over_quota_is_refused(redis: fakeredis.FakeRedis) -> None:
+    assert take_upload(redis, live_file("f1", size=60), quota=100) == 1
+
+    refused = live_file("f2", size=60).model_copy(update={"sha256": "b" * 64})
+    assert take_upload(redis, refused, quota=100) == -1
+
+    assert not redis.exists(keys.file("f2"))
+    assert used(redis) == 60
+    assert redis.zscore(keys.BLOBS_ORPHAN, "b" * 64) == refused.created_at
+
+
+def test_take_upload_over_quota_keeps_a_referenced_blob_off_the_orphan_list(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    assert take_upload(redis, live_file("f1", size=60), quota=100) == 1
+
+    assert take_upload(redis, live_file("f2", size=60), quota=100) == -1
+
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None

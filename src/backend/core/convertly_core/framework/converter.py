@@ -76,6 +76,16 @@ class Converter(BaseModel, ABC):
         return {name for name, field in cls.model_fields.items() if _is_secret(field.annotation)}
 
     @classmethod
+    def secret_input_names(cls) -> set[str]:
+        """Secret field names and their accepted string aliases."""
+        names = cls.secret_fields()
+        return names | {
+            alias
+            for name in names
+            if isinstance(alias := cls.model_fields[name].validation_alias, str)
+        }
+
+    @classmethod
     def describe_file(cls, path: Path) -> dict[str, str]:
         """Facts about a file this converter reads, for `convertly info`: label to value.
 

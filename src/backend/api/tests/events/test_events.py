@@ -202,6 +202,7 @@ def test_conversion_stream_snapshot_progress_done(client, submit, redis):
         "step": None,
         "percent": 0,
         "queue_position": None,
+        "batch_id": None,
     }
     assert data(forty)["percent"] == 40
     assert data(forty)["step"] == "frame 2 of 5"
@@ -231,6 +232,7 @@ def test_late_client_gets_done_without_stream_entry(client, submit, redis):
         "status": "succeeded",
         "result": {"file_id": f"r-{conv_id}", "href": f"/api/v1/files/r-{conv_id}"},
         "errors": [],
+        "batch_id": None,
     }
     assert end is None
 
@@ -445,3 +447,113 @@ def test_openapi_documents_the_event_models(client):
     assert "text/event-stream" in ok["content"]
     assert ok["content"]["text/event-stream"]["schema"] == {"$ref": "#/components/schemas/EventOut"}
     assert "browser" in schema["components"]["schemas"]["EventOut"]["description"]
+
+
+SUMMARY = {
+    "total": 1,
+    "held": 0,
+    "queued": 0,
+    "running": 1,
+    "succeeded": 0,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "percent": 40,
+}
+
+
+@pytest.fixture
+def batch(client, upload):
+    """Submit a batch of one new upload; its BatchOut body."""
+    body = {"file_ids": [upload()], "targets": ["jpg"]}
+    response = client.post("/api/v1/batches", json=body)
+    assert response.status_code == 202
+    return response.json()
+
+
+def batch_entry(redis, batch_id: str, owner: str, **fields: str) -> None:
+    """Append an entry the scheduler's batches job writes, to the batch's and the session's stream."""
+    for stream in (keys.batch_events(batch_id), keys.session_events(owner)):
+        run(redis.xadd(stream, {"batch_id": batch_id, **fields}))
+
+
+def owner_of(redis, batch_id: str) -> str:
+    return str(run(redis.hget(keys.batch(batch_id), "owner")))
+
+
+def test_batch_stream_snapshot_batch_then_done(client, batch, redis):
+    batch_id = batch["id"]
+    owner = owner_of(redis, batch_id)
+    with client.stream("GET", f"/api/v1/batches/{batch_id}/events") as response:
+        assert response.status_code == 200
+        events = Events(response)
+        snapshot = events.next()
+        batch_entry(
+            redis, batch_id, owner, event="batch", status="in_progress", summary=json.dumps(SUMMARY)
+        )
+        progress_event = events.next()
+        run(redis.hset(keys.batch(batch_id), "status", "failed"))
+        batch_entry(redis, batch_id, owner, event="done", status="failed")
+        done = events.next()
+        end = events.next()
+
+    assert snapshot is not None
+    assert snapshot["event"] == "snapshot"
+    assert data(snapshot)["batch_id"] == batch_id
+    assert data(snapshot)["counts"]["total"] == 1
+    assert progress_event is not None
+    assert progress_event["event"] == "batch"
+    assert data(progress_event) == {
+        "batch_id": batch_id,
+        "status": "in_progress",
+        "counts": {field: count for field, count in SUMMARY.items() if field != "percent"},
+        "percent": 40,
+    }
+    assert done is not None
+    assert done["event"] == "done"
+    assert data(done) == {"batch_id": batch_id, "status": "failed"}
+    assert end is None
+
+
+def test_finished_batch_gets_done_at_once(client, batch, redis):
+    run(redis.hset(keys.batch(batch["id"]), "status", "succeeded"))
+    with client.stream("GET", f"/api/v1/batches/{batch['id']}/events") as response:
+        events = Events(response)
+        snapshot, done = events.take(2)
+        end = events.next()
+    assert snapshot["event"] == "snapshot"
+    assert done["event"] == "done"
+    assert data(done) == {"batch_id": batch["id"], "status": "succeeded"}
+    assert end is None
+
+
+def test_another_sessions_batch_stream_is_404(client, batch, other_session):
+    response = client.get(f"/api/v1/batches/{batch['id']}/events", headers=other_session)
+    assert response.status_code == 404
+
+
+def test_session_stream_carries_batch_and_batch_done(client, batch, redis):
+    batch_id = batch["id"]
+    owner = owner_of(redis, batch_id)
+    with client.stream("GET", "/api/v1/events") as response:
+        events = Events(response)
+        events.next()  # snapshot
+        batch_entry(
+            redis, batch_id, owner, event="batch", status="in_progress", summary=json.dumps(SUMMARY)
+        )
+        batch_entry(redis, batch_id, owner, event="batch_done", status="succeeded")
+        summary, finished = events.take(2)
+    assert summary["event"] == "batch"
+    assert data(summary)["percent"] == 40
+    assert finished["event"] == "batch_done"
+    assert data(finished) == {"batch_id": batch_id, "status": "succeeded"}
+
+
+def test_item_events_carry_the_batch_id(client, batch, redis):
+    [item] = batch["items"]["items"]
+    with client.stream("GET", conversion_url(item["id"])) as response:
+        events = Events(response)
+        events.next()  # snapshot
+        start(redis, item["id"])
+        converting = events.next()
+    assert data(converting)["batch_id"] == batch["id"]

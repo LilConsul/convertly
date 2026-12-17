@@ -395,7 +395,12 @@ def test_same_key_other_body_is_409_reused(client, uploaded, redis):
 def test_same_key_while_running_is_409_in_progress(client, uploaded, redis):
     owner = _idem_owner(redis, uploaded)
     body = {"file_id": uploaded["id"], "targets": ["jpg"], "options": {}}
-    run(redis.hset(f"idem:{owner}:k-1", mapping={"state": "processing", "body_hash": _hash(body)}))
+    run(
+        redis.hset(
+            f"idem:{owner}:conversion:k-1",
+            mapping={"state": "processing", "body_hash": _hash(body)},
+        )
+    )
 
     response = convert(client, uploaded["id"], headers=_idem())
 
@@ -457,7 +462,7 @@ def test_key_lives_for_the_idempotency_ttl(client, uploaded, redis):
     convert(client, uploaded["id"], headers=_idem())
     owner = _idem_owner(redis, uploaded)
 
-    assert 60_000 < run(redis.pttl(f"idem:{owner}:k-1")) <= 86_400_000
+    assert 60_000 < run(redis.pttl(f"idem:{owner}:conversion:k-1")) <= 86_400_000
 
 
 def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeypatch):
@@ -466,7 +471,7 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
     seen = []
 
     async def create(client_redis, body, *, owner):
-        seen.append(await client_redis.pttl(f"idem:{owner}:k-1"))
+        seen.append(await client_redis.pttl(f"idem:{owner}:conversion:k-1"))
         return await real_create(client_redis, body, owner=owner)
 
     monkeypatch.setattr(service, "_create", create)

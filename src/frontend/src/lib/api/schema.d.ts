@@ -4,6 +4,138 @@
  */
 
 export interface paths {
+    "/api/v1/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Batches
+         * @description A page of this session's batches, newest first. Empty without a session.
+         */
+        get: operations["list_batches"];
+        put?: never;
+        /**
+         * Create Batch
+         * @description Queue a conversion of every (file, target) pair; poll ``Location``.
+         *
+         *     With `file_ids` or `items`: pairs are planned by the CLI's batch rules: options apply where
+         *     they fit, a pair that needs no conversion or has none is listed in `skipped`, and one no
+         *     worker can run in `failed`, instead of refusing the batch. It is refused only for an option
+         *     no converter has, a value every one rejects (naming ``items[3].options`` for an item's own
+         *     options), or when nothing can be converted. Items beyond the session's free active slots
+         *     wait as ``held`` and start as slots free up.
+         *
+         *     With `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for
+         *     a worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the
+         *     worker has unpacked it, its entries planned the same way.
+         *
+         *     Either way it is refused when the session already has `max_open_batches` unfinished
+         *     batches.
+         */
+        post: operations["create_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Batch
+         * @description A batch's status and counts, with the first page of its items.
+         */
+        get: operations["get_batch"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Batch
+         * @description Cancel every item that has not finished; succeeded results stay in the archive.
+         *
+         *     ``200`` when nothing runs any more (or the batch had already finished), ``202`` while an
+         *     item is still running: its worker stops it soon, then polling shows the final status.
+         */
+        delete: operations["cancel_batch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Batch Archive
+         * @description Every succeeded result of a finished batch as one zip, generated while it is sent.
+         *
+         *     Generated on the fly, so it has no `ETag` and does not support `Range`, unlike file
+         *     downloads. Clashing names are numbered like CLI outputs (`a.webp`, `a-1.webp`); results
+         *     that expired are left out.
+         */
+        get: operations["download_batch_archive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Batch Events
+         * @description A batch's combined progress, up to its `done`.
+         *
+         *     The snapshot and each `batch` event hold its counts and percent; each file's own progress
+         *     is on the session's stream (`GET /events`), tagged with `batch_id`.
+         */
+        get: operations["batch_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batch_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Batch Items
+         * @description A page of a batch's items, in submit order.
+         */
+        get: operations["list_batch_items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversions": {
         parameters: {
             query?: never;
@@ -116,7 +248,8 @@ export interface paths {
          * @description Live progress of every conversion of this session; creates a session when there is none.
          *
          *     The snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones
-         *     included); each `progress` and `done` names its `conversion_id`.
+         *     included); each `progress` and `done` names its `conversion_id`. Batches add `batch` (their
+         *     counts changed) and `batch_done`, each naming its `batch_id`.
          */
         get: operations["session_events"];
         put?: never;
@@ -358,6 +491,493 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * BatchCountsOut
+         * @description How many items are where.
+         */
+        BatchCountsOut: {
+            /**
+             * Cancelled
+             * @example 0
+             */
+            cancelled: number;
+            /**
+             * Failed
+             * @description Failed, or gone (expired) before the batch ended.
+             * @example 1
+             */
+            failed: number;
+            /**
+             * Held
+             * @description Waiting for a free slot in the session.
+             * @example 30
+             */
+            held: number;
+            /**
+             * Queued
+             * @example 0
+             */
+            queued: number;
+            /**
+             * Running
+             * @example 10
+             */
+            running: number;
+            /**
+             * Skipped
+             * @description Pairs not converted because they need no conversion or none exists; never a failure.
+             * @example 0
+             */
+            skipped: number;
+            /**
+             * Succeeded
+             * @example 9
+             */
+            succeeded: number;
+            /**
+             * Total
+             * @example 50
+             */
+            total: number;
+        };
+        /**
+         * BatchDoneEventOut
+         * @description The batch ended; nothing follows for it.
+         *
+         *     Sent as `done` on the batch's own stream and as `batch_done` on the session's.
+         */
+        BatchDoneEventOut: {
+            /**
+             * Batch Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            batch_id: string;
+            /** @example partially_succeeded */
+            status: components["schemas"]["BatchStatus"];
+        };
+        /**
+         * BatchErrorCode
+         * @description Why a whole batch failed: stored on the batch (its ``error``), never an HTTP error.
+         *
+         *     A code an HTTP error has too keeps its `ErrorCode` value.
+         * @enum {string}
+         */
+        BatchErrorCode: "invalid_input" | "invalid_options" | "unsupported" | "missing_tool" | "storage_quota_exceeded" | "storage_full" | "timeout" | "internal_error" | "zip_unsafe" | "zip_too_large" | "unpack_lost";
+        /**
+         * BatchErrorOut
+         * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+         */
+        BatchErrorOut: {
+            /**
+             * @description Batch-level failure code.
+             * @example zip_too_large
+             */
+            code: components["schemas"]["BatchErrorCode"];
+            /**
+             * Message
+             * @example The zip archive would unpack to too many bytes.
+             */
+            message: string;
+        };
+        /**
+         * BatchEventOut
+         * @description Where a batch's items stand: sent when its counts change, and as its stream's snapshot.
+         */
+        BatchEventOut: {
+            /**
+             * Batch Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            batch_id: string;
+            counts: components["schemas"]["BatchCountsOut"];
+            /**
+             * Percent
+             * @example 38
+             */
+            percent: number;
+            /** @example in_progress */
+            status: components["schemas"]["BatchStatus"];
+        };
+        /**
+         * BatchFailedPairOut
+         * @description A requested (file, target) pair that could not start, and why.
+         */
+        BatchFailedPairOut: {
+            /**
+             * Code
+             * @description `missing_tool`: no live worker can run its converter.
+             * @example missing_tool
+             * @constant
+             */
+            code: "missing_tool";
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            file_id: string;
+            /**
+             * Message
+             * @example No worker can run ffmpeg right now.
+             */
+            message: string;
+            /**
+             * Target
+             * @example mp4
+             */
+            target: string;
+        };
+        /**
+         * BatchIn
+         * @description Convert several uploaded files; each (file, target) pair is one item.
+         *
+         *     Give `file_ids` with shared `targets` and `options`, or `items` with their own,
+         *     or `archive_file_id` to unpack a zip and convert all entries to `targets`.
+         */
+        BatchIn: {
+            /**
+             * Archive File Id
+             * @description A zip file to unpack; each entry converts to every `target`.
+             * @example null
+             */
+            archive_file_id?: string | null;
+            /**
+             * File Ids
+             * @description Files uploaded in this session; each converts to every target.
+             * @example [
+             *       "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d",
+             *       "b7e1a9c2d4f64e0a9c3b5d7f1a2e4c6b"
+             *     ]
+             */
+            file_ids?: string[] | null;
+            /**
+             * Items
+             * @description Files with their own `targets` or `options`; instead of `file_ids`.
+             * @example null
+             */
+            items?: components["schemas"]["BatchItemIn"][] | null;
+            /**
+             * Options
+             * @description Default converter options. Use password to unlock PDF inputs, including PDFs inside a ZIP.
+             * @example {
+             *       "quality": 80
+             *     }
+             */
+            options?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
+             * Targets
+             * @description Default target formats, e.g. ["webp"]; required with `file_ids` or `archive_file_id`.
+             * @example [
+             *       "webp"
+             *     ]
+             */
+            targets?: string[] | null;
+        };
+        /**
+         * BatchItemIn
+         * @description One file of a batch; `targets` and `options` replace the batch's defaults when given.
+         */
+        BatchItemIn: {
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            file_id: string;
+            /**
+             * Options
+             * @example {
+             *       "quality": 60
+             *     }
+             */
+            options?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
+             * Targets
+             * @example [
+             *       "avif"
+             *     ]
+             */
+            targets?: string[] | null;
+        };
+        /**
+         * BatchItemsOut
+         * @description One page of a batch's items, in the order they were submitted.
+         */
+        BatchItemsOut: {
+            /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
+             */
+            first: string;
+            /**
+             * Items
+             * @description The batch's items, in submit order.
+             */
+            items: components["schemas"]["ConversionOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             * @example 20
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
+             */
+            next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
+             * @example null
+             */
+            prev: string | null;
+        };
+        /**
+         * BatchListOut
+         * @description One page of this session's batches.
+         */
+        BatchListOut: {
+            /**
+             * First
+             * @description The first page, with the same filters and `limit`.
+             * @example /api/v1/files?limit=20
+             */
+            first: string;
+            /**
+             * Items
+             * @description This session's batches, newest first.
+             */
+            items: components["schemas"]["BatchSummaryOut"][];
+            /**
+             * Limit
+             * @description The most items a page holds.
+             * @example 20
+             */
+            limit: number;
+            /**
+             * Next
+             * @description The page after this one, with the same filters and `limit`; null on the last.
+             * @example /api/v1/files?limit=20&start=MTc5NjkwMDAwMDAwMDozZjJi
+             */
+            next: string | null;
+            /**
+             * Prev
+             * @description The page before this one, with the same filters and `limit`; null at the top of the list. A page reached through `prev` may be short when it is the top.
+             * @example null
+             */
+            prev: string | null;
+        };
+        /**
+         * BatchOut
+         * @description A batch, where its items stand, and the first page of its items.
+         */
+        BatchOut: {
+            /**
+             * Archive
+             * @description Every succeeded result as one zip, once the batch ended with at least one.
+             * @example null
+             */
+            archive: string | null;
+            counts: components["schemas"]["BatchCountsOut"];
+            /**
+             * Created At
+             * Format: date-time
+             * @example 2026-12-10T10:00:00Z
+             */
+            created_at: string;
+            /**
+             * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+             * @example null
+             */
+            error?: components["schemas"]["BatchErrorOut"] | null;
+            /**
+             * Expires At
+             * @description When the batch is deleted: with its last item, once it ended.
+             * @example null
+             */
+            expires_at: string | null;
+            /**
+             * Failed
+             * @description Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.
+             * @example []
+             */
+            failed: components["schemas"]["BatchFailedPairOut"][];
+            /**
+             * Finished At
+             * @example null
+             */
+            finished_at: string | null;
+            /**
+             * Href
+             * @example /api/v1/batches/ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            href: string;
+            /**
+             * Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            id: string;
+            items: components["schemas"]["BatchItemsOut"];
+            /**
+             * Percent
+             * @description Mean of the items' percents; a finished item counts 100.
+             * @example 38
+             */
+            percent: number;
+            /**
+             * Skipped
+             * @description Pairs not converted, as the CLI skips them; the rest of the batch runs.
+             * @example []
+             */
+            skipped: components["schemas"]["BatchSkippedOut"][];
+            /**
+             * @description `unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @example in_progress
+             */
+            status: components["schemas"]["BatchStatus"];
+            /**
+             * Unpack Errors
+             * @description Zip entries that could not become batch items.
+             * @example []
+             */
+            unpack_errors?: components["schemas"]["BatchUnpackErrorOut"][];
+        };
+        /**
+         * BatchSkippedOut
+         * @description A requested (file, target) pair that is not converted, and why.
+         */
+        BatchSkippedOut: {
+            /**
+             * Code
+             * @description `same_format` (the file already is the target) or `unsupported`.
+             * @example same_format
+             * @enum {string}
+             */
+            code: "same_format" | "unsupported";
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            file_id: string;
+            /**
+             * Message
+             * @example already png
+             */
+            message: string;
+            /**
+             * Target
+             * @example png
+             */
+            target: string;
+        };
+        /**
+         * BatchStatus
+         * @description Where a batch is; the final ones come from its items' counts (see `infra.batches`).
+         *
+         *     A zip batch is ``unpacking`` until the worker has made its items.
+         * @enum {string}
+         */
+        BatchStatus: "unpacking" | "in_progress" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+        /**
+         * BatchSummaryOut
+         * @description A batch and where its items stand.
+         */
+        BatchSummaryOut: {
+            /**
+             * Archive
+             * @description Every succeeded result as one zip, once the batch ended with at least one.
+             * @example null
+             */
+            archive: string | null;
+            counts: components["schemas"]["BatchCountsOut"];
+            /**
+             * Created At
+             * Format: date-time
+             * @example 2026-12-10T10:00:00Z
+             */
+            created_at: string;
+            /**
+             * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+             * @example null
+             */
+            error?: components["schemas"]["BatchErrorOut"] | null;
+            /**
+             * Expires At
+             * @description When the batch is deleted: with its last item, once it ended.
+             * @example null
+             */
+            expires_at: string | null;
+            /**
+             * Failed
+             * @description Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.
+             * @example []
+             */
+            failed: components["schemas"]["BatchFailedPairOut"][];
+            /**
+             * Finished At
+             * @example null
+             */
+            finished_at: string | null;
+            /**
+             * Href
+             * @example /api/v1/batches/ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            href: string;
+            /**
+             * Id
+             * @example ba7c4e1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            id: string;
+            /**
+             * Percent
+             * @description Mean of the items' percents; a finished item counts 100.
+             * @example 38
+             */
+            percent: number;
+            /**
+             * Skipped
+             * @description Pairs not converted, as the CLI skips them; the rest of the batch runs.
+             * @example []
+             */
+            skipped: components["schemas"]["BatchSkippedOut"][];
+            /**
+             * @description `unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @example in_progress
+             */
+            status: components["schemas"]["BatchStatus"];
+            /**
+             * Unpack Errors
+             * @description Zip entries that could not become batch items.
+             * @example []
+             */
+            unpack_errors?: components["schemas"]["BatchUnpackErrorOut"][];
+        };
+        /**
+         * BatchUnpackErrorOut
+         * @description A zip entry that could not become a file of the batch, and why.
+         */
+        BatchUnpackErrorOut: {
+            /**
+             * @description Why the entry was not used (`skipped`: a link or encrypted entry; `unknown_format`: not a format convertly knows; `storage_quota_exceeded`).
+             * @example skipped
+             */
+            code: components["schemas"]["UnpackErrorCode"];
+            /**
+             * Entry
+             * @description The zip entry path that could not be used.
+             * @example photos/broken.dat
+             */
+            entry: string;
+            /**
+             * Message
+             * @example photos/link.jpg is a symbolic link
+             */
+            message: string;
+        };
+        /**
          * CategoryInfo
          * @description A kind of file that formats are grouped by.
          */
@@ -469,6 +1089,12 @@ export interface components {
              * @example 1
              */
             attempts: number;
+            /**
+             * Batch Id
+             * @description The batch this conversion is an item of; null for a single conversion. On a batch's own pages it is that batch, also for an earlier conversion the batch reused; elsewhere, the batch that created it.
+             * @example null
+             */
+            batch_id: string | null;
             /**
              * Cancel Requested
              * @description A cancel was requested while it ran; its worker stops it soon, and then `status` is `cancelled`.
@@ -596,6 +1222,12 @@ export interface components {
          */
         DoneEventOut: {
             /**
+             * Batch Id
+             * @description The batch this conversion is an item of; null for a single conversion.
+             * @example null
+             */
+            batch_id: string | null;
+            /**
              * Conversion Id
              * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
              */
@@ -620,7 +1252,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -689,12 +1321,14 @@ export interface components {
          * EventOut
          * @description The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.
          *
-         *     `snapshot` (`SnapshotOut`, with `retry: 3000`) comes first, unless a `Last-Event-ID` the
-         *     stream still holds resumes it right after that event; then `progress` (`ProgressEventOut`)
-         *     and `done` (`DoneEventOut`) as they happen, each with the `id:` to resume from. Upload
-         *     progress is not here: the browser measures it while it sends the file.
+         *     `snapshot` (`SnapshotOut`, with `retry: 3000`; `BatchEventOut` on a batch's stream) comes
+         *     first, unless a `Last-Event-ID` the stream still holds resumes it right after that event;
+         *     then, each with the `id:` to resume from: `progress` (`ProgressEventOut`) and `done`
+         *     (`DoneEventOut`) of conversions, `batch` (`BatchEventOut`) when a batch's counts change, and
+         *     a batch's end: `done` (`BatchDoneEventOut`) on its own stream, `batch_done` on the session's.
+         *     Upload progress is not here: the browser measures it while it sends the file.
          */
-        EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"];
+        EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"] | components["schemas"]["BatchEventOut"] | components["schemas"]["BatchDoneEventOut"];
         /**
          * FileListOut
          * @description One page of this session's files.
@@ -880,11 +1514,41 @@ export interface components {
              */
             max_active_conversions: number;
             /**
+             * Max Batch Bytes
+             * @description Source bytes one batch may convert, its files counted once each.
+             * @example 2000000000
+             */
+            max_batch_bytes: number;
+            /**
+             * Max Batch Items
+             * @description Items (file x target pairs) one batch may have.
+             * @example 500
+             */
+            max_batch_items: number;
+            /**
+             * Max Open Batches
+             * @description Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.
+             * @example 5
+             */
+            max_open_batches: number;
+            /**
              * Max Upload Size
              * @description Largest accepted upload, in bytes.
              * @example 104857600
              */
             max_upload_size: number;
+            /**
+             * Max Zip Ratio
+             * @description Most an entry of 1 MiB or more may expand vs its compressed size.
+             * @example 100
+             */
+            max_zip_ratio: number;
+            /**
+             * Max Zip Uncompressed Size
+             * @description Bytes a zip batch archive may unpack to in total.
+             * @example 2000000000
+             */
+            max_zip_uncompressed_size: number;
             /**
              * Session Storage Quota
              * @description Bytes one session's uploads and results may take together.
@@ -978,6 +1642,12 @@ export interface components {
          */
         ProgressEventOut: {
             /**
+             * Batch Id
+             * @description The batch this conversion is an item of; null for a single conversion.
+             * @example null
+             */
+            batch_id: string | null;
+            /**
              * Conversion Id
              * @example c0ffee00d1ce4a5b8f6e7d8c9b0a1f2e
              */
@@ -1010,7 +1680,7 @@ export interface components {
              */
             percent: number | null;
             /**
-             * @description `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.
+             * @description `held` (a batch item waiting for a free slot), `queued`, `converting` or `packaging` while unfinished; the final `succeeded`, `failed` or `cancelled` once it ended.
              * @example converting
              */
             stage: components["schemas"]["StageOut"];
@@ -1173,7 +1843,7 @@ export interface components {
          * @description Where a conversion is: a stage while it is unfinished, its status once it ended.
          * @enum {string}
          */
-        StageOut: "queued" | "converting" | "packaging" | "succeeded" | "failed" | "cancelled";
+        StageOut: "held" | "queued" | "converting" | "packaging" | "succeeded" | "failed" | "cancelled";
         /**
          * TargetInfo
          * @description A format one source converts to.
@@ -1210,6 +1880,12 @@ export interface components {
              */
             reason: string | null;
         };
+        /**
+         * UnpackErrorCode
+         * @description Why one zip entry did not become a file of its batch (an entry of ``unpack_errors``).
+         * @enum {string}
+         */
+        UnpackErrorCode: "skipped" | "unknown_format" | "storage_quota_exceeded";
         /**
          * WebpReport
          * @description What the WebP optimizer found: how much it saved and how close the result looks.
@@ -1263,6 +1939,657 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_batches: {
+        parameters: {
+            query?: {
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchListOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    create_batch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description `batch_too_large`: The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `idempotency_key_reused`: This Idempotency-Key was already used with a different request body.<br>`request_in_progress`: A request with this Idempotency-Key is still being processed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `missing_tool`: No worker can run this conversion right now. */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    cancel_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchSummaryOut"];
+                };
+            };
+            /** @description Cancel requested; running items stop soon */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchSummaryOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `csrf_header_missing`: State-changing requests need the `X-Requested-With` header. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    download_batch_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zip, streamed. No `ETag`, no `Range`: it is generated on the fly. */
+            200: {
+                headers: {
+                    /** @description `attachment; filename="<batch id>.zip"` */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `batch_not_finished`: The batch has not finished yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    batch_events: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `id:` of the last event received; `EventSource` sends it when it reconnects. An id the stream no longer holds (or not an id) gets a new `snapshot`. */
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events; the stream ends after `done`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    list_batch_items: {
+        parameters: {
+            query?: {
+                /** @description The most items per page. */
+                limit?: number;
+                /** @description Where the page starts: the token in a `next` or `prev` link. None: the first. */
+                start?: string | null;
+            };
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchItemsOut"];
+                };
+            };
+            /** @description `invalid_field`: A field has an invalid value.<br>`invalid_field`: The `start` page token is not valid; use a `next` link from a list response.<br>`missing_field`: A required field is missing.<br>`invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `session_expired`: The session expired or is not valid. Get a new one from `GET /api/v1/session`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
     list_conversions: {
         parameters: {
             query?: {
@@ -1370,7 +2697,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversionOut"];
                 };
             };
-            /** @description `batch_not_supported`: Only one target per conversion is supported for now.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
+            /** @description `batch_not_supported`: Only one target per conversion; for several, use `POST /api/v1/batches`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;

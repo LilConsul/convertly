@@ -20,16 +20,21 @@ is in ``docs/info/redis-keys.md``.
 """
 
 import json
+from enum import IntEnum
 from importlib.resources import files
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionStatus
+from convertly_core.infra.records import BatchStatus, ConversionStatus
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from convertly_core.framework.models import Report
     from convertly_core.infra.records import (
+        BatchError,
+        BatchRecord,
         ConversionRecord,
         FileRecord,
         ProgressStage,
@@ -72,25 +77,33 @@ _HOLDS_FN: Final = load_lua(_PACKAGE, "holds_fn.lua")
 # Embedded function: put a session on the round-robin list unless it is already there.
 JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
 
-# Embedded function: append an event to the conversion's and the session's streams.
+# Embedded functions: `emit` appends an event to the conversion's and the session's streams,
+# `append_event` to one stream.
 EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
 
-# Embedded function: add a finished conversion back to its owner's index and extend the index.
-_KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
+# Embedded functions: `keep_listed` adds a finished conversion back to its owner's index and
+# extends the index; `expire_not_before` makes a key live at least until a time.
+KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
+
+# Embedded function: drop the listed active-set members whose conversion is gone or finished.
+PRUNE_ACTIVE_FN: Final = load_lua(_PACKAGE, "prune_active_fn.lua")
+
+# Embedded function: cancel one conversion (`cancel`, `cancel_at` for `cancel_args`' layout).
+CANCEL_FN: Final = load_lua(_PACKAGE, "cancel_fn.lua")
 
 # Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
 START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
 
 # Store the result and mark the conversion succeeded: 1, or 0 without the lease.
 SUCCEED: Final = (
-    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
+    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
 )
 
 # Fail or cancel a conversion: 1, or 0 when it may not.
-FINISH: Final = EMIT_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
+FINISH: Final = EMIT_FN + _HOLDS_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
 
 # Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = EMIT_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "cancel.lua")
+CANCEL: Final = EMIT_FN + KEEP_LISTED_FN + CANCEL_FN + load_lua(_PACKAGE, "cancel.lua")
 
 # Put a running conversion back at the front of its session's pending list: 1, or 0 without the
 # lease.
@@ -107,6 +120,119 @@ REPEND: Final = JOIN_ROTATION_FN + load_lua(_PACKAGE, "repend.lua")
 
 # Move a session's round-robin turn past the head of its pending list the scheduler kicked.
 ADVANCE: Final = load_lua(_PACKAGE, "advance.lua")
+
+# Embedded functions: release held batch items into the owner's free active slots
+# (`release_held`, `release_held_at` for `release_held_args`' layout). Joined with the
+# functions it calls, so a script embeds just this.
+RELEASE_HELD_FN: Final = (
+    JOIN_ROTATION_FN + EMIT_FN + PRUNE_ACTIVE_FN + load_lua(_PACKAGE, "release_held_fn.lua")
+)
+
+# Release held items of one batch: the number released.
+RELEASE_HELD: Final = RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
+
+# Embedded function: count a new batch among its owner's open batches, within the open-batches
+# limit, and list it.
+OPEN_BATCH_FN: Final = load_lua(_PACKAGE, "open_batch_fn.lua")
+
+# Embedded function: whether a file is its owner's and unexpired.
+_LIVE_FILE_FN: Final = load_lua(_PACKAGE, "live_file_fn.lua")
+
+# Embedded functions: check a batch's sources and store its new items held. Joined with the
+# functions they call (release held items too), so a script embeds just this.
+_ITEMS_FN: Final = (
+    RELEASE_HELD_FN + KEEP_LISTED_FN + _LIVE_FILE_FN + load_lua(_PACKAGE, "add_items_fn.lua")
+)
+
+# Create a file batch and its held items, pin their sources and release what fits: a
+# `CreateBatchOutcome` (the API).
+CREATE_BATCH: Final = _ITEMS_FN + OPEN_BATCH_FN + load_lua(_PACKAGE, "create_batch.lua")
+
+# Store a zip batch `unpacking`, with no items yet, keeping its zip: a `CreateBatchOutcome`
+# (the API).
+STORE_UNPACKING: Final = OPEN_BATCH_FN + _LIVE_FILE_FN + load_lua(_PACKAGE, "store_unpacking.lua")
+
+# Create the held items of a zip batch still unpacking, store what the unpack found and release
+# what fits: a `CreateBatchOutcome` (the unpacking worker).
+CREATE_UNPACKED: Final = _ITEMS_FN + load_lua(_PACKAGE, "create_unpacked.lua")
+
+# Embedded function: what every batch's end shares (leave the open sets, emit
+# `done`, expire), used by END_UNPACK and the scheduler's finish_batch.lua. Joined with the
+# functions it calls, so a script embeds just this.
+END_BATCH_FN: Final = EMIT_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "end_batch_fn.lua")
+
+# End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
+END_UNPACK: Final = END_BATCH_FN + load_lua(_PACKAGE, "end_unpack.lua")
+
+# Take a zip entry's file under its derived id, within the storage quota, while its batch unpacks,
+# recording how far the batch extracted: a `TakeUploadOutcome`.
+TAKE_UPLOAD: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_upload.lua")
+
+
+class CreateBatchOutcome(IntEnum):
+    """What `CREATE_BATCH`, `STORE_UNPACKING` or `CREATE_UNPACKED` did: the codes they return."""
+
+    TOO_MANY_OPEN = -2
+    SOURCE_GONE = 0
+    CREATED = 1
+    NOT_UNPACKING = 2
+
+
+class TakeUploadOutcome(IntEnum):
+    """What `TAKE_UPLOAD` did; the values are the codes ``take_upload.lua`` returns."""
+
+    NOT_UNPACKING = -2
+    OVER_QUOTA = -1
+    EXISTS = 0
+    TAKEN = 1
+
+
+def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
+    owner: str,
+    batch_id: str,
+    head: Sequence[str],
+    records: Mapping[str, ConversionRecord],
+    active_members: Sequence[str],
+    *,
+    limit: int,
+    now: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `RELEASE_HELD`, laid out as ``release_held_at`` reads them.
+
+    `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
+    conversions of those ids that still exist, `active_members` the ids in
+    ``convs:active:{owner}``. A gone id is passed too, so the script pops it; its queue keys are
+    never written, so any queue's will do. A script that releases after its own work (the
+    API's create_batch) appends these after its own KEYS and ARGV.
+    """
+    script_keys: list[str] = [
+        keys.convs_active(owner),
+        keys.batch_held(batch_id),
+        keys.session_events(owner),
+        keys.batch(batch_id),
+        *(keys.conv(member) for member in active_members),
+    ]
+    for conv_id in head:
+        conv = records.get(conv_id)
+        queue = "fast" if conv is None else conv.queue
+        script_keys.extend(
+            [
+                keys.conv(conv_id),
+                keys.conv_events(conv_id),
+                keys.pending(queue, owner),
+                keys.pending_sessions(queue),
+            ]
+        )
+    argv = [
+        owner,
+        str(limit),
+        session_ttl_ms(),
+        str(now),
+        str(len(active_members)),
+        *active_members,
+        *head,
+    ]
+    return script_keys, argv
 
 
 def flatten(fields: dict[str, str]) -> list[str]:
@@ -169,8 +295,23 @@ def release_file_args(
         keys.blob(sha256),
         keys.BLOBS_ORPHAN,
         keys.quota(index_owner),
+        keys.file_unpacking(file_id),
     ]
     return release_keys, [file_id, owner or "", str(now), sha256]
+
+
+def take_upload_args(record: FileRecord, *, index: int, quota: int) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `TAKE_UPLOAD`: take `record`, entry `index` of its batch's zip.
+
+    Taken unless its id exists, within `quota` bytes, while ``record.batch`` still unpacks.
+
+    Raises:
+        ValueError: `record` belongs to no batch.
+    """
+    if record.batch is None:
+        raise ValueError(f"File {record.id} belongs to no batch to record its extraction in")
+    file_keys, argv = take_file_args(record)
+    return [*file_keys, keys.batch(record.batch)], [str(quota), str(index), *argv]
 
 
 def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str], list[str]]:
@@ -341,3 +482,219 @@ def repend_args(
         keys.pending_sessions(conv.queue),
     ]
     return script_keys, [group, message_id, conv.id, str(attempt), conv.owner]
+
+
+def _items_layout(
+    items: Sequence[ConversionRecord],
+) -> tuple[list[str], list[str], list[str]]:
+    """The sources, KEYS and ARGV of `items` as ``add_items_fn.lua`` lays them out."""
+    sources = list(dict.fromkeys(item.source_file for item in items))
+    source_index = {source: position for position, source in enumerate(sources, start=1)}
+    item_keys = [key for source in sources for key in (keys.file(source), keys.file_pins(source))]
+    item_keys += [key for item in items for key in (keys.conv(item.id), keys.conv_events(item.id))]
+    item_argv = [
+        json.dumps(
+            {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}
+        )
+        for item in items
+    ]
+    return sources, item_keys, item_argv
+
+
+def _batch_json(batch: BatchRecord) -> str:
+    return json.dumps({"id": batch.id, "hash": batch.to_hash()})
+
+
+def _latest_expiry(items: Sequence[ConversionRecord], now: int) -> str:
+    return str(max((item.expires_at for item in items), default=now))
+
+
+def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read and the limits
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    order: Sequence[str],
+    *,
+    active_members: Sequence[str],
+    open_batches: Sequence[str],
+    now: int,
+    active_limit: int,
+    open_limit: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `CREATE_BATCH`: store the file batch `batch` and its new `items`.
+
+    Args:
+        batch: The batch to store.
+        items: The new conversions, with ``batch`` set (stage ``held``).
+        order: Every item id in submit order, reused conversions included.
+        active_members: The ids in ``convs:active:{owner}``, as the caller read them.
+        open_batches: The ids in ``batches:open:{owner}``, as the caller read them.
+        now: Epoch milliseconds.
+        active_limit: The active-conversions limit; the first `active_limit` items are release
+            candidates.
+        open_limit: The open-batches limit.
+    """
+    owner = batch.owner
+    sources, item_keys, item_argv = _items_layout(items)
+    release_keys, release_argv = _release_new(batch, items, active_members, active_limit, now)
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_items(batch.id),
+        keys.batch_held(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(owner),
+        keys.convs_owner(owner),
+        keys.session_events(owner),
+        keys.batches_open_owner(owner),
+        *item_keys,
+        *(keys.batch(open_id) for open_id in open_batches),
+        *release_keys,
+    ]
+    argv = [
+        owner,
+        str(now),
+        session_ttl_ms(),
+        str(open_limit),
+        _batch_json(batch),
+        _latest_expiry(items, now),
+        str(len(sources)),
+        str(len(items)),
+        str(len(open_batches)),
+        json.dumps(list(order)),
+        *item_argv,
+        *open_batches,
+        *release_argv,
+    ]
+    return script_keys, argv
+
+
+def store_unpacking_args(
+    batch: BatchRecord, *, open_batches: Sequence[str], now: int, open_limit: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `STORE_UNPACKING`: store the zip batch `batch` ``unpacking``.
+
+    `open_batches` are the ids in ``batches:open:{owner}``, as the caller read them.
+
+    Raises:
+        ValueError: `batch` has no zip.
+    """
+    if batch.source_archive is None:
+        raise ValueError(f"Batch {batch.id} has no zip to unpack")
+    owner = batch.owner
+    script_keys = [
+        keys.batch(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(owner),
+        keys.batches_open_owner(owner),
+        keys.file(batch.source_archive),
+        keys.file_unpacking(batch.source_archive),
+        *(keys.batch(open_id) for open_id in open_batches),
+    ]
+    argv = [
+        owner,
+        str(now),
+        session_ttl_ms(),
+        str(open_limit),
+        _batch_json(batch),
+        str(len(open_batches)),
+        *open_batches,
+    ]
+    return script_keys, argv
+
+
+def create_unpacked_args(  # noqa: PLR0913 - keyword-only: what the caller read and the limit
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    order: Sequence[str],
+    *,
+    active_members: Sequence[str],
+    now: int,
+    active_limit: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `CREATE_UNPACKED`: store the unpacked zip batch `batch`, its `items`.
+
+    Arguments as `create_batch_args`; the batch counts among the open batches already.
+
+    Raises:
+        ValueError: `batch` has no zip.
+    """
+    if batch.source_archive is None:
+        raise ValueError(f"Batch {batch.id} has no zip it was unpacked from")
+    owner = batch.owner
+    sources, item_keys, item_argv = _items_layout(items)
+    release_keys, release_argv = _release_new(batch, items, active_members, active_limit, now)
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_items(batch.id),
+        keys.batch_held(batch.id),
+        keys.convs_owner(owner),
+        keys.session_events(owner),
+        keys.file_unpacking(batch.source_archive),
+        *item_keys,
+        *release_keys,
+    ]
+    argv = [
+        owner,
+        str(now),
+        session_ttl_ms(),
+        _batch_json(batch),
+        _latest_expiry(items, now),
+        str(len(sources)),
+        str(len(items)),
+        json.dumps(list(order)),
+        *item_argv,
+        *release_argv,
+    ]
+    return script_keys, argv
+
+
+def _release_new(
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    active_members: Sequence[str],
+    active_limit: int,
+    now: int,
+) -> tuple[list[str], list[str]]:
+    """`release_held_args` for the first `active_limit` of a batch's new `items`."""
+    return release_held_args(
+        batch.owner,
+        batch.id,
+        [item.id for item in items[:active_limit]],
+        {item.id: item for item in items},
+        active_members,
+        limit=active_limit,
+        now=now,
+    )
+
+
+def end_unpack_args(
+    batch: BatchRecord, status: BatchStatus, error: BatchError | None, *, now: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `END_UNPACK`: end `batch` as `status` at `now`, with `error` if any.
+
+    The batch expires `finished_expiry` of `now`.
+
+    Raises:
+        ValueError: `status` is not ``failed`` or ``cancelled``, or `batch` has no zip.
+    """
+    if status not in {BatchStatus.FAILED, BatchStatus.CANCELLED}:
+        raise ValueError(f"END_UNPACK sets failed or cancelled, not {status}")
+    if batch.source_archive is None:
+        raise ValueError(f"Batch {batch.id} has no zip to release")
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_events(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_open_owner(batch.owner),
+        keys.batches_owner(batch.owner),
+        keys.session_events(batch.owner),
+        keys.file_unpacking(batch.source_archive),
+    ]
+    argv = [
+        batch.id,
+        status,
+        "" if error is None else json.dumps(error),
+        str(now),
+        str(finished_expiry(now)),
+        session_ttl_ms(),
+    ]
+    return script_keys, argv

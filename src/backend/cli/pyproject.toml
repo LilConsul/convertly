@@ -30,6 +30,9 @@ Changelog = "https://github.com/LilConsul/convertly/releases"
 [project.scripts]
 convertly = "convertly_cli.main:main"
 
+[project.gui-scripts]
+convertlyw = "convertly_cli.integrate.windowless:main"
+
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]
 build-backend = "uv_build"

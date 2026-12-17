@@ -29,9 +29,16 @@ def redis():
     return fakeredis.FakeAsyncRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
+# Free bytes the test storage reports, far over any `min_free_space`.
+AMPLE_FREE_SPACE = 10**15
+
+
 @pytest.fixture
-def storage(settings):
-    return LocalStorage(settings.storage_dir)
+def storage(settings, monkeypatch):
+    storage = LocalStorage(settings.storage_dir)
+    # Never depend on the runner's free disk; a test lowers it to check `min_free_space`.
+    monkeypatch.setattr(storage, "free_space", lambda: AMPLE_FREE_SPACE)
+    return storage
 
 
 def png_bytes() -> bytes:

@@ -93,7 +93,7 @@ def test_run_tool_kills_the_tree_when_cancelled():
 
     with cancel_scope(cancelled), pytest.raises(ConversionCancelledError):
         run_tool([PY, "-c", "import time; time.sleep(30)"])
-    assert time.monotonic() - start < 2
+    assert time.monotonic() - start < 10  # killing takes 2-3 s on a busy Windows machine
 
 
 def test_run_tool_without_a_cancel_still_finishes():
@@ -174,3 +174,23 @@ def test_cpu_limit_kill_is_a_timeout_not_out_of_memory(use_core_settings, monkey
     with pytest.raises(ToolTimeoutError, match="of CPU") as exc:
         run_tool([PY, "-c", "while True: pass"])
     assert "memory" not in str(exc.value)
+
+
+if sys.platform == "win32":  # the flags exist nowhere else
+
+    def test_tools_and_taskkill_open_no_console_window(monkeypatch):
+        flags = {}
+        real = subprocess.Popen
+
+        def popen(argv, *args, creationflags=0, **kwargs):
+            flags[Path(argv[0]).stem.lower()] = creationflags
+            return real(argv, *args, creationflags=creationflags, **kwargs)
+
+        monkeypatch.setattr(
+            subprocess, "Popen", popen
+        )  # `subprocess.run` starts taskkill through it
+        with pytest.raises(ToolTimeoutError):
+            run_tool([PY, "-c", "import time; time.sleep(30)"], timeout=0.2)
+        assert flags["python"] & subprocess.CREATE_NO_WINDOW
+        assert flags["python"] & subprocess.CREATE_NEW_PROCESS_GROUP
+        assert flags["taskkill"] & subprocess.CREATE_NO_WINDOW

@@ -28,5 +28,9 @@ convertly formats                                       # what converts to what
 convertly                                               # not sure? the wizard asks
 ```
 
+On Windows, `convertly integrate install` adds
+[Convert with Convertly](https://github.com/LilConsul/convertly/blob/master/docs/cli/integrate.md) to the
+right-click menu of Explorer.
+
 Every command is explained in the
 [CLI guide](https://github.com/LilConsul/convertly/blob/master/docs/cli/README.md).

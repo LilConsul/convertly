@@ -13,7 +13,6 @@ turn every error into this body are in `common.handlers`.
 """
 
 import logging
-from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
@@ -23,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
 from convertly_api.common.urls import API_V1, OPENAPI_URL
-from convertly_core.errors import PasswordRequired, WrongPassword
+from convertly_core.errors import ErrorCode
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
 
@@ -36,41 +35,6 @@ logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
-
-
-class ErrorCode(StrEnum):
-    """Stable machine-readable reasons. Adding one is a breaking change to the contract."""
-
-    INVALID_REQUEST = "invalid_request"
-    MISSING_FIELD = "missing_field"
-    INVALID_FIELD = "invalid_field"
-    DIGEST_MISMATCH = "digest_mismatch"
-    INVALID_OPTIONS = "invalid_options"
-    UNSUPPORTED = "unsupported"
-    BATCH_NOT_SUPPORTED = "batch_not_supported"
-    INVALID_INPUT = "invalid_input"
-    PASSWORD_REQUIRED = PasswordRequired.code
-    WRONG_PASSWORD = WrongPassword.code
-    INPUT_TOO_LARGE = "input_too_large"
-    STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
-    MISSING_TOOL = "missing_tool"
-    TIMEOUT = "timeout"
-    OUTPUT_EXISTS = "output_exists"
-    CONVERSION_FAILED = "conversion_failed"
-    SESSION_EXPIRED = "session_expired"
-    CSRF_HEADER_MISSING = "csrf_header_missing"
-    NOT_FOUND = "not_found"
-    METHOD_NOT_ALLOWED = "method_not_allowed"
-    FILE_IN_USE = "file_in_use"
-    IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
-    REQUEST_IN_PROGRESS = "request_in_progress"
-    RESULT_NOT_READY = "result_not_ready"
-    RATE_LIMITED = "rate_limited"
-    ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
-    SERVICE_UNAVAILABLE = "service_unavailable"
-    STORAGE_FULL = "storage_full"
-    STORAGE_UNAVAILABLE = "storage_unavailable"
-    INTERNAL_ERROR = "internal_error"
 
 
 ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"
@@ -236,8 +200,31 @@ class BatchNotSupportedHttpError(BadRequestHttpError):
     """``400``: more than one target in one conversion."""
 
     code = ErrorCode.BATCH_NOT_SUPPORTED
-    message = "Only one target per conversion is supported for now."
+    message = f"Only one target per conversion; for several, use `POST {API_V1}/batches`."
     target = ErrorTargetOut(type="field", name="targets")
+
+
+class BatchTooLargeHttpError(BadRequestHttpError):
+    """``400``: the batch has more items or source bytes than its limits allow."""
+
+    code = ErrorCode.BATCH_TOO_LARGE
+    message = (
+        "The batch is too large; see `max_batch_items` and `max_batch_bytes` in "
+        f"`GET {API_V1}/limits`."
+    )
+
+
+class ItemHttpError(ApiError):
+    """The errors of one batch item, each target prefixed with the item's path.
+
+    Raised with the status and errors of the error the item caused (`of`), so a batch reports an
+    invalid item exactly as ``POST /conversions`` would, only naming which item it is.
+    """
+
+    def __init__(self, status_code: int, errors: list[ErrorOut]) -> None:
+        super().__init__(errors[0].message if errors else None)
+        self.status_code = status_code
+        self.errors = errors
 
 
 class SessionExpiredHttpError(ApiError):
@@ -304,6 +291,14 @@ class ResultNotReadyHttpError(ApiError):
     status_code = HTTPStatus.CONFLICT
     code = ErrorCode.RESULT_NOT_READY
     message = "The conversion has no result yet."
+
+
+class BatchNotFinishedHttpError(ApiError):
+    """``409``: the batch still has unfinished items, so its archive is not ready."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.BATCH_NOT_FINISHED
+    message = "The batch has not finished yet."
 
 
 class OutputExistsHttpError(ApiError):
@@ -381,11 +376,30 @@ class ActiveConversionsLimitHttpError(ApiError):
         super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
 
 
+class OpenBatchesLimitHttpError(ApiError):
+    """``429``: the session already has its limit of unfinished batches."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.OPEN_BATCHES_LIMIT
+    message = (
+        "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in "
+        f"`GET {API_V1}/limits`."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+
+
 class ConversionFailedHttpError(ApiError):
     """``500``: the converter crashed; our side, not the client's."""
 
     code = ErrorCode.CONVERSION_FAILED
     message = "The conversion failed."
+
+
+def missing_tool_message(converter: str) -> str:
+    """Why `converter` cannot run: a single conversion's ``501`` and a batch's failed pair."""
+    return f"No worker can run {converter} right now."
 
 
 class MissingToolHttpError(ApiError):
@@ -397,9 +411,7 @@ class MissingToolHttpError(ApiError):
     target = ErrorTargetOut(type="field", name="targets.0")
 
     def __init__(self, converter: str | None = None) -> None:
-        super().__init__(
-            f"No worker can run {converter} right now." if converter is not None else None
-        )
+        super().__init__(missing_tool_message(converter) if converter is not None else None)
 
 
 class ServiceUnavailableHttpError(ApiError):

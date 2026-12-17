@@ -12,6 +12,7 @@ import rich_click
 from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Mode, choose_mode, show
 from convertly_cli.doctor import installation
+from convertly_core.errors import ErrorCode
 from convertly_core.framework import registry
 from convertly_core.framework.requirements import Requirement, check
 from convertly_core.install_hint import reinstall_command
@@ -210,4 +211,4 @@ def doctor(ctx: click.Context, *, strict: bool, as_json: bool, no_color: bool) -
     else:
         show(_text(findings, mode, report), mode, soft_wrap=True)
     if strict and not _healthy(findings, report):
-        ctx.exit(exit_status("missing_tool"))
+        ctx.exit(exit_status(ErrorCode.MISSING_TOOL))

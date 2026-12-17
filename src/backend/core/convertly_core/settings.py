@@ -85,6 +85,16 @@ class Settings(BaseSettings):
     session_storage_quota: int = Field(default=2_000_000_000, gt=0)
     # Conversions one session may have queued or running at once; a submit over it is refused.
     max_active_conversions: int = Field(default=10, gt=0)
+    # Items (file x target pairs) one batch may have.
+    max_batch_items: int = Field(default=500, gt=0)
+    # Source bytes one batch may convert; unset means session_storage_quota (batch_bytes_limit).
+    max_batch_bytes: int | None = Field(default=None, gt=0)
+    # Bytes a zip may unpack to in total; unset means session_storage_quota (zip_uncompressed_limit).
+    max_zip_uncompressed_size: int | None = Field(default=None, gt=0)
+    # Most an entry of 1 MiB or more may expand compared with its compressed size (a zip bomb check).
+    max_zip_ratio: int = Field(default=100, gt=0)
+    # Unfinished batches one session may have at once; a batch over it is refused (429).
+    max_open_batches: int = Field(default=5, gt=0)
     # Free disk bytes that must remain after an upload; below it an upload is refused (503).
     min_free_space: int = Field(default=1_000_000_000, ge=0)
     # Seconds a share link of a result lives unless its request asks otherwise (60 to 86400).
@@ -127,6 +137,18 @@ class Settings(BaseSettings):
                 "WORKER_QUEUE is not set: start a worker with it set to fast or slow"
             )
         return self.worker_queue
+
+    @property
+    def batch_bytes_limit(self) -> int:
+        """The source bytes one batch may convert: `max_batch_bytes`, else the storage quota."""
+        return self.session_storage_quota if self.max_batch_bytes is None else self.max_batch_bytes
+
+    @property
+    def zip_uncompressed_limit(self) -> int:
+        """The bytes a zip may unpack to: `max_zip_uncompressed_size`, else the storage quota."""
+        if self.max_zip_uncompressed_size is None:
+            return self.session_storage_quota
+        return self.max_zip_uncompressed_size
 
     @property
     def uses_dev_session_secret(self) -> bool:

@@ -19,7 +19,7 @@ from convertly_core.infra.logs import configure_logging
 from convertly_core.infra.records import now_ms
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_scheduler import cleanup, dispatcher, loop, queue_timeout, recovery
+from convertly_scheduler import batches, cleanup, dispatcher, loop, queue_timeout, recovery
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -75,6 +75,15 @@ def dispatch_job(
     return loop.Periodic("dispatch", settings.scheduler_tick_seconds, run)
 
 
+def batches_job(redis: Redis, broker: AsyncBroker) -> loop.Periodic:
+    """Every tick: queue zip unpacks on `broker`, release held items, publish, finish batches."""
+
+    async def run() -> None:
+        await batches.tick_batches(redis, broker, now=now_ms())
+
+    return loop.Periodic("batches", settings.scheduler_tick_seconds, run)
+
+
 def recover_job(redis: Redis) -> loop.Periodic:
     """Every cleanup interval: requeue the conversions whose worker died, drop dead consumers."""
 
@@ -93,6 +102,7 @@ def cleanup_job(redis: Redis, storage: Storage) -> loop.Periodic:
 
     async def run() -> None:
         await queue_timeout.fail_waiting_too_long(redis, now=now_ms())
+        await queue_timeout.fail_held_too_long(redis, now=now_ms())
         await cleanup.sweep_expired_files(redis, now=now_ms())
         await cleanup.delete_orphan_blobs(redis, storage, now=now_ms())
         await cleanup.remove_dead_work_dirs(redis, storage, now=now_ms())
@@ -131,6 +141,7 @@ async def _main() -> None:
         storage = LocalStorage(settings.storage_dir)
         jobs = [
             dispatch_job(redis, storage, brokers),
+            batches_job(redis, brokers["fast"]),
             recover_job(redis),
             cleanup_job(redis, storage),
             reconcile_job(redis, storage),

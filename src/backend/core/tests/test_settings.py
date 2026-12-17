@@ -199,3 +199,22 @@ def test_default_min_ssim(monkeypatch):
     monkeypatch.setenv("CONVERTLY_DEFAULT_MIN_SSIM", "0.4")
     with pytest.raises(ValidationError):
         CoreSettings()
+
+
+def test_batch_limits_default_to_500_items_and_the_storage_quota():
+    from convertly_core.settings import Settings
+
+    configured = Settings(_env_file=None, session_storage_quota=123)
+    assert configured.max_batch_items == 500
+    assert configured.max_open_batches == 5
+    assert configured.batch_bytes_limit == 123
+    assert Settings(_env_file=None, max_batch_bytes=7).batch_bytes_limit == 7
+
+
+def test_zip_uncompressed_limit_defaults_to_the_storage_quota():
+    from convertly_core.settings import Settings
+
+    assert Settings(_env_file=None, session_storage_quota=10).zip_uncompressed_limit == 10
+    s = Settings(_env_file=None, session_storage_quota=10, max_zip_uncompressed_size=5)
+    assert s.zip_uncompressed_limit == 5
+    assert Settings(_env_file=None).max_zip_ratio == 100

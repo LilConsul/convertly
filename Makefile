@@ -43,7 +43,7 @@ Setup
   install-dev    Install all dependencies, git hooks and the commit template
   api-types      Regenerate docs/openapi.json and the frontend API types from it
   install-cli    Install the `convertly` CLI globally (uv tool)
-  uninstall-cli  Remove the globally installed `convertly` CLI and its tab completion
+  uninstall-cli  Remove the globally installed `convertly` CLI, its tab completion and its right-click menu
   bump           Set the CLI and core version, e.g. make bump VERSION=0.2.0
   release        Publish the version on master to PyPI and GitHub Releases, asks first
 
@@ -117,6 +117,9 @@ install-cli: check-uv
 
 .PHONY: uninstall-cli
 uninstall-cli: check-uv
+ifeq ($(OS),Windows_NT)
+	-convertly integrate uninstall
+endif
 	-convertly completion uninstall
 	uv tool uninstall convertly-cli
 

@@ -10,22 +10,23 @@ import os
 import sys
 from collections import Counter
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NoReturn
 
 import click
 
+from convertly_cli.common import notify
 from convertly_cli.common.detection import detect_source
-from convertly_cli.common.exit_codes import exit_status
+from convertly_cli.common.exit_codes import CliCode, exit_status
 from convertly_cli.common.output import Failure, Mode
-from convertly_cli.convert import prompts, suggest
+from convertly_cli.convert import notices, prompts, suggest, undo
 from convertly_cli.convert.batch_options import options_by_converter
 from convertly_cli.convert.batch_output import RichOutput, batch_output, print_plan
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
-from convertly_core.errors import ConvertlyError, PasswordRequired, WrongPassword
+from convertly_core.errors import ConvertlyError, ErrorCode, SkipCode
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -43,7 +44,7 @@ if TYPE_CHECKING:
         ExistingPolicy,
     )
 
-_NOTHING_TO_DO = frozenset({"unsupported", "same_format", "unknown_format"})
+_NOTHING_TO_DO = frozenset({SkipCode.UNSUPPORTED, SkipCode.SAME_FORMAT, SkipCode.UNKNOWN_FORMAT})
 """Skip reasons that mean the user's request could not happen for that file (exit 2 if all)."""
 
 
@@ -56,6 +57,7 @@ class BatchRequest:
     output_dir: Path | None
     existing: ExistingPolicy
     recursive: bool
+    literal: bool
     jobs: int | None
     name: str | None
     fail_fast: bool
@@ -64,6 +66,8 @@ class BatchRequest:
     keep_times: bool
     open_: bool
     reveal: bool
+    notify_tag: str | None  # the tag of this run's notices; None without --notify
+    undoable: bool  # place the new files with the shell's copy, for Explorer's Ctrl+Z
     verbose: bool
     log_file: Path | None
     can_prompt: bool
@@ -72,7 +76,9 @@ class BatchRequest:
 def run_batch_command(ctx: click.Context, printer: Printer, request: BatchRequest) -> NoReturn:
     """Convert every input of `request`, then exit with the batch's status."""
     if request.open_:
-        printer.fail(Failure("usage", "--open works with one file; use --reveal", [], [], None))
+        printer.fail(
+            Failure(CliCode.USAGE, "--open works with one file; use --reveal", [], [], None)
+        )
     inputs = _inputs(request, printer)
     sources = [detect_source(item.src) for item in inputs]
     target = _target(request, inputs, sources, printer)
@@ -95,10 +101,31 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     if request.dry_run:
         print_plan(printer.mode, plan, out_dir=request.output_dir)
         sys.exit(_status(plan, failed=sum(isinstance(i.outcome, Failed) for i in plan.items)))
-    status, first = _run(plan, request, printer.mode)
-    if request.reveal and first is not None:
-        click.launch(str(first), locate=True)
+    tag = request.notify_tag
+    if tag is not None and plan.todo:
+        todo = [plan.items[i] for i in plan.todo]
+        folders = [(item.output or item.src).parent for item in todo]
+        notify.start(
+            replace(notices.starting([i.src for i in todo], plan.target, folders), tag=tag)
+        )
+    status, listener = _run(plan, request, printer.mode)
+    where = _placed(listener) if request.undoable else {}
+    if tag is not None:
+        notice = notices.with_kept(notices.batch(listener.items, plan), undo.kept_aside(where))
+        notify.show(replace(notice, tag=tag))
+    if request.reveal and listener.path is not None:
+        click.launch(str(where.get(listener.path, listener.path)), locate=True)
     sys.exit(status)
+
+
+def _placed(listener: _FirstOutput) -> dict[Path, Path]:
+    """Put the files this batch converted in place for Explorer's undo; where each one is now."""
+    outputs = [
+        event.output
+        for event in listener.items
+        if event.status == "converted" and event.output is not None
+    ]
+    return undo.place_undoable(outputs)
 
 
 def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
@@ -108,11 +135,18 @@ def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
     """
     names = [str(f) for f in request.files]
     try:
-        inputs = expand(names, recursive=request.recursive, exclude=request.output_dir)
+        inputs = expand(
+            names,
+            recursive=request.recursive,
+            exclude=request.output_dir,
+            literal=request.literal,
+        )
     except InputsError as err:
-        printer.fail(Failure("usage", err.message, [], [], err.hint))
+        printer.fail(Failure(CliCode.USAGE, err.message, [], [], err.hint))
     if not inputs:
-        printer.fail(Failure("usage", f"no files to convert in {' '.join(names)}", [], [], None))
+        printer.fail(
+            Failure(CliCode.USAGE, f"no files to convert in {' '.join(names)}", [], [], None)
+        )
     return inputs
 
 
@@ -148,23 +182,22 @@ def _missing_target(inputs: Sequence[BatchInput], sources: Sequence[str | None])
     for item, source in zip(inputs, sources, strict=True):
         if source is not None:
             return suggest.missing_target(item.src.name, source)
-    return Failure("usage", "--to needs a format", [], [], None)
+    return Failure(CliCode.USAGE, "--to needs a format", [], [], None)
 
 
-class _BatchListener:
-    """Passes events to the output and tracks password failures and the first result."""
+class _FirstOutput:
+    """Passes events on to the output; keeps the finished items and the first converted output."""
 
     def __init__(self, output: BatchOutput) -> None:
         self._output = output
         self._first: tuple[int, Path] | None = None
-        self.password_failed = False
+        self.items: list[ItemFinished] = []
 
     def __call__(self, event: BatchEvent) -> None:
         self._output(event)
         if not isinstance(event, ItemFinished):
             return
-        if event.code in (PasswordRequired.code, WrongPassword.code):
-            self.password_failed = True
+        self.items.append(event)
         if (
             event.status == "converted"
             and event.output is not None
@@ -177,15 +210,15 @@ class _BatchListener:
         return None if self._first is None else self._first[1]
 
 
-def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, Path | None]:
-    """Run the plan with the output of `mode`; return its exit status and first result.
+def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, _FirstOutput]:
+    """Run the plan with the output of `mode`; returns its exit status and what the listener kept.
 
     The output is closed whatever happens, so its live display never stays up. After Ctrl+C
     the summary is printed and the KeyboardInterrupt goes on to `app.main` ("Interrupted.",
     130); with --json, whose one object is already printed, the command exits 130 silently.
     """
     output = batch_output(mode, plan, verbose=request.verbose)  # times the batch from here
-    listener = _BatchListener(output)
+    listener = _FirstOutput(output)
 
     def ask_password(path: Path) -> SecretStr:
         with output.paused() if isinstance(output, RichOutput) else nullcontext():
@@ -209,13 +242,17 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, Path 
     finally:
         output.close(_command())
     if finished is None:  # interrupted with --json
-        sys.exit(exit_status("interrupted"))
+        sys.exit(exit_status(CliCode.INTERRUPTED))
+    password_failed = any(
+        item.code in (ErrorCode.PASSWORD_REQUIRED, ErrorCode.WRONG_PASSWORD)
+        for item in listener.items
+    )
     status = (
-        exit_status(PasswordRequired.code)
-        if listener.password_failed
+        exit_status(ErrorCode.PASSWORD_REQUIRED)
+        if password_failed
         else _status(plan, failed=finished.failed)
     )
-    return status, listener.path
+    return status, listener
 
 
 def _command() -> list[str]:
@@ -230,10 +267,10 @@ def _status(plan: BatchPlan, *, failed: int) -> int:
     for what planning alone decides.
     """
     if failed:
-        return exit_status("batch_failed")
+        return exit_status(CliCode.BATCH_FAILED)
     if all(
         isinstance(item.outcome, Skipped) and item.outcome.code in _NOTHING_TO_DO
         for item in plan.items
     ):
-        return exit_status("usage")
+        return exit_status(CliCode.USAGE)
     return 0

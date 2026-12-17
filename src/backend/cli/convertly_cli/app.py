@@ -10,7 +10,7 @@ import click
 import rich_click
 
 from convertly_cli.benchmark.command import benchmark
-from convertly_cli.common.exit_codes import epilog, exit_status
+from convertly_cli.common.exit_codes import CliCode, epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_cli.compare.command import compare
 from convertly_cli.completion import catalog, values
@@ -22,6 +22,8 @@ from convertly_cli.docs.command import docs
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
 from convertly_cli.info.command import info
+from convertly_cli.integrate import installed
+from convertly_cli.integrate.command import integrate
 from convertly_core import __version__
 
 # The registry imports this module the first time a run needs the converters, and nothing else
@@ -44,7 +46,7 @@ def no_arguments(ctx: click.Context) -> NoReturn:
     """Bare `convertly`: the wizard in a terminal, otherwise the help and exit 2."""
     if not prompts.is_interactive():
         click.echo(ctx.get_help())
-        ctx.exit(exit_status("usage"))
+        ctx.exit(exit_status(CliCode.USAGE))
     argv = prompts.wizard(frozenset(cli.commands))
     cli.main(args=argv, prog_name="convertly", standalone_mode=False)
     click.echo(f"Next time: convertly {shlex.join(argv)}")
@@ -103,6 +105,7 @@ cli.add_command(docs)
 cli.add_command(info)
 cli.add_command(convert)
 cli.add_command(completion)
+cli.add_command(integrate)
 
 
 def _requested_mode(args: Sequence[str]) -> Mode:
@@ -126,20 +129,37 @@ def _refresh_completion_cache() -> None:
         catalog.refresh(cli)
 
 
+def _refresh_menu() -> None:
+    """Keep an installed right-click menu current when this run loaded the converters."""
+    if _CONVERTERS in sys.modules:
+        installed.refresh()
+
+
+def after_run() -> None:
+    """End a run: close logging, then refresh Tab's catalog and the right-click menu.
+
+    It runs after the command's result is decided, so it never raises, not even on Ctrl+C.
+    """
+    for step in (close_logging, _refresh_completion_cache, _refresh_menu):
+        try:
+            step()
+        except Exception, KeyboardInterrupt:
+            logger.debug("could not finish the run", exc_info=True)
+
+
 def main(args: list[str] | None = None) -> None:
     """Console entry point: run `cli`; anything that escapes it is rendered in the command's mode."""
     printer = Printer(_requested_mode(sys.argv[1:] if args is None else args))
     try:
         code = cli.main(args=args, prog_name="convertly", standalone_mode=False)
     except click.Abort, KeyboardInterrupt:
-        printer.fail(Failure("interrupted", "Interrupted.", [], [], None))
+        printer.fail(Failure(CliCode.INTERRUPTED, "Interrupted.", [], [], None))
     except click.UsageError as err:
         printer.fail(suggest.from_click(err, None if err.ctx is None else converter_of(err.ctx)))
     except Exception as err:
         logger.exception("unexpected error")
-        printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
+        printer.fail(Failure(CliCode.ERROR, f"unexpected error: {err}", [], [], None))
     finally:
         # After the except blocks, so the logged exception still reaches the log handlers.
-        close_logging()
-        _refresh_completion_cache()
+        after_run()
     sys.exit(code if isinstance(code, int) else 0)

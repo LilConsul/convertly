@@ -1,5 +1,5 @@
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import Mock
 
 import pytest
@@ -26,6 +26,50 @@ def test_failed():
     assert notices.failed("photo.jpg", "bad data") == Notice(
         "Could not convert photo.jpg", "bad data", error=True
     )
+
+
+@pytest.mark.parametrize(
+    ("folder", "message", "body"),
+    [
+        (
+            PureWindowsPath(r"C:\Users\me\pics"),
+            r"C:\Users\me\pics\photo.png already exists",
+            "photo.png already exists",
+        ),
+        (
+            PureWindowsPath(r"C:\Users\me\pics"),
+            r"C:/Users/me/pics/gone.jpg not found. Did you mean: C:\Users\me\pics\b.jpg?",
+            "gone.jpg not found. Did you mean: b.jpg?",
+        ),
+        (
+            PureWindowsPath(r"\\server\my pics"),
+            r"Could not write \\server\my pics\a.png: Access is denied",
+            "Could not write a.png: Access is denied",
+        ),
+        (
+            PureWindowsPath(r"C:\pics"),
+            r"[WinError 5] Access is denied: 'C:\\pics\\a.png'",
+            "[WinError 5] Access is denied: 'a.png'",
+        ),
+        (PureWindowsPath("C:\\"), r"C:\a.png already exists", "a.png already exists"),
+        (
+            PurePosixPath("/home/me/pics"),
+            "/home/me/pics/gone.jpg not found. Did you mean: /home/me/pics/b.jpg?",
+            "gone.jpg not found. Did you mean: b.jpg?",
+        ),
+        (PurePosixPath("pics"), "./pics/a.png already exists", "a.png already exists"),
+        (PurePosixPath(), "./a.png not found", "a.png not found"),
+        (PurePosixPath("/"), "/a.png already exists", "a.png already exists"),
+        (PurePosixPath("pics"), "/my/pics/a.png, ../pics/a.png", "/my/pics/a.png, ../pics/a.png"),
+    ],
+)
+def test_failed_shows_file_names_only(folder, message, body):
+    assert notices.failed("photo.jpg", message, [folder]).body == body
+
+
+def test_the_deepest_folder_goes_first():
+    folders = [PurePosixPath("/a"), PurePosixPath("/a/b")]
+    assert notices.failed("x", "/a/b/x.png and /a/y.png", folders).body == "x.png and y.png"
 
 
 def test_skipped():
@@ -159,6 +203,46 @@ def test_a_batch_gives_one_notice(tmp_path, shown):
     r = run(tmp_path / "*.png", "-t", "jpg", "-j", "1", "--notify")
     assert r.exit_code == 0, r.output
     assert shown == [Notice("3 files converted to JPEG", tmp_path.name)]
+
+
+@pytest.mark.parametrize("out", [False, True], ids=["next to it", "with -o"])
+def test_an_existing_output_is_named_without_its_folder(png, tmp_path, shown, out):
+    folder = tmp_path / "out" if out else tmp_path
+    folder.mkdir(exist_ok=True)
+    (folder / "photo.jpg").write_bytes(b"old")
+    r = run(png, "-t", "jpg", "--notify", *(["-o", folder] if out else []))
+    assert r.exit_code == 3
+    assert f"{folder / 'photo.jpg'} already exists" in r.stderr  # the terminal keeps the path
+    assert shown == [Notice("Could not convert photo.png", "photo.jpg already exists", error=True)]
+
+
+@pytest.mark.parametrize("out", [False, True], ids=["next to it", "with -o"])
+def test_an_existing_output_in_a_batch_is_named_without_its_folder(tmp_path, shown, out):
+    files = _pngs(tmp_path / "pics" / "trip", 2)
+    folder = tmp_path / "out" if out else tmp_path / "pics"
+    (folder / "trip").mkdir(parents=True, exist_ok=True)
+    (folder / "trip" / "img_1.jpg").write_bytes(b"old")
+    inputs = [tmp_path / "pics", "-r", "-o", folder] if out else files
+    r = run(*inputs, "-t", "jpg", "-j", "1", "--notify", "--json")
+    assert r.exit_code == 4
+    assert str(folder / "trip" / "img_1.jpg") in str(json.loads(r.stdout)).replace("\\\\", "\\")
+    assert shown == [
+        Notice("1 of 2 files converted to JPEG", "img_1.png: img_1.jpg already exists", error=True)
+    ]
+
+
+def test_a_missing_file_and_its_suggestion_are_named_without_their_folder(tmp_path, shown):
+    _pngs(tmp_path, 1)
+    run(tmp_path / "img_9.png", "-t", "jpg", "--notify")
+    assert [n.body for n in shown] == ["img_9.png not found. Did you mean: img_0.png?"]
+
+
+def test_a_missing_file_typed_with_a_relative_path(tmp_path, shown, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _pngs(tmp_path / "pics", 1)
+    r = run("./pics/img_9.png", "-t", "jpg", "--notify")
+    assert "./pics/img_9.png not found" in r.stderr
+    assert [n.body for n in shown] == ["img_9.png not found. Did you mean: img_0.png?"]
 
 
 def test_a_missing_file_gives_one_notice_naming_it(tmp_path, shown):

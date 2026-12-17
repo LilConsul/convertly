@@ -556,7 +556,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         env=os.environ,
     )
     notify_ends = notify and not dry_run  # a dry run never notifies, not even a failure
-    printer = Printer(mode, _failure_notifier(files, enabled=notify_ends))
+    printer = Printer(mode, _failure_notifier(files, output_dir, enabled=notify_ends))
     ctx.meta[PRINTER_KEY] = printer
     try:
         configure_logging(verbose=verbose, log_file=log_file)
@@ -666,14 +666,20 @@ def _notify_converted(result: ConversionResult, *, enabled: bool) -> None:
         notifier.show(notices.converted(result.output, result.target_format))
 
 
-def _failure_notifier(files: Sequence[Path], *, enabled: bool) -> Callable[[Failure], None] | None:
+def _failure_notifier(
+    files: Sequence[Path], output_dir: Path | None, *, enabled: bool
+) -> Callable[[Failure], None] | None:
     """What `Printer.fail` calls under `--notify`: one notice naming the file, or the count."""
     if not enabled:
         return None
     name = files[0].name if len(files) == 1 else f"{len(files)} files"
 
     def notify_failure(failure: Failure) -> None:
-        notifier.show(notices.failed(name, failure.message))
+        named = [*files, *map(Path, failure.suggestions)]
+        folders = [path.parent for path in named]
+        if output_dir is not None:
+            folders.append(output_dir)
+        notifier.show(notices.failed(name, failure.message, folders))
 
     return notify_failure
 

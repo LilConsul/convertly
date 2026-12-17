@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-15 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -58,7 +58,7 @@
 - [ ] **Step 1: Write the script.** It registers `SystemFileAssociations\.jpg\shell\ConvertlySpike` with `MUIVerb`, `MultiSelectModel=Player` and `ExtendedSubCommandsKey\Shell\01png` (`MUIVerb=PNG`, `MultiSelectModel=Player`), whose `command` appends `"%1"` as a line to a log file. A `-Remove` switch deletes the key.
 - [ ] **Step 2: The user runs it** in their own terminal and picks the entry for 1, 16 and 100 JPEGs. Expected: the submenu opens, and the log gains 1, 16 and 100 lines.
 - [x] **Step 3: Record the result** here. Windows 11: the documented `ExtendedSubCommandsKey` subkey shows the entry but a click fails with "no app associated". An empty `SubCommands` value with a nested `shell` key works, and so does `ExtendedSubCommandsKey` as a value. With `MultiSelectModel=Player` on the entry and its targets, 16 files started 16 processes, without a console through `pythonw`; 100 files are checked in Task 7. Task 3 uses the `SubCommands` form. Original instruction: if `Player` fails, set `MULTI_SELECT = "Document"` in Task 3 and correct the limit to 15 in the spec and docs. If it runs once with only the first file, stop and go back to the design.
-- [ ] **Step 4: Run it with `-Remove`.**
+- [x] **Step 4: Run it with `-Remove`.**
 
 ### Task 2: `--notify`
 
@@ -240,7 +240,16 @@ return taken
 
 ### Task 7: Check it on Windows 11
 
-- [ ] **Step 1: The user runs** `make install-cli`, then `convertly integrate install`, in their own terminal.
-- [ ] **Step 2: Check each one:** a JPEG becomes a PNG next to it, with one notification from "Convertly" and no window; ten files give one notification; 100 files work; an existing output and a broken image give a readable error; "Other..." opens the picker and waits for Enter; `uv run convertly formats` from the repository leaves the menu's commands unchanged.
-- [ ] **Step 3: `convertly integrate uninstall`,** then `reg query HKCU\Software\Classes /s /f Convertly`. Expected: no matches.
-- [ ] **Step 4: Fix what failed,** test first. Put real output in `docs/cli/integrate.md`, set the spec and this plan to `Done`, and commit: `docs(be): finish the right-click guide`.
+- [x] **Step 1: The user runs** `make install-cli`, then `convertly integrate install`, in their own terminal.
+- [x] **Step 2: Check each one:** a JPEG becomes a PNG next to it, with one notification from "Convertly" and no window; ten files give one notification; 100 files work; an existing output and a broken image give a readable error; "Other..." opens the picker and waits for Enter; `uv run convertly formats` from the repository leaves the menu's commands unchanged.
+- [x] **Step 3: `convertly integrate uninstall`,** then `reg query HKCU\Software\Classes /s /f Convertly`. Expected: no matches.
+- [x] **Step 4: Fix what failed,** test first. Put real output in `docs/cli/integrate.md`, set the spec and this plan to `Done`, and commit: `docs(be): finish the right-click guide`.
+
+Result (2026-12-17, the user on Windows 11): install, one file, ten files, 100 files, the error notices, "Other..." and `uninstall` all worked, and `reg query` found nothing.
+
+### Added after Task 7
+
+The user asked for two more things after trying the menu, built and reviewed the same way:
+
+- [x] **A start notice:** `--notify` says "Converting N files to X" when the run starts; on Windows the end notice replaces it.
+- [x] **Ctrl+Z in Explorer:** a click's outputs are put back with one shell copy that Explorer records, so one Ctrl+Z removes them. Checked by the user: start notice, Ctrl+Z for one and ten files, a repeated click, two clicks at once.

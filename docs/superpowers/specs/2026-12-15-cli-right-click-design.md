@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue #43, part 1. The issue is separate pieces of work, done in this order with one branch and PR
 each: right-click and `--notify` (this page), `--modern-menu` (Windows 11's new menu), `convertly clip`,

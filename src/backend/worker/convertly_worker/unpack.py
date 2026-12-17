@@ -18,7 +18,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from pydantic import ValidationError
 
@@ -75,6 +75,9 @@ if TYPE_CHECKING:
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
+
+# The error of an entry that does not fit in the storage quota (the API's code for an upload).
+QUOTA_EXCEEDED: Final = "storage_quota_exceeded"
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,9 +206,7 @@ async def _take_entries(
         if outcome is None:
             over_quota = True
             message = f"{entry.path} does not fit in the storage quota"
-            errors.append(
-                UnpackError(entry=entry.path, code="storage_quota_exceeded", message=message)
-            )
+            errors.append(UnpackError(entry=entry.path, code=QUOTA_EXCEEDED, message=message))
         elif isinstance(outcome, FileRecord):
             files.append(outcome)
             used += outcome.size
@@ -368,14 +369,22 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage) -> None:
         await fail(redis, batch, exc.code, str(exc))
         return
     if not planned.order:
-        code, message = (
-            (MissingToolError.code, "No worker can run any conversion of this zip right now.")
-            if planned.failed
-            else (UnsupportedConversionError.code, "Nothing in this zip can be converted.")
-        )
-        await fail(redis, batch, code, message)
+        await fail(redis, batch, *_nothing_to_run(extraction, planned))
         return
     await _create(redis, batch, extraction, planned, now=now)
+
+
+def _nothing_to_run(extraction: Extraction, planned: BatchItems) -> tuple[str, str]:
+    """Why a zip none of whose pairs can run fails, as a file batch's submit is refused.
+
+    No worker for any pair is ``missing_tool``; no file at all because none fitted in the
+    storage quota is ``storage_quota_exceeded``; anything else is ``unsupported``.
+    """
+    if planned.failed:
+        return MissingToolError.code, "No worker can run any conversion of this zip right now."
+    if not extraction.files and any(e["code"] == QUOTA_EXCEEDED for e in extraction.errors):
+        return QUOTA_EXCEEDED, "No file of this zip fits in the storage quota."
+    return UnsupportedConversionError.code, "Nothing in this zip can be converted."
 
 
 async def _create(

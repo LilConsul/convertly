@@ -147,7 +147,7 @@ def core_errors_out(exc: ConvertlyError) -> tuple[int, list[ErrorOut]]:
         return error.status_code, UnsupportedHttpError.of(exc).errors
     if error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.error(f"Core error {exc.code} while handling a request")
-    return error.status_code, [error_out(error.code, sentence(str(exc)), error.target)]
+    return error.status_code, [error_out(error.code, sentence(str(exc)))]
 
 
 def _core_error_response(exc: ConvertlyError) -> JSONResponse:

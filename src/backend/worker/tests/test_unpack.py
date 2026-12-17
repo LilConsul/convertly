@@ -283,6 +283,22 @@ def test_unpack_quota_hit_fails_remaining_entries_only(monkeypatch, redis, stora
     assert quota_bytes(redis) == size
 
 
+def test_unpack_with_every_entry_over_the_quota_fails_storage_quota_exceeded(
+    monkeypatch, redis, storage, seed_zip
+):
+    monkeypatch.setattr(
+        unpack,
+        "settings",
+        Settings(_env_file=None, session_storage_quota=1, max_zip_uncompressed_size=10**6),
+    )
+    seed_zip(make_zip([("1.png", image()), ("2.png", image((9, 9, 9)))]))
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "storage_quota_exceeded")
+    assert_released(redis)
+
+
 def test_unpack_redelivered_creates_no_duplicates(monkeypatch, redis, storage, seed_zip):
     seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
     real = unpack.extract_entry

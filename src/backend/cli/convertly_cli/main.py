@@ -30,13 +30,14 @@ def main(args: list[str] | None = None) -> None:
         if not package or package.startswith("convertly_"):
             raise
         from convertly_cli.common.exit_codes import exit_status  # not needed on a Tab
+        from convertly_core.errors import ErrorCode
         from convertly_core.install_hint import reinstall_command
 
         sys.stderr.write(
             f"convertly cannot start: the Python package '{package}' is missing. "
             f"Reinstall it: {reinstall_command()}.\n"
         )
-        raise SystemExit(exit_status("missing_tool")) from None
+        raise SystemExit(exit_status(ErrorCode.MISSING_TOOL)) from None
 
     app.main(args)
 

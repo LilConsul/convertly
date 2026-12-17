@@ -20,7 +20,7 @@ from pydantic import (
     field_validator,
 )
 
-from convertly_core.errors import BatchErrorCode, UnpackErrorCode  # noqa: TC001 - Pydantic reads the TypedDicts at runtime
+from convertly_core.errors import BatchErrorCode, SkipCode, UnpackErrorCode  # noqa: TC001 - Pydantic reads the TypedDicts at runtime
 from convertly_core.framework.models import Report
 
 if TYPE_CHECKING:
@@ -233,7 +233,7 @@ class SkippedPair(TypedDict):
 
     file_id: str
     target: str
-    code: str
+    code: SkipCode
     message: str
 
 

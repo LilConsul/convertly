@@ -11,7 +11,7 @@ from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, Window
 from convertly_api.common.urls import API_V1
 from convertly_api.conversions.schemas import ConversionOut
-from convertly_core.errors import BatchErrorCode, UnpackErrorCode
+from convertly_core.errors import BatchErrorCode, SkipCode, UnpackErrorCode
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -130,7 +130,7 @@ class BatchSkippedOut(BaseModel):
 
     file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
     target: str = Field(examples=["png"])
-    code: Literal["same_format", "unsupported"] = Field(
+    code: Literal[SkipCode.SAME_FORMAT, SkipCode.UNSUPPORTED] = Field(
         description="`same_format` (the file already is the target) or `unsupported`.",
         examples=["same_format"],
     )

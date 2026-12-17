@@ -12,7 +12,7 @@ from convertly_core.engine.batch import (
     number_clashes,
     plan_pairs,
 )
-from convertly_core.errors import InvalidOptionsError, UnsupportedConversionError
+from convertly_core.errors import InvalidOptionsError, SkipCode, UnsupportedConversionError
 from convertly_core.framework import registry
 from convertly_core.framework.requirements import Requirement
 
@@ -40,9 +40,9 @@ def test_kept_options_are_as_given_not_coerced():
 
 def test_same_format_and_unsupported_pairs_are_skipped():
     same, unsupported = plan_pairs([("webp", "webp"), ("pdf", "webp")], {})
-    assert same == SkippedPairPlan("webp", Skipped("same_format", "already webp"))
+    assert same == SkippedPairPlan("webp", Skipped(SkipCode.SAME_FORMAT, "already webp"))
     assert unsupported == SkippedPairPlan(
-        "webp", Skipped("unsupported", "pdf -> webp is not supported")
+        "webp", Skipped(SkipCode.UNSUPPORTED, "pdf -> webp is not supported")
     )
 
 

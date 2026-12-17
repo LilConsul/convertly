@@ -63,6 +63,16 @@ class BatchErrorCode(StrEnum):
     UNPACK_LOST = "unpack_lost"
 
 
+class SkipCode(StrEnum):
+    """Why a planned item or pair is not converted, though nothing failed (a `Skipped` code)."""
+
+    SAME_FORMAT = "same_format"
+    UNSUPPORTED = ErrorCode.UNSUPPORTED.value
+    UNKNOWN_FORMAT = "unknown_format"
+    EXISTS = "exists"
+    UP_TO_DATE = "up_to_date"
+
+
 class UnpackErrorCode(StrEnum):
     """Why one zip entry did not become a file of its batch (an entry of ``unpack_errors``)."""
 

@@ -13,11 +13,11 @@ from convertly_core.engine.conversion import (
     _Request,
 )
 from convertly_core.errors import (
-    InputTooLargeError,
+    ErrorCode,
     InvalidInputError,
     InvalidOptionsError,
     MissingToolError,
-    OutputExistsError,
+    SkipCode,
     UnsupportedConversionError,
 )
 from convertly_core.formats import FORMATS, detect_format, normalize_format
@@ -44,12 +44,12 @@ class BatchInput:
 
 @dataclass(frozen=True, slots=True)
 class Skipped:
-    """Why an item is not converted: unsupported, same_format, exists, up_to_date, unknown_format.
+    """Why an item is not converted (a `SkipCode`).
 
     `same_format` is never used for an `in_place` plan, which re-encodes such a file instead.
     """
 
-    code: str
+    code: SkipCode
     message: str
 
 
@@ -239,19 +239,21 @@ def _read(src: Path) -> tuple[int | None, str | Skipped | Failed]:
     limit = core_settings.max_input_size
     if size > limit:
         message = f"{src.name} is {size} bytes; the limit is {limit} bytes"
-        return size, Failed(InputTooLargeError.code, message)
+        return size, Failed(ErrorCode.INPUT_TOO_LARGE, message)
     try:
         return size, detect_format(src)
     except OSError as exc:
         return size, _unreadable(src, exc)
     except InvalidInputError as exc:
         if size > 0 and not _known_suffix(src):
-            return size, Skipped("unknown_format", f"{src.name} is not a format convertly knows")
+            return size, Skipped(
+                SkipCode.UNKNOWN_FORMAT, f"{src.name} is not a format convertly knows"
+            )
         return size, Failed(exc.code, str(exc))
 
 
 def _unreadable(src: Path, exc: OSError) -> Failed:
-    return Failed(InvalidInputError.code, f"Cannot read {src.name}: {exc.strerror or exc}")
+    return Failed(ErrorCode.INVALID_INPUT, f"Cannot read {src.name}: {exc.strerror or exc}")
 
 
 def _classify(
@@ -277,11 +279,11 @@ def _find_converter(
 ) -> type[Converter] | Skipped:
     """The converter for `source` -> `target`, or why the pair is skipped."""
     if source == target and not in_place:
-        return Skipped("same_format", f"already {target}")
+        return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
     try:
         return registry.find(source, target)
     except UnsupportedConversionError:
-        return Skipped("unsupported", f"{source} -> {target} is not supported")
+        return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,11 +548,13 @@ def _apply_existing(item: BatchItem, policy: ExistingPolicy) -> BatchItem:
         case "overwrite":
             return replace(item, replace=True)
         case "skip":
-            return replace(item, outcome=Skipped("exists", f"{output.name} exists"))
+            return replace(item, outcome=Skipped(SkipCode.EXISTS, f"{output.name} exists"))
         case "update" if output.stat().st_mtime >= item.src.stat().st_mtime:
-            return replace(item, outcome=Skipped("up_to_date", f"{output.name} is up to date"))
+            return replace(
+                item, outcome=Skipped(SkipCode.UP_TO_DATE, f"{output.name} is up to date")
+            )
         case "update":
             return replace(item, replace=True)
         case _:
-            failed = Failed(OutputExistsError.code, f"{output} already exists")
+            failed = Failed(ErrorCode.OUTPUT_EXISTS, f"{output} already exists")
             return replace(item, outcome=failed)

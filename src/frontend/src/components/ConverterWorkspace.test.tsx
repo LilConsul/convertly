@@ -5,21 +5,26 @@ import { renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { ConverterWorkspace } from './ConverterWorkspace'
 
+const labels: Record<string, string> = { md: 'Markdown', html: 'HTML', pdf: 'PDF', txt: 'TXT' }
+
 /** A `/api/v1/formats` body where every listed target is available, except `unavailable` ones. */
 const formatsBody = (targetsBySource: Record<string, string[]>, unavailable: string[] = []) => ({
   formats: Object.entries(targetsBySource).map(([format, targets]) => ({
     format,
+    label: labels[format] ?? format,
     category: 'document',
     aliases: [],
     extensions: [`.${format}`],
     mime: 'application/octet-stream',
     targets: targets.map((target) => ({
       format: target,
+      label: labels[target] ?? target,
       converter: 'pandoc',
       available: !unavailable.includes(target),
       reason: null,
     })),
   })),
+  categories: [],
   converters: [],
 })
 
@@ -162,6 +167,56 @@ describe('ConverterWorkspace', () => {
 
     expect(
       await screen.findByText('No output formats are available right now.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the API’s label for a format the frontend has never heard of', async () => {
+    const body = {
+      formats: [
+        {
+          format: 'avif',
+          label: 'AVIF',
+          category: 'image',
+          aliases: [],
+          extensions: ['.avif'],
+          mime: 'image/avif',
+          targets: [
+            { format: 'jxl', label: 'JPEG XL', converter: 'image', available: true, reason: null },
+          ],
+        },
+      ],
+      categories: [],
+      converters: [],
+    }
+    stubWorkspaceApi(() => Response.json(body))
+    const user = userEvent.setup()
+    renderWithClient(<ConverterWorkspace />)
+
+    await screen.findByText('up to 50 MB')
+    await user.upload(
+      fileInput(),
+      // With no type, react-dropzone guesses image/avif, and jsdom can't decode an image preview.
+      new File(['x'], 'photo.avif', { type: 'application/octet-stream' }),
+    )
+
+    expect(await screen.findByText('Looks like AVIF (estimated)')).toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'JPEG XL' })).toBeInTheDocument()
+  })
+
+  it('treats an extension two formats share as unknown', async () => {
+    const body = formatsBody({ md: ['html'], txt: ['html'] })
+    for (const row of body.formats) {
+      row.extensions = ['.x']
+    }
+    stubWorkspaceApi(() => Response.json(body))
+    const user = userEvent.setup()
+    renderWithClient(<ConverterWorkspace />)
+
+    await screen.findByText('up to 50 MB')
+    await user.upload(fileInput(), markdown('notes.x'))
+
+    expect(
+      await screen.findByText('Convertly can’t convert this type of file.'),
     ).toBeInTheDocument()
   })
 

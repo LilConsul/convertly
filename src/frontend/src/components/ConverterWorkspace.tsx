@@ -3,46 +3,31 @@ import { InputFilePanel } from '@/components/InputFilePanel'
 import { OutputFormatPicker } from '@/components/OutputFormatPicker'
 import { Button } from '@/components/ui/button'
 import { useAppContext } from '@/lib/api/AppContext'
+import type { components } from '@/lib/api/schema'
 import { extensionOf } from '@/lib/fileFormats'
-import { invertGroups, unique } from '@/lib/utils'
+
+type FormatRow = components['schemas']['FormatRow']
 
 export function ConverterWorkspace() {
   const [file, setFile] = useState<File | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const { health, formats } = useAppContext()
-  // A shared extension names no single format, so it is left out rather than crashing the page.
-  const formatByExtension = useMemo(
-    () =>
-      new Map(
-        Object.entries(
-          invertGroups(
-            Object.fromEntries(
-              (formats.data?.formats ?? []).map((row) => [row.format, row.extensions]),
-            ),
-            { onDuplicate: 'omit' },
-          ),
-        ),
-      ),
-    [formats.data],
-  )
-  const source = file === null ? undefined : formatByExtension.get(extensionOf(file.name))
+  // An extension two formats share names neither, so it maps to null and matches nothing.
+  const rowByExtension = useMemo(() => {
+    const rows = new Map<string, FormatRow | null>()
+    for (const row of formats.data?.formats ?? []) {
+      for (const extension of row.extensions) {
+        rows.set(extension, rows.has(extension) ? null : row)
+      }
+    }
+    return rows
+  }, [formats.data])
+  const source =
+    file === null ? undefined : (rowByExtension.get(extensionOf(file.name)) ?? undefined)
   // Only targets a live worker can run now; the rest would fail on submit.
-  const targetsBySource = useMemo(
-    () =>
-      Object.fromEntries(
-        (formats.data?.formats ?? []).map((row) => [
-          row.format,
-          row.targets.filter((t) => t.available).map((t) => t.format),
-        ]),
-      ),
-    [formats.data],
-  )
-  const allTargets = useMemo(() => unique(Object.values(targetsBySource).flat()), [targetsBySource])
-  const targets = (source && targetsBySource[source]) ?? []
-  // With no known pairs for the file, dimming every card would look like a dead end.
-  const options = allTargets
-    .filter((name) => name !== source)
-    .map((id) => ({ id, disabled: targets.length > 0 && !targets.includes(id) }))
+  const options = (source?.targets ?? [])
+    .filter((t) => t.available && t.format !== source?.format)
+    .map((t) => ({ id: t.format, label: t.label }))
   const inputHeadingId = useId()
   const outputHeadingId = useId()
 

@@ -6,7 +6,11 @@ import { renderWithClient } from '@/test/queryClient'
 import { requestsTo, stubApi } from '@/test/stubApi'
 import { type FormatOption, OutputFormatPicker } from './OutputFormatPicker'
 
-const options = [{ id: 'jpg' }, { id: 'webp' }, { id: 'tiff', disabled: true }]
+const options = [
+  { id: 'jpg', label: 'JPEG' },
+  { id: 'webp', label: 'WebP' },
+  { id: 'tiff', label: 'TIFF' },
+]
 
 const formatsRoute = {
   '/api/v1/formats': () =>
@@ -14,13 +18,17 @@ const formatsRoute = {
       formats: [
         {
           format: 'png',
+          label: 'PNG',
           category: 'image',
           aliases: [],
           extensions: ['.png'],
           mime: 'image/png',
-          targets: [{ format: 'jpg', converter: 'image', available: true, reason: null }],
+          targets: [
+            { format: 'jpg', label: 'JPEG', converter: 'image', available: true, reason: null },
+          ],
         },
       ],
+      categories: [],
       converters: [],
     }),
 }
@@ -39,7 +47,7 @@ function Harness({
   const [value, setValue] = useState<string | null>(null)
   return (
     <OutputFormatPicker
-      source={source === 'unknown' ? undefined : source}
+      source={source === 'unknown' ? undefined : { format: 'png', label: 'PNG' }}
       options={pickerOptions}
       hasFile={hasFile}
       value={value}
@@ -76,20 +84,6 @@ describe('OutputFormatPicker', () => {
     expect(onChange).toHaveBeenCalledWith('jpg')
   })
 
-  it('keeps a disabled option clickable and describes why it is dimmed', async () => {
-    stubApi(formatsRoute)
-    const onChange = vi.fn()
-    const user = userEvent.setup()
-
-    renderWithClient(<Harness onChange={onChange} />)
-    const radio = await screen.findByRole('radio', { name: /TIFF/ })
-
-    expect(radio).toBeEnabled()
-    expect(radio).toHaveAccessibleDescription('Not usual for PNG')
-    await user.click(radio)
-    expect(onChange).toHaveBeenCalledWith('tiff')
-  })
-
   it('selects a format by clicking its card text', async () => {
     stubApi(formatsRoute)
     const onChange = vi.fn()
@@ -115,7 +109,9 @@ describe('OutputFormatPicker', () => {
   })
 
   it('says so when there are no formats', async () => {
-    stubApi({ '/api/v1/formats': () => Response.json({ formats: [], converters: [] }) })
+    stubApi({
+      '/api/v1/formats': () => Response.json({ formats: [], categories: [], converters: [] }),
+    })
 
     renderWithClient(<Harness pickerOptions={[]} />)
 

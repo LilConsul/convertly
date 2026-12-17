@@ -20,6 +20,7 @@ from pydantic import (
     field_validator,
 )
 
+from convertly_core.errors import BatchErrorCode, UnpackErrorCode  # noqa: TC001 - Pydantic reads the TypedDicts at runtime
 from convertly_core.framework.models import Report
 
 if TYPE_CHECKING:
@@ -244,7 +245,14 @@ class UnpackError(TypedDict):
     """
 
     entry: str
-    code: str
+    code: UnpackErrorCode
+    message: str
+
+
+class BatchError(TypedDict):
+    """Why a whole batch failed: a `BatchErrorCode` and a message for developers."""
+
+    code: BatchErrorCode
     message: str
 
 
@@ -284,8 +292,8 @@ class BatchRecord(_Record):
     options: dict[str, JsonValue] = {}
     # Zip entries that could not become items.
     unpack_errors: list[UnpackError] = []
-    # Why the whole batch failed (zip_unsafe, zip_too_large, ...), if it did.
-    error: StoredError | None = None
+    # Why the whole batch failed, if it did.
+    error: BatchError | None = None
     # One past the highest zip entry index taken as a file (not a count: junk, folders and
     # rejected entries leave gaps), so `entry_file_id(id, i)` for `i < extracted` finds every
     # file a cancel must release.

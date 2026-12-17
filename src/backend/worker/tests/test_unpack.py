@@ -10,6 +10,7 @@ import fakeredis
 import pytest
 from PIL import Image
 
+from convertly_core.errors import BatchErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import (
@@ -411,7 +412,7 @@ def test_fail_releases_the_files_of_a_batch_cancelled_before(redis, storage, see
     script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
     run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))  # nothing released yet
 
-    run(unpack.fail(redis, batch, "internal_error", "boom"))
+    run(unpack.fail(redis, batch, BatchErrorCode.INTERNAL_ERROR, "boom"))
 
     assert stored_batch(redis).status is BatchStatus.CANCELLED  # fail did not overwrite the cancel
     assert_released(redis)

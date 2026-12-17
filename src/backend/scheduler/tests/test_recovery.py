@@ -7,6 +7,7 @@ from taskiq.formatters.json_formatter import JSONFormatter
 from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
+from convertly_core.errors import BatchErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.reads import load_batch
 from convertly_core.infra.records import (
@@ -375,7 +376,7 @@ def test_an_unpack_that_lost_its_worker_too_often_fails_the_batch(redis):
     assert batch is not None
     assert batch.status is BatchStatus.FAILED
     assert batch.error is not None
-    assert batch.error["code"] == recovery.STOPPED
+    assert batch.error["code"] is BatchErrorCode.UNPACK_LOST
     # Each lost delivery but the last was queued again; the last was only acked.
     assert length == 2 * settings.job_max_attempts - 1
     assert batch.unpack_attempts == settings.job_max_attempts

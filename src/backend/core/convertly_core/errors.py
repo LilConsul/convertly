@@ -44,6 +44,32 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "internal_error"
 
 
+class BatchErrorCode(StrEnum):
+    """Why a whole batch failed: stored on the batch (its ``error``), never an HTTP error.
+
+    A code an HTTP error has too keeps its `ErrorCode` value.
+    """
+
+    INVALID_INPUT = ErrorCode.INVALID_INPUT.value
+    INVALID_OPTIONS = ErrorCode.INVALID_OPTIONS.value
+    UNSUPPORTED = ErrorCode.UNSUPPORTED.value
+    MISSING_TOOL = ErrorCode.MISSING_TOOL.value
+    STORAGE_QUOTA_EXCEEDED = ErrorCode.STORAGE_QUOTA_EXCEEDED.value
+    TIMEOUT = ErrorCode.TIMEOUT.value
+    INTERNAL_ERROR = ErrorCode.INTERNAL_ERROR.value
+    ZIP_UNSAFE = "zip_unsafe"
+    ZIP_TOO_LARGE = "zip_too_large"
+    UNPACK_LOST = "unpack_lost"
+
+
+class UnpackErrorCode(StrEnum):
+    """Why one zip entry did not become a file of its batch (an entry of ``unpack_errors``)."""
+
+    SKIPPED = "skipped"
+    UNKNOWN_FORMAT = "unknown_format"
+    STORAGE_QUOTA_EXCEEDED = ErrorCode.STORAGE_QUOTA_EXCEEDED.value
+
+
 class ErrorDetail(TypedDict):
     """One failed field: where it is and what is wrong. Never holds the input value."""
 
@@ -163,7 +189,7 @@ class ZipUnsafeError(ConvertlyError):
     A zip batch's unpack stores it as the batch's error.
     """
 
-    code = "zip_unsafe"
+    code = BatchErrorCode.ZIP_UNSAFE
 
 
 class ZipTooLargeError(ConvertlyError):
@@ -173,7 +199,7 @@ class ZipTooLargeError(ConvertlyError):
     declared.
     """
 
-    code = "zip_too_large"
+    code = BatchErrorCode.ZIP_TOO_LARGE
 
 
 class TargetSizeError(InvalidOptionsError):

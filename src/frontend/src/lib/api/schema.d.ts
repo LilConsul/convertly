@@ -555,16 +555,23 @@ export interface components {
             status: components["schemas"]["BatchStatus"];
         };
         /**
+         * BatchErrorCode
+         * @description Why a whole batch failed: stored on the batch (its ``error``), never an HTTP error.
+         *
+         *     A code an HTTP error has too keeps its `ErrorCode` value.
+         * @enum {string}
+         */
+        BatchErrorCode: "invalid_input" | "invalid_options" | "unsupported" | "missing_tool" | "storage_quota_exceeded" | "timeout" | "internal_error" | "zip_unsafe" | "zip_too_large" | "unpack_lost";
+        /**
          * BatchErrorOut
          * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
          */
         BatchErrorOut: {
             /**
-             * Code
              * @description Batch-level failure code.
              * @example zip_too_large
              */
-            code: string;
+            code: components["schemas"]["BatchErrorCode"];
             /**
              * Message
              * @example The zip archive would unpack to too many bytes.
@@ -954,11 +961,10 @@ export interface components {
          */
         BatchUnpackErrorOut: {
             /**
-             * Code
-             * @description Why the entry was not used (`skipped`: a directory, link or encrypted entry; `unknown_format`, `storage_quota_exceeded`, ...).
+             * @description Why the entry was not used (`skipped`: a link or encrypted entry; `unknown_format`: not a format convertly knows; `storage_quota_exceeded`).
              * @example skipped
              */
-            code: string;
+            code: components["schemas"]["UnpackErrorCode"];
             /**
              * Entry
              * @description The zip entry path that could not be used.
@@ -1873,6 +1879,12 @@ export interface components {
              */
             reason: string | null;
         };
+        /**
+         * UnpackErrorCode
+         * @description Why one zip entry did not become a file of its batch (an entry of ``unpack_errors``).
+         * @enum {string}
+         */
+        UnpackErrorCode: "skipped" | "unknown_format" | "storage_quota_exceeded";
         /**
          * WebpReport
          * @description What the WebP optimizer found: how much it saved and how close the result looks.

@@ -8,7 +8,12 @@ import zlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from convertly_core.errors import InvalidInputError, ZipTooLargeError, ZipUnsafeError
+from convertly_core.errors import (
+    InvalidInputError,
+    UnpackErrorCode,
+    ZipTooLargeError,
+    ZipUnsafeError,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,7 +42,7 @@ class ZipListing:
     """The result of inspecting a zip archive for usable and skipped entries."""
 
     entries: list[ZipEntry]
-    skipped: list[tuple[str, str, str]]
+    skipped: list[tuple[str, UnpackErrorCode, str]]
 
 
 def open_zip(path: Path) -> zipfile.ZipFile:
@@ -104,7 +109,7 @@ def list_entries(
 ) -> ZipListing:
     """Inspect and validate zip archive entries for safety, ratio bombs, and item limits."""
     entries: list[ZipEntry] = []
-    skipped: list[tuple[str, str, str]] = []
+    skipped: list[tuple[str, UnpackErrorCode, str]] = []
 
     for idx, info in enumerate(zf.infolist()):
         raw_name = _entry_name(info.orig_filename)
@@ -117,7 +122,7 @@ def list_entries(
         norm_path = posixpath.normpath(raw_name)
 
         if (reason := _skip_reason(info, raw_name, norm_path)) is not None:
-            skipped.append((norm_path, "skipped", reason))
+            skipped.append((norm_path, UnpackErrorCode.SKIPPED, reason))
             continue
 
         # Compression ratio check on entries of 1 MiB or more

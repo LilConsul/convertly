@@ -6,6 +6,7 @@ the two never disagree. Pure data: no Redis import.
 
 from typing import TYPE_CHECKING, Final
 
+from convertly_core.errors import UnpackErrorCode
 from convertly_core.infra.records import (
     BatchStatus,
     BatchSummary,
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 
 # Codes of zip entries nothing could have converted: they count like skipped pairs.
-_UNPACK_SKIPS: Final = frozenset({"skipped", "unknown_format"})
+_UNPACK_SKIPS: Final = frozenset({UnpackErrorCode.SKIPPED, UnpackErrorCode.UNKNOWN_FORMAT})
 
 
 def _percent(item: ConversionRecord | None) -> int:

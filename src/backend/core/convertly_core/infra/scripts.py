@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from convertly_core.framework.models import Report
     from convertly_core.infra.records import (
+        BatchError,
         BatchRecord,
         ConversionRecord,
         FileRecord,
@@ -551,7 +552,7 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
 
 
 def end_unpack_args(
-    batch: BatchRecord, status: BatchStatus, error: StoredError | None, *, now: int
+    batch: BatchRecord, status: BatchStatus, error: BatchError | None, *, now: int
 ) -> tuple[list[str], list[str]]:
     """``(KEYS, ARGV)`` for `END_UNPACK`: end `batch` as `status` at `now`, with `error` if any.
 

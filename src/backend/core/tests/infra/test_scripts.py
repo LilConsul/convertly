@@ -3,9 +3,11 @@ import json
 import fakeredis
 import pytest
 
+from convertly_core.errors import BatchErrorCode
 from convertly_core.framework import WebpReport
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
+    BatchError,
     BatchRecord,
     BatchStatus,
     ConversionRecord,
@@ -1194,7 +1196,7 @@ def test_create_batch_of_an_unpacked_zip_checks_no_limit(redis: fakeredis.FakeRe
 def end_unpack(
     redis: fakeredis.FakeRedis,
     status: BatchStatus = BatchStatus.FAILED,
-    error: StoredError | None = None,
+    error: BatchError | None = None,
 ) -> int:
     script_keys, argv = end_unpack_args(unpacking_batch(), status, error, now=NOW)
     return int(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
@@ -1203,7 +1205,7 @@ def end_unpack(
 def test_end_unpack_fails_once_and_releases_the_zip_pin(redis: fakeredis.FakeRedis) -> None:
     store_batch(redis, unpacking_batch())
     redis.sadd(keys.file_pins("zip1"), "b2")
-    error = StoredError(code="zip_unsafe", message="bad zip")
+    error = BatchError(code=BatchErrorCode.ZIP_UNSAFE, message="bad zip")
 
     assert end_unpack(redis, BatchStatus.FAILED, error) == 1
     assert end_unpack(redis, BatchStatus.FAILED, error) == 0

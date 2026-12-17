@@ -195,9 +195,7 @@ def test_batch_record_round_trips_zip_fields():
         source_archive="z1",
         targets=["webp"],
         options={"quality": 80},
-        unpack_errors=[
-            {"entry": "a/b.txt", "target": "webp", "code": "unsupported", "message": "m"}
-        ],
+        unpack_errors=[{"entry": "a/b.txt", "code": "unknown_format", "message": "m"}],
         error={"code": "zip_unsafe", "message": "m"},
         extracted=3,
     )

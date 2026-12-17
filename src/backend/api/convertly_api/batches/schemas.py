@@ -11,6 +11,7 @@ from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, Window
 from convertly_api.common.urls import API_V1
 from convertly_api.conversions.schemas import ConversionOut
+from convertly_core.errors import BatchErrorCode, UnpackErrorCode
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -164,10 +165,10 @@ class BatchUnpackErrorOut(BaseModel):
         description="The zip entry path that could not be used.",
         examples=["photos/broken.dat"],
     )
-    code: str = Field(
+    code: UnpackErrorCode = Field(
         description=(
-            "Why the entry was not used (`skipped`: a directory, link or encrypted entry; "
-            "`unknown_format`, `storage_quota_exceeded`, ...)."
+            "Why the entry was not used (`skipped`: a link or encrypted entry; "
+            "`unknown_format`: not a format convertly knows; `storage_quota_exceeded`)."
         ),
         examples=["skipped"],
     )
@@ -181,7 +182,7 @@ class BatchUnpackErrorOut(BaseModel):
 class BatchErrorOut(BaseModel):
     """Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...)."""
 
-    code: str = Field(
+    code: BatchErrorCode = Field(
         description="Batch-level failure code.",
         examples=["zip_too_large"],
     )

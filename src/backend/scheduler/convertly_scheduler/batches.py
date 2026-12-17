@@ -21,11 +21,11 @@ from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
-from convertly_core.errors import ErrorCode
+from convertly_core.errors import BatchErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize_batch
 from convertly_core.infra.reads import load_batch, load_conversions
-from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, StoredError
+from convertly_core.infra.records import BatchError, BatchRecord, BatchStatus, RecordError
 from convertly_core.infra.scripts import (
     EMIT_FN,
     END_BATCH_FN,
@@ -52,8 +52,8 @@ RECOUNT_EVERY_MS: Final = 60_000
 _PUBLISH_BATCH: Final = EMIT_FN + load_lua("convertly_scheduler", "publish_batch.lua")
 _FINISH_BATCH: Final = END_BATCH_FN + load_lua("convertly_scheduler", "finish_batch.lua")
 _MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
-UNPACK_TIMED_OUT: Final = StoredError(
-    code=ErrorCode.TIMEOUT, message="The zip was not unpacked in time."
+UNPACK_TIMED_OUT: Final = BatchError(
+    code=BatchErrorCode.TIMEOUT, message="The zip was not unpacked in time."
 )
 
 

@@ -27,10 +27,10 @@ if TYPE_CHECKING:
     from redis.asyncio import Redis
 
     from convertly_core.infra.records import (
+        BatchError,
         BatchRecord,
         ConversionRecord,
         FileRecord,
-        StoredError,
     )
 
 # The statuses a batch ended before its items existed can have: nothing will use its files.
@@ -99,7 +99,7 @@ async def store_batch(  # noqa: PLR0913 - keyword-only: the clock, the limit and
 
 
 async def end_unpacking(
-    redis: Redis, batch: BatchRecord, status: BatchStatus, error: StoredError | None, *, now: int
+    redis: Redis, batch: BatchRecord, status: BatchStatus, error: BatchError | None, *, now: int
 ) -> bool:
     """End the unpacking `batch` as `status` (`END_UNPACK`), then release the files taken for it.
 

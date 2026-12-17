@@ -109,16 +109,32 @@
         "title": "BatchDoneEventOut",
         "type": "object"
       },
+      "BatchErrorCode": {
+        "description": "Why a whole batch failed: stored on the batch (its ``error``), never an HTTP error.\n\nA code an HTTP error has too keeps its `ErrorCode` value.",
+        "enum": [
+          "invalid_input",
+          "invalid_options",
+          "unsupported",
+          "missing_tool",
+          "storage_quota_exceeded",
+          "timeout",
+          "internal_error",
+          "zip_unsafe",
+          "zip_too_large",
+          "unpack_lost"
+        ],
+        "title": "BatchErrorCode",
+        "type": "string"
+      },
       "BatchErrorOut": {
         "description": "Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).",
         "properties": {
           "code": {
+            "$ref": "#/components/schemas/BatchErrorCode",
             "description": "Batch-level failure code.",
             "examples": [
               "zip_too_large"
-            ],
-            "title": "Code",
-            "type": "string"
+            ]
           },
           "message": {
             "examples": [
@@ -897,12 +913,11 @@
         "description": "A zip entry that could not become a file of the batch, and why.",
         "properties": {
           "code": {
-            "description": "Why the entry was not used (`skipped`: a directory, link or encrypted entry; `unknown_format`, `storage_quota_exceeded`, ...).",
+            "$ref": "#/components/schemas/UnpackErrorCode",
+            "description": "Why the entry was not used (`skipped`: a link or encrypted entry; `unknown_format`: not a format convertly knows; `storage_quota_exceeded`).",
             "examples": [
               "skipped"
-            ],
-            "title": "Code",
-            "type": "string"
+            ]
           },
           "entry": {
             "description": "The zip entry path that could not be used.",
@@ -2627,6 +2642,16 @@
         ],
         "title": "TargetInfo",
         "type": "object"
+      },
+      "UnpackErrorCode": {
+        "description": "Why one zip entry did not become a file of its batch (an entry of ``unpack_errors``).",
+        "enum": [
+          "skipped",
+          "unknown_format",
+          "storage_quota_exceeded"
+        ],
+        "title": "UnpackErrorCode",
+        "type": "string"
       },
       "WebpReport": {
         "description": "What the WebP optimizer found: how much it saved and how close the result looks.",

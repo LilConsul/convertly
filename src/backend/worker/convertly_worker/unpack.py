@@ -18,7 +18,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
@@ -26,13 +26,12 @@ from convertly_core import (
     ConvertlyError,
     InvalidInputError,
     InvalidOptionsError,
-    MissingToolError,
     UnsupportedConversionError,
 )
 from convertly_core.engine.batch import plan_pairs
 from convertly_core.engine.jobs import UnpackJob
 from convertly_core.engine.zip_input import extract_entry, list_entries, open_zip
-from convertly_core.errors import ErrorCode
+from convertly_core.errors import BatchErrorCode, UnpackErrorCode
 from convertly_core.formats.detection import detect_format
 from convertly_core.infra.items import (
     BatchItems,
@@ -44,10 +43,10 @@ from convertly_core.infra.logs import request_id
 from convertly_core.infra.names import sanitize_entry_path
 from convertly_core.infra.reads import load_batch, load_file
 from convertly_core.infra.records import (
+    BatchError,
     BatchRecord,
     BatchStatus,
     FileRecord,
-    StoredError,
     UnpackError,
     now_ms,
 )
@@ -74,9 +73,6 @@ if TYPE_CHECKING:
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
-
-# The error of an entry that does not fit in the storage quota (the API's code for an upload).
-QUOTA_EXCEEDED: Final = ErrorCode.STORAGE_QUOTA_EXCEEDED
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,13 +110,13 @@ class _Stopped(Exception):  # noqa: N818 - a signal, not an error
     """The batch stopped unpacking (cancelled, timed out) while its entries were taken."""
 
 
-async def fail(redis: Redis, batch: BatchRecord, code: str, message: str) -> None:
+async def fail(redis: Redis, batch: BatchRecord, code: BatchErrorCode, message: str) -> None:
     """End the unpacking `batch` ``failed`` with this error, releasing every file taken for it.
 
     A batch cancelled or failed meanwhile keeps its status and has its files released too
     (`end_unpacking`); one that went on (``in_progress``) keeps them for its items.
     """
-    error = StoredError(code=code, message=message)
+    error = BatchError(code=code, message=message)
     await end_unpacking(redis, batch, BatchStatus.FAILED, error, now=now_ms())
 
 
@@ -138,15 +134,14 @@ async def prepare(redis: Redis, storage: Storage, batch_id: str) -> Prepared | N
         return None
     archive = await load_file(redis, batch.source_archive)
     if archive is None:
-        await fail(
-            redis, batch, ErrorCode.INVALID_INPUT, "The uploaded zip is no longer available."
-        )
+        message = "The uploaded zip is no longer available."
+        await fail(redis, batch, BatchErrorCode.INVALID_INPUT, message)
         return None
     try:
         extraction = await _read_archive(redis, storage, batch, archive)
     except ConvertlyError as exc:
         logger.info(f"Batch {batch.id} cannot be unpacked: {exc.code}")
-        await fail(redis, batch, exc.code, str(exc))
+        await fail(redis, batch, BatchErrorCode(exc.code), str(exc))
         return None
     except _Stopped:
         logger.info(f"Batch {batch.id} stopped unpacking; releasing its files")
@@ -205,7 +200,11 @@ async def _take_entries(
         if outcome is None:
             over_quota = True
             message = f"{entry.path} does not fit in the storage quota"
-            errors.append(UnpackError(entry=entry.path, code=QUOTA_EXCEEDED, message=message))
+            errors.append(
+                UnpackError(
+                    entry=entry.path, code=UnpackErrorCode.STORAGE_QUOTA_EXCEEDED, message=message
+                )
+            )
         elif isinstance(outcome, FileRecord):
             files.append(outcome)
             extracted = entry.index + 1
@@ -223,7 +222,7 @@ async def _take_entry(
     found = await asyncio.to_thread(_stage, zf, entry, staged)
     if found is None:
         message = f"Cannot tell what kind of file {entry.path} is"
-        return UnpackError(entry=entry.path, code="unknown_format", message=message)
+        return UnpackError(entry=entry.path, code=UnpackErrorCode.UNKNOWN_FORMAT, message=message)
     now = now_ms()
     record = FileRecord(
         id=file_id,
@@ -343,7 +342,7 @@ async def _abort(redis: Redis, batch_id: str) -> None:
         if batch is None or batch.source_archive is None:
             return
         message = "The zip could not be unpacked because of an internal error."
-        await fail(redis, batch, ErrorCode.INTERNAL_ERROR, message)
+        await fail(redis, batch, BatchErrorCode.INTERNAL_ERROR, message)
     except Exception:  # noqa: BLE001 - nothing more can be done; the scheduler's timeout ends it
         logger.warning(f"Could not end batch {batch_id} after an error; leaving it to the timeout")
 
@@ -358,7 +357,7 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage) -> None:
     try:
         planned = await plan(redis, batch, extraction.files, capable, now=now, trace=job.request_id)
     except (InvalidOptionsError, UnsupportedConversionError) as exc:  # `as` needs parentheses
-        await fail(redis, batch, exc.code, str(exc))
+        await fail(redis, batch, BatchErrorCode(exc.code), str(exc))
         return
     if not planned.order:
         await fail(redis, batch, *_nothing_to_run(extraction, planned))
@@ -366,17 +365,25 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage) -> None:
     await _create(redis, batch, extraction, planned, now=now)
 
 
-def _nothing_to_run(extraction: Extraction, planned: BatchItems) -> tuple[str, str]:
+def _nothing_to_run(extraction: Extraction, planned: BatchItems) -> tuple[BatchErrorCode, str]:
     """Why a zip none of whose pairs can run fails, as a file batch's submit is refused.
 
     No worker for any pair is ``missing_tool``; no file at all because none fitted in the
     storage quota is ``storage_quota_exceeded``; anything else is ``unsupported``.
     """
     if planned.failed:
-        return MissingToolError.code, "No worker can run any conversion of this zip right now."
-    if not extraction.files and any(e["code"] == QUOTA_EXCEEDED for e in extraction.errors):
-        return QUOTA_EXCEEDED, "No file of this zip fits in the storage quota."
-    return UnsupportedConversionError.code, "Nothing in this zip can be converted."
+        return (
+            BatchErrorCode.MISSING_TOOL,
+            "No worker can run any conversion of this zip right now.",
+        )
+    if not extraction.files and any(
+        e["code"] is UnpackErrorCode.STORAGE_QUOTA_EXCEEDED for e in extraction.errors
+    ):
+        return (
+            BatchErrorCode.STORAGE_QUOTA_EXCEEDED,
+            "No file of this zip fits in the storage quota.",
+        )
+    return BatchErrorCode.UNSUPPORTED, "Nothing in this zip can be converted."
 
 
 async def _create(
@@ -418,4 +425,4 @@ async def _create(
                 await release_extracted(redis, batch.id, now=now_ms())
         case _:  # SOURCE_GONE: a file taken from the zip is gone
             message = "A file of the zip is gone."
-            await fail(redis, batch, InvalidInputError.code, message)
+            await fail(redis, batch, BatchErrorCode.INVALID_INPUT, message)

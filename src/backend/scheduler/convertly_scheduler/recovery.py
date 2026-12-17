@@ -26,10 +26,11 @@ from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
-from convertly_core.errors import ErrorCode
+from convertly_core.errors import BatchErrorCode, ErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
+    BatchError,
     BatchStatus,
     ConversionRecord,
     ConversionStatus,
@@ -180,8 +181,9 @@ async def _requeue_unpack(
     attempts = int(await redis.hincrby(keys.batch(batch.id), "unpack_attempts", 1))
     if attempts >= settings.job_max_attempts:
         logger.warning(f"Unpack of batch {batch.id} lost its worker {attempts} times; failing")
-        error = StoredError(
-            code=STOPPED, message=f"The worker unpacking this zip stopped {attempts} times."
+        error = BatchError(
+            code=BatchErrorCode.UNPACK_LOST,
+            message=f"The worker unpacking this zip stopped {attempts} times.",
         )
         await end_unpacking(redis, batch, BatchStatus.FAILED, error, now=now_ms())
     else:

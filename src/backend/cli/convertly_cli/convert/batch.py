@@ -9,6 +9,7 @@ listener shows it, and the exit status says how it went (spec 5.8).
 import os
 import sys
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn
 
@@ -19,8 +20,8 @@ from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Failure, Mode
 from convertly_cli.convert import prompts, suggest
 from convertly_cli.convert.batch_options import options_by_converter
-from convertly_cli.convert.batch_output import batch_output, print_plan
-from convertly_cli.convert.command import TARGET_MISSING, converter_class, redact_secret_args
+from convertly_cli.convert.batch_output import RichOutput, batch_output, print_plan
+from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
@@ -29,6 +30,8 @@ from convertly_core.errors import ConvertlyError, PasswordRequired, WrongPasswor
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from pydantic import SecretStr
 
     from convertly_cli.common.output import Printer
     from convertly_cli.convert.batch_output import BatchOutput
@@ -184,6 +187,10 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, Path 
     output = batch_output(mode, plan, verbose=request.verbose)  # times the batch from here
     listener = _BatchListener(output)
 
+    def ask_password(path: Path) -> SecretStr:
+        with output.paused() if isinstance(output, RichOutput) else nullcontext():
+            return prompts.pdf_password(path)
+
     finished: BatchFinished | None = None
     try:
         finished = run_batch(
@@ -194,6 +201,7 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, Path 
             verbose=request.verbose,
             log_file=request.log_file,
             on_event=listener,
+            ask_password=ask_password if request.can_prompt else None,
         )
     except KeyboardInterrupt:
         if mode is not Mode.JSON:
@@ -212,7 +220,7 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, Path 
 
 def _command() -> list[str]:
     """The user's command words, for the rerun hint."""
-    return ["convertly", *redact_secret_args(sys.argv[1:])]
+    return ["convertly", *sys.argv[1:]]
 
 
 def _status(plan: BatchPlan, *, failed: int) -> int:

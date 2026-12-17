@@ -31,14 +31,13 @@ from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
     join_dimensions,
-    secret_flags,
     takes_value,
     user_set,
 )
 from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, PasswordRequired
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConversionResult
@@ -144,45 +143,6 @@ def _target(args: Sequence[str], i: int, attached: str | None) -> tuple[str | No
     return None, True, i
 
 
-def _protect_secret_args(args: Sequence[str], *, redact: bool) -> list[str]:
-    """Bind secret values to their flags before other parsers see the arguments."""
-    flags = secret_flags()
-    if not flags.intersection(arg.partition("=")[0] for arg in args):
-        return list(args)
-    out: list[str] = []
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        i += 1
-        if arg == "--":
-            out.extend([arg, *args[i:]])
-            break
-        spec = _value_option(arg) if _is_option_like(arg) else None
-        if spec is None:
-            out.append(arg)
-            continue
-        flag, attached = spec
-        if flag in _TARGET_OPTIONS:
-            value, _, i = _target(args, i, attached)
-        else:
-            value = attached
-            if attached is None and i < len(args):
-                value = args[i]
-                i += 1
-        if flag in flags and value is not None:
-            out.append(f"{flag}={'**********' if redact else value}")
-        else:
-            out.append(arg)
-            if attached is None and value is not None:
-                out.append(value)
-    return out
-
-
-def redact_secret_args(args: Sequence[str]) -> list[str]:
-    """Render the arguments with option values of passwords masked."""
-    return _protect_secret_args(args, redact=True)
-
-
 def prescan(args: Sequence[str]) -> Scan:
     """Find every FILE and the target in raw arguments, skipping every option's value."""
     files: list[str] = []
@@ -270,7 +230,7 @@ class ConvertCommand(rich_click.RichCommand):
         again: a batch keeps every file, one FILE keeps the first word (as before FILE...).
         Converter options (and anything unknown) are left in `ctx.args`.
         """
-        args = join_dimensions(_protect_secret_args(args, redact=False))
+        args = join_dimensions(args)
         scan = prescan(args)
         flags = self._flags(args)
         recursive = flags.get("recursive") is True
@@ -559,6 +519,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     """Convert FILE to another format; several files, globs or folders (-r) make a batch.
 
     Converter options are listed under their own heading.
+    Encrypted PDFs prompt for a password in an interactive terminal.
     """
     mode = choose_mode(
         json=json,
@@ -582,7 +543,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     if in_place and (output_dir is not None or name_template is not None):
         message = "--replace converts in place, so it cannot be combined with -o or --name"
         printer.fail(Failure("usage", message, [], [], None))
-    # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
+    # --json keeps stdout for the JSON object alone, so it never prompts.
     can_prompt = prompts.is_interactive() and not json
     if ctx.meta.get(BATCH_KEY):
         from convertly_cli.convert.batch import BatchRequest, run_batch_command
@@ -626,39 +587,67 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         printer.plan(plan)
         return
     logger.debug("converting %s to %s with %s", path, target, cls.__name__)
+    outcome = _convert_one(
+        path,
+        target,
+        options,
+        printer,
+        out_dir=output_dir,
+        overwrite=replace,
+        name=file_name,
+        can_prompt=can_prompt,
+    )
+    if keep_times:
+        runner.keep_times(path, outcome.result.output)
+    printer.success(outcome, verbose=verbose)
+    if open_ or reveal:
+        click.launch(str(outcome.result.output), locate=reveal)
+
+
+def _convert_one(  # noqa: PLR0913 - one keyword per conversion setting
+    path: Path,
+    target: str,
+    options: dict[str, object],
+    printer: Printer,
+    *,
+    out_dir: Path | None,
+    overwrite: bool,
+    name: str | None,
+    can_prompt: bool,
+) -> Outcome:
     input_size = path.stat().st_size
-    with progress(mode) as recorder:
+    while True:
         started = time.perf_counter()
         try:
-            result = core_convert(
-                path,
-                target,
-                options=options,
-                out_dir=output_dir,
-                overwrite=replace,
-                options_are_strings=False,
-                progress=recorder,
-                name=file_name,
-            )
+            with progress(printer.mode) as recorder:
+                result = core_convert(
+                    path,
+                    target,
+                    options=options,
+                    out_dir=out_dir,
+                    overwrite=overwrite,
+                    options_are_strings=False,
+                    progress=recorder,
+                    name=name,
+                )
         except ConvertlyError as err:
+            if can_prompt and isinstance(err, PasswordRequired):
+                options = options.copy()
+                options["password"] = prompts.pdf_password(path)
+                can_prompt = False
+                continue
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
-        seconds = time.perf_counter() - started
+        break
+    seconds = time.perf_counter() - started
     logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
-    if keep_times:
-        runner.keep_times(path, result.output)
-    printer.success(
-        Outcome(
-            result=result,
-            src=path,
-            input_size=input_size,
-            output_size=result.output.stat().st_size,
-            seconds=seconds,
-            stages=recorder.stages,
-        ),
-        verbose=verbose,
+    return Outcome(
+        result=result,
+        src=path,
+        input_size=input_size,
+        output_size=result.output.stat().st_size,
+        seconds=seconds,
+        stages=recorder.stages,
     )
-    if open_ or reveal:
-        click.launch(str(result.output), locate=reveal)
 
 
 def _existing_policy(

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import click
 import questionary
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from rich_click import RichHelpConfiguration
 
 from convertly_cli.common.output import human_size
@@ -37,6 +37,11 @@ def _answer[T](value: T | None) -> T:
     if value is None:
         raise KeyboardInterrupt
     return value
+
+
+def pdf_password(path: Path) -> SecretStr:
+    """Ask for the password of the PDF that could not be opened."""
+    return SecretStr(_answer(questionary.password(f"Password for {path.name}:").ask()))
 
 
 def _target_choices(source: str, only: Collection[str] | None = None) -> list[questionary.Choice]:
@@ -125,8 +130,7 @@ _KEEP_TITLE = "keep the default"
 
 def _ask_text(opt: click.Option, check: _Check = _no_check) -> object:
     default = "" if opt.default is None else str(opt.default)
-    ask = questionary.password if opt.hide_input else questionary.text
-    question = ask(
+    question = questionary.text(
         _label(opt), default=default, validate=lambda text: _check_text(opt, text, check)
     )
     text = _answer(question.ask())

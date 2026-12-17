@@ -19,13 +19,18 @@ _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 
 
 def converter_options(cls: type[Converter]) -> list[click.Option]:
-    """One Click option per converter field, named after the field (snake_case).
+    """One Click option per public converter field, named after the field (snake_case).
 
     The options share a help panel titled with the converter's label, e.g. "Image options".
     """
     schema = cls.model_json_schema(by_alias=False)
     panel = f"{cls.display_label()} options"
-    return [_option(name, prop, panel) for name, prop in schema.get("properties", {}).items()]
+    secrets = cls.secret_fields()
+    return [
+        _option(name, prop, panel)
+        for name, prop in schema.get("properties", {}).items()
+        if name not in secrets
+    ]
 
 
 def takes_value(flag: str) -> bool | None:
@@ -38,17 +43,6 @@ def takes_value(flag: str) -> bool | None:
             if flag in (*opt.opts, *opt.secondary_opts):
                 return not opt.is_flag
     return None
-
-
-def secret_flags() -> frozenset[str]:
-    """The CLI flags whose values must be kept out of displayed commands."""
-    return frozenset(
-        flag
-        for cls in registry.classes()
-        for opt in converter_options(cls)
-        if opt.hide_input
-        for flag in opt.opts
-    )
 
 
 def dimension_flags() -> frozenset[str]:
@@ -136,7 +130,6 @@ def _option(name: str, prop: dict[str, Any], panel: str) -> click.Option:
         type=_click_type(schema),
         default=default,
         show_default=has_default,
-        hide_input=schema.get("format") == "password",
         help=help_text,
         panel=panel,
     )

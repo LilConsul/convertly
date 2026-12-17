@@ -139,17 +139,18 @@ per-item `report` in `--json`, and the single-file `--json` object carry the sam
 Choose PDF as the target to write a decrypted copy. A PDF that already opens without a password
 can also be copied with its print and copy restrictions removed.
 
-| Flag | Value | Description |
-| ---- | ----- | ----------- |
-| `--password` | TEXT | Password for opening an encrypted PDF. Leave blank if the PDF opens without one. |
-
 ```text
-> convertly locked.pdf --to pdf --password open-test-password
-locked.pdf -> locked-1.pdf  1.2 kB -> 629 B (-49%)  0.1 s
+> convertly locked.pdf --to pdf
+? Password for locked.pdf:
+locked.pdf -> locked-1.pdf  1.2 kB -> 629 B (-49%)  0.0 s
 ```
 
-In the interactive wizard, choose **Change options?** to enter a password without echoing it to the
-terminal.
+Convertly asks automatically when it needs a PDF password in an interactive terminal, including
+when run through the wizard or with `--replace`. The prompt hides the password as you type.
+`--dry-run` plans the output without asking for a password. With `--json` or without a terminal,
+an encrypted PDF that needs a password reports `password_required`. A missing or incorrect
+password exits with code 3, including in a batch with other failures. Batches report each
+file's error. Other batch failures use exit code 4.
 
 ## Choose where the result goes
 

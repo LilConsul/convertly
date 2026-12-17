@@ -93,7 +93,7 @@ Every command prints for a person in a terminal and for a program everywhere els
 | JSON  | `--json`                                                      | one JSON object on stdout, errors included         |
 | quiet | `-q` (`convert` only)                                         | nothing on success, errors on stderr               |
 
-Questions (the wizard, the target picker) are asked only in a terminal and never with `--json`.
+Questions (the wizard, the target picker, PDF passwords) are asked only in a terminal and never with `--json`.
 
 ## Exit codes
 

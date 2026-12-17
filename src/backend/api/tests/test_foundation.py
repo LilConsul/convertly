@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from convertly_api.common.errors import ApiError, ErrorCode
 from convertly_api.main import create_app
 from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
 from convertly_core.framework import Module, registry
@@ -312,3 +313,16 @@ def test_ready_with_redis_down_is_503(client):
     response = client.get("/api/v1/ready")
     body = assert_error(response, 503, "service_unavailable")
     assert any("Redis" in e["message"] for e in body["errors"])
+
+
+def test_every_error_code_has_its_http_error_class():
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    raised = {sub.code for sub in subclasses(ApiError)}
+    # Starlette answers a wrong method itself; the handler only names its code.
+    routed = {ErrorCode.METHOD_NOT_ALLOWED}
+
+    assert set(ErrorCode) - routed <= raised

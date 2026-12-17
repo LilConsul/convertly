@@ -1320,7 +1320,6 @@
         "description": "Where a conversion is. Moves forward only: never back from a finished status.",
         "enum": [
           "not_started",
-          "unpacking",
           "in_progress",
           "succeeded",
           "failed",
@@ -1480,9 +1479,7 @@
           "service_unavailable",
           "storage_full",
           "storage_unavailable",
-          "internal_error",
-          "zip_unsafe",
-          "zip_too_large"
+          "internal_error"
         ],
         "title": "ErrorCode",
         "type": "string"

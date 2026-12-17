@@ -71,9 +71,6 @@ class ErrorCode(StrEnum):
     STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
-    # Batch-level codes stored on the batch record (not raised as HTTP errors themselves).
-    ZIP_UNSAFE = "zip_unsafe"
-    ZIP_TOO_LARGE = "zip_too_large"
 
 
 ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"

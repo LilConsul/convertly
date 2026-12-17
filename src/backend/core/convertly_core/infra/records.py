@@ -61,7 +61,6 @@ class ConversionStatus(StrEnum):
     """Where a conversion is. Moves forward only: never back from a finished status."""
 
     NOT_STARTED = "not_started"
-    UNPACKING = "unpacking"
     IN_PROGRESS = "in_progress"
     SUCCEEDED = "succeeded"
     FAILED = "failed"

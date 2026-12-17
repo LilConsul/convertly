@@ -161,6 +161,8 @@ async def kick_unpack(redis: Redis, broker: AsyncBroker, batch: BatchRecord, *, 
 
     A failed send leaves the batch unmarked, so the next tick tries again. Unpacking is
     idempotent, so a send whose mark was lost (the scheduler died in between) is safe to repeat.
+    A message lost after the mark is not queued again (the batch waits for `_time_out_unpack`),
+    and taskiq's ``idle_timeout`` reruns an unpack longer than it in parallel: #134.
     """
     if batch.kicked_at is not None:
         return False

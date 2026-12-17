@@ -1,0 +1,65 @@
+-- Create a batch and its items at once, then release as many held items as the owner has free
+-- active slots: 1 created, 0 when a source file is gone, expired or another session's, -2 when
+-- the owner already has the limit of open (unfinished) batches (then nothing is written).
+-- The owner's open batches first drop the listed ones that are gone or final, so a batch whose
+-- finish was lost never blocks the session.
+-- Every new item is a `not_started` conversion with stage `held` and `batch` set: its source is
+-- pinned, it joins the owner's index and gets a `progress` / `held` event. Reused items (an
+-- earlier succeeded conversion) only take their place in `batch:{id}:items`.
+-- KEYS: batch:{id}, batch:{id}:items, batch:{id}:held, batches:open, batches:owner:{owner},
+--       convs:owner:{owner}, session:{owner}:events, batches:open:{owner},
+--       then file:{id} and file:{id}:pins per source (S of them),
+--       then conv:{id} and conv:{id}:events per new item (N),
+--       then batch:{id} per listed open batch of the owner (M),
+--       then the KEYS of `release_held_args` (scripts.py) for the first new items
+-- ARGV: owner, now, session TTL (ms), the open-batches limit, the batch as a JSON object
+--       {id, hash = {...}}, the items' latest expires_at, S, N, M, the batch's ordered item ids
+--       as a JSON array, then the N items (each a JSON object {id, hash = {...}, source = <index
+--       of its source, 1-based>}), the M open batch ids, then the ARGV of `release_held_args`
+-- Runs after emit_fn.lua, keep_listed_fn.lua and release_held_fn.lua (core).
+local owner, now, ttl = ARGV[1], tonumber(ARGV[2]), ARGV[3]
+local open_limit, expires_at = tonumber(ARGV[4]), ARGV[6]
+local source_count, item_count = tonumber(ARGV[7]), tonumber(ARGV[8])
+local open_count = tonumber(ARGV[9])
+local source_keys = 8 -- KEYS before the sources
+local item_keys = source_keys + 2 * source_count -- KEYS before the new items
+local open_keys = item_keys + 2 * item_count -- KEYS before the open batches
+local item_args = 10 -- ARGV before the items
+
+for index = 1, source_count do
+  local file = redis.call('HMGET', KEYS[source_keys + 2 * index - 1], 'owner', 'expires_at')
+  if file[1] ~= owner or not file[2] or tonumber(file[2]) <= now then return 0 end
+end
+for index = 1, open_count do
+  if redis.call('HGET', KEYS[open_keys + index], 'status') ~= 'in_progress' then
+    redis.call('SREM', KEYS[8], ARGV[item_args + item_count + index])
+  end
+end
+if redis.call('SCARD', KEYS[8]) >= open_limit then return -2 end
+
+local batch = cjson.decode(ARGV[5])
+for field, value in pairs(batch.hash) do redis.call('HSET', KEYS[1], field, value) end
+
+for index = 1, item_count do
+  local item = cjson.decode(ARGV[item_args + index])
+  local conv, events = KEYS[item_keys + 2 * index - 1], KEYS[item_keys + 2 * index]
+  for field, value in pairs(item.hash) do redis.call('HSET', conv, field, value) end
+  redis.call('SADD', KEYS[source_keys + 2 * item.source], item.id)
+  redis.call('ZADD', KEYS[6], item.hash.created_at, item.id)
+  redis.call('RPUSH', KEYS[3], item.id)
+  emit(conv, events, KEYS[7], ttl,
+       {'event', 'progress', 'conversion_id', item.id, 'stage', 'held'})
+end
+if item_count > 0 then expire_not_before(KEYS[6], expires_at) end
+
+for _, item_id in ipairs(cjson.decode(ARGV[10])) do redis.call('RPUSH', KEYS[2], item_id) end
+redis.call('SADD', KEYS[4], batch.id)
+redis.call('SADD', KEYS[8], batch.id)
+redis.call('PEXPIRE', KEYS[8], ttl)
+redis.call('ZADD', KEYS[5], batch.hash.created_at, batch.id)
+-- An open batch must stay listed: a TTL left by an earlier batch's finish is removed (the
+-- scheduler keeps it removed while any batch of the owner is open, and sets it again at the end).
+redis.call('PERSIST', KEYS[5])
+
+release_held_at(open_keys + open_count, item_args + item_count + open_count)
+return 1

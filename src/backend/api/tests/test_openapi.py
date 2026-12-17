@@ -21,10 +21,17 @@ OPERATION_IDS = {
     "list_conversions",
     "get_conversion",
     "cancel_conversion",
+    "create_batch",
+    "list_batches",
+    "get_batch",
+    "list_batch_items",
+    "download_batch_archive",
+    "cancel_batch",
     "share_conversion",
     "download_shared",
     "session_events",
     "conversion_events",
+    "batch_events",
 }
 METHODS = ("get", "put", "post", "delete", "patch")
 MUTATING = ("post", "put", "patch", "delete")

@@ -47,4 +47,7 @@ def test_responses_use_named_models():
         "file_ttl_seconds",
         "session_storage_quota",
         "max_active_conversions",
+        "max_batch_items",
+        "max_batch_bytes",
+        "max_open_batches",
     }

@@ -12,14 +12,14 @@ import fakeredis
 import pytest
 from fastapi import routing
 from PIL import Image
-from pydantic import JsonValue  # noqa: TC002 - taskiq validates task arguments at runtime
+from pydantic import JsonValue, SecretStr
 from taskiq import InMemoryBroker
 
 from convertly_api import main
 from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.engine.jobs import CONVERT_TASK
-from convertly_core.infra import keys
+from convertly_core.infra import job_secrets, keys
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
@@ -181,7 +181,7 @@ _PDF_PASSWORD = "open-test-password"
     [(None, "password_required"), ("wrong-test-password", "wrong_password"), (_PDF_PASSWORD, None)],
 )
 def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
-    stack, caplog, password, error
+    stack, caplog, monkeypatch, password, error
 ):
     pikepdf = pytest.importorskip("pikepdf")
     client, redis, storage, settings = stack
@@ -215,9 +215,12 @@ def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
     assert asyncio.run(dispatcher.dispatch(redis(), storage, {"fast": broker}, queue="fast")) == 1
     [payload] = payloads
     assert payload["options"] == {}
-    asyncio.run(
-        tasks.process(payload, redis=redis(), storage=storage, worker_id="w1", broker=broker)
-    )
+    worker_settings = settings.model_copy(update={"session_secret": SecretStr("w" * 32)})
+    with monkeypatch.context() as worker:
+        worker.setattr(job_secrets, "settings", worker_settings)
+        asyncio.run(
+            tasks.process(payload, redis=redis(), storage=storage, worker_id="w1", broker=broker)
+        )
     finished = client.get(created.headers["location"])
     assert finished.json()["options"] == {}
     assert not asyncio.run(redis().exists(secret_key))

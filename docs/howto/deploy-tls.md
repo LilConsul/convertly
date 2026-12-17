@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-11 | 2026-12-11 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-11 | 2026-12-17 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 The production stack (`docker-compose.prod.yml`) serves HTTPS with HTTP/2 on port 443. Port 80
 only answers `/nginx-health`, the ACME challenge under `/.well-known/acme-challenge/` and a
@@ -19,6 +19,10 @@ Compose refuses to start the stack unless two host paths are set, in the shell o
 Both are mounted read-only into nginx at `/etc/nginx/tls/cert.pem` and `/etc/nginx/tls/key.pem`.
 Never commit them or bake them into an image. Without them,
 `docker compose -f docker-compose.prod.yml up` stops with `Set TLS_CERT_FILE ...`.
+
+Production Compose also requires `SESSION_SECRET` for signing and `JOB_SECRET_KEY` for queued
+passwords. Generate a distinct value for each with `openssl rand -hex 32` and set both in the root
+`.env`. The API uses both keys. The workers receive only the job key.
 
 ## A real certificate with certbot
 
@@ -82,7 +86,7 @@ certbot renew --webroot -w <acme volume path> \
 ```
 
 The hook runs in certbot's environment (cron), which has none of your shell exports and may have a
-short `PATH`. Put `TLS_CERT_FILE`, `TLS_KEY_FILE` and `SESSION_SECRET` in the root `.env` (compose reads
+short `PATH`. Put `TLS_CERT_FILE`, `TLS_KEY_FILE`, `SESSION_SECRET` and `JOB_SECRET_KEY` in the root `.env` (compose reads
 it from the project directory of the `-f` file), and make sure `docker` is on the hook's `PATH`.
 If the hook fails, the old container keeps serving the expiring certificate, so check the certbot
 log for hook errors.
@@ -103,6 +107,7 @@ mkdir -p /tmp/convertly-tls
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -keyout /tmp/convertly-tls/key.pem -out /tmp/convertly-tls/cert.pem
 export TLS_CERT_FILE=/tmp/convertly-tls/cert.pem TLS_KEY_FILE=/tmp/convertly-tls/key.pem
+export SESSION_SECRET="$(openssl rand -hex 32)" JOB_SECRET_KEY="$(openssl rand -hex 32)"
 make up-prod
 ```
 

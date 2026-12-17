@@ -41,12 +41,12 @@ def test_password_errors_are_exit_4_and_safe(locked, tmp_path, password, code):
         assert password not in result.stdout + result.stderr + log.read_text()
 
 
-def test_correct_password_unlocks_and_dry_run_masks_it(locked, tmp_path):
+def test_correct_password_unlocks_and_dry_run_omits_it(locked, tmp_path):
     log = tmp_path / "convertly.log"
     args = [locked, "--to", "pdf", f"--password={_PASSWORD}", "--verbose", "--log-file", log]
     planned = run_main(*args, "--dry-run", "--json")
     assert planned.exit_code == 0
-    assert json.loads(planned.stdout)["options"] == {"password": "**********"}
+    assert json.loads(planned.stdout)["options"] == {}
     result = run_main(*args)
     assert result.exit_code == 0
     with pikepdf.Pdf.open(locked.with_name("locked-1.pdf")) as pdf:

@@ -131,8 +131,8 @@ def test_password_stays_out_of_dumps_errors_and_logs(tmp_path, caplog):
         ]
     )
     assert USER_PASSWORD not in rendered
-    assert converter.model_dump(context={"reveal_secrets": True}) == raw
     assert converter.model_dump(mode="json") == {"password": "**********"}
+    assert checked.options == plan.options == {}
 
 
 def test_pdf_password_rejects_null_characters(tmp_path):
@@ -150,7 +150,7 @@ def test_same_format_plan_keeps_secret_for_an_in_place_run(tmp_path):
         [BatchInput(src, None)], "pdf", {"pdf_unlock": {"password": USER_PASSWORD}}, in_place=True
     )
     [item] = plan.items
-    assert item.options == {"password": "**********"}
+    assert item.options == {}
     assert USER_PASSWORD not in repr(plan)
     result = convert(src, "pdf", item.options | item.secrets)
     with Pdf.open(result.output) as pdf:

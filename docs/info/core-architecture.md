@@ -176,9 +176,9 @@ extension, could not be detected from it; `None` in version 1 messages, which de
 `target`, `options` (JSON values,
 validated by the converter only when the job runs), `out_dir` and an optional `request_id`
 for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
-`Job` (it is stored in the queue stream). The worker decrypts them from
-`secret:{conv_id}` after acquiring the job lease and passes them to `run_job`.
-The shared PDF converter uses the password to open the input for reading. [Redis keys](redis-keys.md)
+`Job` (it is stored in the queue stream). After acquiring the lease, the worker decrypts
+`sealed_secrets` from the conversion record and passes them to `run_job`. The shared PDF
+converter uses the password to open the input for reading. [Redis keys](redis-keys.md)
 
 ```python
 def run_job(

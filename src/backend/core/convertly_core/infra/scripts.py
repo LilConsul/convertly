@@ -236,7 +236,7 @@ def succeed_args(
     ]
     if conv.reuse_key is not None:
         script_keys.append(keys.reuse(conv.owner, conv.reuse_key))
-    script_keys.extend([keys.convs_owner(conv.owner), keys.secret(conv.id)])
+    script_keys.append(keys.convs_owner(conv.owner))
     expires_at = str(finished_expiry(now))
     report_json = "" if report is None else report.model_dump_json()
     argv = [conv.id, worker, str(now), expires_at, session_ttl_ms(), report_json, *file_argv]
@@ -277,7 +277,6 @@ def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
         *event_keys(conv),
         keys.convs_owner(conv.owner),
         keys.convs_active(conv.owner),
-        keys.secret(conv.id),
     ]
     argv = [
         conv.id,
@@ -305,7 +304,6 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[st
         *event_keys(conv),
         keys.convs_owner(conv.owner),
         keys.convs_active(conv.owner),
-        keys.secret(conv.id),
     ]
     return script_keys, [conv.id, str(now), str(finished_expiry(now)), session_ttl_ms()]
 

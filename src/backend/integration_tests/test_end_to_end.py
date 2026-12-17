@@ -20,9 +20,10 @@ from convertly_api.common import dependencies as deps
 from convertly_api.main import app
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import job_secrets, keys
+from convertly_core.infra.records import now_ms
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings
-from convertly_scheduler import dispatcher
+from convertly_scheduler import dispatcher, queue_timeout
 from convertly_worker import heartbeat, tasks
 from integration_tests.conftest import browser_client
 
@@ -178,9 +179,14 @@ _PDF_PASSWORD = "open-test-password"
 
 @pytest.mark.parametrize(
     ("password", "error"),
-    [(None, "password_required"), ("wrong-test-password", "wrong_password"), (_PDF_PASSWORD, None)],
+    [
+        (None, "password_required"),
+        ("wrong-test-password", "wrong_password"),
+        (_PDF_PASSWORD, None),
+        (_PDF_PASSWORD, "conversion_failed"),  # worker uses a different JOB_SECRET_KEY
+    ],
 )
-def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
+def test_queued_pdf_passwords_are_encrypted_and_private(
     stack, caplog, monkeypatch, password, error
 ):
     pikepdf = pytest.importorskip("pikepdf")
@@ -199,11 +205,14 @@ def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
     assert created.json()["options"] == {}
     conv_id = created.json()["id"]
     assert client.post("/api/v1/conversions", json=body, headers=idem).json()["id"] == conv_id
-    secret_key = keys.secret(conv_id)
+    key = keys.conv(conv_id)
+    fields = asyncio.run(redis().hgetall(key))
     if password is not None:
-        assert 0 < asyncio.run(redis().ttl(secret_key)) <= 900
-        assert password not in str(asyncio.run(redis().get(secret_key)))
-        assert password not in str(asyncio.run(redis().hgetall(keys.conv(conv_id))))
+        assert fields["sealed_secrets"]
+        assert asyncio.run(redis().ttl(key)) == -1  # stays with the conversion while active
+        assert password not in str(fields)
+    else:
+        assert "sealed_secrets" not in fields
 
     payloads: list[dict[str, JsonValue]] = []
     broker = InMemoryBroker(await_inplace=True)
@@ -215,7 +224,29 @@ def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
     assert asyncio.run(dispatcher.dispatch(redis(), storage, {"fast": broker}, queue="fast")) == 1
     [payload] = payloads
     assert payload["options"] == {}
+    if error is None:
+        # A failed worker attempt requeues without losing the password.
+        with monkeypatch.context() as first_attempt:
+
+            def crash(*_args, **_kwargs):
+                raise OSError("conversion process stopped")
+
+            first_attempt.setattr(tasks, "run_job", crash)
+            asyncio.run(
+                tasks.process(
+                    payload, redis=redis(), storage=storage, worker_id="w1", broker=broker
+                )
+            )
+        assert asyncio.run(redis().hget(key, "sealed_secrets")) == fields["sealed_secrets"]
+        assert (
+            asyncio.run(dispatcher.dispatch(redis(), storage, {"fast": broker}, queue="fast")) == 1
+        )
+        payload = payloads[-1]
+        assert payload["attempt"] == 2
+    # The worker can decrypt with the shared job key and a different signing secret.
     worker_settings = settings.model_copy(update={"session_secret": SecretStr("w" * 32)})
+    if error == "conversion_failed":
+        worker_settings = worker_settings.model_copy(update={"job_secret_key": SecretStr("k" * 32)})
     with monkeypatch.context() as worker:
         worker.setattr(job_secrets, "settings", worker_settings)
         asyncio.run(
@@ -223,7 +254,10 @@ def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
         )
     finished = client.get(created.headers["location"])
     assert finished.json()["options"] == {}
-    assert not asyncio.run(redis().exists(secret_key))
+    assert not asyncio.run(redis().hexists(key, "sealed_secrets"))
+    if error == "conversion_failed":
+        assert "Could not decrypt job options. Check JOB_SECRET_KEY." in caplog.text
+        assert "JOB_SECRET_KEY" not in finished.text
     if error is not None:
         assert finished.json()["status"] == "failed"
         assert finished.json()["errors"][0]["code"] == error
@@ -240,8 +274,9 @@ def test_queued_pdf_passwords_stay_out_of_records_jobs_responses_and_logs(
         assert password not in created.text + finished.text + json.dumps(payload) + caplog.text
 
 
-def test_cancelling_a_queued_pdf_removes_its_secret(stack):
-    client, redis, _, _ = stack
+@pytest.mark.parametrize("status", ["cancelled", "failed"])
+def test_finishing_a_queued_pdf_removes_its_secret(stack, status):
+    client, redis, _, settings = stack
     client.get("/api/v1/session")
     upload = client.post("/api/v1/files", files={"file": ("locked.pdf", _PDF_SAMPLE.read_bytes())})
     created = client.post(
@@ -253,11 +288,17 @@ def test_cancelling_a_queued_pdf_removes_its_secret(stack):
         },
     )
     assert created.status_code == 202
-    key = keys.secret(created.json()["id"])
-    assert asyncio.run(redis().exists(key))
-    cancelled = client.delete(created.headers["location"])
-    assert cancelled.json()["status"] == "cancelled"
-    assert not asyncio.run(redis().exists(key))
+    key = keys.conv(created.json()["id"])
+    assert asyncio.run(redis().hexists(key, "sealed_secrets"))
+    if status == "cancelled":
+        finished = client.delete(created.headers["location"])
+    else:
+        deadline = now_ms() + int(settings.queue_timeout_seconds * 1000)
+        assert asyncio.run(queue_timeout.fail_waiting_too_long(redis(), now=deadline)) == 1
+        finished = client.get(created.headers["location"])
+        assert finished.json()["errors"][0]["code"] == "timeout"
+    assert finished.json()["status"] == status
+    assert not asyncio.run(redis().hexists(key, "sealed_secrets"))
 
 
 @pytest.mark.parametrize("headers", [{}, {"Idempotency-Key": "invalid-pdf-option"}])

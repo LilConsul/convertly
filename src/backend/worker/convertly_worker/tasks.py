@@ -37,7 +37,7 @@ from taskiq.kicker import AsyncKicker
 from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.infra import keys
-from convertly_core.infra.job_secrets import open_options
+from convertly_core.infra.job_secrets import JobSecretsError, open_options
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -187,10 +187,7 @@ async def _convert(
     # conversion in progress with its source pinned.
     try:
         reporter = ProgressReporter(redis, conv, worker_id, asyncio.get_running_loop())
-        secrets = None
-        if conv.has_secrets is True:
-            sealed = await redis.get(keys.secret(conv.id))
-            secrets = open_options(conv.id, None if sealed is None else str(sealed))
+        secrets = open_options(conv.id, conv.sealed_secrets) if conv.has_secrets else None
         result = await _run_cancellable(job, redis, reporter, secrets=secrets)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
@@ -208,6 +205,9 @@ async def _convert(
         logger.info(f"Conversion {conv.id} failed: {exc.code}")
         error = StoredError(code=exc.code, message=_public_message(exc, job))
         await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
+    except JobSecretsError as exc:
+        logger.error(f"Conversion {conv.id}: {exc}")  # noqa: TRY400 - log the fixed message only
+        await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[UNEXPECTED])
     except Exception:
         logger.exception(f"Conversion {conv.id} crashed on attempt {conv.attempts}")
         await _crashed(redis, conv, worker_id)

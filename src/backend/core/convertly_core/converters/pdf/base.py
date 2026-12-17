@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated
 
-from pydantic import AfterValidator, ConfigDict, PlainSerializer, SecretStr, SerializationInfo
+from pydantic import AfterValidator, ConfigDict, SecretStr
 
 from convertly_core.errors import (
     InvalidInputError,
@@ -28,13 +28,7 @@ def _validate_password(value: SecretStr) -> SecretStr:
     return value
 
 
-def _dump_password(value: SecretStr, info: SerializationInfo) -> str:
-    if (info.context or {}).get("reveal_secrets") is True:
-        return value.get_secret_value()
-    return str(value)
-
-
-Password = Annotated[SecretStr, AfterValidator(_validate_password), PlainSerializer(_dump_password)]
+Password = Annotated[SecretStr, AfterValidator(_validate_password)]
 
 
 class PdfConverter(Converter):

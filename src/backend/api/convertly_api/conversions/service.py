@@ -1,6 +1,7 @@
 """Submitting conversions and reading them back. The API never converts: it queues the id."""
 
 import hashlib
+import hmac
 import json
 import re
 from functools import partial
@@ -23,9 +24,9 @@ from convertly_api.conversions import repository
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import UnsupportedConversionError, __version__, validate_conversion
-from convertly_core.engine.jobs import SECRET_OPTION_NAMES
+from convertly_core.framework import registry
 from convertly_core.infra import keys
-from convertly_core.infra.job_secrets import seal_options, secret_request_hash
+from convertly_core.infra.job_secrets import seal_options
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
     from convertly_core.engine.conversion import CheckedConversion
+    from convertly_core.framework.converter import Converter
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -97,10 +99,24 @@ def _valid_key(key: str) -> str:
     return key
 
 
+def _secret_option_names(cls: type[Converter]) -> set[str]:
+    names = cls.secret_fields()
+    return names | {
+        alias for name in names if isinstance(alias := cls.model_fields[name].validation_alias, str)
+    }
+
+
 def _request_hash(body: ConversionIn) -> str:
     canonical = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
-    if SECRET_OPTION_NAMES.intersection(body.options):
-        return secret_request_hash(canonical.encode())
+    # The source may have expired by the time an idempotent request is retried.
+    # Use a keyed hash for any known secret option without looking up the file.
+    if body.options and any(
+        _secret_option_names(cls) & body.options.keys() for cls in registry.classes()
+    ):
+        key = hmac.digest(
+            settings.session_secret.get_secret_value().encode(), b"conversion-idempotency", "sha256"
+        )
+        return hmac.digest(key, canonical.encode(), "sha256").hex()
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -160,12 +176,14 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     if source is None:
         raise NotFoundHttpError("File")
     checked = _check(body, source.format)
+    secret_names = _secret_option_names(registry.find(source.format, checked.target))
+    options = {name: value for name, value in body.options.items() if name not in secret_names}
     key = None
     if not checked.secrets:
         key = reuse_key(
             sha256=source.sha256,
             target=checked.target,
-            options=body.options,
+            options=options,
             converter=checked.converter,
             version=__version__,
         )
@@ -173,17 +191,17 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         if earlier is not None:
             return earlier
     queue = _queue(checked, source.size, await workers.worker_converters(redis))
+    conv_id = new_id()
     record = ConversionRecord(
-        id=new_id(),
+        id=conv_id,
         owner=owner,
         source_file=source.id,
         source_format=source.format,
         target=checked.target,
         converter=checked.converter,
-        options={
-            name: value for name, value in body.options.items() if name not in checked.secrets
-        },
-        has_secrets=True if checked.secrets else None,
+        options=options,
+        has_secrets=bool(checked.secrets),
+        sealed_secrets=seal_options(conv_id, checked.secrets) if checked.secrets else None,
         status=ConversionStatus.NOT_STARTED,
         stage=ProgressStage.QUEUED,
         queue=queue,
@@ -197,7 +215,6 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         record,
         now=now,
         limit=settings.max_active_conversions,
-        sealed_secrets=seal_options(record.id, checked.secrets) if checked.secrets else None,
     ):
         case repository.CreateOutcome.CREATED:
             return record

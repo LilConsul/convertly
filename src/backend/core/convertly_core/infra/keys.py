@@ -56,10 +56,6 @@ def conv(conv_id: str) -> str:
     return f"conv:{conv_id}"
 
 
-def secret(conv_id: str) -> str:
-    return f"secret:{conv_id}"
-
-
 def conv_events(conv_id: str) -> str:
     return f"conv:{conv_id}:events"
 

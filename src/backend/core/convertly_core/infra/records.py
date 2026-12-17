@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Literal, Self, TypedDict
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     JsonValue,
     ValidationError,
     field_serializer,
@@ -160,8 +161,9 @@ class ConversionRecord(_Record):
     cancel: bool = False
     # Names reuse:{owner}:{reuse_key}, written on success.
     reuse_key: str | None = None
-    # A worker needs the temporary encrypted options at secret:{id} to run this conversion.
-    has_secrets: bool | None = None
+    # Only the worker opens these options, and the terminal transition removes them.
+    has_secrets: bool = False
+    sealed_secrets: str | None = Field(default=None, repr=False)
     queue_position: int | None = None
     # What the converter reported about the result (JSON); set by SUCCEED, absent when none.
     report: Report | None = None

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import MISSING, FilePath, SecretStr, ValidationError, validate_call
+from pydantic import FilePath, SecretStr, ValidationError, validate_call
 
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
@@ -192,16 +192,15 @@ def _check_requirements(cls: type[Converter]) -> None:
 
 
 def _dump_options(converter: Converter) -> dict[str, object]:
-    """The validated options as plain JSON values, defaults included, unset fields left out."""
-    dumped = converter.model_dump(mode="json")
-    return {k: v for k, v in dumped.items() if getattr(converter, k, None) is not MISSING}
+    """Public options as JSON values, with defaults included."""
+    return {**converter.model_dump(mode="json", exclude=converter.secret_fields())}
 
 
 def _secret_options(converter: Converter) -> dict[str, SecretStr]:
     """Keep live secret values wrapped when passing them to a conversion runner."""
     return {
         name: value
-        for name in type(converter).model_fields
+        for name in converter.secret_fields()
         if isinstance(value := getattr(converter, name), SecretStr)
     }
 

@@ -119,8 +119,6 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
         keys.batches_open_owner(batch.owner),
         keys.batches_owner(batch.owner),
         keys.session_events(batch.owner),
-        # A zip batch's zip pin; a key that never exists (a batch id is no file id) otherwise.
-        keys.file_pins(batch.source_archive or batch.id),
     ]
     argv = [
         batch.id,

@@ -125,9 +125,9 @@ The user picked A.
   created them (`released_at`), not from the submit.
 
 - **R6. The zip stays pinned while the batch unpacks.**  The zip's pin member is the batch id. The scheduler's
-  expiry sweep keeps it while the batch is `unpacking`. `finish_batch.lua` drops it when the batch finishes (the
-  sweep drops one whose batch is past `unpacking`); `end_unpack.lua` drops it only when the unpack ends the batch
-  (failed, cancelled, timed out).
+  expiry sweep keeps it while the batch is `unpacking`. `create_batch.lua` drops it when the worker creates the
+  items, which pin their own files, so the zip can be deleted while they convert (the sweep drops one whose batch
+  is past `unpacking`); `end_unpack.lua` drops it when the unpack ends the batch (failed, cancelled, timed out).
 
 - **R5. `core` gained a `zip` format in a new `archive` category.**  `convertly_core/formats/archive.py`
   (class `Zip`, family `ArchiveFormat` in `formats/base.py`). A zip given to the CLI's `convert` now says
@@ -291,7 +291,7 @@ A new periodic job `batches` runs every tick (`SCHEDULER_TICK_SECONDS`, 1 s by d
    store them and `XADD` a `batch` event to `batch:{id}:events` and `session:{owner}:events`.
 3. **Finish.** When `held + queued + running` is 0 and the batch is not `unpacking`: set the final status,
    `finished_at`, `expires_at` (the latest item `expires_at`), `PEXPIREAT` the batch keys, `XADD` a `done` event to
-   both streams, remove it from `batches:open`, and release the zip's pin when there is one.
+   both streams, and remove it from `batches:open`.
 
 The queue-timeout sweep also covers held items: a held item of a batch created `QUEUE_TIMEOUT_SECONDS` or more
 ago fails with `timeout`, so a batch can never wait forever.

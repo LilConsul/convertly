@@ -140,7 +140,7 @@ CREATE_BATCH: Final = (
     RELEASE_HELD_FN + KEEP_LISTED_FN + OPEN_BATCH_FN + load_lua(_PACKAGE, "create_batch.lua")
 )
 
-# Embedded function: what every batch's end shares (leave the open sets and the zip's pins, emit
+# Embedded function: what every batch's end shares (leave the open sets, emit
 # `done`, expire), used by END_UNPACK and the scheduler's finish_batch.lua. Joined with the
 # functions it calls, so a script embeds just this.
 END_BATCH_FN: Final = EMIT_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "end_batch_fn.lua")
@@ -522,6 +522,8 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
     for item in items:
         script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
     script_keys += [keys.batch(open_id) for open_id in open_batches]
+    if batch.source_archive is not None:
+        script_keys.append(keys.file_pins(batch.source_archive))
     script_keys += release_keys
     argv = [
         owner,
@@ -535,6 +537,7 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
         str(len(open_batches)),
         json.dumps(list(order)),
         expect or "",
+        batch.source_archive or "",
         *(
             json.dumps(
                 {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}

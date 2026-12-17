@@ -5,7 +5,8 @@
 -- The API creates a file batch (no status expected, the open-batches limit checked); the
 -- unpacking worker creates a zip batch's items, expecting `unpacking`, with no limit (the batch
 -- was counted when the API stored it): the batch hash it passes then overwrites the status and
--- the other fields it carries (`in_progress`, the skipped pairs, ...).
+-- the other fields it carries (`in_progress`, the skipped pairs, ...) and the batch stops pinning
+-- its zip: its items pin their own files.
 -- Every new item is a `not_started` conversion with stage `held` and `batch` set: its source is
 -- pinned, it joins the owner's index and gets a `progress` / `held` event. Reused items (an
 -- earlier succeeded conversion) only take their place in `batch:{id}:items`.
@@ -14,23 +15,26 @@
 --       then file:{id} and file:{id}:pins per source (S of them),
 --       then conv:{id} and conv:{id}:events per new item (N),
 --       then batch:{id} per listed open batch of the owner (M),
+--       then file:{zip}:pins when the batch has a zip,
 --       then the KEYS of `release_held_args` (scripts.py) for the first new items
 -- ARGV: owner, now, session TTL (ms), the open-batches limit ('' for none), the batch as a JSON
 --       object {id, hash = {...}}, the items' latest expires_at, S, N, M, the batch's ordered
 --       item ids as a JSON array, the status the stored batch must have ('' for any, also a
---       batch not stored yet), then the N items (each a JSON object {id, hash = {...}, source =
---       <index of its source, 1-based>}), the M open batch ids, then the ARGV of
---       `release_held_args`
+--       batch not stored yet), the batch's zip id ('' for none), then the N items (each a JSON
+--       object {id, hash = {...}, source = <index of its source, 1-based>}), the M open batch
+--       ids, then the ARGV of `release_held_args`
 -- Runs after emit_fn.lua, keep_listed_fn.lua, release_held_fn.lua and open_batch_fn.lua (core).
 local owner, now, ttl = ARGV[1], tonumber(ARGV[2]), ARGV[3]
 local open_limit, expires_at = tonumber(ARGV[4]), ARGV[6]
 local source_count, item_count = tonumber(ARGV[7]), tonumber(ARGV[8])
 local open_count = tonumber(ARGV[9])
-local expect = ARGV[11]
+local expect, zip = ARGV[11], ARGV[12]
 local source_keys = 8 -- KEYS before the sources
 local item_keys = source_keys + 2 * source_count -- KEYS before the new items
 local open_keys = item_keys + 2 * item_count -- KEYS before the open batches
-local item_args = 11 -- ARGV before the items
+local zip_keys = open_keys + open_count -- KEYS before the zip's pins
+local release_keys = zip_keys + (zip ~= '' and 1 or 0) -- KEYS before release_held_args
+local item_args = 12 -- ARGV before the items
 
 if expect ~= '' and redis.call('HGET', KEYS[1], 'status') ~= expect then return 2 end
 for index = 1, source_count do
@@ -66,6 +70,7 @@ redis.call('ZADD', KEYS[5], batch.hash.created_at, batch.id)
 -- An open batch must stay listed: a TTL left by an earlier batch's finish is removed (the
 -- scheduler keeps it removed while any batch of the owner is open, and sets it again at the end).
 redis.call('PERSIST', KEYS[5])
+if zip ~= '' then redis.call('SREM', KEYS[zip_keys + 1], batch.id) end
 
-release_held_at(open_keys + open_count, item_args + item_count + open_count)
+release_held_at(release_keys, item_args + item_count + open_count)
 return 1

@@ -1131,6 +1131,31 @@ def test_create_batch_expecting_unpacking_turns_it_in_progress(
     assert redis.sismember(keys.file_pins("extracted"), "c1")
 
 
+def test_create_batch_of_an_unpacked_zip_stops_pinning_the_zip(redis: fakeredis.FakeRedis) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch())
+    redis.sadd(keys.file_pins("zip1"), "another-batch")
+
+    create_batch(
+        redis, unpacking_batch(status=BatchStatus.IN_PROGRESS), expect=BatchStatus.UNPACKING
+    )
+
+    assert redis.smembers(keys.file_pins("zip1")) == {"another-batch"}
+
+
+def test_create_batch_of_an_unpacked_zip_refused_keeps_the_zip_pinned(
+    redis: fakeredis.FakeRedis,
+) -> None:
+    take(redis, live_file("extracted"))
+    store_batch(redis, unpacking_batch(status=BatchStatus.CANCELLED))
+
+    create_batch(
+        redis, unpacking_batch(status=BatchStatus.IN_PROGRESS), expect=BatchStatus.UNPACKING
+    )
+
+    assert redis.smembers(keys.file_pins("zip1")) == {"b1"}
+
+
 def test_create_batch_without_expectation_ignores_the_status(
     redis: fakeredis.FakeRedis,
 ) -> None:

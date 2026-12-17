@@ -410,19 +410,6 @@ async def test_a_timed_out_batch_is_not_queued(redis, settings, unpacks):
 
 
 @sync
-async def test_finish_releases_the_zip_pin(redis):
-    await make_zip_batch(redis, BatchStatus.IN_PROGRESS, created_at=NOW)
-    await store(redis, conv("a"))
-    await redis.rpush(keys.batch_items("b1"), "a")
-    await finish(redis, "a")
-
-    await tick_batches(redis, IDLE, now=NOW)
-
-    assert await redis.hget(keys.batch("b1"), "status") == "succeeded"
-    assert await redis.smembers(keys.file_pins("zip1")) == {"other"}
-
-
-@sync
 async def test_items_are_recounted_after_a_new_session_event(redis):
     await make_batch(redis, conv("a"), held=[])
     await tick_batches(redis, IDLE, now=NOW)  # counts and publishes; its own event is no change

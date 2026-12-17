@@ -47,6 +47,7 @@ class ErrorCode(StrEnum):
     INVALID_OPTIONS = "invalid_options"
     UNSUPPORTED = "unsupported"
     BATCH_NOT_SUPPORTED = "batch_not_supported"
+    BATCH_TOO_LARGE = "batch_too_large"
     INVALID_INPUT = "invalid_input"
     INPUT_TOO_LARGE = "input_too_large"
     STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
@@ -62,8 +63,10 @@ class ErrorCode(StrEnum):
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
     REQUEST_IN_PROGRESS = "request_in_progress"
     RESULT_NOT_READY = "result_not_ready"
+    BATCH_NOT_FINISHED = "batch_not_finished"
     RATE_LIMITED = "rate_limited"
     ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
+    OPEN_BATCHES_LIMIT = "open_batches_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
     STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
@@ -233,8 +236,31 @@ class BatchNotSupportedHttpError(BadRequestHttpError):
     """``400``: more than one target in one conversion."""
 
     code = ErrorCode.BATCH_NOT_SUPPORTED
-    message = "Only one target per conversion is supported for now."
+    message = f"Only one target per conversion; for several, use `POST {API_V1}/batches`."
     target = ErrorTargetOut(type="field", name="targets")
+
+
+class BatchTooLargeHttpError(BadRequestHttpError):
+    """``400``: the batch has more items or source bytes than its limits allow."""
+
+    code = ErrorCode.BATCH_TOO_LARGE
+    message = (
+        "The batch is too large; see `max_batch_items` and `max_batch_bytes` in "
+        f"`GET {API_V1}/limits`."
+    )
+
+
+class ItemHttpError(ApiError):
+    """The errors of one batch item, each target prefixed with the item's path.
+
+    Raised with the status and errors of the error the item caused (`of`), so a batch reports an
+    invalid item exactly as ``POST /conversions`` would, only naming which item it is.
+    """
+
+    def __init__(self, status_code: int, errors: list[ErrorOut]) -> None:
+        super().__init__(errors[0].message if errors else None)
+        self.status_code = status_code
+        self.errors = errors
 
 
 class SessionExpiredHttpError(ApiError):
@@ -303,6 +329,14 @@ class ResultNotReadyHttpError(ApiError):
     message = "The conversion has no result yet."
 
 
+class BatchNotFinishedHttpError(ApiError):
+    """``409``: the batch still has unfinished items, so its archive is not ready."""
+
+    status_code = HTTPStatus.CONFLICT
+    code = ErrorCode.BATCH_NOT_FINISHED
+    message = "The batch has not finished yet."
+
+
 class OutputExistsHttpError(ApiError):
     """``409``: the output exists and overwrite is off (the API and worker never turn it off)."""
 
@@ -364,11 +398,30 @@ class ActiveConversionsLimitHttpError(ApiError):
         super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
 
 
+class OpenBatchesLimitHttpError(ApiError):
+    """``429``: the session already has its limit of unfinished batches."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.OPEN_BATCHES_LIMIT
+    message = (
+        "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in "
+        f"`GET {API_V1}/limits`."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+
+
 class ConversionFailedHttpError(ApiError):
     """``500``: the converter crashed; our side, not the client's."""
 
     code = ErrorCode.CONVERSION_FAILED
     message = "The conversion failed."
+
+
+def missing_tool_message(converter: str) -> str:
+    """Why `converter` cannot run: a single conversion's ``501`` and a batch's failed pair."""
+    return f"No worker can run {converter} right now."
 
 
 class MissingToolHttpError(ApiError):
@@ -380,9 +433,7 @@ class MissingToolHttpError(ApiError):
     target = ErrorTargetOut(type="field", name="targets.0")
 
     def __init__(self, converter: str | None = None) -> None:
-        super().__init__(
-            f"No worker can run {converter} right now." if converter is not None else None
-        )
+        super().__init__(missing_tool_message(converter) if converter is not None else None)
 
 
 class ServiceUnavailableHttpError(ApiError):

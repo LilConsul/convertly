@@ -2,7 +2,7 @@
 
 import string
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from convertly_core.core_settings import core_settings
@@ -24,7 +24,7 @@ from convertly_core.formats import FORMATS, detect_format, normalize_format
 from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from convertly_core.errors import ErrorDetail
     from convertly_core.framework import Converter
@@ -261,20 +261,117 @@ def _classify(
     size, read = _read(src)
     if not isinstance(read, str):
         return _item(src, size, read)
-    if read == target and not in_place:
-        return _item(src, size, Skipped("same_format", f"already {target}"), source=read)
+    found = _find_converter(read, target, in_place=in_place)
+    if isinstance(found, Skipped):
+        return _item(src, size, found, source=read)
     try:
-        cls = registry.find(read, target)
-    except UnsupportedConversionError:
-        skipped = Skipped("unsupported", f"{read} -> {target} is not supported")
-        return _item(src, size, skipped, source=read)
-    try:
-        _check_requirements(cls)
+        _check_requirements(found)
     except MissingToolError as exc:
-        failed = Failed(exc.code, str(exc))
-        return _item(src, size, failed, source=read, converter=cls.name)
-    classes.setdefault(cls.name, (cls, read))
-    return _item(src, size, None, source=read, converter=cls.name)
+        return _item(src, size, Failed(exc.code, str(exc)), source=read, converter=found.name)
+    classes.setdefault(found.name, (found, read))
+    return _item(src, size, None, source=read, converter=found.name)
+
+
+def _find_converter(
+    source: str, target: str, *, in_place: bool = False
+) -> type[Converter] | Skipped:
+    """The converter for `source` -> `target`, or why the pair is skipped."""
+    if source == target and not in_place:
+        return Skipped("same_format", f"already {target}")
+    try:
+        return registry.find(source, target)
+    except UnsupportedConversionError:
+        return Skipped("unsupported", f"{source} -> {target} is not supported")
+
+
+@dataclass(frozen=True, slots=True)
+class PairPlan[V]:
+    """One (source format, target) pair that will be converted: its converter and options.
+
+    `options` are the given options less those the converter leaves out, as given (not coerced),
+    so a service stores them the way it stores a single conversion's.
+    """
+
+    target: str
+    converter: str
+    queue: str
+    options: dict[str, V]
+
+
+@dataclass(frozen=True, slots=True)
+class SkippedPairPlan:
+    """One (source format, target) pair that is not converted, and why."""
+
+    target: str
+    skipped: Skipped
+
+
+def plan_pairs[V](
+    pairs: Sequence[tuple[str, str]], options: Mapping[str, V]
+) -> list[PairPlan[V] | SkippedPairPlan]:
+    """Plan (source format, target) pairs sharing `options`, by `plan_batch`'s rules, from formats.
+
+    For a service that knows its inputs' formats, reads no files and has no converter tools
+    (its workers do): each pair gets its converter (`PairPlan`), or is skipped
+    (`SkippedPairPlan`: `same_format`, `unsupported`); requirements are not checked. `options` applies where it fits, per target:
+    a converter keeps the options it has and that apply to the target, and leaves out a value
+    it rejects. Pairs come back in the given order.
+
+    Raises:
+        UnsupportedConversionError: A target is not a known format.
+        InvalidOptionsError: An option no converter of the pairs has, or a value every
+            converter that has the option rejects.
+    """
+    by_target: dict[str, list[int]] = {}
+    for index, (_, target) in enumerate(pairs):
+        by_target.setdefault(_target_format(target), []).append(index)
+    planned: dict[int, PairPlan[V] | SkippedPairPlan] = {}
+    known: set[str] = set()
+    for target, indexes in by_target.items():
+        classes: dict[str, tuple[type[Converter], str]] = {}
+        found = {index: _find_converter(pairs[index][0], target) for index in indexes}
+        for index, cls in found.items():
+            if not isinstance(cls, Skipped):
+                classes.setdefault(cls.name, (cls, pairs[index][0]))
+        known.update(key for cls, _ in classes.values() for key in cls.model_fields)
+        fits = _fit_options(classes, target, dict.fromkeys(classes, options))
+        for index, cls in found.items():
+            planned[index] = _pair_plan(target, cls, options, fits)
+    _check_known(options, known)
+    return [planned[index] for index in range(len(pairs))]
+
+
+def _pair_plan[V](
+    target: str,
+    cls: type[Converter] | Skipped,
+    options: Mapping[str, V],
+    fits: Mapping[str, _Fit],
+) -> PairPlan[V] | SkippedPairPlan:
+    if isinstance(cls, Skipped):
+        return SkippedPairPlan(target=target, skipped=cls)
+    dropped = fits[cls.name].dropped
+    kept = {key: value for key, value in options.items() if key not in dropped}
+    return PairPlan(target=target, converter=cls.name, queue=cls.queue, options=kept)
+
+
+def _check_known(options: Mapping[str, object], known: set[str]) -> None:
+    """Raise for an option no converter of the batch has (a typo, most likely).
+
+    Worded as the CLI words it (`catalog.unknown_option_message`), with "did you mean".
+    """
+    unknown = sorted(key for key in options if key not in known)
+    if not unknown:
+        return
+    messages = {
+        key: catalog.unknown_option_message(key, catalog.suggest_option(key, known))
+        for key in unknown
+    }
+    raise InvalidOptionsError(
+        messages[unknown[0]],
+        errors=[
+            {"loc": (key,), "msg": messages[key], "type": "extra_forbidden"} for key in unknown
+        ],
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,10 +500,41 @@ def _name_outputs(  # noqa: PLR0913 - everything after `target` is keyword-only
 
 
 def _numbered(path: Path, blocked: set[str]) -> Path:
+    return _first_free(path, blocked, _key)
+
+
+def _first_free[P: PurePath](path: P, blocked: set[str], key: Callable[[P], str]) -> P:
+    """`path` with the first `-N` before its suffix whose `key` is not `blocked`."""
     n = 1
-    while _key(candidate := path.with_name(f"{path.stem}-{n}{path.suffix}")) in blocked:
+    while key(candidate := path.with_name(f"{path.stem}-{n}{path.suffix}")) in blocked:
         n += 1
     return candidate
+
+
+def _name_key(path: PurePath) -> str:
+    return str(path).casefold()
+
+
+def number_clashes(names: Sequence[str]) -> list[str]:
+    """`names` (relative, ``/``-separated) with clashes numbered as `plan_batch` numbers outputs.
+
+    The first of a clashing name keeps it; a later one gets the first free `-N` before its
+    suffix (``a.webp``, ``a-1.webp``). Case is ignored, and a number never takes a name another
+    entry has, so a service names files the way the CLI does.
+    """
+    paths = [PurePosixPath(name) for name in names]
+    blocked = {_name_key(path) for path in paths}
+    claimed: set[str] = set()
+    named: list[str] = []
+    for path in paths:
+        if _name_key(path) not in claimed:
+            claimed.add(_name_key(path))
+            named.append(str(path))
+        else:
+            numbered = _first_free(path, blocked, _name_key)
+            blocked.add(_name_key(numbered))
+            named.append(str(numbered))
+    return named
 
 
 def _apply_existing(item: BatchItem, policy: ExistingPolicy) -> BatchItem:

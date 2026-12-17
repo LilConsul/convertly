@@ -28,6 +28,8 @@ from convertly_core.infra.records import ConversionStatus
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from convertly_core.framework.models import Report
     from convertly_core.infra.records import (
         ConversionRecord,
@@ -72,25 +74,33 @@ _HOLDS_FN: Final = load_lua(_PACKAGE, "holds_fn.lua")
 # Embedded function: put a session on the round-robin list unless it is already there.
 JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
 
-# Embedded function: append an event to the conversion's and the session's streams.
+# Embedded functions: `emit` appends an event to the conversion's and the session's streams,
+# `append_event` to one stream.
 EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
 
-# Embedded function: add a finished conversion back to its owner's index and extend the index.
-_KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
+# Embedded functions: `keep_listed` adds a finished conversion back to its owner's index and
+# extends the index; `expire_not_before` makes a key live at least until a time.
+KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
+
+# Embedded function: drop the listed active-set members whose conversion is gone or finished.
+PRUNE_ACTIVE_FN: Final = load_lua(_PACKAGE, "prune_active_fn.lua")
+
+# Embedded function: cancel one conversion (`cancel`, `cancel_at` for `cancel_args`' layout).
+CANCEL_FN: Final = load_lua(_PACKAGE, "cancel_fn.lua")
 
 # Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
 START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
 
 # Store the result and mark the conversion succeeded: 1, or 0 without the lease.
 SUCCEED: Final = (
-    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
+    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
 )
 
 # Fail or cancel a conversion: 1, or 0 when it may not.
-FINISH: Final = EMIT_FN + _HOLDS_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
+FINISH: Final = EMIT_FN + _HOLDS_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
 
 # Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = EMIT_FN + _KEEP_LISTED_FN + load_lua(_PACKAGE, "cancel.lua")
+CANCEL: Final = EMIT_FN + KEEP_LISTED_FN + CANCEL_FN + load_lua(_PACKAGE, "cancel.lua")
 
 # Put a running conversion back at the front of its session's pending list: 1, or 0 without the
 # lease.
@@ -107,6 +117,64 @@ REPEND: Final = JOIN_ROTATION_FN + load_lua(_PACKAGE, "repend.lua")
 
 # Move a session's round-robin turn past the head of its pending list the scheduler kicked.
 ADVANCE: Final = load_lua(_PACKAGE, "advance.lua")
+
+# Embedded functions: release held batch items into the owner's free active slots
+# (`release_held`, `release_held_at` for `release_held_args`' layout). Joined with the
+# functions it calls, so a script embeds just this.
+RELEASE_HELD_FN: Final = (
+    JOIN_ROTATION_FN + EMIT_FN + PRUNE_ACTIVE_FN + load_lua(_PACKAGE, "release_held_fn.lua")
+)
+
+# Release held items of one batch: the number released.
+RELEASE_HELD: Final = RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
+
+
+def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
+    owner: str,
+    batch_id: str,
+    head: Sequence[str],
+    records: Mapping[str, ConversionRecord],
+    active_members: Sequence[str],
+    *,
+    limit: int,
+    now: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `RELEASE_HELD`, laid out as ``release_held_at`` reads them.
+
+    `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
+    conversions of those ids that still exist, `active_members` the ids in
+    ``convs:active:{owner}``. A gone id is passed too, so the script pops it; its queue keys are
+    never written, so any queue's will do. A script that releases after its own work (the
+    API's create_batch) appends these after its own KEYS and ARGV.
+    """
+    script_keys: list[str] = [
+        keys.convs_active(owner),
+        keys.batch_held(batch_id),
+        keys.session_events(owner),
+        keys.batch(batch_id),
+        *(keys.conv(member) for member in active_members),
+    ]
+    for conv_id in head:
+        conv = records.get(conv_id)
+        queue = "fast" if conv is None else conv.queue
+        script_keys.extend(
+            [
+                keys.conv(conv_id),
+                keys.conv_events(conv_id),
+                keys.pending(queue, owner),
+                keys.pending_sessions(queue),
+            ]
+        )
+    argv = [
+        owner,
+        str(limit),
+        session_ttl_ms(),
+        str(now),
+        str(len(active_members)),
+        *active_members,
+        *head,
+    ]
+    return script_keys, argv
 
 
 def flatten(fields: dict[str, str]) -> list[str]:

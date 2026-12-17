@@ -108,12 +108,14 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
     owner: str,
     now: int,
     request_id: str | None,
+    key: str,
     batch: str | None = None,
 ) -> ConversionRecord:
     """The conversion of `source` as `item` says, on `queue`, ready to store; nothing is stored.
 
-    It is ``HELD`` when it belongs to a `batch` (the scheduler releases it, setting
-    `queued_at`), else ``QUEUED`` since `now`.
+    `key` is its `reuse_key`, which the caller computed to look for an earlier result. It is
+    ``HELD`` when it belongs to a `batch` (the scheduler releases it, setting `queued_at`), else
+    ``QUEUED`` since `now`.
     """
     return ConversionRecord(
         id=uuid.uuid4().hex,
@@ -130,13 +132,7 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
         queued_at=now if batch is None else None,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id,
-        reuse_key=reuse_key(
-            sha256=source.sha256,
-            target=item.target,
-            options=item.options,
-            converter=item.converter,
-            version=__version__,
-        ),
+        reuse_key=key,
         batch=batch,
     )
 
@@ -191,7 +187,14 @@ async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the item
     if queue is None:
         return None
     record = build_item(
-        source, item, queue=queue, owner=owner, now=now, request_id=request_id, batch=batch
+        source,
+        item,
+        queue=queue,
+        owner=owner,
+        now=now,
+        request_id=request_id,
+        key=key,
+        batch=batch,
     )
     return PlannedItem(record, reused=False)
 

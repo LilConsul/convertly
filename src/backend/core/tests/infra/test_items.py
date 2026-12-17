@@ -1,5 +1,8 @@
+import asyncio
 import re
 from typing import TYPE_CHECKING
+
+import fakeredis
 
 from convertly_core import __version__
 from convertly_core.engine.batch import PairPlan
@@ -8,6 +11,7 @@ from convertly_core.infra.items import (
     build_item,
     choose_queue,
     entry_file_id,
+    plan_item,
 )
 from convertly_core.infra.records import (
     ConversionStatus,
@@ -71,6 +75,7 @@ def test_build_item_for_a_queue_is_queued() -> None:
         owner="o",
         now=5_000,
         request_id="req",
+        key="k1",
     )
 
     assert re.fullmatch(r"[0-9a-f]{32}", item.id)
@@ -82,23 +87,49 @@ def test_build_item_for_a_queue_is_queued() -> None:
     assert item.expires_at == 5_000 + settings.file_ttl_seconds * 1000
     assert (item.owner, item.source_file, item.source_format) == ("o", "f1", "png")
     assert (item.target, item.converter, item.options) == ("jpg", "image", {"quality": 80})
-    assert item.reuse_key == reuse_key(
+    assert item.reuse_key == "k1"
+
+
+def test_build_item_for_a_batch_is_held() -> None:
+    item = build_item(
+        source(),
+        checked(),
+        queue="fast",
+        owner="o",
+        now=5_000,
+        request_id=None,
+        key="k1",
+        batch="b",
+    )
+
+    assert item.stage is ProgressStage.HELD
+    assert item.batch == "b"
+    assert item.request_id is None
+
+
+def test_plan_item_stores_the_reuse_key_it_looked_up() -> None:
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    planned = asyncio.run(
+        plan_item(
+            redis,
+            source(),
+            checked(options={"quality": 80}),
+            owner="o",
+            now=5_000,
+            capable={},
+            request_id=None,
+        )
+    )
+
+    assert planned is not None
+    assert not planned.reused
+    assert planned.record.reuse_key == reuse_key(
         sha256="ab" * 32,
         target="jpg",
         options={"quality": 80},
         converter="image",
         version=__version__,
     )
-
-
-def test_build_item_for_a_batch_is_held() -> None:
-    item = build_item(
-        source(), checked(), queue="fast", owner="o", now=5_000, request_id=None, batch="b"
-    )
-
-    assert item.stage is ProgressStage.HELD
-    assert item.batch == "b"
-    assert item.request_id is None
 
 
 def test_entry_file_id_is_stable_and_distinct() -> None:

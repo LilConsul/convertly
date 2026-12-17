@@ -126,3 +126,8 @@ def batch_events(batch_id: str) -> str:
 
 def batches_owner(owner: str) -> str:
     return f"batches:owner:{owner}"
+
+
+def batches_open_owner(owner: str) -> str:
+    """The owner's batches not finished yet (a SET); its size is capped by `max_open_batches`."""
+    return f"batches:open:{owner}"

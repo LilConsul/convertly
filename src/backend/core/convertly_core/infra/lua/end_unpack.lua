@@ -3,13 +3,15 @@
 -- worker got there first, changes nothing).
 -- Stores the final status, `error` (when given), `finished_at` and `expires_at`, then ends the
 -- batch like any other (`end_batch`), dropping its pin on the zip.
--- KEYS: batch:{id}, batch:{id}:events, batches:open, batches:owner:{owner},
---       session:{owner}:events, file:{zip}:pins
+-- KEYS: batch:{id}, batch:{id}:events, batches:open, batches:open:{owner},
+--       batches:owner:{owner}, session:{owner}:events, file:{zip}:pins
 -- ARGV: batch id, final status, the error as JSON ('' for none), finished_at, expires_at,
 --       session TTL (ms)
--- Runs after end_batch_fn.lua.
+-- Runs after end_batch_fn.lua (core).
 if redis.call('HGET', KEYS[1], 'status') ~= 'unpacking' then return 0 end
 redis.call('HSET', KEYS[1], 'status', ARGV[2], 'finished_at', ARGV[4], 'expires_at', ARGV[5])
 if ARGV[3] ~= '' then redis.call('HSET', KEYS[1], 'error', ARGV[3]) end
-end_batch(KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], ARGV[1], ARGV[2], ARGV[5], ARGV[6])
+end_batch({id = ARGV[1], key = KEYS[1], events = KEYS[2], open = KEYS[3], open_owner = KEYS[4],
+           index = KEYS[5], session_events = KEYS[6], pins = KEYS[7]},
+          ARGV[2], ARGV[5], ARGV[6])
 return 1

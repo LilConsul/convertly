@@ -66,6 +66,7 @@ class ErrorCode(StrEnum):
     BATCH_NOT_FINISHED = "batch_not_finished"
     RATE_LIMITED = "rate_limited"
     ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
+    OPEN_BATCHES_LIMIT = "open_batches_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
     STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
@@ -395,6 +396,20 @@ class ActiveConversionsLimitHttpError(ApiError):
     status_code = HTTPStatus.TOO_MANY_REQUESTS
     code = ErrorCode.ACTIVE_CONVERSIONS_LIMIT
     message = "Too many conversions are queued or running; wait for one to finish."
+
+    def __init__(self) -> None:
+        super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+
+
+class OpenBatchesLimitHttpError(ApiError):
+    """``429``: the session already has its limit of unfinished batches."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.OPEN_BATCHES_LIMIT
+    message = (
+        "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in "
+        f"`GET {API_V1}/limits`."
+    )
 
     def __init__(self) -> None:
         super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})

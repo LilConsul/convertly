@@ -51,4 +51,5 @@ def test_responses_use_named_models():
         "max_batch_bytes",
         "max_zip_uncompressed_size",
         "max_zip_ratio",
+        "max_open_batches",
     }

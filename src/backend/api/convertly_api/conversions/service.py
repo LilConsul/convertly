@@ -25,8 +25,8 @@ from convertly_core import (
     UnsupportedConversionError,
     validate_conversion,
 )
-from convertly_core.infra import items, keys
-from convertly_core.infra.items import PlannedItem, worker_converters
+from convertly_core.infra import keys
+from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -43,8 +43,6 @@ if TYPE_CHECKING:
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
     from convertly_core.engine.conversion import CheckedConversion
-    from convertly_core.infra.items import Capabilities
-    from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -95,6 +93,7 @@ async def submit(
         create=partial(_create, redis, body, owner=owner),
         load=partial(repository.get_conversion, redis, owner=owner),
         ident=lambda record: record.id,
+        namespace="conversion",
     )
 
 
@@ -107,17 +106,18 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
     create: Callable[[], Awaitable[T]],
     load: Callable[[str], Awaitable[T | None]],
     ident: Callable[[T], str],
-    namespace: str = "",
+    namespace: str,
 ) -> T:
     """`create` once per `Idempotency-Key`: a retry with the same key and body gets the first T.
 
     The same key with another body is ``409``, and so is the key while its first request runs.
     `load` finds the T a finished request made by its id (`ident`); when it is gone, the request
-    runs again. `namespace` keeps another resource's keys apart (batches use ``batch:``).
+    runs again. `namespace` (``conversion``, ``batch``) keeps each resource's keys apart: the
+    same key on a conversion and on a batch are two keys, whatever characters it has.
     """
     if idempotency_key is None:
         return await create()
-    key = namespace + _valid_key(idempotency_key)
+    key = f"{namespace}:{_valid_key(idempotency_key)}"
     body_hash = _hash_of(body.model_dump(mode="json"))
     while True:
         outcome, made_id = await repository.claim_idempotency(
@@ -156,39 +156,6 @@ async def _create_claimed[T](
     return made
 
 
-async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
-    redis: Redis,
-    source: FileRecord,
-    target: str,
-    options: dict[str, JsonValue],
-    *,
-    owner: str,
-    now: int,
-    capable: Capabilities,
-) -> PlannedItem:
-    """Validate converting `source` to `target` and plan it (`items.plan_item`); nothing is stored.
-
-    Raises:
-        UnsupportedHttpError: No converter turns the source into the target.
-        InvalidOptionsError: The options are not valid for the converter.
-        MissingToolHttpError: No worker can run it.
-    """
-    checked = _check(source.format, target, options)
-    try:
-        return await items.plan_item(
-            redis,
-            source,
-            checked,
-            options,
-            owner=owner,
-            now=now,
-            capable=capable,
-            request_id=request_id.get(),
-        )
-    except MissingToolError:
-        raise MissingToolHttpError(checked.converter) from None
-
-
 async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it."""
     if len(body.targets) > 1:
@@ -197,15 +164,20 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
         raise NotFoundHttpError("File")
-    planned = await plan_item(
-        redis,
-        source,
-        body.targets[0],
-        body.options,
-        owner=owner,
-        now=now,
-        capable=await worker_converters(redis),
-    )
+    checked = _check(source.format, body.targets[0], body.options)
+    try:
+        planned = await plan_item(
+            redis,
+            source,
+            checked,
+            body.options,
+            owner=owner,
+            now=now,
+            capable=await worker_converters(redis),
+            request_id=request_id.get(),
+        )
+    except MissingToolError:
+        raise MissingToolHttpError(checked.converter) from None
     if planned.reused:
         return planned.record
     record = planned.record

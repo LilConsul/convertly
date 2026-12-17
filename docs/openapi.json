@@ -173,6 +173,48 @@
         "title": "BatchEventOut",
         "type": "object"
       },
+      "BatchFailedPairOut": {
+        "description": "A requested (file, target) pair that could not start, and why.",
+        "properties": {
+          "code": {
+            "description": "`missing_tool`: no live worker can run its converter.",
+            "examples": [
+              "missing_tool"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "file_id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "File Id",
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "No worker can run ffmpeg right now."
+            ],
+            "title": "Message",
+            "type": "string"
+          },
+          "target": {
+            "examples": [
+              "mp4"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "target",
+          "code",
+          "message"
+        ],
+        "title": "BatchFailedPairOut",
+        "type": "object"
+      },
       "BatchIn": {
         "additionalProperties": false,
         "description": "Convert several uploaded files; each (file, target) pair is one item.\n\nGive `file_ids` with shared `targets` and `options`, or `items` with their own,\nor `archive_file_id` to unpack a zip and convert all entries to `targets`.",
@@ -536,6 +578,17 @@
             ],
             "title": "Expires At"
           },
+          "failed": {
+            "description": "Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchFailedPairOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -616,6 +669,7 @@
           "percent",
           "archive",
           "skipped",
+          "failed",
           "created_at",
           "finished_at",
           "expires_at",
@@ -667,7 +721,7 @@
         "type": "object"
       },
       "BatchStatus": {
-        "description": "Where a batch is; the final ones come from its items' counts (see `infra.batches`).",
+        "description": "Where a batch is; the final ones come from its items' counts (see `infra.batches`).\n\nA zip batch is ``unpacking`` until the worker has made its items.",
         "enum": [
           "unpacking",
           "in_progress",
@@ -737,6 +791,17 @@
               null
             ],
             "title": "Expires At"
+          },
+          "failed": {
+            "description": "Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchFailedPairOut"
+            },
+            "title": "Failed",
+            "type": "array"
           },
           "finished_at": {
             "anyOf": [
@@ -815,6 +880,7 @@
           "percent",
           "archive",
           "skipped",
+          "failed",
           "created_at",
           "finished_at",
           "expires_at"
@@ -823,7 +889,7 @@
         "type": "object"
       },
       "BatchUnpackErrorOut": {
-        "description": "A zip entry (or entry+target) that could not become a batch item, and why.",
+        "description": "A zip entry that could not become a file of the batch, and why.",
         "properties": {
           "code": {
             "description": "Why the entry was not used (`skipped`: a directory, link or encrypted entry; `unknown_format`, `storage_quota_exceeded`, ...).",
@@ -843,25 +909,10 @@
           },
           "message": {
             "examples": [
-              "already jpg"
+              "photos/link.jpg is a symbolic link"
             ],
             "title": "Message",
             "type": "string"
-          },
-          "target": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The target format, when the error is pair-specific.",
-            "examples": [
-              null
-            ],
-            "title": "Target"
           }
         },
         "required": [
@@ -1264,6 +1315,7 @@
         "description": "Where a conversion is. Moves forward only: never back from a finished status.",
         "enum": [
           "not_started",
+          "unpacking",
           "in_progress",
           "succeeded",
           "failed",
@@ -1419,6 +1471,7 @@
           "batch_not_finished",
           "rate_limited",
           "active_conversions_limit",
+          "open_batches_limit",
           "service_unavailable",
           "storage_full",
           "storage_unavailable",
@@ -1890,6 +1943,14 @@
             "title": "Max Batch Items",
             "type": "integer"
           },
+          "max_open_batches": {
+            "description": "Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.",
+            "examples": [
+              5
+            ],
+            "title": "Max Open Batches",
+            "type": "integer"
+          },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
             "examples": [
@@ -1931,7 +1992,8 @@
           "max_batch_items",
           "max_batch_bytes",
           "max_zip_uncompressed_size",
-          "max_zip_ratio"
+          "max_zip_ratio",
+          "max_open_batches"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -2888,7 +2950,7 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nWith `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where\nthey fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused\nonly for an option no converter has, a value every one rejects, or when nothing can be\nconverted. Items beyond the session's free active slots wait as ``held``.\n\nWith `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for\na worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the\nworker has unpacked it.",
+        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nWith `file_ids` or `items`: pairs are planned by the CLI's batch rules: options apply where\nthey fit, a pair that needs no conversion or has none is listed in `skipped`, and one no\nworker can run in `failed`, instead of refusing the batch. It is refused only for an option\nno converter has, a value every one rejects (naming ``items[3].options`` for an item's own\noptions), or when nothing can be converted. Items beyond the session's free active slots\nwait as ``held`` and start as slots free up.\n\nWith `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for\na worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the\nworker has unpacked it, its entries planned the same way.\n\nEither way it is refused when the session already has `max_open_batches` unfinished\nbatches.",
         "operationId": "create_batch",
         "parameters": [
           {
@@ -3155,12 +3217,12 @@
             "content": {
               "application/json": {
                 "examples": {
-                  "active_conversions_limit": {
+                  "open_batches_limit": {
                     "value": {
                       "errors": [
                         {
-                          "code": "active_conversions_limit",
-                          "message": "Too many conversions are queued or running; wait for one to finish.",
+                          "code": "open_batches_limit",
+                          "message": "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.",
                           "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
@@ -3188,7 +3250,7 @@
                 }
               }
             },
-            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down.",
+            "description": "`open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",

@@ -162,34 +162,71 @@ def test_a_conversion_started_after_collection_is_not_failed(redis, monkeypatch)
     asyncio.run(scenario())
 
 
-def test_held_items_of_an_old_batch_time_out(redis):
-    async def scenario():
-        for conv_id, created in (("old", OLD), ("new", FRESH)):
-            batch = f"b-{conv_id}"
-            conv = ConversionRecord(
-                id=conv_id,
-                owner="o",
-                source_file="f1",
-                source_format="png",
-                target="jpg",
-                converter="image",
-                status=ConversionStatus.NOT_STARTED,
-                stage=ProgressStage.HELD,
-                queue="fast",
-                created_at=created,
-                expires_at=NOW + 10_000_000,
-                batch=batch,
-            )
-            await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
-            await redis.hset(
-                keys.batch(batch),
-                mapping={"owner": "o", "status": "in_progress", "created_at": str(created)},
-            )
-            await redis.rpush(keys.batch_held(batch), conv_id)
-            await redis.sadd(keys.BATCHES_OPEN, batch)
+async def hold_in_batch(redis, conv_id, *, created_at, released_at=None):
+    """A batch `b-{conv_id}` created at `created_at` holding one item, `conv_id`."""
+    batch = f"b-{conv_id}"
+    conv = ConversionRecord(
+        id=conv_id,
+        owner="o",
+        source_file="f1",
+        source_format="png",
+        target="jpg",
+        converter="image",
+        status=ConversionStatus.NOT_STARTED,
+        stage=ProgressStage.HELD,
+        queue="fast",
+        created_at=created_at,
+        expires_at=NOW + 10_000_000,
+        batch=batch,
+    )
+    await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
+    fields = {"owner": "o", "status": "in_progress", "created_at": str(created_at)}
+    if released_at is not None:
+        fields["released_at"] = str(released_at)
+    await redis.hset(keys.batch(batch), mapping=fields)
+    await redis.rpush(keys.batch_held(batch), conv_id)
+    await redis.sadd(keys.BATCHES_OPEN, batch)
 
+
+def test_held_items_of_a_batch_that_released_nothing_for_long_time_out(redis):
+    async def scenario():
+        await hold_in_batch(redis, "old", created_at=OLD)
+        await hold_in_batch(redis, "new", created_at=FRESH)
+        await hold_in_batch(redis, "stale", created_at=OLD, released_at=OLD)
+
+        assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 2
+        assert await status_of(redis, "old") == "failed"
+        assert await status_of(redis, "stale") == "failed"
+        assert await status_of(redis, "new") == "not_started"
+
+    asyncio.run(scenario())
+
+
+def test_an_old_batch_that_keeps_releasing_does_not_time_out(redis):
+    async def scenario():
+        await hold_in_batch(redis, "busy", created_at=OLD, released_at=FRESH)
+        assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 0
+        assert await status_of(redis, "busy") == "not_started"
+
+    asyncio.run(scenario())
+
+
+def test_a_broken_batch_does_not_stop_the_held_timeout(redis):
+    async def scenario():
+        await redis.hset(keys.batch("a-broken"), mapping={"owner": "o", "created_at": "soon"})
+        await redis.sadd(keys.BATCHES_OPEN, "a-broken")
+        await hold_in_batch(redis, "old", created_at=OLD)
         assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 1
-        assert await redis.hget(keys.conv("old"), "status") == "failed"
-        assert await redis.hget(keys.conv("new"), "status") == "not_started"
+        assert await status_of(redis, "old") == "failed"
+
+    asyncio.run(scenario())
+
+
+def test_a_released_item_waits_from_its_release(redis):
+    async def scenario():
+        await queue_conv(redis, "released", created_at=OLD)
+        await redis.hset(keys.conv("released"), "queued_at", str(FRESH))
+        assert await fail_waiting_too_long(redis, now=NOW) == 0
+        assert await status_of(redis, "released") == "not_started"
 
     asyncio.run(scenario())

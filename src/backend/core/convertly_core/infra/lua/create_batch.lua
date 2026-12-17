@@ -1,77 +1,71 @@
 -- Create a batch and its items at once, then release as many held items as the owner has free
--- active slots: 1 created, 0 when a source file is gone, expired or another session's, 2 when
--- the caller expects the stored batch to have a status (the last ARGV) and it has another (then
--- nothing is written). The unpacking worker expects `unpacking`: the batch hash it passes then
--- overwrites the status and the other fields it carries (`in_progress`, the skipped pairs, ...).
+-- active slots: 1 created; 0 when a source file is gone, expired or another session's; -2 when
+-- the owner already has the limit of open (unfinished) batches; 2 when the caller expects the
+-- stored batch to have a status and it has another. Nothing is written unless it returns 1.
+-- The API creates a file batch (no status expected, the open-batches limit checked); the
+-- unpacking worker creates a zip batch's items, expecting `unpacking`, with no limit (the batch
+-- was counted when the API stored it): the batch hash it passes then overwrites the status and
+-- the other fields it carries (`in_progress`, the skipped pairs, ...).
 -- Every new item is a `not_started` conversion with stage `held` and `batch` set: its source is
 -- pinned, it joins the owner's index and gets a `progress` / `held` event. Reused items (an
 -- earlier succeeded conversion) only take their place in `batch:{id}:items`.
 -- KEYS: batch:{id}, batch:{id}:items, batch:{id}:held, batches:open, batches:owner:{owner},
---       convs:owner:{owner}, convs:active:{owner}, session:{owner}:events,
+--       convs:owner:{owner}, session:{owner}:events, batches:open:{owner},
 --       then file:{id} and file:{id}:pins per source (S of them),
 --       then conv:{id} and conv:{id}:events per new item (N),
---       then conv:{member} per listed active member (M),
---       then conv:{id}, conv:{id}:events, pending:{queue}:{owner}, pending:{queue}:sessions per
---       release candidate (R: the first new items, at most the limit)
--- ARGV: owner, now, session TTL (ms), the active-conversions limit, the batch as a JSON
---       object {id, hash = {...}}, the items' expires_at, S, N, M, R, the batch's ordered item ids as a JSON array,
---       then the S source ids, the N items (each a JSON object {id, hash = {...}, source = <index of
---       its source, 1-based>}), the M member ids, the R candidate ids, the status the stored
---       batch must have ('' for any, also a batch not stored yet)
--- Runs after join_rotation_fn.lua, emit_fn.lua and release_held_fn.lua (core).
-local owner, now, ttl, limit = ARGV[1], tonumber(ARGV[2]), ARGV[3], ARGV[4]
-local expires_at = ARGV[6]
-local s, n, m, r = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
-local a = 11 -- ARGV index of the ordered ids; the lists follow it
-local fk = 8 -- KEYS before the sources
+--       then batch:{id} per listed open batch of the owner (M),
+--       then the KEYS of `release_held_args` (scripts.py) for the first new items
+-- ARGV: owner, now, session TTL (ms), the open-batches limit ('' for none), the batch as a JSON
+--       object {id, hash = {...}}, the items' latest expires_at, S, N, M, the batch's ordered
+--       item ids as a JSON array, the status the stored batch must have ('' for any, also a
+--       batch not stored yet), then the N items (each a JSON object {id, hash = {...}, source =
+--       <index of its source, 1-based>}), the M open batch ids, then the ARGV of
+--       `release_held_args`
+-- Runs after emit_fn.lua, keep_listed_fn.lua, release_held_fn.lua and open_batch_fn.lua (core).
+local owner, now, ttl = ARGV[1], tonumber(ARGV[2]), ARGV[3]
+local open_limit, expires_at = tonumber(ARGV[4]), ARGV[6]
+local source_count, item_count = tonumber(ARGV[7]), tonumber(ARGV[8])
+local open_count = tonumber(ARGV[9])
+local expect = ARGV[11]
+local source_keys = 8 -- KEYS before the sources
+local item_keys = source_keys + 2 * source_count -- KEYS before the new items
+local open_keys = item_keys + 2 * item_count -- KEYS before the open batches
+local item_args = 11 -- ARGV before the items
 
-local expect = ARGV[a + s + n + m + r + 1]
 if expect ~= '' and redis.call('HGET', KEYS[1], 'status') ~= expect then return 2 end
-
-for i = 1, s do
-  local f = redis.call('HMGET', KEYS[fk + 2 * i - 1], 'owner', 'expires_at')
-  if f[1] ~= owner or not f[2] or tonumber(f[2]) <= now then return 0 end
+for index = 1, source_count do
+  local file = redis.call('HMGET', KEYS[source_keys + 2 * index - 1], 'owner', 'expires_at')
+  if file[1] ~= owner or not file[2] or tonumber(file[2]) <= now then return 0 end
 end
 
 local batch = cjson.decode(ARGV[5])
+local listed = {}
+for index = 1, open_count do
+  listed[index] = {key = KEYS[open_keys + index], id = ARGV[item_args + item_count + index]}
+end
+if not open_batch({all = KEYS[4], owner = KEYS[8], ttl = ttl}, listed, batch.id, open_limit) then
+  return -2
+end
+
 for field, value in pairs(batch.hash) do redis.call('HSET', KEYS[1], field, value) end
 
-local ik = fk + 2 * s -- KEYS before the new items
-for i = 1, n do
-  local item = cjson.decode(ARGV[a + s + i])
-  local conv, events = KEYS[ik + 2 * i - 1], KEYS[ik + 2 * i]
+for index = 1, item_count do
+  local item = cjson.decode(ARGV[item_args + index])
+  local conv, events = KEYS[item_keys + 2 * index - 1], KEYS[item_keys + 2 * index]
   for field, value in pairs(item.hash) do redis.call('HSET', conv, field, value) end
-  local id = item.id
-  redis.call('SADD', KEYS[fk + 2 * item.source], id)
-  redis.call('ZADD', KEYS[6], item.hash.created_at, id)
-  redis.call('RPUSH', KEYS[3], id)
-  emit(conv, events, KEYS[8], ttl,
-       {'event', 'progress', 'conversion_id', id, 'stage', 'held'})
+  redis.call('SADD', KEYS[source_keys + 2 * item.source], item.id)
+  redis.call('ZADD', KEYS[6], item.hash.created_at, item.id)
+  redis.call('RPUSH', KEYS[3], item.id)
+  emit(conv, events, KEYS[7], ttl,
+       {'event', 'progress', 'conversion_id', item.id, 'stage', 'held'})
 end
-if n > 0 then
-  if redis.call('PTTL', KEYS[6]) < 0 then
-    redis.call('PEXPIREAT', KEYS[6], expires_at)
-  else
-    redis.call('PEXPIREAT', KEYS[6], expires_at, 'GT')
-  end
-end
+if item_count > 0 then expire_not_before(KEYS[6], expires_at) end
 
-for _, id in ipairs(cjson.decode(ARGV[a])) do redis.call('RPUSH', KEYS[2], id) end
-redis.call('SADD', KEYS[4], batch.id)
+for _, item_id in ipairs(cjson.decode(ARGV[10])) do redis.call('RPUSH', KEYS[2], item_id) end
 redis.call('ZADD', KEYS[5], batch.hash.created_at, batch.id)
 -- An open batch must stay listed: a TTL left by an earlier batch's finish is removed (the
 -- scheduler keeps it removed while any batch of the owner is open, and sets it again at the end).
 redis.call('PERSIST', KEYS[5])
 
-local mk = ik + 2 * n -- KEYS before the active members
-local members = {}
-for i = 1, m do members[i] = {key = KEYS[mk + i], id = ARGV[a + s + n + i]} end
-local ck = mk + m -- KEYS before the candidates
-local candidates = {}
-for i = 1, r do
-  local k = ck + (i - 1) * 4
-  candidates[i] = {id = ARGV[a + s + n + m + i], conv = KEYS[k + 1], events = KEYS[k + 2],
-                   pending = KEYS[k + 3], sessions = KEYS[k + 4]}
-end
-release_held(owner, KEYS[7], KEYS[3], KEYS[8], limit, ttl, members, candidates)
+release_held_at(open_keys + open_count, item_args + item_count + open_count)
 return 1

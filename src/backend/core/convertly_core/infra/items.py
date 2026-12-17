@@ -1,8 +1,8 @@
 """Planning conversion records: their queue, reuse key and stage. Shared by the API and worker.
 
 `plan_item` plans one conversion, reusing an earlier result when it can; `plan_batch_items`
-plans a batch's (file, target) pairs by the CLI's batch rules and each kept pair with
-`plan_item`. Nothing is stored: the caller decides what an error means for its request.
+turns a batch's pairs, fitted by the CLI's batch rules (`plan_pairs`), into items with
+`plan_item`. Nothing is stored.
 """
 
 import json
@@ -11,14 +11,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from convertly_core import __version__
-from convertly_core.engine.batch import Failed, Skipped, plan_pairs
-from convertly_core.engine.conversion import validate_conversion
-from convertly_core.errors import ConvertlyError, MissingToolError
+from convertly_core.engine.conversion import CheckedConversion
+from convertly_core.errors import MissingToolError
 from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
     ProgressStage,
+    SkippedPair,
     reuse_key,
 )
 from convertly_core.infra.store import load_conversion, load_file
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from redis.asyncio import Redis
 
-    from convertly_core.engine.conversion import CheckedConversion
+    from convertly_core.engine.batch import PairPlan
     from convertly_core.infra.records import FileRecord
 
 SCAN_COUNT: Final = 1000
@@ -116,7 +116,8 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
 ) -> ConversionRecord:
     """The conversion of `source` to `checked.target`, ready to store; nothing is stored.
 
-    It is ``HELD`` when it belongs to a `batch` (the scheduler releases it), else ``QUEUED``.
+    It is ``HELD`` when it belongs to a `batch` (the scheduler releases it, setting
+    `queued_at`), else ``QUEUED`` since `now`.
 
     Raises:
         MissingToolError: No worker can run the converter (see `choose_queue`).
@@ -133,6 +134,7 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
         stage=ProgressStage.QUEUED if batch is None else ProgressStage.HELD,
         queue=choose_queue(checked, source.size, capable),
         created_at=now,
+        queued_at=now if batch is None else None,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id,
         reuse_key=reuse_key(
@@ -221,59 +223,77 @@ async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> Conversi
     return earlier
 
 
-@dataclass(frozen=True, slots=True)
-class PairItem:
-    """One (file, target) pair of a batch: its item, why it is skipped, or why it failed."""
+def _canonical(options: dict[str, JsonValue]) -> str:
+    return json.dumps(options, sort_keys=True)
 
-    target: str
-    outcome: PlannedItem | Skipped | Failed | ConvertlyError
+
+@dataclass(frozen=True, slots=True)
+class BatchItems:
+    """What a batch's fitted pairs became."""
+
+    new: list[ConversionRecord]  # to store, stage held
+    order: list[str]  # every item id in submit order, reused ones included, without repeats
+    skipped: list[SkippedPair]  # pairs that need no conversion or have none
+    failed: list[SkippedPair]  # pairs no worker can run (`missing_tool`)
 
 
 async def plan_batch_items(  # noqa: PLR0913 - keyword-only: the context of the items
     redis: Redis,
-    pairs: Sequence[tuple[FileRecord, str]],
-    options: dict[str, JsonValue],
+    pairs: Sequence[tuple[FileRecord, PairPlan[JsonValue]]],
     *,
     owner: str,
     now: int,
     capable: Capabilities,
     request_id: str | None,
     batch: str,
-) -> list[PairItem]:
-    """Plan `pairs` sharing `options` (`plan_pairs`), then each kept pair with `plan_item`.
+) -> BatchItems:
+    """Each (source, plan) pair, as `plan_pairs` fitted it, as an item of `batch` (`plan_item`).
 
-    A pair keeps the options its converter has (the others are dropped, as in the CLI), so
-    its item is stored like a single conversion's and reuses its results. A same-format or
-    unsupported pair is `Skipped`; a core error of one pair (a missing tool) is its outcome.
-    Pairs come back in the given order, items ``HELD`` for `batch`.
-
-    Raises:
-        InvalidOptionsError: An option no converter has, or a value every one rejects.
-        UnsupportedConversionError: A target is not a known format.
+    The pair is validated once, by `plan_pairs`: its converter and kept options become the
+    checked conversion, so its item is stored like a single conversion's and reuses its
+    results. Pairs that are the same conversion once fitted (same file, target and kept
+    options) are one item. A skipped pair (`same_format`, `unsupported`) is listed in
+    `skipped`; a pair no worker can run fails on its own (`failed`), as a failed item does in
+    the CLI, instead of refusing the batch. Items are ``HELD``.
     """
-    plans = plan_pairs([(s.format, t) for s, t in pairs], options, check_requirements=False)
-    planned: list[PairItem] = []
-    for (source, _), plan in zip(pairs, plans, strict=True):
-        if plan.outcome is not None:
-            planned.append(PairItem(plan.target, plan.outcome))
+    planned = BatchItems(new=[], order=[], skipped=[], failed=[])
+    seen: set[tuple[str, str, str]] = set()
+    order: dict[str, None] = {}
+    for source, plan in pairs:
+        identity = (source.id, plan.target, _canonical(plan.options))
+        if identity in seen:
             continue
-        kept = {k: v for k, v in options.items() if k not in plan.dropped}
+        seen.add(identity)
+        if plan.outcome is not None:
+            planned.skipped.append(_pair(source, plan, plan.outcome.code, plan.outcome.message))
+            continue
+        if plan.converter is None or plan.queue is None:  # only a skipped pair has none
+            continue
+        options = dict(plan.options)
+        checked = CheckedConversion(
+            target=plan.target, converter=plan.converter, queue=plan.queue, options=dict(options)
+        )
         try:
-            checked = validate_conversion(
-                source.format, plan.target, kept, check_requirements=False
-            )
-            outcome: PlannedItem | ConvertlyError = await plan_item(
+            item = await plan_item(
                 redis,
                 source,
                 checked,
-                kept,
+                options,
                 owner=owner,
                 now=now,
                 capable=capable,
                 request_id=request_id,
                 batch=batch,
             )
-        except ConvertlyError as exc:
-            outcome = exc
-        planned.append(PairItem(plan.target, outcome))
+        except MissingToolError as exc:
+            planned.failed.append(_pair(source, plan, exc.code, str(exc)))
+            continue
+        if not item.reused:
+            planned.new.append(item.record)
+        order[item.record.id] = None  # two pairs may reuse one earlier conversion
+    planned.order.extend(order)
     return planned
+
+
+def _pair(source: FileRecord, plan: PairPlan[JsonValue], code: str, message: str) -> SkippedPair:
+    return SkippedPair(file_id=source.id, target=plan.target, code=code, message=message)

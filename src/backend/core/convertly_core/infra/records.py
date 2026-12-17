@@ -9,7 +9,7 @@ import hashlib
 import json
 import time
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, NotRequired, Self, TypedDict
+from typing import TYPE_CHECKING, Literal, Self, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -61,6 +61,7 @@ class ConversionStatus(StrEnum):
     """Where a conversion is. Moves forward only: never back from a finished status."""
 
     NOT_STARTED = "not_started"
+    UNPACKING = "unpacking"
     IN_PROGRESS = "in_progress"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -169,6 +170,14 @@ class ConversionRecord(_Record):
     report: Report | None = None
     # The batch this conversion is an item of, if any.
     batch: str | None = None
+    # When it joined its pending list: its creation, or a batch item's release from `held`
+    # (None while held). The queue timeout counts from it.
+    queued_at: int | None = None
+
+    @property
+    def waiting_since(self) -> int:
+        """When it started waiting in its queue: `queued_at`, else `created_at`."""
+        return self.created_at if self.queued_at is None else self.queued_at
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
@@ -181,7 +190,10 @@ class ConversionRecord(_Record):
 
 
 class BatchStatus(StrEnum):
-    """Where a batch is; the final ones come from its items' counts (see `infra.batches`)."""
+    """Where a batch is; the final ones come from its items' counts (see `infra.batches`).
+
+    A zip batch is ``unpacking`` until the worker has made its items.
+    """
 
     UNPACKING = "unpacking"
     IN_PROGRESS = "in_progress"
@@ -214,7 +226,11 @@ class BatchSummary(BaseModel):
 
 
 class SkippedPair(TypedDict):
-    """A requested (file, target) pair that is not converted, and why (a `Skipped` code)."""
+    """A requested (file, target) pair that is not converted, and why.
+
+    In a batch's `skipped`, a `Skipped` code (`same_format`, `unsupported`); in its `failed`,
+    the error code that kept the pair from starting (`missing_tool`).
+    """
 
     file_id: str
     target: str
@@ -223,10 +239,13 @@ class SkippedPair(TypedDict):
 
 
 class UnpackError(TypedDict):
-    """A zip entry (or an entry and target) that could not become an item, and why."""
+    """A zip entry that could not become a file of its batch, and why.
+
+    A file taken from the zip whose pair cannot be converted is a batch's `skipped` or `failed`
+    pair, as in a file batch.
+    """
 
     entry: str
-    target: NotRequired[str]
     code: str
     message: str
 
@@ -236,8 +255,6 @@ class BatchRecord(_Record):
 
     owner: str
     status: BatchStatus
-    # Set by DELETE; stored as 1 / 0 like a conversion's.
-    cancel: bool = False
     created_at: int
     finished_at: int | None = None
     expires_at: int | None = None
@@ -245,6 +262,14 @@ class BatchRecord(_Record):
     summary: BatchSummary | None = None
     # Pairs planned but not converted; counted in `summary.skipped`.
     skipped: list[SkippedPair] = []
+    # Pairs that could not start (no worker has the converter); counted in `summary.failed`.
+    failed: list[SkippedPair] = []
+    # When an item last left `held`, or a zip batch's items were created (the batch's creation
+    # before either); held items fail when nothing was released for `queue_timeout_seconds`.
+    released_at: int | None = None
+    # The newest ``session:{owner}:events`` id when the scheduler last counted the items: it
+    # counts them again only after a newer event ("" for an empty stream).
+    counted_at_event: str | None = None
     # The uploaded zip this batch unpacks, and what the unpacking worker needs from the request.
     source_archive: str | None = None
     targets: list[str] = []
@@ -255,19 +280,22 @@ class BatchRecord(_Record):
     error: StoredError | None = None
     # One past the highest zip entry index taken as a file (not a count: junk, folders and
     # rejected entries leave gaps), so `entry_file_id(id, i)` for `i < extracted` finds every
-    # file a cancel must release. Ruling R7.
+    # file a cancel must release.
     extracted: int = 0
     # The request that submitted a zip batch, for the unpack job's logs.
     request_id: str | None = None
     # When the scheduler queued the zip batch's unpack task; unset until it did.
     kicked_at: int | None = None
 
-    @field_serializer("cancel")
-    def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
-        return int(value)
-
     @field_validator(
-        "summary", "skipped", "targets", "options", "unpack_errors", "error", mode="before"
+        "summary",
+        "skipped",
+        "failed",
+        "targets",
+        "options",
+        "unpack_errors",
+        "error",
+        mode="before",
     )
     @classmethod
     def _decode_json(cls, value: object) -> object:

@@ -102,7 +102,7 @@ async def make_batch(redis, *items: ConversionRecord, held: list[str] | None = N
     for item in items:
         await store(redis, item)
         await redis.rpush(keys.batch_items("b1"), item.id)
-    for item_id in held if held is not None else [i.id for i in items]:
+    for item_id in held if held is not None else [item.id for item in items]:
         await redis.rpush(keys.batch_held("b1"), item_id)
     await redis.sadd(keys.BATCHES_OPEN, "b1")
     await redis.zadd(keys.batches_owner("o"), {"b1": NOW})
@@ -114,7 +114,7 @@ async def finish(redis, conv_id: str, status: str = "succeeded") -> None:
 
 
 async def stages(redis, *ids: str) -> list[str]:
-    return [str(await redis.hget(keys.conv(i), "stage")) for i in ids]
+    return [str(await redis.hget(keys.conv(conv_id), "stage")) for conv_id in ids]
 
 
 async def entries(redis, stream: str) -> list[dict[str, str]]:
@@ -165,9 +165,13 @@ async def test_summary_is_published_only_when_it_changes(redis):
     await tick_batches(redis, IDLE, now=NOW)
     await tick_batches(redis, IDLE, now=NOW)
     batch_events = await entries(redis, keys.batch_events("b1"))
-    assert [e["event"] for e in batch_events] == ["batch"]
+    assert [entry["event"] for entry in batch_events] == ["batch"]
     assert json.loads(batch_events[0]["summary"])["queued"] == 1
-    session = [e for e in await entries(redis, keys.session_events("o")) if e["event"] == "batch"]
+    session = [
+        entry
+        for entry in await entries(redis, keys.session_events("o"))
+        if entry["event"] == "batch"
+    ]
     assert len(session) == 1
     assert session[0]["batch_id"] == "b1"
 
@@ -184,10 +188,12 @@ async def test_batch_finishes_once_with_done_and_batch_done(redis):
     assert batch["status"] == "partially_succeeded"
     assert batch["finished_at"] == str(NOW)
     assert not await redis.sismember(keys.BATCHES_OPEN, "b1")
-    done = [e for e in await entries(redis, keys.batch_events("b1")) if e["event"] == "done"]
+    done = [
+        entry for entry in await entries(redis, keys.batch_events("b1")) if entry["event"] == "done"
+    ]
     assert done == [{"event": "done", "batch_id": "b1", "status": "partially_succeeded"}]
     session = await entries(redis, keys.session_events("o"))
-    assert [e for e in session if e["event"] == "batch_done"] == [
+    assert [entry for entry in session if entry["event"] == "batch_done"] == [
         {"event": "batch_done", "batch_id": "b1", "status": "partially_succeeded"}
     ]
 
@@ -237,7 +243,7 @@ async def test_the_final_counts_are_published_before_done(redis):
     await finish(redis, "b", "failed")
     await tick_batches(redis, IDLE, now=NOW)
     events = await entries(redis, keys.batch_events("b1"))
-    assert [e["event"] for e in events] == ["batch", "done"]
+    assert [entry["event"] for entry in events] == ["batch", "done"]
     final = json.loads(events[0]["summary"])
     assert (final["succeeded"], final["failed"], final["percent"]) == (1, 1, 100)
 
@@ -371,3 +377,30 @@ async def test_finish_releases_the_zip_pin(redis):
 
     assert await redis.hget(keys.batch("b1"), "status") == "succeeded"
     assert await redis.smembers(keys.file_pins("zip1")) == {"other"}
+
+
+@sync
+async def test_items_are_recounted_only_after_a_new_session_event(redis):
+    await make_batch(redis, conv("a"), held=[])
+    await tick_batches(redis, IDLE, now=NOW)  # counts and publishes, a new session event
+    await tick_batches(redis, IDLE, now=NOW)  # counts once more after its own event, then settles
+    # A change that emitted no event (none does in practice) is not seen...
+    await redis.hset(keys.conv("a"), "status", "in_progress")
+    await tick_batches(redis, IDLE, now=NOW)
+    summary = json.loads(await redis.hget(keys.batch("b1"), "summary"))
+    assert (summary["held"], summary["running"]) == (1, 0)
+    # ...until the session's stream has a newer event, which every item change appends.
+    await redis.xadd(keys.session_events("o"), {"event": "progress", "conversion_id": "a"})
+    await tick_batches(redis, IDLE, now=NOW)
+    summary = json.loads(await redis.hget(keys.batch("b1"), "summary"))
+    assert (summary["held"], summary["running"]) == (0, 1)
+
+
+@sync
+async def test_a_finished_batch_leaves_the_owners_open_batches(redis):
+    await make_batch(redis, conv("a"), held=[])
+    await redis.sadd(keys.batches_open_owner("o"), "b1")
+    await finish(redis, "a")
+    await tick_batches(redis, IDLE, now=NOW)
+    assert await redis.hget(keys.batch("b1"), "status") == "succeeded"
+    assert not await redis.sismember(keys.batches_open_owner("o"), "b1")

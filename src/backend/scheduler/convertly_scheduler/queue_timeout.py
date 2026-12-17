@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionStatus, StoredError
+from convertly_core.infra.store import load_batch, load_conversion, load_conversions
 from convertly_core.settings import settings
-from convertly_scheduler.dispatcher import fail_waiting, load_conversion
+from convertly_scheduler.dispatcher import fail_waiting
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -38,6 +39,9 @@ async def _chunks(redis: Redis, key: str) -> AsyncIterator[str]:
 async def fail_waiting_too_long(redis: Redis, *, now: int) -> int:
     """Fail every ``not_started`` conversion queued for `queue_timeout_seconds` or more.
 
+    The wait counts from when it joined its pending list (`waiting_since`): its creation, or a
+    batch item's release from ``held``.
+
     `now` is epoch milliseconds. Returns the number failed.
 
     Every overdue id is collected before any is failed: failing one takes it off its pending
@@ -55,7 +59,7 @@ async def fail_waiting_too_long(redis: Redis, *, now: int) -> int:
                 if (
                     conv is not None
                     and conv.status is ConversionStatus.NOT_STARTED
-                    and conv.created_at <= cutoff
+                    and conv.waiting_since <= cutoff
                 ):
                     overdue.append(conv)
     failed = 0
@@ -66,29 +70,31 @@ async def fail_waiting_too_long(redis: Redis, *, now: int) -> int:
     return failed
 
 
-async def _held(redis: Redis, batch_id: str) -> list[str]:
-    return [str(i) for i in await redis.lrange(keys.batch_held(batch_id), 0, -1)]
-
-
 async def fail_held_too_long(redis: Redis, *, now: int) -> int:
-    """Fail every held item of an open batch created `queue_timeout_seconds` or more ago.
+    """Fail the held items of every open batch that released none for `queue_timeout_seconds`.
 
     Held items are on no pending list, so `fail_waiting_too_long` never sees them; without this
-    a batch whose slots never free up would wait forever. Returns the number failed. A failed
-    item stays on the held list until a release pops it (it is no longer held, so it is only
-    popped) or the batch finishes.
+    a batch whose slots never free up would wait forever. The wait counts from the batch's last
+    release (`released_at`, its creation before any), not its age, so a long batch that keeps
+    releasing items never times out. Returns the number failed. A failed item stays on the
+    held list until a release pops it (it is no longer held, so it is only popped) or the batch
+    finishes.
     """
     cutoff = now - int(settings.queue_timeout_seconds * 1000)
     failed = 0
-    for batch_id in sorted(str(b) for b in await redis.smembers(keys.BATCHES_OPEN)):
-        created = await redis.hget(keys.batch(batch_id), "created_at")
-        if created is None or int(created) > cutoff:
+    for batch_id in sorted(str(member) for member in await redis.smembers(keys.BATCHES_OPEN)):
+        batch = await load_batch(redis, batch_id)
+        if batch is None or batch.status.finished:
             continue
-        overdue = [
-            await load_conversion(redis, conv_id) for conv_id in await _held(redis, batch_id)
-        ]
-        here = sum([bool(c and await fail_waiting(redis, c, TIMED_OUT)) for c in overdue])
-        if here:
-            logger.warning(f"Batch {batch_id}: {here} items waited too long for a free slot")
-        failed += here
+        waiting_since = batch.created_at if batch.released_at is None else batch.released_at
+        if waiting_since > cutoff:
+            continue
+        held = [str(conv_id) for conv_id in await redis.lrange(keys.batch_held(batch_id), 0, -1)]
+        failed_here = 0
+        for conv in await load_conversions(redis, held):
+            if conv is not None and await fail_waiting(redis, conv, TIMED_OUT):
+                failed_here += 1
+        if failed_here:
+            logger.warning(f"Batch {batch_id}: {failed_here} items waited too long for a slot")
+        failed += failed_here
     return failed

@@ -171,3 +171,25 @@ def test_limits_report_zip_settings(client):
     body = response.json()
     assert isinstance(body["max_zip_uncompressed_size"], int)
     assert isinstance(body["max_zip_ratio"], int)
+
+
+def test_a_zip_batch_counts_against_the_open_batches_limit(
+    client, upload_zip, upload_png, settings, use_settings, redis
+):
+    use_settings(settings.model_copy(update={"max_open_batches": 1}))
+    first = submit_zip(client, upload_zip).json()
+    assert run(redis.smembers(keys.batches_open_owner(first_owner(redis, first)))) == {first["id"]}
+
+    another_zip = submit_zip(client, upload_zip)
+    a_file_batch = client.post(
+        f"{API_V1}/batches", json={"file_ids": [upload_png], "targets": ["jpg"]}
+    )
+
+    for refused in (another_zip, a_file_batch):
+        assert refused.status_code == HTTPStatus.TOO_MANY_REQUESTS, refused.json()
+        assert refused.json()["errors"][0]["code"] == "open_batches_limit"
+    assert run(redis.smembers(keys.BATCHES_OPEN)) == {first["id"]}
+
+
+def first_owner(redis, batch):
+    return run(redis.hget(keys.batch(batch["id"]), "owner"))

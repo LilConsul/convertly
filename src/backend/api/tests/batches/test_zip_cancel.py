@@ -70,6 +70,8 @@ def test_delete_while_unpacking_cancels(client, zip_batch, redis):
     assert run(redis.hget(keys.batch(batch["id"]), "status")) == "cancelled"
     assert run(redis.smembers(keys.file_pins(archive_id))) == set()
     assert batch["id"] not in run(redis.smembers(keys.BATCHES_OPEN))
+    owner = run(redis.hget(keys.batch(batch["id"]), "owner"))
+    assert batch["id"] not in run(redis.smembers(keys.batches_open_owner(owner)))
     events = run(redis.xrange(keys.batch_events(batch["id"]), "-", "+"))
     assert [fields["event"] for _, fields in events] == ["done"]
     assert run(redis.exists(keys.file(archive_id))) == 1  # the user's own upload stays

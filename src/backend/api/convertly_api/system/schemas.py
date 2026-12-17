@@ -46,6 +46,11 @@ class LimitsOut(BaseModel):
         description="Most an entry of 1 MiB or more may expand vs its compressed size.",
         examples=[100],
     )
+    max_open_batches: int = Field(
+        description="Unfinished batches one session may have at once; their items beyond "
+        "`max_active_conversions` wait as `held`.",
+        examples=[5],
+    )
 
 
 class ReadyOut(BaseModel):

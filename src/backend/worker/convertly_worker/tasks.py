@@ -42,7 +42,6 @@ from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
     FileRecord,
-    RecordError,
     StoredError,
     now_ms,
 )
@@ -58,6 +57,7 @@ from convertly_core.infra.scripts import (
     succeed_args,
 )
 from convertly_core.infra.storage import sha256_file
+from convertly_core.infra.store import load_conversion
 from convertly_core.settings import settings
 from convertly_worker import heartbeat
 from convertly_worker.progress import ProgressReporter
@@ -129,17 +129,6 @@ async def _reject(payload: dict[str, JsonValue], broker: AsyncBroker) -> None:
     await AsyncKicker(task_name=CONVERT_TASK, broker=broker, labels={}).kiq(payload)
 
 
-async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
-    fields = await redis.hgetall(keys.conv(conv_id))
-    if not fields:
-        return None
-    try:
-        return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"Conversion {conv_id} has a malformed record")
-        return None
-
-
 def _public_message(exc: ConvertlyError, job: Job) -> str:
     """The error message without storage paths or blob names."""
     message = str(exc)
@@ -153,7 +142,7 @@ def _public_message(exc: ConvertlyError, job: Job) -> str:
 
 
 async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> None:
-    conv = await _load(redis, job.conversion_id)
+    conv = await load_conversion(redis, job.conversion_id)
     if conv is None:
         logger.warning(f"Skipping job for unknown conversion {job.conversion_id}")
         return

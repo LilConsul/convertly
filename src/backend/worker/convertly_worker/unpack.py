@@ -7,9 +7,11 @@ under an id derived from the batch and the entry's index (`entry_file_id`), take
 took and carries on with the rest. A zip that cannot be unpacked ends the batch ``failed`` with
 one core script (`END_UNPACK`) and the task returns normally, so the message is not redelivered.
 
-The files are then planned like a file batch's pairs (`plan_pairs`) and `CREATE_BATCH` stores the
-held items and the batch's ``in_progress`` status at once, only while the batch is still
-``unpacking``: a batch cancelled meanwhile gets nothing and the files taken are released.
+The files are then planned exactly like a file batch's pairs (`plan_pairs`, then
+`plan_batch_items`: skipped pairs in `skipped`, pairs no worker can run in `failed`) and
+`CREATE_BATCH` stores the held items and the batch's ``in_progress`` status at once, only while
+the batch is still ``unpacking``: a batch cancelled meanwhile gets nothing and the files taken
+are released.
 """
 
 import asyncio
@@ -24,15 +26,16 @@ from convertly_core import (
     ConvertlyError,
     InvalidInputError,
     InvalidOptionsError,
+    MissingToolError,
     UnsupportedConversionError,
 )
-from convertly_core.engine.batch import Failed, Skipped
+from convertly_core.engine.batch import plan_pairs
 from convertly_core.engine.jobs import UnpackJob
 from convertly_core.engine.zip_input import extract_entry, list_entries, open_zip
 from convertly_core.formats.detection import detect_format
 from convertly_core.infra import keys
 from convertly_core.infra.items import (
-    PlannedItem,
+    BatchItems,
     entry_file_id,
     plan_batch_items,
     worker_converters,
@@ -43,7 +46,6 @@ from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
     FileRecord,
-    SkippedPair,
     StoredError,
     UnpackError,
     now_ms,
@@ -70,7 +72,6 @@ if TYPE_CHECKING:
 
     from convertly_core.engine.zip_input import ZipEntry, ZipListing
     from convertly_core.infra.items import Capabilities
-    from convertly_core.infra.records import ConversionRecord
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
@@ -288,16 +289,6 @@ async def _store(
     return None if taken == -1 else record
 
 
-@dataclass(frozen=True, slots=True)
-class Plan:
-    """The items to create for the taken files, all items in order, and what was left out."""
-
-    items: list[ConversionRecord]
-    order: list[str]
-    skipped: list[SkippedPair]
-    errors: list[UnpackError]
-
-
 async def plan(  # noqa: PLR0913 - keyword-only: the context of the plan
     redis: Redis,
     batch: BatchRecord,
@@ -306,47 +297,28 @@ async def plan(  # noqa: PLR0913 - keyword-only: the context of the plan
     *,
     now: int,
     trace: str | None,
-) -> Plan:
-    """Plan every (file, target) pair like a file batch (`plan_batch_items`).
+) -> BatchItems:
+    """Plan every (file, target) pair as a file batch's: `plan_pairs`, then `plan_batch_items`.
 
-    An earlier result is reused, as for a file batch; a same-format or unsupported pair goes to
-    `Plan.skipped`. Unlike a file batch, which refuses the request, a pair no worker can run
-    goes to `Plan.errors` with its entry, since the zip's contents were not picked one by one.
-    `trace` is the request id the items carry.
+    An earlier result is reused; a same-format or unsupported pair is skipped and a pair no
+    worker can run fails on its own, as in a file batch. `trace` is the request id the items
+    carry.
 
     Raises:
         InvalidOptionsError: An option no converter has, or a value every one rejects.
         UnsupportedConversionError: A target is not a known format.
     """
     pairs = [(source, target) for source in files for target in batch.targets]
-    planned = Plan(items=[], order=[], skipped=[], errors=[])
-    outcomes = await plan_batch_items(
+    plans = plan_pairs([(source.format, target) for source, target in pairs], batch.options)
+    return await plan_batch_items(
         redis,
-        pairs,
-        batch.options,
+        [(source, fitted) for (source, _), fitted in zip(pairs, plans, strict=True)],
         owner=batch.owner,
         now=now,
         capable=capable,
         request_id=trace,
         batch=batch.id,
     )
-    for (source, _), pair in zip(pairs, outcomes, strict=True):
-        match pair.outcome:
-            case PlannedItem(record=record, reused=reused):
-                if not reused:
-                    planned.items.append(record)
-                planned.order.append(record.id)
-            case Skipped(code=code, message=message) | Failed(code=code, message=message):
-                planned.skipped.append(
-                    SkippedPair(file_id=source.id, target=pair.target, code=code, message=message)
-                )
-            case ConvertlyError() as exc:
-                planned.errors.append(
-                    UnpackError(
-                        entry=source.name, target=pair.target, code=exc.code, message=str(exc)
-                    )
-                )
-    return planned
 
 
 async def unpack(payload: dict[str, JsonValue], *, redis: Redis, storage: Storage) -> None:
@@ -400,40 +372,51 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage, taken: list[Fi
         await fail_and_release(redis, batch, extraction.files, exc.code, str(exc))
         return
     if not planned.order:
-        message = "Nothing in this zip can be converted"
-        await fail_and_release(redis, batch, extraction.files, "unsupported", message)
+        code, message = (
+            (MissingToolError.code, "No worker can run any conversion of this zip right now.")
+            if planned.failed
+            else (UnsupportedConversionError.code, "Nothing in this zip can be converted.")
+        )
+        await fail_and_release(redis, batch, extraction.files, code, message)
         return
     await _create(redis, batch, extraction, planned, now=now)
 
 
 async def _create(
-    redis: Redis, batch: BatchRecord, extraction: Extraction, plan: Plan, *, now: int
+    redis: Redis, batch: BatchRecord, extraction: Extraction, planned: BatchItems, *, now: int
 ) -> None:
-    """Store the items and set the batch ``in_progress``, unless it stopped unpacking meanwhile."""
+    """Store the items and set the batch ``in_progress``, unless it stopped unpacking meanwhile.
+
+    The batch was counted among its owner's open batches when the API stored it, so no limit is
+    checked again. Its held items wait for a slot from now (`released_at`), not from the submit.
+    """
     stored = batch.model_copy(
         update={
             "status": BatchStatus.IN_PROGRESS,
-            "skipped": plan.skipped,
-            "unpack_errors": [*extraction.errors, *plan.errors],
+            "skipped": planned.skipped,
+            "failed": planned.failed,
+            "unpack_errors": extraction.errors,
             "extracted": extraction.extracted,
+            "released_at": now,
         }
     )
-    members = sorted(str(m) for m in await redis.smembers(keys.convs_active(batch.owner)))
+    active = sorted(str(member) for member in await redis.smembers(keys.convs_active(batch.owner)))
     script_keys, argv = create_batch_args(
         stored,
-        plan.items,
-        list(dict.fromkeys(plan.order)),
-        members,
+        planned.new,
+        planned.order,
+        active_members=active,
+        open_batches=[],
         now=now,
-        limit=settings.max_active_conversions,
-        expect=BatchStatus.UNPACKING.value,
+        active_limit=settings.max_active_conversions,
+        open_limit=None,
+        expect=BatchStatus.UNPACKING,
     )
-    outcome = CreateBatchOutcome(
+    match CreateBatchOutcome(
         int(await redis.eval(CREATE_BATCH, len(script_keys), *script_keys, *argv))
-    )
-    match outcome:
+    ):
         case CreateBatchOutcome.CREATED:
-            logger.info(f"Batch {batch.id} unpacked into {len(plan.items)} items")
+            logger.info(f"Batch {batch.id} unpacked into {len(planned.new)} items")
         case CreateBatchOutcome.NOT_UNPACKING:
             # Another delivery may have won the batch (now in_progress): its items list the files.
             current = await load_batch(redis, batch.id)
@@ -443,6 +426,6 @@ async def _create(
             }:
                 logger.info(f"Batch {batch.id} was ended while it unpacked; releasing its files")
                 await release_files(redis, extraction.files, now=now_ms())
-        case CreateBatchOutcome.SOURCE_GONE:
+        case _:  # SOURCE_GONE: a file taken from the zip is gone
             message = "A file of the zip is gone."
             await fail_and_release(redis, batch, extraction.files, InvalidInputError.code, message)

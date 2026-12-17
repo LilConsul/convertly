@@ -1,24 +1,21 @@
 -- A function other scripts embed: what every batch's end shares once its final status is stored
 -- (`finish_batch.lua` in the scheduler, `end_unpack.lua`). The batch leaves `batches:open` and
--- stops pinning its zip (`pins_key`; for a batch without a zip, a set that never exists), emits
--- `done` to its stream and `batch_done` to the session's, and its hash and stream expire at
--- `expires_at`; the owner's batch index lives at least as long.
--- The MAXLEN placeholder is filled in from EVENTS_MAXLEN in scripts.py when the module loads.
-local function end_batch(batch_key, events_key, open_key, owner_key, session_key, pins_key,
-                         id, status, expires_at, session_ttl)
-  redis.call('SREM', open_key, id)
-  redis.call('SREM', pins_key, id)
-  redis.call('XADD', events_key, 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*',
-    'event', 'done', 'batch_id', id, 'status', status)
-  redis.call('XADD', session_key, 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*',
-    'event', 'batch_done', 'batch_id', id, 'status', status)
-  redis.call('PEXPIRE', session_key, session_ttl)
-  redis.call('PEXPIREAT', batch_key, expires_at)
-  redis.call('PEXPIREAT', events_key, expires_at)
-  -- GT never sets an expiry on a key without one, so the first end sets it plainly.
-  if redis.call('PTTL', owner_key) < 0 then
-    redis.call('PEXPIREAT', owner_key, expires_at)
-  else
-    redis.call('PEXPIREAT', owner_key, expires_at, 'GT')
-  end
+-- its owner's open batches and stops pinning its zip (`pins`; for a batch without a zip, a set
+-- that never exists), emits `done` to its stream and `batch_done` to the session's, and its hash
+-- and stream expire at `expires_at`; the owner's batch index lives at least as long.
+-- batch: {id, key = batch:{id}, events = batch:{id}:events, open = batches:open,
+--         open_owner = batches:open:{owner}, index = batches:owner:{owner},
+--         session_events = session:{owner}:events, pins = file:{zip}:pins}
+-- Runs after emit_fn.lua and keep_listed_fn.lua.
+local function end_batch(batch, status, expires_at, session_ttl_ms)
+  redis.call('SREM', batch.open, batch.id)
+  redis.call('SREM', batch.open_owner, batch.id)
+  redis.call('SREM', batch.pins, batch.id)
+  append_event(batch.events, {'event', 'done', 'batch_id', batch.id, 'status', status})
+  append_event(batch.session_events,
+               {'event', 'batch_done', 'batch_id', batch.id, 'status', status})
+  redis.call('PEXPIRE', batch.session_events, session_ttl_ms)
+  redis.call('PEXPIREAT', batch.key, expires_at)
+  redis.call('PEXPIREAT', batch.events, expires_at)
+  expire_not_before(batch.index, expires_at)
 end

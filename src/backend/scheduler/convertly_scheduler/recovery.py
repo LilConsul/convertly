@@ -30,7 +30,6 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
-    RecordError,
     StoredError,
     now_ms,
 )
@@ -44,6 +43,7 @@ from convertly_core.infra.scripts import (
     repend_args,
     requeue_args,
 )
+from convertly_core.infra.store import load_conversion
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 
@@ -62,17 +62,6 @@ class _Delivery(BaseModel):
 
     conversion_id: str
     attempt: int = 1
-
-
-async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
-    fields = await redis.hgetall(keys.conv(conv_id))
-    if not fields:
-        return None
-    try:
-        return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"Conversion {conv_id} has a malformed record")
-        return None
 
 
 async def _finish(
@@ -131,7 +120,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
     moved = 0
     for member in await redis.zrange(keys.CONVS_RUNNING, 0, -1):
         conv_id = str(member)
-        conv = await _load(redis, conv_id)
+        conv = await load_conversion(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
             script_keys, argv = drop_stale_running_args(conv_id)
             await redis.eval(DROP_STALE_RUNNING, len(script_keys), *script_keys, *argv)
@@ -186,7 +175,7 @@ async def _release(redis: Redis, stream: str, message_id: str) -> None:
         await _requeue_unpack(redis, stream, message_id, *raw)
         return
     delivery = None if raw is None else _delivery(raw[1])
-    conv = None if delivery is None else await _load(redis, delivery.conversion_id)
+    conv = None if delivery is None else await load_conversion(redis, delivery.conversion_id)
     if delivery is None or conv is None:
         logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")
         await redis.xack(stream, WORKERS_GROUP, message_id)

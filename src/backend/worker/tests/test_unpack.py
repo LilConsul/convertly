@@ -494,7 +494,7 @@ def test_unpack_reuses_an_earlier_result_like_a_file_batch(redis, storage, seed_
     assert [i.source_file for i in items(redis)[1:]] == [extracted_files(redis)[1].id]
 
 
-def test_unpack_a_pair_no_worker_can_run_is_an_entry_error(redis, storage, seed_zip):
+def test_unpack_a_pair_no_worker_can_run_fails_alone_like_a_file_batch(redis, storage, seed_zip):
     run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": '["image"]'}))
     run(redis.hset("worker:w2", mapping={"queue": "slow", "converters": '["image"]'}))
     seed_zip(make_zip([("a.png", image())]), targets=("jpg", "webp"))
@@ -503,5 +503,14 @@ def test_unpack_a_pair_no_worker_can_run_is_an_entry_error(redis, storage, seed_
 
     assert stored_batch(redis).status is BatchStatus.IN_PROGRESS
     assert [i.target for i in items(redis)] == ["jpg"]
-    [error] = stored_batch(redis).unpack_errors
-    assert (error["entry"], error["target"], error["code"]) == ("a.png", "webp", "missing_tool")
+    [file] = extracted_files(redis)
+    batch = stored_batch(redis)
+    assert batch.unpack_errors == []
+    assert batch.failed == [
+        {
+            "file_id": file.id,
+            "target": "webp",
+            "code": "missing_tool",
+            "message": "No worker can run webp right now.",
+        }
+    ]

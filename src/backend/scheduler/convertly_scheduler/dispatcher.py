@@ -23,7 +23,6 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
-    RecordError,
     StoredError,
     now_ms,
 )
@@ -36,6 +35,7 @@ from convertly_core.infra.scripts import (
     load_lua,
     session_ttl_ms,
 )
+from convertly_core.infra.store import load_conversion
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -91,17 +91,6 @@ async def _in_flight(redis: Redis, queue: str) -> int:
 async def free_slots(redis: Redis, queue: str) -> int:
     """How many more jobs `queue`'s live workers can take now (never below 0)."""
     return max(await _capacity(redis, queue) - await _in_flight(redis, queue), 0)
-
-
-async def load_conversion(redis: Redis, conv_id: str) -> ConversionRecord | None:
-    fields = await redis.hgetall(keys.conv(conv_id))
-    if not fields:
-        return None
-    try:
-        return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"Conversion {conv_id} has a malformed record")
-        return None
 
 
 async def _job(redis: Redis, storage: Storage, conv: ConversionRecord) -> Job | None:

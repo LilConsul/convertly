@@ -1,6 +1,7 @@
 """Reading batches: one batch, its item pages and the session's list."""
 
 import asyncio
+import json
 from http import HTTPStatus
 
 from convertly_api.common.urls import API_V1
@@ -43,9 +44,9 @@ def test_gone_item_counts_as_failed(client, batch_of_three, redis):
 
 
 def test_list_batches_newest_first(client, uploaded_many, submit):
-    a, b = uploaded_many(2)
-    older = submit(file_ids=[a], targets=["jpg"]).json()
-    newer = submit(file_ids=[b], targets=["jpg"]).json()
+    first_file, second_file = uploaded_many(2)
+    older = submit(file_ids=[first_file], targets=["jpg"]).json()
+    newer = submit(file_ids=[second_file], targets=["jpg"]).json()
     body = client.get(f"{API_V1}/batches").json()
     assert [batch["id"] for batch in body["items"]] == [newer["id"], older["id"]]
     assert "items" not in body["items"][0]
@@ -71,3 +72,22 @@ def test_archive_href_only_once_final_with_a_success(client, batch_of_three, red
     run(redis.hset(keys.conv(item_ids(batch_of_three)[0]), "status", "succeeded"))
     run(redis.hset(keys.batch(batch_of_three["id"]), "status", "partially_succeeded"))
     assert client.get(href).json()["archive"] == f"{href}/archive"
+
+
+def test_reads_use_the_counts_the_scheduler_published(client, batch_of_three, redis):
+    published = {
+        "total": 3,
+        "held": 0,
+        "queued": 0,
+        "running": 2,
+        "succeeded": 1,
+        "failed": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "percent": 60,
+    }
+    asyncio.run(redis.hset(keys.batch(batch_of_three["id"]), "summary", json.dumps(published)))
+    one = client.get(f"{API_V1}/batches/{batch_of_three['id']}").json()
+    listed = client.get(f"{API_V1}/batches").json()["items"][0]
+    assert (one["counts"]["running"], one["percent"]) == (2, 60)
+    assert (listed["counts"]["running"], listed["percent"]) == (2, 60)

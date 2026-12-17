@@ -145,11 +145,12 @@ def unknown_option(cls: type[Converter] | None, typed: str, extra: Iterable[str]
     """An option the converter `cls` (or, when None, no converter) does not take.
 
     `extra` adds flags the converter does not own (the group's `--version`) to the candidates.
-    The message keeps Click's "Did you mean" wording; the hint lists the valid options.
+    The message is core's `unknown_option_message` (Click's wording, shared with the API's
+    batches); the hint lists the valid options.
     """
     candidates = list(dict.fromkeys([*_flags(cls), *extra]))
-    possible = difflib.get_close_matches(typed, candidates, n=_SIMILAR, cutoff=_CUTOFF)
-    message = click.NoSuchOption(typed, possibilities=possible).format_message()
+    possible = catalog.suggest_option(typed, candidates, n=_SIMILAR)
+    message = catalog.unknown_option_message(typed, possible)
     hint = None if cls is None else _options_hint(cls)
     return Failure("usage", message, [], possible, hint)
 

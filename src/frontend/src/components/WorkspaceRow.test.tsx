@@ -17,7 +17,7 @@ import type {
   UploadState,
 } from '@/lib/converter/types'
 import { createTestQueryClient } from '@/test/queryClient'
-import { stubApi } from '@/test/stubApi'
+import { errorBody, stubApi } from '@/test/stubApi'
 import { WorkspaceRow } from './WorkspaceRow'
 
 vi.mock('@/hooks/useUpload', () => ({ useUpload: vi.fn() }))
@@ -154,15 +154,17 @@ describe('WorkspaceRow', () => {
   })
 
   it('shows a failed start with a Retry that starts it again', async () => {
-    vi.mocked(startConversion).mockRejectedValueOnce(new Error('Boom'))
+    vi.mocked(startConversion).mockRejectedValueOnce(errorBody('unsupported', 400, 'Boom'))
     const { user } = await uploadedRow()
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
     expect(await screen.findByText(/Boom/)).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(startConversion).toHaveBeenCalledTimes(2)
-    expect(startConversion).toHaveBeenLastCalledWith({ fileId: 'f1', target: 'png' })
+    await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
+    expect(startConversion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fileId: 'f1', target: 'png' }),
+    )
   })
 
   it('shows a running conversion, locks the pick, and cancels it', async () => {

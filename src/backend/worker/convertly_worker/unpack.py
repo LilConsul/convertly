@@ -41,7 +41,7 @@ from convertly_core.infra.items import (
 )
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.names import sanitize_entry_path
-from convertly_core.infra.reads import load_batch, load_file
+from convertly_core.infra.reads import load_batch, load_file, load_files
 from convertly_core.infra.records import (
     BatchError,
     BatchRecord,
@@ -184,17 +184,20 @@ async def _take_entries(
     A file of an earlier delivery is reused whatever the quota says: it is charged already.
 
     Raises:
-        ZipTooLargeError: An entry holds more bytes than it declared, or the zip's real size
-            passes the limit. The entries already taken are released when the batch fails.
-        InvalidInputError: An entry's data cannot be read.
+        InvalidInputError: An entry's data cannot be read, or it holds more bytes than it
+            declared. The entries already taken are released when the batch fails.
         _Stopped: The batch stopped unpacking; nothing more is taken.
     """
     files: list[FileRecord] = []
     errors = [UnpackError(entry=p, code=c, message=m) for p, c, m in listing.skipped]
     extracted = 0
     over_quota = False
-    for entry in listing.entries:
-        outcome = await load_file(redis, entry_file_id(batch.id, entry.index))
+    # The files an earlier delivery already took, read in one round trip.
+    earlier = await load_files(
+        redis, [entry_file_id(batch.id, entry.index) for entry in listing.entries]
+    )
+    for entry, taken in zip(listing.entries, earlier, strict=True):
+        outcome: FileRecord | UnpackError | None = taken
         if outcome is None and not over_quota:
             outcome = await _take_entry(redis, storage, zf, batch, entry)
         if outcome is None:

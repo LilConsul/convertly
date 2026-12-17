@@ -31,11 +31,11 @@ def test_pdf_password_help(locked):
     ("password", "code"),
     [(None, "password_required"), ("wrong-test-password", "wrong_password")],
 )
-def test_password_errors_are_exit_4_and_safe(locked, tmp_path, password, code):
+def test_password_errors_are_exit_3_and_safe(locked, tmp_path, password, code):
     log = tmp_path / "convertly.log"
     args = [] if password is None else ["--password", password]
     result = run_main(locked, "--to", "pdf", "--json", "--verbose", "--log-file", log, *args)
-    assert result.exit_code == 4
+    assert result.exit_code == 3
     assert json.loads(result.stdout)["error"]["code"] == code
     if password is not None:
         assert password not in result.stdout + result.stderr + log.read_text()
@@ -84,3 +84,15 @@ def test_password_with_a_leading_dash_is_one_value(tmp_path):
     assert password not in result.stdout + result.stderr
     with pikepdf.Pdf.open(tmp_path / "example-1.pdf") as pdf:
         assert not pdf.is_encrypted
+
+
+def test_json_batch_uses_exit_3_when_a_password_is_required(locked, fake_trash):
+    plain = Path(shutil.copyfile(_SAMPLE.with_name("plain.pdf"), locked.with_name("plain.pdf")))
+    corrupt = locked.with_name("corrupt.pdf")
+    corrupt.write_bytes(b"%PDF-1.7\ntruncated")
+    result = run_main(corrupt, locked, plain, "--to", "pdf", "--replace", "--jobs", 1, "--json")
+    assert result.exit_code == 3
+    items = json.loads(result.stdout)["items"]
+    assert [item["code"] for item in items] == ["invalid_input", "password_required", None]
+    assert items[-1]["status"] == "converted"
+    assert fake_trash.names() == [plain.name]

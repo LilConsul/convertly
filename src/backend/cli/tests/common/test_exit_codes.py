@@ -47,9 +47,9 @@ def test_every_core_error_code_has_a_status():
     assert codes <= set(EXIT_CODES)
 
 
-def test_exit_code_4_in_table():
+def test_password_and_batch_exit_codes():
     from convertly_cli.common.exit_codes import epilog
 
     assert exit_status("batch_failed") == 4
-    assert exit_status("password_required") == exit_status("wrong_password") == 4
-    assert "4    password required or incorrect, or some files in a batch failed" in epilog()
+    assert exit_status("password_required") == exit_status("wrong_password") == 3
+    assert "4    other batch failures" in epilog()

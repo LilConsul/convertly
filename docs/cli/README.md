@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-16 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convertly` converts files on your own machine, one at a time or whole folders at once. It uses the
 same conversion engine as the web app and the API, without a server or Redis.
@@ -104,8 +104,8 @@ The same codes for every command, also listed at the end of `convertly --help`:
 | 0    | done                                                                 |
 | 1    | unexpected error                                                     |
 | 2    | usage: bad format or option, folder without `-r`, nothing to convert |
-| 3    | input problem: missing, unreadable, too large, output exists         |
-| 4    | password required or incorrect, or some files in a batch failed      |
+| 3    | input problem: missing, unreadable, too large, output exists, or password required or incorrect |
+| 4    | other batch failures |
 | 5    | a required tool is missing                                           |
 | 6    | the conversion failed or timed out                                   |
 | 130  | interrupted                                                          |

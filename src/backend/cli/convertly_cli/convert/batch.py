@@ -24,7 +24,7 @@ from convertly_cli.convert.command import TARGET_MISSING, converter_class, redac
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, PasswordRequired, WrongPassword
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -92,10 +92,10 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     if request.dry_run:
         print_plan(printer.mode, plan, out_dir=request.output_dir)
         sys.exit(_status(plan, failed=sum(isinstance(i.outcome, Failed) for i in plan.items)))
-    finished, first = _run(plan, request, printer.mode)
+    status, first = _run(plan, request, printer.mode)
     if request.reveal and first is not None:
         click.launch(str(first), locate=True)
-    sys.exit(_status(plan, failed=finished.failed))
+    sys.exit(status)
 
 
 def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
@@ -148,18 +148,22 @@ def _missing_target(inputs: Sequence[BatchInput], sources: Sequence[str | None])
     return Failure("usage", "--to needs a format", [], [], None)
 
 
-class _FirstOutput:
-    """Passes events on to the output, and keeps the first converted output in plan order."""
+class _BatchListener:
+    """Passes events to the output and tracks password failures and the first result."""
 
     def __init__(self, output: BatchOutput) -> None:
         self._output = output
         self._first: tuple[int, Path] | None = None
+        self.password_failed = False
 
     def __call__(self, event: BatchEvent) -> None:
         self._output(event)
+        if not isinstance(event, ItemFinished):
+            return
+        if event.code in (PasswordRequired.code, WrongPassword.code):
+            self.password_failed = True
         if (
-            isinstance(event, ItemFinished)
-            and event.status == "converted"
+            event.status == "converted"
             and event.output is not None
             and (self._first is None or event.index < self._first[0])
         ):
@@ -170,15 +174,16 @@ class _FirstOutput:
         return None if self._first is None else self._first[1]
 
 
-def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinished, Path | None]:
-    """Run the plan with the output of `mode`; returns how it ended and the first output.
+def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, Path | None]:
+    """Run the plan with the output of `mode`; return its exit status and first result.
 
     The output is closed whatever happens, so its live display never stays up. After Ctrl+C
     the summary is printed and the KeyboardInterrupt goes on to `app.main` ("Interrupted.",
     130); with --json, whose one object is already printed, the command exits 130 silently.
     """
     output = batch_output(mode, plan, verbose=request.verbose)  # times the batch from here
-    listener = _FirstOutput(output)
+    listener = _BatchListener(output)
+
     finished: BatchFinished | None = None
     try:
         finished = run_batch(
@@ -197,7 +202,12 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
         output.close(_command())
     if finished is None:  # interrupted with --json
         sys.exit(exit_status("interrupted"))
-    return finished, listener.path
+    status = (
+        exit_status(PasswordRequired.code)
+        if listener.password_failed
+        else _status(plan, failed=finished.failed)
+    )
+    return status, listener.path
 
 
 def _command() -> list[str]:
@@ -206,7 +216,7 @@ def _command() -> list[str]:
 
 
 def _status(plan: BatchPlan, *, failed: int) -> int:
-    """Any failed item: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8).
+    """Other failed items: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8).
 
     A dry run passes the items that failed at planning, so it exits as the real run would
     for what planning alone decides.

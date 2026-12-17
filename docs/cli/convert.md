@@ -575,8 +575,8 @@ Error: missing.png not found
 | 0    | converted, or nothing left to do (files skipped because their result exists or is up to date) |
 | 1    | unexpected error                                                                              |
 | 2    | usage: unknown or unsupported format, invalid option, a folder without `-r`, a glob that matches nothing, a batch where every file is skipped as already in the target format or unable to become it |
-| 3    | input problem: missing, unreadable or too large, or the result exists (one file)              |
-| 4    | password required or incorrect, or some files in a batch failed                               |
+| 3    | input problem: missing, unreadable, too large, output exists, or password required or incorrect |
+| 4    | other batch failures |
 | 5    | a required tool is missing                                                                    |
 | 6    | the conversion failed or timed out                                                            |
 | 130  | interrupted (Ctrl+C, also at a question)                                                      |

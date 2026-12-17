@@ -7,6 +7,7 @@ Only file names are shown, never whole paths. The wording follows the table in t
 """
 
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from convertly_cli.common.notify import Notice
@@ -75,6 +76,15 @@ def batch(finished: Sequence[ItemFinished], plan: BatchPlan) -> Notice:
         title = f"{_files(len(done))} converted to {label}"
         return Notice(title, _folder_of(done, plan) + skips)
     return Notice("Nothing converted", _line(reasons[0], plan) if reasons else "nothing to do")
+
+
+def with_kept(notice: Notice, kept: Sequence[tuple[Path, Path]]) -> Notice:
+    """`notice`, adding which output was kept under another name because its own was taken."""
+    if not kept:
+        return notice
+    (wanted, actual), more = kept[0], len(kept) - 1
+    note = f"{wanted.name} was taken, kept as {actual.name}"
+    return replace(notice, body=f"{notice.body}; {note}{f', and {more} more' if more else ''}")
 
 
 def _line(event: ItemFinished, plan: BatchPlan) -> str:

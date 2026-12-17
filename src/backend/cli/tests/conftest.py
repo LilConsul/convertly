@@ -65,6 +65,17 @@ def _no_real_registry(monkeypatch):
         monkeypatch.setattr(windows, "WinRegistry", refuse)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_shell_copy(monkeypatch):
+    """No CLI test may add to the user's undo history in Explorer: `--undoable` places nothing.
+
+    Tests that check the placing replace `undo.system_copier` themselves.
+    """
+    from convertly_cli.convert import undo
+
+    monkeypatch.setattr(undo, "system_copier", lambda: None)
+
+
 class _ShownNotifier:
     """A start notifier that has already finished, without having shown anything."""
 

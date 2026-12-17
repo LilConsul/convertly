@@ -135,6 +135,28 @@ no console.
    and `--notify`, which says that it started and then how it ended (see Notifications). Detection,
    limits, name clashes and the batch rules are today's.
 
+4. **Place for undo.** Explorer's Ctrl+Z covers only what the Windows shell did, and the conversion writes
+   its files directly. So `convertlyw` passes the hidden `--undoable`, and once the run has converted,
+   the new outputs of each folder move by rename into a hidden staging folder in that folder
+   (`.convertly-undo-<random>`, same volume), and one `Shell.Application` copy of its items into the
+   folder (`CopyHere` with no progress UI, yes to all, allow undo and no error UI: flags 4 + 16 + 64 +
+   1024) puts them back. Then the staging folder is deleted. One copy per folder is one Ctrl+Z per folder;
+   a click has one folder in practice. Checked by hand on Windows 11: Ctrl+Z removes a copy made this way
+   by another process.
+
+Rules for placing:
+
+- Only the files this run created move: never an input, never an output that existed before (the menu
+  never passes `--overwrite` or `--replace`, and `--undoable` places nothing with them).
+- The shell copies in the background, so its hidden PowerShell (no window, paths in its environment, never
+  in the script) waits, bounded by 30 s plus 1 s per 10 MB, until every file has arrived whole: the size
+  matches and the copy no longer holds it open.
+- An output is never lost. Every staged file whose copy did not arrive (PowerShell could not start,
+  timed out, or a file is missing) is moved back by rename. If something now has its name, it is kept
+  under the first free name (`photo (1).png`) and the end notice says so.
+- The end notice is sent after placing, so what it names is final. The start notice is unchanged.
+- Terminal runs (`convertly convert`, the "Other..." console) and other systems never place.
+
 Rules:
 
 - The operating system releases the lock when its holder dies. Spooled paths older than 60 s are
@@ -208,6 +230,7 @@ says that it started:
   registry writer and remover, the record and refresh, and the windowless entry point with its gathering.
 - `cli/convertly_cli/common/notify.py`: one function that shows a notification, per system.
 - `convert` and its batch path: the flag, and what the notification says.
+- `cli/convertly_cli/convert/undo.py`: placing the new files with the shell's copy (`--undoable`).
 - Docs: a new `docs/cli/integrate.md`, the flag in `docs/cli/convert.md`, the index, the modules table in
   `src/backend/AGENTS.md`, and the `uninstall-cli` help text.
 

@@ -27,7 +27,7 @@ from convertly_cli.common.output import (
     safe_echo,
 )
 from convertly_cli.completion import values
-from convertly_cli.convert import notices, prompts, runner, suggest
+from convertly_cli.convert import notices, prompts, runner, suggest, undo
 from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
@@ -517,6 +517,10 @@ EXAMPLES = (
 )
 # For the right-click menu, whose files are names: one that is gone must not match others.
 @click.option("--literal", is_flag=True, hidden=True, help="Never read a FILE as a glob.")
+# For the right-click menu: Explorer's Ctrl+Z removes the files the click created.
+@click.option(
+    "--undoable", is_flag=True, hidden=True, help="Let Explorer undo the new files (Windows)."
+)
 @output_options
 @click.pass_context
 def convert(  # noqa: PLR0913 - one parameter per flag
@@ -530,6 +534,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     update: bool,
     recursive: bool,
     literal: bool,
+    undoable: bool,
     jobs: int | None,
     name_template: str | None,
     fail_fast: bool,
@@ -596,6 +601,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             open_=open_,
             reveal=reveal,
             notify_tag=tag,
+            undoable=undoable and existing == "fail" and not in_place,
             verbose=verbose,
             log_file=log_file,
             can_prompt=can_prompt,
@@ -649,6 +655,8 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
     if keep_times:
         runner.keep_times(path, result.output)
+    # Only a file this run created, never one it replaced.
+    result, kept = _placed(result) if undoable and existing == "fail" else (result, [])
     printer.success(
         Outcome(
             result=result,
@@ -660,9 +668,15 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         ),
         verbose=verbose,
     )
-    _notify_converted(result, tag=tag)
+    _notify_converted(result, kept, tag=tag)
     if open_ or reveal:
         click.launch(str(result.output), locate=reveal)
+
+
+def _placed(result: ConversionResult) -> tuple[ConversionResult, list[tuple[Path, Path]]]:
+    """Put the output in place for Explorer's undo; the result where it is now, and if kept aside."""
+    where = undo.place_undoable([result.output])
+    return result.model_copy(update={"output": where[result.output]}), undo.kept_aside(where)
 
 
 def _notify_starting(path: Path, target: str, folder: Path, *, tag: str | None) -> None:
@@ -671,9 +685,12 @@ def _notify_starting(path: Path, target: str, folder: Path, *, tag: str | None) 
         notifier.start(replace(notices.starting([path], target, [folder]), tag=tag))
 
 
-def _notify_converted(result: ConversionResult, *, tag: str | None) -> None:
+def _notify_converted(
+    result: ConversionResult, kept: Sequence[tuple[Path, Path]], *, tag: str | None
+) -> None:
     if tag is not None:
-        notifier.show(replace(notices.converted(result.output, result.target_format), tag=tag))
+        notice = notices.converted(result.output, result.target_format)
+        notifier.show(replace(notices.with_kept(notice, kept), tag=tag))
 
 
 def _failure_notifier(

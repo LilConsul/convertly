@@ -18,7 +18,7 @@ from convertly_cli.common import notify
 from convertly_cli.common.detection import detect_source
 from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Failure, Mode
-from convertly_cli.convert import notices, prompts, suggest
+from convertly_cli.convert import notices, prompts, suggest, undo
 from convertly_cli.convert.batch_options import options_by_converter
 from convertly_cli.convert.batch_output import batch_output, print_plan
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
@@ -64,6 +64,7 @@ class BatchRequest:
     open_: bool
     reveal: bool
     notify_tag: str | None  # the tag of this run's notices; None without --notify
+    undoable: bool  # place the new files with the shell's copy, for Explorer's Ctrl+Z
     verbose: bool
     log_file: Path | None
     can_prompt: bool
@@ -103,11 +104,23 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
             replace(notices.starting([i.src for i in todo], plan.target, folders), tag=tag)
         )
     finished, listener = _run(plan, request, printer.mode)
+    where = _placed(listener) if request.undoable else {}
     if tag is not None:
-        notify.show(replace(notices.batch(listener.items, plan), tag=tag))
+        notice = notices.with_kept(notices.batch(listener.items, plan), undo.kept_aside(where))
+        notify.show(replace(notice, tag=tag))
     if request.reveal and listener.path is not None:
-        click.launch(str(listener.path), locate=True)
+        click.launch(str(where.get(listener.path, listener.path)), locate=True)
     sys.exit(_status(plan, failed=finished.failed))
+
+
+def _placed(listener: _FirstOutput) -> dict[Path, Path]:
+    """Put the files this batch converted in place for Explorer's undo; where each one is now."""
+    outputs = [
+        event.output
+        for event in listener.items
+        if event.status == "converted" and event.output is not None
+    ]
+    return undo.place_undoable(outputs)
 
 
 def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:

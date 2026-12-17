@@ -84,7 +84,7 @@ def _convert(files: Sequence[str], target: str) -> None:
     os.environ[NO_WINDOW_VAR] = "1"
     from convertly_cli import app
 
-    args = ["convert", "-t", target, "--notify", "--literal", "--quiet"]
+    args = ["convert", "-t", target, "--notify", "--literal", "--undoable", "--quiet"]
     if (log := _open_log()) is not None:
         args.append(f"--log-file={log}")
     try:

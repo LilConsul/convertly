@@ -92,6 +92,14 @@ reg delete "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}" 
 - A notification says the conversion started ("Converting 3 files to PNG"), and when it ends, a second
   one says what was converted, or what went wrong. These are the ones [`--notify`](convert.md) shows. On
   Windows the second replaces the first, so the notification centre keeps one per click.
+- **Ctrl+Z in Explorer removes the files of the last click.** Convertly puts the new files in place with a
+  copy of the Windows shell, the way Explorer copies files, so Explorer's undo knows them: press Ctrl+Z in
+  the folder and they go to the Recycle Bin. Only the files the click created are removed; the originals
+  and every file that was there before stay. A click whose results are in several folders needs one Ctrl+Z
+  per folder. If something took a result's name while it was being put in place, the result is kept under
+  a free name such as `photo (1).png`, and the notification names it. If the shell copy cannot run, the
+  results stay all the same; only Ctrl+Z does not remove them. A conversion typed in a terminal is not undone
+  this way.
 - **Other...** opens a console window that asks for the format, and waits for Enter at the end.
 - **An existing file is never overwritten.** If `photo.png` is already there, converting `photo.jpg` to PNG
   fails, and the notification says why.

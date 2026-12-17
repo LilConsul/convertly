@@ -13,6 +13,7 @@ from convertly_cli import app
 from convertly_cli.common import notify
 from convertly_cli.common.notify import Notice
 from convertly_cli.completion.cache import cache_dir
+from convertly_cli.convert import undo
 from convertly_cli.integrate import gather, installed, windowless
 from convertly_core import install_hint
 from convertly_core.formats import FORMATS
@@ -35,6 +36,8 @@ if sys.argv[2] == "taken":
 else:
     gather.QUIET = 0.01
     from convertly_cli.common import notify
+    from convertly_cli.convert import undo
+    undo.system_copier = lambda: None  # never the user's undo history in Explorer
     notify.show = lambda notice: report["notices"].append([notice.title, notice.body, notice.error])
     notify.start = lambda notice: report["starts"].append([notice.title, notice.body])
 if sys.argv[2] == "bare":
@@ -135,6 +138,23 @@ def test_converts_next_to_the_original_and_says_so_once(jpg, shown):
     windowless.main(["png", str(jpg)])
     assert jpg.with_suffix(".png").is_file()
     assert shown == [Notice("Converted to PNG", "photo.png")]
+
+
+def test_the_new_files_are_placed_for_undo_before_the_notice(tmp_path, jpg, monkeypatch):
+    happened = []
+
+    def copier(staging, folder):
+        names = sorted(p.name for p in staging.iterdir())
+        happened.append(("copy", folder, names))
+        for name in names:
+            (folder / name).write_bytes((staging / name).read_bytes())
+        return True
+
+    monkeypatch.setattr(undo, "system_copier", lambda: copier)
+    monkeypatch.setattr(notify, "show", lambda notice: happened.append(notice.title) or True)
+    windowless.main(["png", str(jpg)])
+    assert happened == [("copy", tmp_path, ["photo.png"]), "Converted to PNG"]
+    assert jpg.with_suffix(".png").is_file()
 
 
 def test_says_when_it_starts_then_replaces_that_with_the_result(jpg, shown, begun):

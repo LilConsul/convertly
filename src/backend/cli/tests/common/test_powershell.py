@@ -25,7 +25,8 @@ def test_a_script_is_plain_ascii_with_lf_endings(path: Path) -> None:
 
 def test_the_command_runs_the_script_text_not_its_file() -> None:
     argv = powershell.command("convertly_cli.common", "toast.ps1")
-    assert argv[0].endswith(r"WindowsPowerShell\v1.0\powershell.exe")
+    # Path joins with "/" off Windows; the folders are what matter.
+    assert argv[0].replace("\\", "/").endswith("System32/WindowsPowerShell/v1.0/powershell.exe")
     assert argv[1:4] == ["-NoProfile", "-NonInteractive", "-Command"]
     assert argv[4] == (_PACKAGE / "common" / "ps1" / "toast.ps1").read_text(encoding="utf-8")
     assert "-File" not in argv

@@ -7,6 +7,7 @@ export function conversionOut(overrides: Partial<ConversionOut> = {}): Conversio
   return {
     id: 'c1',
     href: '/api/v1/conversions/c1',
+    batch_id: null,
     status: 'not_started',
     attempts: 0,
     cancel_requested: false,

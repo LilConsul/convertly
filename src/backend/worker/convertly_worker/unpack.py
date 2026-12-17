@@ -9,7 +9,7 @@ one core script (`END_UNPACK`) and the task returns normally, so the message is 
 
 The files are then planned exactly like a file batch's pairs (`plan_pairs`, then
 `plan_batch_items`: skipped pairs in `skipped`, pairs no worker can run in `failed`) and
-`CREATE_BATCH` stores the held items and the batch's ``in_progress`` status at once, only while
+`CREATE_UNPACKED` stores the held items and the batch's ``in_progress`` status at once, only while
 the batch is still ``unpacking``: a batch cancelled meanwhile gets nothing and the files taken
 are released.
 """
@@ -57,7 +57,7 @@ from convertly_core.infra.scripts import (
     take_upload_args,
 )
 from convertly_core.infra.storage import sha256_file
-from convertly_core.infra.store import end_unpacking, release_extracted, store_batch
+from convertly_core.infra.store import end_unpacking, release_extracted, store_unpacked
 from convertly_core.settings import settings
 from convertly_worker.blobs import keep_blob
 
@@ -426,15 +426,7 @@ async def _create(
             "released_at": now,
         }
     )
-    outcome = await store_batch(
-        redis,
-        stored,
-        planned.new,
-        planned.order,
-        now=now,
-        open_limit=None,
-        expect=BatchStatus.UNPACKING,
-    )
+    outcome = await store_unpacked(redis, stored, planned.new, planned.order, now=now)
     match outcome:
         case CreateBatchOutcome.CREATED:
             logger.info(f"Batch {batch.id} unpacked into {len(planned.new)} items")

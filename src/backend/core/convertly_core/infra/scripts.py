@@ -131,15 +131,30 @@ RELEASE_HELD_FN: Final = (
 # Release held items of one batch: the number released.
 RELEASE_HELD: Final = RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
 
-# Embedded function: count a batch among its owner's open batches, within the open-batches limit.
+# Embedded function: count a new batch among its owner's open batches, within the open-batches
+# limit, and list it.
 OPEN_BATCH_FN: Final = load_lua(_PACKAGE, "open_batch_fn.lua")
 
-# Create a batch and its held items, pin their sources and release what fits: a
-# `CreateBatchOutcome`. The API creates file batches and stores zip batches `unpacking` with it,
-# the unpacking worker a zip batch's items.
-CREATE_BATCH: Final = (
-    RELEASE_HELD_FN + KEEP_LISTED_FN + OPEN_BATCH_FN + load_lua(_PACKAGE, "create_batch.lua")
+# Embedded function: whether a file is its owner's and unexpired.
+_LIVE_FILE_FN: Final = load_lua(_PACKAGE, "live_file_fn.lua")
+
+# Embedded functions: check a batch's sources and store its new items held. Joined with the
+# functions they call (release held items too), so a script embeds just this.
+_ITEMS_FN: Final = (
+    RELEASE_HELD_FN + KEEP_LISTED_FN + _LIVE_FILE_FN + load_lua(_PACKAGE, "add_items_fn.lua")
 )
+
+# Create a file batch and its held items, pin their sources and release what fits: a
+# `CreateBatchOutcome` (the API).
+CREATE_BATCH: Final = _ITEMS_FN + OPEN_BATCH_FN + load_lua(_PACKAGE, "create_batch.lua")
+
+# Store a zip batch `unpacking`, with no items yet, keeping its zip: a `CreateBatchOutcome`
+# (the API).
+STORE_UNPACKING: Final = OPEN_BATCH_FN + _LIVE_FILE_FN + load_lua(_PACKAGE, "store_unpacking.lua")
+
+# Create the held items of a zip batch still unpacking, store what the unpack found and release
+# what fits: a `CreateBatchOutcome` (the unpacking worker).
+CREATE_UNPACKED: Final = _ITEMS_FN + load_lua(_PACKAGE, "create_unpacked.lua")
 
 # Embedded function: what every batch's end shares (leave the open sets, emit
 # `done`, expire), used by END_UNPACK and the scheduler's finish_batch.lua. Joined with the
@@ -155,7 +170,7 @@ TAKE_UPLOAD: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_upload.lua")
 
 
 class CreateBatchOutcome(IntEnum):
-    """What `CREATE_BATCH` did; the values are the codes ``create_batch.lua`` returns."""
+    """What `CREATE_BATCH`, `STORE_UNPACKING` or `CREATE_UNPACKED` did: the codes they return."""
 
     TOO_MANY_OPEN = -2
     SOURCE_GONE = 0
@@ -469,7 +484,32 @@ def repend_args(
     return script_keys, [group, message_id, conv.id, str(attempt), conv.owner]
 
 
-def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, limits and guard
+def _items_layout(
+    items: Sequence[ConversionRecord],
+) -> tuple[list[str], list[str], list[str]]:
+    """The sources, KEYS and ARGV of `items` as ``add_items_fn.lua`` lays them out."""
+    sources = list(dict.fromkeys(item.source_file for item in items))
+    source_index = {source: position for position, source in enumerate(sources, start=1)}
+    item_keys = [key for source in sources for key in (keys.file(source), keys.file_pins(source))]
+    item_keys += [key for item in items for key in (keys.conv(item.id), keys.conv_events(item.id))]
+    item_argv = [
+        json.dumps(
+            {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}
+        )
+        for item in items
+    ]
+    return sources, item_keys, item_argv
+
+
+def _batch_json(batch: BatchRecord) -> str:
+    return json.dumps({"id": batch.id, "hash": batch.to_hash()})
+
+
+def _latest_expiry(items: Sequence[ConversionRecord], now: int) -> str:
+    return str(max((item.expires_at for item in items), default=now))
+
+
+def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read and the limits
     batch: BatchRecord,
     items: Sequence[ConversionRecord],
     order: Sequence[str],
@@ -478,37 +518,24 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
     open_batches: Sequence[str],
     now: int,
     active_limit: int,
-    open_limit: int | None,
-    expect: BatchStatus | None = None,
+    open_limit: int,
 ) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `CREATE_BATCH`: store `batch` and its new `items` (stage ``held``).
+    """``(KEYS, ARGV)`` for `CREATE_BATCH`: store the file batch `batch` and its new `items`.
 
     Args:
-        batch: The batch to store; its hash overwrites a stored one's fields.
-        items: The new conversions, with ``batch`` set.
+        batch: The batch to store.
+        items: The new conversions, with ``batch`` set (stage ``held``).
         order: Every item id in submit order, reused conversions included.
         active_members: The ids in ``convs:active:{owner}``, as the caller read them.
         open_batches: The ids in ``batches:open:{owner}``, as the caller read them.
         now: Epoch milliseconds.
         active_limit: The active-conversions limit; the first `active_limit` items are release
             candidates.
-        open_limit: The open-batches limit; None for a batch counted already (a zip batch,
-            counted when the API stored it ``unpacking``).
-        expect: Run only when the stored batch has this status (the script answers
-            `CreateBatchOutcome.NOT_UNPACKING` otherwise); None for any.
+        open_limit: The open-batches limit.
     """
     owner = batch.owner
-    sources = list(dict.fromkeys(item.source_file for item in items))
-    source_index = {source: position for position, source in enumerate(sources, start=1)}
-    release_keys, release_argv = release_held_args(
-        owner,
-        batch.id,
-        [item.id for item in items[:active_limit]],
-        {item.id: item for item in items},
-        active_members,
-        limit=active_limit,
-        now=now,
-    )
+    sources, item_keys, item_argv = _items_layout(items)
+    release_keys, release_argv = _release_new(batch, items, active_members, active_limit, now)
     script_keys = [
         keys.batch(batch.id),
         keys.batch_items(batch.id),
@@ -518,38 +545,125 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
         keys.convs_owner(owner),
         keys.session_events(owner),
         keys.batches_open_owner(owner),
+        *item_keys,
+        *(keys.batch(open_id) for open_id in open_batches),
+        *release_keys,
     ]
-    for source in sources:
-        script_keys += [keys.file(source), keys.file_pins(source)]
-    for item in items:
-        script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
-    script_keys += [keys.batch(open_id) for open_id in open_batches]
-    if batch.source_archive is not None:
-        script_keys += [keys.file(batch.source_archive), keys.file_unpacking(batch.source_archive)]
-    script_keys += release_keys
     argv = [
         owner,
         str(now),
         session_ttl_ms(),
-        "" if open_limit is None else str(open_limit),
-        json.dumps({"id": batch.id, "hash": batch.to_hash()}),
-        str(max((item.expires_at for item in items), default=now)),
+        str(open_limit),
+        _batch_json(batch),
+        _latest_expiry(items, now),
         str(len(sources)),
         str(len(items)),
         str(len(open_batches)),
         json.dumps(list(order)),
-        expect or "",
-        batch.source_archive or "",
-        *(
-            json.dumps(
-                {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}
-            )
-            for item in items
-        ),
+        *item_argv,
         *open_batches,
         *release_argv,
     ]
     return script_keys, argv
+
+
+def store_unpacking_args(
+    batch: BatchRecord, *, open_batches: Sequence[str], now: int, open_limit: int
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `STORE_UNPACKING`: store the zip batch `batch` ``unpacking``.
+
+    `open_batches` are the ids in ``batches:open:{owner}``, as the caller read them.
+
+    Raises:
+        ValueError: `batch` has no zip.
+    """
+    if batch.source_archive is None:
+        raise ValueError(f"Batch {batch.id} has no zip to unpack")
+    owner = batch.owner
+    script_keys = [
+        keys.batch(batch.id),
+        keys.BATCHES_OPEN,
+        keys.batches_owner(owner),
+        keys.batches_open_owner(owner),
+        keys.file(batch.source_archive),
+        keys.file_unpacking(batch.source_archive),
+        *(keys.batch(open_id) for open_id in open_batches),
+    ]
+    argv = [
+        owner,
+        str(now),
+        session_ttl_ms(),
+        str(open_limit),
+        _batch_json(batch),
+        str(len(open_batches)),
+        *open_batches,
+    ]
+    return script_keys, argv
+
+
+def create_unpacked_args(  # noqa: PLR0913 - keyword-only: what the caller read and the limit
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    order: Sequence[str],
+    *,
+    active_members: Sequence[str],
+    now: int,
+    active_limit: int,
+) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `CREATE_UNPACKED`: store the unpacked zip batch `batch`, its `items`.
+
+    Arguments as `create_batch_args`; the batch counts among the open batches already.
+
+    Raises:
+        ValueError: `batch` has no zip.
+    """
+    if batch.source_archive is None:
+        raise ValueError(f"Batch {batch.id} has no zip it was unpacked from")
+    owner = batch.owner
+    sources, item_keys, item_argv = _items_layout(items)
+    release_keys, release_argv = _release_new(batch, items, active_members, active_limit, now)
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_items(batch.id),
+        keys.batch_held(batch.id),
+        keys.convs_owner(owner),
+        keys.session_events(owner),
+        keys.file_unpacking(batch.source_archive),
+        *item_keys,
+        *release_keys,
+    ]
+    argv = [
+        owner,
+        str(now),
+        session_ttl_ms(),
+        _batch_json(batch),
+        _latest_expiry(items, now),
+        str(len(sources)),
+        str(len(items)),
+        json.dumps(list(order)),
+        *item_argv,
+        *release_argv,
+    ]
+    return script_keys, argv
+
+
+def _release_new(
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    active_members: Sequence[str],
+    active_limit: int,
+    now: int,
+) -> tuple[list[str], list[str]]:
+    """`release_held_args` for the first `active_limit` of a batch's new `items`."""
+    return release_held_args(
+        batch.owner,
+        batch.id,
+        [item.id for item in items[:active_limit]],
+        {item.id: item for item in items},
+        active_members,
+        limit=active_limit,
+        now=now,
+    )
 
 
 def end_unpack_args(

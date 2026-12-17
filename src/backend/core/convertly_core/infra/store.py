@@ -12,12 +12,16 @@ from convertly_core.infra.reads import load_batch, load_files
 from convertly_core.infra.records import BatchStatus
 from convertly_core.infra.scripts import (
     CREATE_BATCH,
+    CREATE_UNPACKED,
     END_UNPACK,
     RELEASE_FILE,
+    STORE_UNPACKING,
     CreateBatchOutcome,
     create_batch_args,
+    create_unpacked_args,
     end_unpack_args,
     release_file_args,
+    store_unpacking_args,
 )
 from convertly_core.settings import settings
 
@@ -62,40 +66,82 @@ async def release_extracted(redis: Redis, batch_id: str, *, now: int) -> None:
     await release_files(redis, [file for file in files if file.owner == batch.owner], now=now)
 
 
-async def store_batch(  # noqa: PLR0913 - keyword-only: the clock, the limit and the guard
+async def _active(redis: Redis, owner: str) -> list[str]:
+    return sorted(str(member) for member in await redis.smembers(keys.convs_active(owner)))
+
+
+async def _open(redis: Redis, owner: str) -> list[str]:
+    return sorted(str(member) for member in await redis.smembers(keys.batches_open_owner(owner)))
+
+
+async def _run(redis: Redis, script: str, args: tuple[list[str], list[str]]) -> CreateBatchOutcome:
+    script_keys, argv = args
+    return CreateBatchOutcome(int(await redis.eval(script, len(script_keys), *script_keys, *argv)))
+
+
+async def store_batch(
     redis: Redis,
     batch: BatchRecord,
     items: Sequence[ConversionRecord],
     order: Sequence[str],
     *,
     now: int,
-    open_limit: int | None,
-    expect: BatchStatus | None = None,
 ) -> CreateBatchOutcome:
-    """Store `batch` and its new `items` (stage ``held``), then release what fits (`CREATE_BATCH`).
+    """Store the file batch `batch` and its new `items` (stage ``held``), release what fits.
 
-    Reads what the script needs (the owner's active conversions and open batches) first. The API
-    creates a file batch, or stores a zip batch ``unpacking`` with no items, which pins its zip;
-    the worker creates that batch's items, expecting ``unpacking`` and with no `open_limit` (the
-    batch counts already). `order` is every item id in submit order, reused ones included.
+    `CREATE_BATCH`, within `max_open_batches`, after reading the owner's active conversions and
+    open batches. `order` is every item id in submit order, reused ones included.
     """
-    owner = batch.owner
-    active = sorted(str(member) for member in await redis.smembers(keys.convs_active(owner)))
-    listed = [] if open_limit is None else await redis.smembers(keys.batches_open_owner(owner))
-    script_keys, argv = create_batch_args(
+    args = create_batch_args(
         batch,
         items,
         order,
-        active_members=active,
-        open_batches=sorted(str(member) for member in listed),
+        active_members=await _active(redis, batch.owner),
+        open_batches=await _open(redis, batch.owner),
         now=now,
         active_limit=settings.max_active_conversions,
-        open_limit=open_limit,
-        expect=expect,
+        open_limit=settings.max_open_batches,
     )
-    return CreateBatchOutcome(
-        int(await redis.eval(CREATE_BATCH, len(script_keys), *script_keys, *argv))
+    return await _run(redis, CREATE_BATCH, args)
+
+
+async def store_unpacking(redis: Redis, batch: BatchRecord, *, now: int) -> CreateBatchOutcome:
+    """Store the zip batch `batch` ``unpacking``, keeping its zip (`STORE_UNPACKING`).
+
+    Within `max_open_batches`, after reading the owner's open batches. It has no items yet: the
+    worker creates them with `store_unpacked`.
+    """
+    args = store_unpacking_args(
+        batch,
+        open_batches=await _open(redis, batch.owner),
+        now=now,
+        open_limit=settings.max_open_batches,
     )
+    return await _run(redis, STORE_UNPACKING, args)
+
+
+async def store_unpacked(
+    redis: Redis,
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    order: Sequence[str],
+    *,
+    now: int,
+) -> CreateBatchOutcome:
+    """Store the unpacked zip batch `batch` and its new `items`, release what fits.
+
+    `CREATE_UNPACKED`, only while the stored batch is still ``unpacking``; no limit is checked
+    (the batch counts since `store_unpacking`).
+    """
+    args = create_unpacked_args(
+        batch,
+        items,
+        order,
+        active_members=await _active(redis, batch.owner),
+        now=now,
+        active_limit=settings.max_active_conversions,
+    )
+    return await _run(redis, CREATE_UNPACKED, args)
 
 
 async def end_unpacking(

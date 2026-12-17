@@ -1,8 +1,8 @@
 """Batch records in Redis: ``batch:{id}``, its item lists and the owner's indexes.
 
-Storing a batch (a file batch with its items, a zip batch ``unpacking``) is core's
-`convertly_core.infra.store.store_batch`, which the unpacking worker uses too, and so is ending
-an unpacking one (`end_unpacking`). Cancelling a batch is one script (``cancel_batch.lua``).
+Storing a batch is core's `convertly_core.infra.store`: `store_batch` (a file batch with its
+items) and `store_unpacking` (a zip batch ``unpacking``; the unpacking worker then stores its
+items with `store_unpacked`), and so is ending an unpacking one (`end_unpacking`). Cancelling a batch is one script (``cancel_batch.lua``).
 Counts are never stored as counters: they are computed from the items
 (`convertly_core.infra.batches`).
 """

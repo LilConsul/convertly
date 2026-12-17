@@ -8,6 +8,7 @@ import pytest
 from convertly_core import __version__
 from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
+from convertly_core.infra import store as store_module
 from convertly_core.infra.items import Capabilities, entry_file_id, plan_item
 from convertly_core.infra.reads import load_batch, load_file, load_files
 from convertly_core.infra.records import (
@@ -20,8 +21,8 @@ from convertly_core.infra.records import (
     reuse_key,
 )
 from convertly_core.infra.scripts import TAKE_UPLOAD, CreateBatchOutcome, take_upload_args
-from convertly_core.infra.store import end_unpacking, release_files, store_batch
-from convertly_core.settings import settings
+from convertly_core.infra.store import end_unpacking, release_files, store_unpacking
+from convertly_core.settings import Settings, settings
 from core.tests.infra.factories import zip_batch
 
 OWNER = "o"
@@ -209,10 +210,10 @@ def stored_zip(redis, *, owner: str = OWNER, expires_at: int = LATER) -> None:
     )
 
 
-def test_store_batch_stores_a_zip_batch_unpacking_and_pins_its_zip(redis):
+def test_store_unpacking_stores_the_batch_and_keeps_its_zip(redis):
     stored_zip(redis)
 
-    outcome = run(store_batch(redis, unpacking(), [], [], now=NOW, open_limit=2))
+    outcome = run(store_unpacking(redis, unpacking(), now=NOW))
 
     assert outcome is CreateBatchOutcome.CREATED
     assert run(load_batch(redis, "b1")).status is BatchStatus.UNPACKING
@@ -223,23 +224,24 @@ def test_store_batch_stores_a_zip_batch_unpacking_and_pins_its_zip(redis):
 
 
 @pytest.mark.parametrize("zip_file", [{"owner": "someone else"}, {"expires_at": NOW}, None])
-def test_store_batch_refuses_a_zip_that_is_gone(redis, zip_file):
+def test_store_unpacking_refuses_a_zip_that_is_gone(redis, zip_file):
     if zip_file is not None:
         stored_zip(redis, **zip_file)
 
-    outcome = run(store_batch(redis, unpacking(), [], [], now=NOW, open_limit=2))
+    outcome = run(store_unpacking(redis, unpacking(), now=NOW))
 
     assert outcome is CreateBatchOutcome.SOURCE_GONE
     assert run(redis.exists(keys.batch("b1"))) == 0
     assert run(redis.exists(keys.file_unpacking("zip1"))) == 0
 
 
-def test_store_batch_counts_a_zip_batch_against_the_open_limit(redis):
+def test_store_unpacking_counts_the_batch_against_the_open_limit(redis, monkeypatch):
+    monkeypatch.setattr(store_module, "settings", Settings(_env_file=None, max_open_batches=1))
     stored_zip(redis)
     run(redis.hset(keys.batch("old"), mapping=unpacking(id="old").to_hash()))
     run(redis.sadd(keys.batches_open_owner(OWNER), "old"))
 
-    outcome = run(store_batch(redis, unpacking(), [], [], now=NOW, open_limit=1))
+    outcome = run(store_unpacking(redis, unpacking(), now=NOW))
 
     assert outcome is CreateBatchOutcome.TOO_MANY_OPEN
     assert run(redis.exists(keys.batch("b1"))) == 0

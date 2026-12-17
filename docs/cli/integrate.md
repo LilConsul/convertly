@@ -57,6 +57,8 @@ environments, the menu belongs to the one that ran `install` last.
 - **Windows 11**: right-click a file, then choose "Show more options", or press Shift+F10 with the file
   selected. Windows 11 keeps entries like this one out of its new, short menu.
 
+![The Convert with Convertly submenu in Explorer](img/integrate-menu.png)
+
 The submenu lists the formats the file can become on this computer, at most eight: those of the same
 category first, then by name. It goes by the file's extension.
 
@@ -109,6 +111,8 @@ reg delete "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}" 
   `convertly FOLDER -r -t FORMAT` instead.
 - The converter looks at a file's content, not at its name. A PNG that is called `photo.jpg` gets the menu of
   a JPEG, and converts as the PNG it is.
+
+![The notification while a click converts](img/integrate-notice-start.png)
 
 ## It stays current by itself
 

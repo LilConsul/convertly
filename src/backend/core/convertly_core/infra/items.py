@@ -1,8 +1,8 @@
 """Planning conversion records: their queue, reuse key and stage. Shared by the API and worker.
 
-`plan_item` plans one conversion, reusing an earlier result when it can; `plan_batch_items`
-turns a batch's pairs, fitted by the CLI's batch rules (`plan_pairs`), into items with
-`plan_item`. Nothing is stored.
+`plan_item` plans one conversion, reusing an earlier result when it can, or says that no live
+worker can run it; `plan_batch_items` turns a batch's pairs, fitted by the CLI's batch rules
+(`plan_pairs`), into items with `plan_item`. Nothing is stored.
 """
 
 import json
@@ -11,17 +11,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from convertly_core import __version__
-from convertly_core.engine.conversion import CheckedConversion
-from convertly_core.errors import MissingToolError
+from convertly_core.engine.batch import SkippedPairPlan
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_conversion, load_file
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
+    FailedPair,
     ProgressStage,
     SkippedPair,
     reuse_key,
 )
-from convertly_core.infra.store import load_conversion, load_file
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -78,70 +78,63 @@ def _converter_names(raw: str | bytes | None) -> list[str] | None:
     return [name for name in listed if isinstance(name, str)]
 
 
-def choose_queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
+def choose_queue(item: PairPlan[JsonValue], size: int, capable: Capabilities) -> str | None:
     """The queue to run on: one whose live workers have the converter, else one that may.
 
     The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
     bytes or more, else `fast`. A queue whose live workers list the converter wins, the
     preferred one first. Otherwise the job waits on a queue whose workers are unknown (none
     live, as while they restart, or an older worker that lists nothing), the preferred one
-    first, so a deploy never turns a submit into an error.
-
-    Raises:
-        MissingToolError: Every queue has live workers that list their converters and none
-            lists this one (the API answers ``501 missing_tool``).
+    first, so a deploy never turns a submit into an error. None when every queue has live
+    workers that list their converters and none lists this one.
     """
-    slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
+    slow = item.queue == "slow" or size >= settings.slow_queue_min_size
     order = ("slow", "fast") if slow else ("fast", "slow")
     for queue in order:
         known = capable.get(queue)
-        if known is not None and checked.converter in known:
+        if known is not None and item.converter in known:
             return queue
     for queue in order:
         if capable.get(queue) is None:
             return queue
-    raise MissingToolError(f"No worker can run {checked.converter} right now.")
+    return None
 
 
 def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
     source: FileRecord,
-    checked: CheckedConversion,
-    options: dict[str, JsonValue],
+    item: PairPlan[JsonValue],
     *,
+    queue: str,
     owner: str,
     now: int,
-    capable: Capabilities,
     request_id: str | None,
     batch: str | None = None,
 ) -> ConversionRecord:
-    """The conversion of `source` to `checked.target`, ready to store; nothing is stored.
+    """The conversion of `source` as `item` says, on `queue`, ready to store; nothing is stored.
 
     It is ``HELD`` when it belongs to a `batch` (the scheduler releases it, setting
     `queued_at`), else ``QUEUED`` since `now`.
-
-    Raises:
-        MissingToolError: No worker can run the converter (see `choose_queue`).
     """
     return ConversionRecord(
         id=uuid.uuid4().hex,
         owner=owner,
         source_file=source.id,
         source_format=source.format,
-        target=checked.target,
-        converter=checked.converter,
-        options=options,
+        target=item.target,
+        converter=item.converter,
+        options=item.options,
         status=ConversionStatus.NOT_STARTED,
         stage=ProgressStage.QUEUED if batch is None else ProgressStage.HELD,
-        queue=choose_queue(checked, source.size, capable),
+        queue=queue,
         created_at=now,
         queued_at=now if batch is None else None,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id,
         reuse_key=reuse_key(
             sha256=source.sha256,
-            target=checked.target,
-            options=options,
-            converter=checked.converter,
+            target=item.target,
+            options=item.options,
+            converter=item.converter,
             version=__version__,
         ),
         batch=batch,
@@ -167,42 +160,38 @@ class PlannedItem:
 async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the item
     redis: Redis,
     source: FileRecord,
-    checked: CheckedConversion,
-    options: dict[str, JsonValue],
+    item: PairPlan[JsonValue],
     *,
     owner: str,
     now: int,
     capable: Capabilities,
     request_id: str | None,
     batch: str | None = None,
-) -> PlannedItem:
-    """The conversion `checked` of `source`: an earlier one to reuse, else a new one.
+) -> PlannedItem | None:
+    """Converting `source` as `item` says: an earlier conversion to reuse, else a new one.
 
-    The earlier one is this owner's succeeded conversion of the same content, target, options
-    and converter whose result is still there; a new one is `build_item`'s.
-
-    Raises:
-        MissingToolError: No worker can run the converter (see `choose_queue`).
+    `item` is already validated (the API's check for a single conversion, `plan_pairs` for a
+    batch's pairs); its options are stored as given and are part of the reuse key. The earlier
+    one is this owner's succeeded conversion of the same content, target, options and converter
+    whose result is still there; a new one is `build_item`'s on `choose_queue`'s queue. None
+    when no live worker can run the converter (and nothing can be reused): the caller decides
+    what that means.
     """
     key = reuse_key(
         sha256=source.sha256,
-        target=checked.target,
-        options=options,
-        converter=checked.converter,
+        target=item.target,
+        options=item.options,
+        converter=item.converter,
         version=__version__,
     )
     earlier = await _reusable(redis, owner, key, now=now)
     if earlier is not None:
         return PlannedItem(earlier, reused=True)
+    queue = choose_queue(item, source.size, capable)
+    if queue is None:
+        return None
     record = build_item(
-        source,
-        checked,
-        options,
-        owner=owner,
-        now=now,
-        capable=capable,
-        request_id=request_id,
-        batch=batch,
+        source, item, queue=queue, owner=owner, now=now, request_id=request_id, batch=batch
     )
     return PlannedItem(record, reused=False)
 
@@ -234,12 +223,12 @@ class BatchItems:
     new: list[ConversionRecord]  # to store, stage held
     order: list[str]  # every item id in submit order, reused ones included, without repeats
     skipped: list[SkippedPair]  # pairs that need no conversion or have none
-    failed: list[SkippedPair]  # pairs no worker can run (`missing_tool`)
+    failed: list[FailedPair]  # pairs no live worker can run (`missing_tool`)
 
 
 async def plan_batch_items(  # noqa: PLR0913 - keyword-only: the context of the items
     redis: Redis,
-    pairs: Sequence[tuple[FileRecord, PairPlan[JsonValue]]],
+    pairs: Sequence[tuple[FileRecord, PairPlan[JsonValue] | SkippedPairPlan]],
     *,
     owner: str,
     now: int,
@@ -249,51 +238,49 @@ async def plan_batch_items(  # noqa: PLR0913 - keyword-only: the context of the 
 ) -> BatchItems:
     """Each (source, plan) pair, as `plan_pairs` fitted it, as an item of `batch` (`plan_item`).
 
-    The pair is validated once, by `plan_pairs`: its converter and kept options become the
-    checked conversion, so its item is stored like a single conversion's and reuses its
-    results. Pairs that are the same conversion once fitted (same file, target and kept
-    options) are one item. A skipped pair (`same_format`, `unsupported`) is listed in
-    `skipped`; a pair no worker can run fails on its own (`failed`), as a failed item does in
-    the CLI, instead of refusing the batch. Items are ``HELD``.
+    The pair is validated once, by `plan_pairs`: its converter and kept options are the item's,
+    so its item is stored like a single conversion's and reuses its results. Pairs that are the
+    same conversion once fitted (same file, target and kept options) are one item. A skipped
+    pair (`same_format`, `unsupported`) is listed in `skipped`; a pair no worker can run fails
+    on its own (`failed`), as a failed item does in the CLI, instead of refusing the batch.
+    Items are ``HELD``.
     """
     planned = BatchItems(new=[], order=[], skipped=[], failed=[])
     seen: set[tuple[str, str, str]] = set()
     order: dict[str, None] = {}
     for source, plan in pairs:
-        identity = (source.id, plan.target, _canonical(plan.options))
+        kept = {} if isinstance(plan, SkippedPairPlan) else plan.options
+        identity = (source.id, plan.target, _canonical(kept))
         if identity in seen:
             continue
         seen.add(identity)
-        if plan.outcome is not None:
-            planned.skipped.append(_pair(source, plan, plan.outcome.code, plan.outcome.message))
-            continue
-        if plan.converter is None or plan.queue is None:  # only a skipped pair has none
-            continue
-        options = dict(plan.options)
-        checked = CheckedConversion(
-            target=plan.target, converter=plan.converter, queue=plan.queue, options=dict(options)
-        )
-        try:
-            item = await plan_item(
-                redis,
-                source,
-                checked,
-                options,
-                owner=owner,
-                now=now,
-                capable=capable,
-                request_id=request_id,
-                batch=batch,
+        if isinstance(plan, SkippedPairPlan):
+            planned.skipped.append(
+                SkippedPair(
+                    file_id=source.id,
+                    target=plan.target,
+                    code=plan.skipped.code,
+                    message=plan.skipped.message,
+                )
             )
-        except MissingToolError as exc:
-            planned.failed.append(_pair(source, plan, exc.code, str(exc)))
+            continue
+        item = await plan_item(
+            redis,
+            source,
+            plan,
+            owner=owner,
+            now=now,
+            capable=capable,
+            request_id=request_id,
+            batch=batch,
+        )
+        if item is None:
+            planned.failed.append(
+                FailedPair(file_id=source.id, target=plan.target, converter=plan.converter)
+            )
             continue
         if not item.reused:
             planned.new.append(item.record)
         order[item.record.id] = None  # two pairs may reuse one earlier conversion
     planned.order.extend(order)
     return planned
-
-
-def _pair(source: FileRecord, plan: PairPlan[JsonValue], code: str, message: str) -> SkippedPair:
-    return SkippedPair(file_id=source.id, target=plan.target, code=code, message=message)

@@ -112,7 +112,7 @@ async def list_batch_items(
     record = await service.owned_batch(redis, batch_id, session)
     view = await service.view(redis, record, start=_start(query), limit=query.limit)
     return BatchItemsOut.of(
-        [ConversionOut.of(item) for item in view.window.items],
+        [ConversionOut.of(item, in_batch=record.id) for item in view.window.items],
         url=request.url,
         limit=query.limit,
         next_start=view.window.next,

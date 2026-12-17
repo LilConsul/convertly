@@ -3,11 +3,13 @@
 Every tick, for each batch in ``batches:open``: a zip batch still ``unpacking`` gets its
 ``convertly.unpack`` task queued on ``queue:fast`` once (``kicked_at`` marks it; a failed send
 is retried next tick), or fails once it waited `queue_timeout_seconds`. For a batch in progress:
-release as many held items as the owner has free active slots (`RELEASE_HELD`), then, when the
-session's event stream has a new event since the items were last counted (every item change
-emits one there), count them again, publish the counts as a ``batch`` event when they changed,
-and once nothing is left unfinished set the final status (``finish_batch.lua``). Counts are never
-kept as counters, so a missed event never leaves them wrong: the next count computes them again.
+release as many held items as the owner has free active slots (`RELEASE_HELD`), then count the
+items again when the session's event stream has a new event since the last count (every item
+change emits one there) or the last count is `RECOUNT_EVERY_MS` old, publish the counts as a
+``batch`` event when they changed (``publish_batch.lua``), and once nothing is left unfinished
+set the final status (``finish_batch.lua``). Counts are never kept as counters: a change that
+emitted no event (a held item's hash expiring) is counted by the next periodic count, at most a
+minute late.
 """
 
 import logging
@@ -20,29 +22,33 @@ from taskiq.kicker import AsyncKicker
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize_batch
+from convertly_core.infra.reads import load_batch, load_conversions
 from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, StoredError
 from convertly_core.infra.scripts import (
+    EMIT_FN,
     END_BATCH_FN,
     END_UNPACK,
-    EVENTS_MAXLEN,
     RELEASE_HELD,
     end_unpack_args,
     load_lua,
     release_held_args,
     session_ttl_ms,
 )
-from convertly_core.infra.store import load_batch, load_conversions
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
-    from redis.typing import EncodableT, FieldT
     from taskiq.abc.broker import AsyncBroker
 
     from convertly_core.infra.records import BatchSummary, ConversionRecord
 
 logger = logging.getLogger(__name__)
 
+# Counts are recomputed at least this often, even when no event says an item changed: a held
+# item whose hash expired, for one, emits nothing.
+RECOUNT_EVERY_MS: Final = 60_000
+
+_PUBLISH_BATCH: Final = EMIT_FN + load_lua("convertly_scheduler", "publish_batch.lua")
 _FINISH_BATCH: Final = END_BATCH_FN + load_lua("convertly_scheduler", "finish_batch.lua")
 _MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
 UNPACK_TIMED_OUT: Final = StoredError(
@@ -73,31 +79,27 @@ async def newest_event(redis: Redis, owner: str) -> str:
 
 
 async def publish(
-    redis: Redis, batch: BatchRecord, summary: BatchSummary, *, counted_at_event: str
+    redis: Redis, batch: BatchRecord, summary: BatchSummary, *, seen: str, now: int
 ) -> bool:
-    """Record the count at `counted_at_event`, and publish `summary` if it changed.
+    """Record the count made after event `seen`, and publish `summary` if it changed.
 
-    Publishing stores it and appends a ``batch`` event; True when it did.
+    Publishing stores it and appends a ``batch`` event (``publish_batch.lua``); True when it
+    did.
     """
-    changed = summary != batch.summary
-    encoded = summary.model_dump_json()
-    fields: dict[FieldT, EncodableT] = {
-        "event": "batch",
-        "batch_id": batch.id,
-        "status": str(batch.status),
-        "summary": encoded,
-    }
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.hset(keys.batch(batch.id), "counted_at_event", counted_at_event)
-        if changed:
-            pipe.hset(keys.batch(batch.id), "summary", encoded)
-            pipe.xadd(keys.batch_events(batch.id), fields, maxlen=EVENTS_MAXLEN, approximate=True)
-            pipe.xadd(
-                keys.session_events(batch.owner), fields, maxlen=EVENTS_MAXLEN, approximate=True
-            )
-            pipe.pexpire(keys.session_events(batch.owner), int(session_ttl_ms()))
-        await pipe.execute()
-    return changed
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_events(batch.id),
+        keys.session_events(batch.owner),
+    ]
+    argv = [
+        summary.model_dump_json(),
+        batch.id,
+        str(batch.status),
+        session_ttl_ms(),
+        seen,
+        str(now),
+    ]
+    return bool(await redis.eval(_PUBLISH_BATCH, len(script_keys), *script_keys, *argv))
 
 
 async def finish(  # noqa: PLR0913 - keyword-only: the final state
@@ -189,12 +191,13 @@ async def _tick(redis: Redis, broker: AsyncBroker, batch_id: str, *, now: int) -
     await release(redis, batch, now=now)
     # Read before the items, so an event that lands while they load is counted next tick.
     newest = await newest_event(redis, batch.owner)
-    if newest == batch.counted_at_event:
-        return  # no item changed since the last count
+    due = batch.counted_at is None or now - batch.counted_at >= RECOUNT_EVERY_MS
+    if newest == batch.counted_at_event and not due:
+        return  # no item changed since the last count, and it is recent
     ids = [str(item_id) for item_id in await redis.lrange(keys.batch_items(batch_id), 0, -1)]
     items = await load_conversions(redis, ids)
     summary = summarize_batch(batch, items)
-    await publish(redis, batch, summary, counted_at_event=newest)  # the final counts before `done`
+    await publish(redis, batch, summary, seen=newest, now=now)  # the final counts before `done`
     status = final_status(summary)
     if status is None:
         return

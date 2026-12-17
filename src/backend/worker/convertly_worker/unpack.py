@@ -42,6 +42,7 @@ from convertly_core.infra.items import (
 )
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.names import sanitize_entry_path
+from convertly_core.infra.reads import load_batch, load_file
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -60,7 +61,7 @@ from convertly_core.infra.scripts import (
     take_upload_args,
 )
 from convertly_core.infra.storage import sha256_file
-from convertly_core.infra.store import load_batch, load_file, release_files
+from convertly_core.infra.store import release_files
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:

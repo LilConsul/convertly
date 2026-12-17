@@ -94,8 +94,8 @@ The user picked A.
 - **Decision 2 (plan 2). Pairs go where a file batch puts them, entry-level errors into `unpack_errors`.**
   The extracted files' (file, target) pairs are planned exactly as plan 1 plans a file batch's
   (`plan_pairs`, then `convertly_core.infra.items.plan_batch_items`): a same-format or unsupported pair becomes a
-  `SkippedPair` in `skipped`, and a pair no worker can run one in `failed` (`missing_tool`), each with the
-  extracted file's id. `unpack_errors` holds only what kept an entry from becoming a file: symlink, directory,
+  `SkippedPair` in `skipped`, and a pair no worker can run a `FailedPair` in `failed` (`missing_tool`), each with
+  the extracted file's id. `unpack_errors` holds only what kept an entry from becoming a file: symlink, directory,
   encrypted, unknown format, quota hit — each `{entry, code, message}`. Per-entry codes: `skipped` (a directory, a
   symbolic link, an entry that names no file, or an encrypted entry, whose message says "… is encrypted"),
   `storage_quota_exceeded`, `unknown_format`. There is no `encrypted` code.

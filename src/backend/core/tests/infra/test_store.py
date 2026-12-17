@@ -1,4 +1,4 @@
-"""Records loaded from Redis, files released, and the reuse of earlier results in `plan_item`."""
+"""Records loaded from Redis (`reads`), files released (`store`), and `plan_item`'s reuse."""
 
 import asyncio
 
@@ -6,20 +6,21 @@ import fakeredis
 import pytest
 
 from convertly_core import __version__
-from convertly_core.engine.conversion import CheckedConversion
+from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
-from convertly_core.infra.items import plan_item
+from convertly_core.infra.items import Capabilities, plan_item
+from convertly_core.infra.reads import load_batch, load_file, load_files
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
     FileRecord,
     reuse_key,
 )
-from convertly_core.infra.store import load_batch, load_file, load_files, release_files
+from convertly_core.infra.store import release_files
 
 OWNER = "o"
 NOW = 1_000
-CHECKED = CheckedConversion(target="jpg", converter="image", queue="fast", options={})
+ITEM = PairPlan(target="jpg", converter="image", queue="fast", options={})
 KEY = reuse_key(sha256="ab" * 32, target="jpg", options={}, converter="image", version=__version__)
 
 
@@ -76,10 +77,12 @@ def store(redis, *records: FileRecord | ConversionRecord) -> None:
     run(write())
 
 
-def planned(redis):
-    return run(
-        plan_item(redis, file(), CHECKED, {}, owner=OWNER, now=NOW, capable={}, request_id=None)
+def planned(redis, capable=None):
+    got = run(
+        plan_item(redis, file(), ITEM, owner=OWNER, now=NOW, capable=capable or {}, request_id=None)
     )
+    assert got is not None
+    return got
 
 
 def test_load_files_keeps_the_order_and_gives_none_for_a_gone_or_malformed_one(redis):
@@ -129,3 +132,18 @@ def test_plan_item_builds_a_new_item_when_nothing_can_be_reused(redis, records):
     assert not got.reused
     assert got.record.id != "c1"
     assert got.record.reuse_key == KEY
+
+
+def test_plan_item_is_none_when_no_live_worker_can_run_it(redis):
+    capable: Capabilities = {"fast": {"other"}, "slow": set()}
+
+    assert (
+        run(plan_item(redis, file(), ITEM, owner=OWNER, now=NOW, capable=capable, request_id=None))
+        is None
+    )
+
+
+def test_plan_item_reuses_an_earlier_result_even_with_no_live_worker(redis):
+    store(redis, earlier(), file("r1"))
+
+    assert planned(redis, {"fast": set(), "slow": set()}).reused

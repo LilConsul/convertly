@@ -286,25 +286,34 @@ def _find_converter(
 
 @dataclass(frozen=True, slots=True)
 class PairPlan[V]:
-    """One (source format, target) pair planned: its converter and the options it keeps, or why not.
+    """One (source format, target) pair that will be converted: its converter and options.
 
     `options` are the given options less those the converter leaves out, as given (not coerced),
     so a service stores them the way it stores a single conversion's.
     """
 
     target: str
-    converter: str | None
-    queue: str | None
+    converter: str
+    queue: str
     options: dict[str, V]
-    outcome: Skipped | None
 
 
-def plan_pairs[V](pairs: Sequence[tuple[str, str]], options: Mapping[str, V]) -> list[PairPlan[V]]:
+@dataclass(frozen=True, slots=True)
+class SkippedPairPlan:
+    """One (source format, target) pair that is not converted, and why."""
+
+    target: str
+    skipped: Skipped
+
+
+def plan_pairs[V](
+    pairs: Sequence[tuple[str, str]], options: Mapping[str, V]
+) -> list[PairPlan[V] | SkippedPairPlan]:
     """Plan (source format, target) pairs sharing `options`, by `plan_batch`'s rules, from formats.
 
     For a service that knows its inputs' formats, reads no files and has no converter tools
-    (its workers do): each pair gets its converter, or is skipped (`same_format`,
-    `unsupported`); requirements are not checked. `options` applies where it fits, per target:
+    (its workers do): each pair gets its converter (`PairPlan`), or is skipped
+    (`SkippedPairPlan`: `same_format`, `unsupported`); requirements are not checked. `options` applies where it fits, per target:
     a converter keeps the options it has and that apply to the target, and leaves out a value
     it rejects. Pairs come back in the given order.
 
@@ -316,7 +325,7 @@ def plan_pairs[V](pairs: Sequence[tuple[str, str]], options: Mapping[str, V]) ->
     by_target: dict[str, list[int]] = {}
     for index, (_, target) in enumerate(pairs):
         by_target.setdefault(_target_format(target), []).append(index)
-    planned: dict[int, PairPlan[V]] = {}
+    planned: dict[int, PairPlan[V] | SkippedPairPlan] = {}
     known: set[str] = set()
     for target, indexes in by_target.items():
         classes: dict[str, tuple[type[Converter], str]] = {}
@@ -337,12 +346,12 @@ def _pair_plan[V](
     cls: type[Converter] | Skipped,
     options: Mapping[str, V],
     fits: Mapping[str, _Fit],
-) -> PairPlan[V]:
+) -> PairPlan[V] | SkippedPairPlan:
     if isinstance(cls, Skipped):
-        return PairPlan(target=target, converter=None, queue=None, options={}, outcome=cls)
+        return SkippedPairPlan(target=target, skipped=cls)
     dropped = fits[cls.name].dropped
     kept = {key: value for key, value in options.items() if key not in dropped}
-    return PairPlan(target=target, converter=cls.name, queue=cls.queue, options=kept, outcome=None)
+    return PairPlan(target=target, converter=cls.name, queue=cls.queue, options=kept)
 
 
 def _check_known(options: Mapping[str, object], known: set[str]) -> None:

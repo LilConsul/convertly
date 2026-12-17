@@ -8,8 +8,8 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionStatus, StoredError
-from convertly_core.infra.store import load_batch, load_conversion, load_conversions
+from convertly_core.infra.reads import load_batches, load_conversion, load_conversions
+from convertly_core.infra.records import BatchRecord, ConversionStatus, StoredError
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import fail_waiting
 
@@ -70,31 +70,50 @@ async def fail_waiting_too_long(redis: Redis, *, now: int) -> int:
     return failed
 
 
+def _last_release(batch: BatchRecord) -> int:
+    return batch.created_at if batch.released_at is None else batch.released_at
+
+
+async def _open_batches(redis: Redis) -> list[BatchRecord]:
+    """Every open batch that is still there and not final, in id order (one round trip)."""
+    ids = sorted(str(member) for member in await redis.smembers(keys.BATCHES_OPEN))
+    return [
+        batch
+        for batch in await load_batches(redis, ids)
+        if batch is not None and not batch.status.finished
+    ]
+
+
+async def _fail_held(redis: Redis, batch: BatchRecord) -> int:
+    held = [str(conv_id) for conv_id in await redis.lrange(keys.batch_held(batch.id), 0, -1)]
+    failed = 0
+    for conv in await load_conversions(redis, held):
+        if conv is not None and await fail_waiting(redis, conv, TIMED_OUT):
+            failed += 1
+    if failed:
+        logger.warning(f"Batch {batch.id}: {failed} items waited too long for a slot")
+    return failed
+
+
 async def fail_held_too_long(redis: Redis, *, now: int) -> int:
-    """Fail the held items of every open batch that released none for `queue_timeout_seconds`.
+    """Fail the held items of every owner whose batches released none for `queue_timeout_seconds`.
 
     Held items are on no pending list, so `fail_waiting_too_long` never sees them; without this
-    a batch whose slots never free up would wait forever. The wait counts from the batch's last
-    release (`released_at`, its creation before any), not its age, so a long batch that keeps
-    releasing items never times out. Returns the number failed. A failed item stays on the
-    held list until a release pops it (it is no longer held, so it is only popped) or the batch
-    finishes.
+    a session whose slots never free up would wait forever. Free slots are the owner's and go to
+    its oldest batch first, so a later batch releases nothing while earlier ones run: the wait
+    counts from the owner's last release across all its open batches (`released_at`, a batch's
+    creation before any), not per batch. A session that keeps releasing items never times out.
+    Returns the number failed. A failed item stays on its held list until a release pops it (it
+    is no longer held, so it is only popped) or its batch finishes.
     """
     cutoff = now - int(settings.queue_timeout_seconds * 1000)
+    by_owner: dict[str, list[BatchRecord]] = {}
+    for batch in await _open_batches(redis):
+        by_owner.setdefault(batch.owner, []).append(batch)
     failed = 0
-    for batch_id in sorted(str(member) for member in await redis.smembers(keys.BATCHES_OPEN)):
-        batch = await load_batch(redis, batch_id)
-        if batch is None or batch.status.finished:
+    for batches in by_owner.values():
+        if max(_last_release(batch) for batch in batches) > cutoff:
             continue
-        waiting_since = batch.created_at if batch.released_at is None else batch.released_at
-        if waiting_since > cutoff:
-            continue
-        held = [str(conv_id) for conv_id in await redis.lrange(keys.batch_held(batch_id), 0, -1)]
-        failed_here = 0
-        for conv in await load_conversions(redis, held):
-            if conv is not None and await fail_waiting(redis, conv, TIMED_OUT):
-                failed_here += 1
-        if failed_here:
-            logger.warning(f"Batch {batch_id}: {failed_here} items waited too long for a slot")
-        failed += failed_here
+        for batch in batches:
+            failed += await _fail_held(redis, batch)
     return failed

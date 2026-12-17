@@ -20,11 +20,8 @@ from convertly_api.common.errors import (
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
-from convertly_core import (
-    MissingToolError,
-    UnsupportedConversionError,
-    validate_conversion,
-)
+from convertly_core import UnsupportedConversionError, validate_conversion
+from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
 from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
@@ -42,7 +39,6 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
-    from convertly_core.engine.conversion import CheckedConversion
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -50,13 +46,17 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> CheckedConversion:
-    """Validate target and options against the converter, before anything is stored."""
+def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> PairPlan[JsonValue]:
+    """Validate target and options against the converter, before anything is stored.
+
+    The plan keeps the options as given: they are stored and part of the reuse key.
+    """
     try:
         # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
-        return validate_conversion(source_format, target, options, check_requirements=False)
+        checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
+    return PairPlan(checked.target, checked.converter, checked.queue, options)
 
 
 def _valid_key(key: str) -> str:
@@ -164,20 +164,18 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
         raise NotFoundHttpError("File")
-    checked = _check(source.format, body.targets[0], body.options)
-    try:
-        planned = await plan_item(
-            redis,
-            source,
-            checked,
-            body.options,
-            owner=owner,
-            now=now,
-            capable=await worker_converters(redis),
-            request_id=request_id.get(),
-        )
-    except MissingToolError:
-        raise MissingToolHttpError(checked.converter) from None
+    item = _check(source.format, body.targets[0], body.options)
+    planned = await plan_item(
+        redis,
+        source,
+        item,
+        owner=owner,
+        now=now,
+        capable=await worker_converters(redis),
+        request_id=request_id.get(),
+    )
+    if planned is None:
+        raise MissingToolHttpError(item.converter)
     if planned.reused:
         return planned.record
     record = planned.record

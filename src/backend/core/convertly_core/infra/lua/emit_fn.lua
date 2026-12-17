@@ -9,7 +9,8 @@ end
 -- `emit` appends a conversion's event to its stream and to its session's stream. The
 -- conversion's stream lives until the conversion expires, the session's stream as long as the
 -- session (`session_ttl_ms`). The event of a batch item carries `batch_id` (the conversion's
--- `batch` field), read with `expires_at` in one HMGET.
+-- `batch` field), read with `expires_at` in one HMGET. An item a later batch reuses is already
+-- succeeded and emits nothing more, so no event of that batch carries another batch's id.
 local function emit(conv_key, conv_events, session_events, session_ttl_ms, fields)
   local conv = redis.call('HMGET', conv_key, 'batch', 'expires_at')
   if conv[1] then

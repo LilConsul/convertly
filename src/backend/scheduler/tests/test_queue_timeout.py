@@ -162,12 +162,12 @@ def test_a_conversion_started_after_collection_is_not_failed(redis, monkeypatch)
     asyncio.run(scenario())
 
 
-async def hold_in_batch(redis, conv_id, *, created_at, released_at=None):
-    """A batch `b-{conv_id}` created at `created_at` holding one item, `conv_id`."""
+async def hold_in_batch(redis, conv_id, *, created_at, released_at=None, owner="o"):
+    """A batch `b-{conv_id}` of `owner` created at `created_at` holding one item, `conv_id`."""
     batch = f"b-{conv_id}"
     conv = ConversionRecord(
         id=conv_id,
-        owner="o",
+        owner=owner,
         source_file="f1",
         source_format="png",
         target="jpg",
@@ -180,7 +180,7 @@ async def hold_in_batch(redis, conv_id, *, created_at, released_at=None):
         batch=batch,
     )
     await redis.hset(keys.conv(conv_id), mapping=conv.to_hash())
-    fields = {"owner": "o", "status": "in_progress", "created_at": str(created_at)}
+    fields = {"owner": owner, "status": "in_progress", "created_at": str(created_at)}
     if released_at is not None:
         fields["released_at"] = str(released_at)
     await redis.hset(keys.batch(batch), mapping=fields)
@@ -188,11 +188,11 @@ async def hold_in_batch(redis, conv_id, *, created_at, released_at=None):
     await redis.sadd(keys.BATCHES_OPEN, batch)
 
 
-def test_held_items_of_a_batch_that_released_nothing_for_long_time_out(redis):
+def test_held_items_of_an_owner_that_released_nothing_for_long_time_out(redis):
     async def scenario():
-        await hold_in_batch(redis, "old", created_at=OLD)
-        await hold_in_batch(redis, "new", created_at=FRESH)
-        await hold_in_batch(redis, "stale", created_at=OLD, released_at=OLD)
+        await hold_in_batch(redis, "old", created_at=OLD, owner="idle")
+        await hold_in_batch(redis, "stale", created_at=OLD, released_at=OLD, owner="stuck")
+        await hold_in_batch(redis, "new", created_at=FRESH, owner="fresh")
 
         assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 2
         assert await status_of(redis, "old") == "failed"
@@ -207,6 +207,17 @@ def test_an_old_batch_that_keeps_releasing_does_not_time_out(redis):
         await hold_in_batch(redis, "busy", created_at=OLD, released_at=FRESH)
         assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 0
         assert await status_of(redis, "busy") == "not_started"
+
+    asyncio.run(scenario())
+
+
+def test_a_later_batch_waits_while_the_owners_earlier_one_releases(redis):
+    async def scenario():
+        # Free slots go to the owner's oldest batch first, so this one released nothing yet.
+        await hold_in_batch(redis, "earlier", created_at=OLD, released_at=FRESH)
+        await hold_in_batch(redis, "later", created_at=OLD)
+        assert await queue_timeout.fail_held_too_long(redis, now=NOW) == 0
+        assert await status_of(redis, "later") == "not_started"
 
     asyncio.run(scenario())
 

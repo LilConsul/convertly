@@ -6,7 +6,7 @@ shared with the worker. Multi-key changes are Lua scripts, so Redis applies them
 
 from typing import TYPE_CHECKING, Final
 
-from convertly_core.infra import keys
+from convertly_core.infra import keys, reads
 from convertly_core.infra.records import FileRecord, RecordError
 from convertly_core.infra.scripts import (
     RELEASE_FILE,
@@ -67,6 +67,11 @@ async def get_file(redis: Redis, file_id: str, *, owner: str, now: int) -> FileR
     if record.owner != owner or record.expired(now=now):
         return None
     return record
+
+
+async def load_files(redis: Redis, file_ids: list[str]) -> list[FileRecord | None]:
+    """The files with these ids, in order; None for one whose hash is gone or malformed."""
+    return await reads.load_files(redis, file_ids)
 
 
 async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:

@@ -20,6 +20,7 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -35,7 +36,6 @@ from convertly_core.infra.scripts import (
     load_lua,
     session_ttl_ms,
 )
-from convertly_core.infra.store import load_conversion
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

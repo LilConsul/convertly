@@ -38,6 +38,7 @@ from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.infra import keys
 from convertly_core.infra.logs import request_id
+from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -57,7 +58,6 @@ from convertly_core.infra.scripts import (
     succeed_args,
 )
 from convertly_core.infra.storage import sha256_file
-from convertly_core.infra.store import load_conversion
 from convertly_core.settings import settings
 from convertly_worker import heartbeat
 from convertly_worker.progress import ProgressReporter

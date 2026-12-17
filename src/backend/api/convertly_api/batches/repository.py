@@ -10,7 +10,7 @@ the items (`convertly_core.infra.batches`).
 import json
 from typing import TYPE_CHECKING, Final
 
-from convertly_core.infra import keys
+from convertly_core.infra import keys, reads
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import BatchStatus
 from convertly_core.infra.scripts import (
@@ -28,7 +28,7 @@ from convertly_core.infra.scripts import (
     load_lua,
     session_ttl_ms,
 )
-from convertly_core.infra.store import load_batch, load_conversions, load_files, release_files
+from convertly_core.infra.store import release_files
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -93,7 +93,7 @@ async def release_extracted(redis: Redis, batch: BatchRecord, *, now: int) -> No
     batch owner's is skipped.
     """
     ids = [entry_file_id(batch.id, index) for index in range(batch.extracted)]
-    extracted = [file for file in await load_files(redis, ids) if file is not None]
+    extracted = [file for file in await reads.load_files(redis, ids) if file is not None]
     await release_files(redis, extracted, now=now)
 
 
@@ -141,7 +141,7 @@ async def cancel_batch(
 
 async def get_batch(redis: Redis, batch_id: str, *, owner: str) -> BatchRecord | None:
     """The owner's batch, or None (also for another session's, or a malformed one)."""
-    record = await load_batch(redis, batch_id)
+    record = await reads.load_batch(redis, batch_id)
     return record if record is not None and record.owner == owner else None
 
 
@@ -152,4 +152,9 @@ async def item_ids(redis: Redis, batch_id: str) -> list[str]:
 
 async def load_items(redis: Redis, batch_id: str) -> list[ConversionRecord | None]:
     """Every item of the batch in submit order, with None for one whose hash is gone."""
-    return await load_conversions(redis, await item_ids(redis, batch_id))
+    return await reads.load_conversions(redis, await item_ids(redis, batch_id))
+
+
+async def load_batches(redis: Redis, batch_ids: list[str]) -> list[BatchRecord | None]:
+    """The batches with these ids, in order; None for one whose hash is gone or malformed."""
+    return await reads.load_batches(redis, batch_ids)

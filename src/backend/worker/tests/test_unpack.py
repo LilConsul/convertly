@@ -506,11 +506,4 @@ def test_unpack_a_pair_no_worker_can_run_fails_alone_like_a_file_batch(redis, st
     [file] = extracted_files(redis)
     batch = stored_batch(redis)
     assert batch.unpack_errors == []
-    assert batch.failed == [
-        {
-            "file_id": file.id,
-            "target": "webp",
-            "code": "missing_tool",
-            "message": "No worker can run webp right now.",
-        }
-    ]
+    assert batch.failed == [{"file_id": file.id, "target": "webp", "converter": "webp"}]

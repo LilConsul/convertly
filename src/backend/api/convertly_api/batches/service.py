@@ -46,6 +46,7 @@ from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
 from convertly_core.infra.items import plan_batch_items, worker_converters
 from convertly_core.infra.logs import request_id
+from convertly_core.infra.reads import load_conversions
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -56,7 +57,6 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import CreateBatchOutcome
-from convertly_core.infra.store import load_batches, load_conversions, load_files
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -67,8 +67,8 @@ if TYPE_CHECKING:
 
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
-    from convertly_core.engine.batch import PairPlan
-    from convertly_core.infra.records import FileRecord
+    from convertly_core.engine.batch import PairPlan, SkippedPairPlan
+    from convertly_core.infra.records import FailedPair, FileRecord
 
 
 def _canonical(options: dict[str, JsonValue]) -> str:
@@ -139,7 +139,7 @@ async def _sources(
     """The source file of every pair, read at once; ``404`` when one is gone or another's."""
     file_ids = list(dict.fromkeys(pair.file_id for pair in pairs))
     found: dict[str, FileRecord] = {}
-    for file_id, source in zip(file_ids, await load_files(redis, file_ids), strict=True):
+    for file_id, source in zip(file_ids, await files.load_files(redis, file_ids), strict=True):
         if source is None or source.owner != owner or source.expired(now=now):
             raise NotFoundHttpError("File")
         found[file_id] = source
@@ -148,7 +148,7 @@ async def _sources(
 
 def _fit(
     pairs: list[_Pair], sources: dict[str, FileRecord]
-) -> list[tuple[FileRecord, PairPlan[JsonValue]]]:
+) -> list[tuple[FileRecord, PairPlan[JsonValue] | SkippedPairPlan]]:
     """Plan every pair by the CLI's batch rules, each group of pairs sharing options together.
 
     Raises:
@@ -158,7 +158,7 @@ def _fit(
     groups: dict[str, list[int]] = {}
     for index, pair in enumerate(pairs):
         groups.setdefault(_canonical(pair.options), []).append(index)
-    planned: dict[int, PairPlan[JsonValue]] = {}
+    planned: dict[int, PairPlan[JsonValue] | SkippedPairPlan] = {}
     for indexes in groups.values():
         first = pairs[indexes[0]]
         formats = [(sources[pairs[index].file_id].format, pairs[index].target) for index in indexes]
@@ -252,10 +252,10 @@ def _created(batch: BatchRecord, outcome: CreateBatchOutcome) -> BatchRecord:
             raise NotFoundHttpError("File")
 
 
-def _nothing_to_run(skipped: list[SkippedPair], failed: list[SkippedPair]) -> ApiError:
+def _nothing_to_run(skipped: list[SkippedPair], failed: list[FailedPair]) -> ApiError:
     """Why a batch none of whose pairs can run is refused: no worker for any, else unsupported."""
     if failed:
-        return MissingToolHttpError()
+        return MissingToolHttpError(failed[0]["converter"])
     return UnsupportedHttpError(
         f"Nothing in this batch can be converted: {skipped[0]['message']}.",
         target=ErrorTargetOut(type="field", name="targets"),
@@ -363,7 +363,7 @@ async def list_owned(
         keys.batches_owner(session.owner),
         start=start,
         limit=limit,
-        load=partial(load_batches, redis),
+        load=partial(repository.load_batches, redis),
     )
     items = [(batch, await summary_of(redis, batch)) for batch in window.items]
     return Window(items=items, next=window.next, prev=window.prev)
@@ -388,7 +388,7 @@ async def archive_entries(redis: Redis, batch: BatchRecord) -> list[Entry]:
     ]
     results = [
         result
-        for result in await load_files(redis, result_ids)
+        for result in await files.load_files(redis, result_ids)
         if result is not None and result.owner == batch.owner and not result.expired(now=now)
     ]
     if not results:

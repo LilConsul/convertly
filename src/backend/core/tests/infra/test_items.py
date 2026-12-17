@@ -1,9 +1,8 @@
 import re
+from typing import TYPE_CHECKING
 
-import pytest
-
-from convertly_core import MissingToolError, __version__
-from convertly_core.engine.conversion import CheckedConversion
+from convertly_core import __version__
+from convertly_core.engine.batch import PairPlan
 from convertly_core.infra.items import (
     Capabilities,
     build_item,
@@ -18,9 +17,14 @@ from convertly_core.infra.records import (
 )
 from convertly_core.settings import settings
 
+if TYPE_CHECKING:
+    from pydantic import JsonValue
 
-def checked(queue: str = "fast", converter: str = "image") -> CheckedConversion:
-    return CheckedConversion(target="jpg", converter=converter, queue=queue, options={})
+
+def checked(
+    queue: str = "fast", converter: str = "image", options: dict[str, JsonValue] | None = None
+) -> PairPlan[JsonValue]:
+    return PairPlan(target="jpg", converter=converter, queue=queue, options=options or {})
 
 
 def source(size: int = 10) -> FileRecord:
@@ -55,19 +59,17 @@ def test_choose_queue_falls_back_to_unknown_queue() -> None:
     assert choose_queue(checked("fast"), 10, {"fast": None, "slow": set()}) == "fast"
 
 
-def test_choose_queue_raises_missing_tool() -> None:
-    with pytest.raises(MissingToolError, match="No worker can run image right now"):
-        choose_queue(checked(), 10, {"fast": set(), "slow": {"other"}})
+def test_choose_queue_is_none_when_no_live_worker_has_the_converter() -> None:
+    assert choose_queue(checked(), 10, {"fast": set(), "slow": {"other"}}) is None
 
 
 def test_build_item_for_a_queue_is_queued() -> None:
     item = build_item(
         source(),
-        checked(),
-        {"quality": 80},
+        checked(options={"quality": 80}),
+        queue="fast",
         owner="o",
         now=5_000,
-        capable={},
         request_id="req",
     )
 
@@ -91,25 +93,12 @@ def test_build_item_for_a_queue_is_queued() -> None:
 
 def test_build_item_for_a_batch_is_held() -> None:
     item = build_item(
-        source(), checked(), {}, owner="o", now=5_000, capable={}, request_id=None, batch="b"
+        source(), checked(), queue="fast", owner="o", now=5_000, request_id=None, batch="b"
     )
 
     assert item.stage is ProgressStage.HELD
     assert item.batch == "b"
     assert item.request_id is None
-
-
-def test_build_item_raises_missing_tool() -> None:
-    with pytest.raises(MissingToolError):
-        build_item(
-            source(),
-            checked(),
-            {},
-            owner="o",
-            now=5_000,
-            capable={"fast": set(), "slow": set()},
-            request_id=None,
-        )
 
 
 def test_entry_file_id_is_stable_and_distinct() -> None:

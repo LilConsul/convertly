@@ -9,7 +9,7 @@ all at once.
 from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Literal, cast
 
-from convertly_core.infra import keys, store
+from convertly_core.infra import keys, reads
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.scripts import (
     CANCEL,
@@ -143,7 +143,7 @@ async def get_conversion(redis: Redis, conv_id: str, *, owner: str) -> Conversio
 
 async def load_conversions(redis: Redis, conv_ids: list[str]) -> list[ConversionRecord | None]:
     """The conversions with these ids, in order; None for one whose hash is gone (core's read)."""
-    return await store.load_conversions(redis, conv_ids)
+    return await reads.load_conversions(redis, conv_ids)
 
 
 async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> str:

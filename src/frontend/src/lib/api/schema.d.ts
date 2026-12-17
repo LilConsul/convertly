@@ -599,8 +599,9 @@ export interface components {
              * Code
              * @description `missing_tool`: no live worker can run its converter.
              * @example missing_tool
+             * @constant
              */
-            code: string;
+            code: "missing_tool";
             /**
              * File Id
              * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
@@ -846,8 +847,9 @@ export interface components {
              * Code
              * @description `same_format` (the file already is the target) or `unsupported`.
              * @example same_format
+             * @enum {string}
              */
-            code: string;
+            code: "same_format" | "unsupported";
             /**
              * File Id
              * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
@@ -1083,7 +1085,7 @@ export interface components {
             attempts: number;
             /**
              * Batch Id
-             * @description The batch this conversion is an item of; null for a single conversion.
+             * @description The batch this conversion is an item of; null for a single conversion. On a batch's own pages it is that batch, also for an earlier conversion the batch reused; elsewhere, the batch that created it.
              * @example null
              */
             batch_id: string | null;

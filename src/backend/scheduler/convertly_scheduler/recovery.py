@@ -27,6 +27,7 @@ from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -43,7 +44,6 @@ from convertly_core.infra.scripts import (
     repend_args,
     requeue_args,
 )
-from convertly_core.infra.store import load_conversion
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 

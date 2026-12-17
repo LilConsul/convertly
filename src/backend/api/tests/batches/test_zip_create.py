@@ -121,6 +121,30 @@ def test_unknown_target_is_400_unsupported(client, upload_zip):
     assert errors[0]["code"] == "unsupported"
 
 
+@pytest.mark.parametrize(
+    ("options", "name"),
+    [({"qualty": 80}, "options.qualty"), ({"quality": 1000}, "options.quality")],
+)
+def test_options_no_converter_of_the_targets_takes_are_400_at_submit(
+    client, upload_zip, redis, options, name
+):
+    """As a file batch's: an unknown option, or a value every converter rejects, is refused."""
+    response = submit_zip(client, upload_zip, options=options)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST, response.json()
+    [error] = response.json()["errors"]
+    assert error["code"] == "invalid_options"
+    assert error["target"]["name"] == name
+    assert run(redis.keys("batch:*")) == []
+
+
+def test_an_option_of_another_target_is_accepted(client, upload_zip):
+    """An option that fits some target is kept for it, as in a file batch."""
+    response = submit_zip(client, upload_zip, targets=["jpg", "webp"], options={"quality": 80})
+
+    assert response.status_code == HTTPStatus.ACCEPTED, response.json()
+
+
 def test_archive_file_id_with_file_ids_is_400(client, upload_zip, upload_png):
     """Cannot give both archive_file_id and file_ids — model_validator returns 400."""
     response = client.post(

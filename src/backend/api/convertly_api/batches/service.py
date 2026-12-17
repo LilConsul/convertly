@@ -208,6 +208,8 @@ async def _create_from_zip(
         NotFoundHttpError: The file is gone or belongs to another session.
         InvalidFieldHttpError: The file is not a zip.
         UnsupportedHttpError: A target has no sources at all in the catalog.
+        InvalidOptionsError: An option no converter to the targets has, or a value every one
+            that has it rejects (answered ``400 invalid_options``).
         OpenBatchesLimitHttpError: The session already has `max_open_batches` open batches.
     """
     now = now_ms()
@@ -226,6 +228,11 @@ async def _create_from_zip(
                 f"No format converts to {target!r}.",
                 target=ErrorTargetOut(type="field", name=f"targets[{index}]"),
             )
+    options = dict(body.options or {})
+    # The zip may hold any source of the targets: its options are checked against all of them,
+    # by the file batch's rules, so an option nothing can use is refused now, not after unpacking.
+    pairs = [(source.format, target) for target in targets for source in sources_for(target)]
+    plan_pairs(pairs, options)
     batch = BatchRecord(
         id=new_id(),
         owner=owner,
@@ -233,7 +240,7 @@ async def _create_from_zip(
         created_at=now,
         source_archive=archive.id,
         targets=targets,
-        options=dict(body.options or {}),
+        options=options,
         request_id=request_id.get(),
     )
     outcome = await repository.create_unpacking_batch(

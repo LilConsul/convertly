@@ -18,7 +18,7 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import CANCEL, cancel_args
-from convertly_scheduler.batches import tick_batches
+from convertly_scheduler.batches import RECOUNT_EVERY_MS, tick_batches
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -229,20 +229,37 @@ async def test_the_older_batch_gets_a_freed_slot_first(redis):
 
 
 @sync
-async def test_items_are_recounted_only_after_a_new_session_event(redis):
+async def test_items_are_recounted_after_a_new_session_event(redis):
     await make_batch(redis, conv("a"), held=[])
-    await tick_batches(redis, now=NOW)  # counts and publishes, a new session event
-    await tick_batches(redis, now=NOW)  # counts once more after its own event, then settles
-    # A change that emitted no event (none does in practice) is not seen...
-    await redis.hset(keys.conv("a"), "status", "in_progress")
+    await tick_batches(redis, now=NOW)  # counts and publishes; its own event is no change
+    await redis.hset(keys.conv("a"), "status", "in_progress")  # a change that emitted nothing
     await tick_batches(redis, now=NOW)
     summary = json.loads(await redis.hget(keys.batch("b1"), "summary"))
     assert (summary["held"], summary["running"]) == (1, 0)
-    # ...until the session's stream has a newer event, which every item change appends.
+    # Every item change appends to the session's stream; that makes the next tick count.
     await redis.xadd(keys.session_events("o"), {"event": "progress", "conversion_id": "a"})
     await tick_batches(redis, now=NOW)
     summary = json.loads(await redis.hget(keys.batch("b1"), "summary"))
     assert (summary["held"], summary["running"]) == (0, 1)
+
+
+@sync
+async def test_a_change_without_an_event_is_counted_within_a_minute(redis):
+    await make_batch(redis, conv("a"), held=[])
+    await tick_batches(redis, now=NOW)
+    await redis.delete(keys.conv("a"))  # its hash expired: no event says so
+    await tick_batches(redis, now=NOW + RECOUNT_EVERY_MS - 1)
+    assert json.loads(await redis.hget(keys.batch("b1"), "summary"))["failed"] == 0
+    await tick_batches(redis, now=NOW + RECOUNT_EVERY_MS)
+    assert await redis.hget(keys.batch("b1"), "status") == "failed"
+
+
+@sync
+async def test_the_schedulers_own_event_is_not_recounted(redis):
+    await make_batch(redis, conv("a"), held=[])
+    await tick_batches(redis, now=NOW)
+    [(own_id, _)] = await redis.xrevrange(keys.session_events("o"), count=1)
+    assert await redis.hget(keys.batch("b1"), "counted_at_event") == own_id
 
 
 @sync

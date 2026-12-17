@@ -180,6 +180,22 @@ def test_reused_conversion_counts_as_succeeded(uploaded_many, submit, client, re
     assert body["items"]["items"][0]["id"] == conv["id"]
 
 
+def test_a_reused_item_shows_the_batch_that_lists_it(uploaded_many, submit, client, redis):
+    [first_file] = uploaded_many(1)
+    earlier = submit(file_ids=[first_file], targets=["jpg"]).json()
+    [item] = earlier["items"]["items"]
+    _succeed(redis, item["id"], first_file)
+    later = submit(file_ids=[first_file], targets=["jpg"]).json()
+    [reused] = later["items"]["items"]
+    assert reused["id"] == item["id"]
+    assert reused["batch_id"] == later["id"]
+    page = client.get(f"{API_V1}/batches/{later['id']}/items").json()
+    assert page["items"][0]["batch_id"] == later["id"]
+    # Read on its own, it is still the item of the batch that created it.
+    single = client.get(f"{API_V1}/conversions/{item['id']}").json()
+    assert single["batch_id"] == earlier["id"]
+
+
 def _succeed(redis, conv_id, source_id):
     """Mark a conversion succeeded with a result file, the way SUCCEED leaves it."""
     reuse_key = run(redis.hget(keys.conv(conv_id), "reuse_key"))

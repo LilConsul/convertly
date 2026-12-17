@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
-    from convertly_core.engine.conversion import CheckedConversion
     from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
@@ -53,38 +52,50 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _queue(checked: CheckedConversion, size: int, capable: Capabilities) -> str:
+@dataclass(frozen=True, slots=True)
+class ItemPlan:
+    """A conversion already validated, ready to plan.
+
+    Its target, converter, the converter's queue, and the options as given (stored, and part
+    of the reuse key).
+    """
+
+    target: str
+    converter: str
+    queue: str
+    options: dict[str, JsonValue]
+
+
+def _pick_queue(item: ItemPlan, size: int, capable: Capabilities) -> str | None:
     """The queue to run on: one whose live workers have the converter, else one that may.
 
     The preferred queue is `slow` for a slow converter or an input of `slow_queue_min_size`
     bytes or more, else `fast`. A queue whose live workers list the converter wins, the
     preferred one first. Otherwise the job waits on a queue whose workers are unknown (none
     live, as while they restart, or an older worker that lists nothing), the preferred one
-    first, so a deploy never turns a submit into an error.
-
-    Raises:
-        MissingToolHttpError: ``501 missing_tool`` when every queue has live workers that list their
-            converters and none lists this one.
+    first, so a deploy never turns a submit into an error. None when every queue has live
+    workers that list their converters and none lists this one.
     """
-    slow = checked.queue == "slow" or size >= settings.slow_queue_min_size
+    slow = item.queue == "slow" or size >= settings.slow_queue_min_size
     order = ("slow", "fast") if slow else ("fast", "slow")
     for queue in order:
         known = capable.get(queue)
-        if known is not None and checked.converter in known:
+        if known is not None and item.converter in known:
             return queue
     for queue in order:
         if capable.get(queue) is None:
             return queue
-    raise MissingToolHttpError(checked.converter)
+    return None
 
 
-def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> CheckedConversion:
+def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> ItemPlan:
     """Validate target and options against the converter, before anything is stored."""
     try:
-        # Workers, not the API image, have the tools: `_queue` asks them who can run it.
-        return validate_conversion(source_format, target, options, check_requirements=False)
+        # Workers, not the API image, have the tools: `_pick_queue` asks them who can run it.
+        checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
+    return ItemPlan(checked.target, checked.converter, checked.queue, options)
 
 
 def _valid_key(key: str) -> str:
@@ -195,44 +206,43 @@ class PlannedItem:
 async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
     redis: Redis,
     source: FileRecord,
-    checked: CheckedConversion,
-    options: dict[str, JsonValue],
+    item: ItemPlan,
     *,
     owner: str,
     now: int,
     capable: Capabilities,
-) -> PlannedItem:
-    """Pick the queue of converting `source` as `checked` says; nothing is stored.
+) -> PlannedItem | None:
+    """Pick the queue of converting `source` as `item` says; nothing is stored.
 
-    `checked` is the conversion already validated (`_check` for a single one, the batch's
-    `plan_pairs` for its items); `options` are stored as given. An earlier succeeded conversion
-    of the same content, target, options and converter whose result is still there is returned
-    instead (`reused`).
-
-    Raises:
-        MissingToolHttpError: No worker can run it.
+    `item` is already validated (`_check` for a single conversion, `plan_pairs` for a batch's
+    items). An earlier succeeded conversion of the same content, target, options and converter
+    whose result is still there is returned instead (`reused`). None when no live worker can
+    run the converter (and nothing can be reused): the caller decides what that means.
     """
     key = reuse_key(
         sha256=source.sha256,
-        target=checked.target,
-        options=options,
-        converter=checked.converter,
+        target=item.target,
+        options=item.options,
+        converter=item.converter,
         version=__version__,
     )
     earlier = await _reusable(redis, owner, key, now=now)
     if earlier is not None:
         return PlannedItem(earlier, reused=True)
+    queue = _pick_queue(item, source.size, capable)
+    if queue is None:
+        return None
     record = ConversionRecord(
         id=new_id(),
         owner=owner,
         source_file=source.id,
         source_format=source.format,
-        target=checked.target,
-        converter=checked.converter,
-        options=options,
+        target=item.target,
+        converter=item.converter,
+        options=item.options,
         status=ConversionStatus.NOT_STARTED,
         stage=ProgressStage.QUEUED,
-        queue=_queue(checked, source.size, capable),
+        queue=queue,
         created_at=now,
         queued_at=now,
         expires_at=now + settings.file_ttl_seconds * 1000,
@@ -250,15 +260,12 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
         raise NotFoundHttpError("File")
+    item = _check(source.format, body.targets[0], body.options)
     planned = await plan_item(
-        redis,
-        source,
-        _check(source.format, body.targets[0], body.options),
-        body.options,
-        owner=owner,
-        now=now,
-        capable=await workers.worker_converters(redis),
+        redis, source, item, owner=owner, now=now, capable=await workers.worker_converters(redis)
     )
+    if planned is None:
+        raise MissingToolHttpError(item.converter)
     if planned.reused:
         return planned.record
     record = planned.record

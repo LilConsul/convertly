@@ -10,9 +10,7 @@ import json
 from enum import IntEnum
 from typing import TYPE_CHECKING, Final
 
-from convertly_core.infra import keys
-from convertly_core.infra.reads import load_conversions
-from convertly_core.infra.records import BatchRecord, RecordError
+from convertly_core.infra import keys, reads
 from convertly_core.infra.scripts import (
     CANCEL_FN,
     EMIT_FN,
@@ -26,11 +24,9 @@ from convertly_core.infra.scripts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from redis.asyncio import Redis
 
-    from convertly_core.infra.records import ConversionRecord
+    from convertly_core.infra.records import BatchRecord, ConversionRecord
 
 _CREATE_BATCH: Final = (
     RELEASE_HELD_FN + KEEP_LISTED_FN + load_lua("convertly_api.batches", "create_batch.lua")
@@ -131,20 +127,9 @@ async def cancel_batch(
     return int(await redis.eval(_CANCEL_BATCH, len(script_keys), *script_keys, *argv))
 
 
-def _decoded(batch_id: str, row: Mapping[bytes | str, bytes | str]) -> BatchRecord | None:
-    if not row:
-        return None
-    try:
-        return BatchRecord.from_hash(
-            batch_id, {str(field): str(value) for field, value in row.items()}
-        )
-    except RecordError:
-        return None
-
-
 async def get_batch(redis: Redis, batch_id: str, *, owner: str) -> BatchRecord | None:
     """The owner's batch, or None (also for another session's, or a malformed one)."""
-    record = _decoded(batch_id, await redis.hgetall(keys.batch(batch_id)))
+    record = await reads.load_batch(redis, batch_id)
     return record if record is not None and record.owner == owner else None
 
 
@@ -155,13 +140,9 @@ async def item_ids(redis: Redis, batch_id: str) -> list[str]:
 
 async def load_items(redis: Redis, batch_id: str) -> list[ConversionRecord | None]:
     """Every item of the batch in submit order, with None for one whose hash is gone."""
-    return await load_conversions(redis, await item_ids(redis, batch_id))
+    return await reads.load_conversions(redis, await item_ids(redis, batch_id))
 
 
 async def load_batches(redis: Redis, batch_ids: list[str]) -> list[BatchRecord | None]:
     """The batches with these ids, in order; None for one whose hash is gone or malformed."""
-    async with redis.pipeline(transaction=False) as pipe:
-        for batch_id in batch_ids:
-            pipe.hgetall(keys.batch(batch_id))
-        rows = await pipe.execute()
-    return [_decoded(batch_id, row) for batch_id, row in zip(batch_ids, rows, strict=True)]
+    return await reads.load_batches(redis, batch_ids)

@@ -221,14 +221,21 @@ class BatchSummary(BaseModel):
 class SkippedPair(TypedDict):
     """A requested (file, target) pair that is not converted, and why.
 
-    In a batch's `skipped`, a `Skipped` code (`same_format`, `unsupported`); in its `failed`,
-    the error code that kept the pair from starting (`missing_tool`).
+    `code` is a `Skipped` code: `same_format` or `unsupported`.
     """
 
     file_id: str
     target: str
     code: str
     message: str
+
+
+class FailedPair(TypedDict):
+    """A requested (file, target) pair that could not start: no live worker has its converter."""
+
+    file_id: str
+    target: str
+    converter: str
 
 
 class BatchRecord(_Record):
@@ -244,12 +251,14 @@ class BatchRecord(_Record):
     # Pairs planned but not converted; counted in `summary.skipped`.
     skipped: list[SkippedPair] = []
     # Pairs that could not start (no worker has the converter); counted in `summary.failed`.
-    failed: list[SkippedPair] = []
+    failed: list[FailedPair] = []
     # When an item last left `held` (its creation before that); held items fail when nothing
     # was released for `queue_timeout_seconds`.
     released_at: int | None = None
-    # The newest ``session:{owner}:events`` id when the scheduler last counted the items: it
-    # counts them again only after a newer event ("" for an empty stream).
+    # When the scheduler last counted the items, and the newest ``session:{owner}:events`` id
+    # that count saw ("" for an empty stream): it counts again after a newer event, or once the
+    # count is a minute old.
+    counted_at: int | None = None
     counted_at_event: str | None = None
 
     @field_validator("summary", "skipped", "failed", mode="before")

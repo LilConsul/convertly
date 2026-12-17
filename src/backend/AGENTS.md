@@ -6,7 +6,7 @@ uv workspace, developed on Python 3.14 (`requires-python = "==3.14.*"`). `core` 
 
 | Member   | Package            | What belongs here                                                                     |
 | -------- | ------------------ | ------------------------------------------------------------------------------------- |
-| `core`   | `convertly_core`   | Conversion logic (`engine/`, `framework/`, `formats/`, `converters/`), settings, and in `infra/` what the services share: `Storage`, Redis key names (`keys`), record encoding (`records`), reading conversions back (`reads`: `load_conversion(s)`, the one loader every service uses; it takes the caller's client, so core never imports Redis at run time), Lua scripts shared by the services (`scripts`), request-id logging. Pure Python, **no web/queue deps**. |
+| `core`   | `convertly_core`   | Conversion logic (`engine/`, `framework/`, `formats/`, `converters/`), settings, and in `infra/` what the services share: `Storage`, Redis key names (`keys`), record encoding (`records`), reading records back (`reads`: `load_conversion(s)` and `load_batch(es)`, the one loader every service uses; it takes the caller's client, so core never imports Redis at run time), Lua scripts shared by the services (`scripts`), request-id logging. Pure Python, **no web/queue deps**. |
 | `cli`    | `convertly_cli`    | Click app (`convertly`). Thin: parse args, call `core`, print.                        |
 | `api`    | `convertly_api`    | FastAPI app: upload, job status, download. Never converts in the request.             |
 | `worker` | `convertly_worker` | Runs conversions off the queue (taskiq + Redis) via `run_job`. The only place for CPU work. |

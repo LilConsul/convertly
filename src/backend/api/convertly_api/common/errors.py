@@ -419,6 +419,11 @@ class ConversionFailedHttpError(ApiError):
     message = "The conversion failed."
 
 
+def missing_tool_message(converter: str) -> str:
+    """Why `converter` cannot run: a single conversion's ``501`` and a batch's failed pair."""
+    return f"No worker can run {converter} right now."
+
+
 class MissingToolHttpError(ApiError):
     """``501``: every queue has live workers and none can run the converter."""
 
@@ -428,9 +433,7 @@ class MissingToolHttpError(ApiError):
     target = ErrorTargetOut(type="field", name="targets.0")
 
     def __init__(self, converter: str | None = None) -> None:
-        super().__init__(
-            f"No worker can run {converter} right now." if converter is not None else None
-        )
+        super().__init__(missing_tool_message(converter) if converter is not None else None)
 
 
 class ServiceUnavailableHttpError(ApiError):

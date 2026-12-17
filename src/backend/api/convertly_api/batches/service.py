@@ -20,7 +20,6 @@ from convertly_api.common.errors import (
     ApiError,
     BatchNotFinishedHttpError,
     BatchTooLargeHttpError,
-    ErrorCode,
     ErrorOut,
     ErrorTargetOut,
     InvalidFieldHttpError,
@@ -37,8 +36,7 @@ from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
 from convertly_core import InvalidOptionsError
-from convertly_core.engine.batch import number_clashes, plan_pairs
-from convertly_core.engine.conversion import CheckedConversion
+from convertly_core.engine.batch import PairPlan, SkippedPairPlan, number_clashes, plan_pairs
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
 from convertly_core.infra.reads import load_conversions
@@ -48,6 +46,7 @@ from convertly_core.infra.records import (
     BatchSummary,
     ConversionRecord,
     ConversionStatus,
+    FailedPair,
     ProgressStage,
     SkippedPair,
     now_ms,
@@ -63,7 +62,6 @@ if TYPE_CHECKING:
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
-    from convertly_core.engine.batch import PairPlan
     from convertly_core.infra.records import FileRecord
 
 
@@ -90,12 +88,13 @@ class _Fitted:
     """A pair with its plan: the converter and the options it keeps, or why it is skipped."""
 
     pair: _Pair
-    plan: PairPlan[JsonValue]
+    plan: PairPlan[JsonValue] | SkippedPairPlan
 
     @property
     def identity(self) -> tuple[str, str, str]:
         """What makes two items the same conversion: file, target and the options kept."""
-        return self.pair.file_id, self.plan.target, _canonical(self.plan.options)
+        kept = self.plan.options if isinstance(self.plan, PairPlan) else {}
+        return self.pair.file_id, self.plan.target, _canonical(kept)
 
 
 def _pairs(body: BatchIn) -> list[_Pair]:
@@ -165,7 +164,7 @@ def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[_Fitted]:
     groups: dict[str, list[int]] = {}
     for index, pair in enumerate(pairs):
         groups.setdefault(_canonical(pair.options), []).append(index)
-    planned: dict[int, PairPlan[JsonValue]] = {}
+    planned: dict[int, PairPlan[JsonValue] | SkippedPairPlan] = {}
     for indexes in groups.values():
         first = pairs[indexes[0]]
         formats = [(sources[pairs[index].file_id].format, pairs[index].target) for index in indexes]
@@ -179,24 +178,18 @@ def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[_Fitted]:
     return [_Fitted(pair, planned[index]) for index, pair in enumerate(pairs)]
 
 
-def _not_run(fitted: _Fitted, code: str, message: str) -> SkippedPair:
-    return SkippedPair(
-        file_id=fitted.pair.file_id, target=fitted.plan.target, code=code, message=message
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class _Items:
     """What the batch's planned pairs became."""
 
     new: list[ConversionRecord]  # to store, stage held
     order: list[str]  # every item id in submit order, reused ones included
-    failed: list[SkippedPair]  # pairs no worker can run
+    failed: list[FailedPair]  # pairs no worker can run
 
 
 async def _plan_items(  # noqa: PLR0913 - keyword-only: the context of the plan
     redis: Redis,
-    todo: list[_Fitted],
+    todo: list[tuple[_Pair, PairPlan[JsonValue]]],
     sources: dict[str, FileRecord],
     *,
     batch_id: str,
@@ -209,23 +202,16 @@ async def _plan_items(  # noqa: PLR0913 - keyword-only: the context of the plan
     A pair no worker can run fails on its own, as a failed item does in the CLI.
     """
     items = _Items(new=[], order=[], failed=[])
-    for fitted in todo:
-        plan = fitted.plan
-        if plan.converter is None or plan.queue is None:
-            continue  # skipped: never in `todo`
-        checked = CheckedConversion(
-            target=plan.target,
-            converter=plan.converter,
-            queue=plan.queue,
-            options=dict(plan.options),
+    for pair, plan in todo:
+        item = conversions.ItemPlan(plan.target, plan.converter, plan.queue, plan.options)
+        source = sources[pair.file_id]
+        planned = await conversions.plan_item(
+            redis, source, item, owner=owner, now=now, capable=capable
         )
-        source = sources[fitted.pair.file_id]
-        try:
-            planned = await conversions.plan_item(
-                redis, source, checked, plan.options, owner=owner, now=now, capable=capable
+        if planned is None:
+            items.failed.append(
+                FailedPair(file_id=pair.file_id, target=plan.target, converter=plan.converter)
             )
-        except MissingToolHttpError as exc:
-            items.failed.append(_not_run(fitted, ErrorCode.MISSING_TOOL, exc.errors[0].message))
             continue
         record = planned.record
         if not planned.reused:
@@ -252,10 +238,10 @@ async def create(
     )
 
 
-def _nothing_to_run(skipped: list[SkippedPair], failed: list[SkippedPair]) -> ApiError:
+def _nothing_to_run(skipped: list[SkippedPair], failed: list[FailedPair]) -> ApiError:
     """Why a batch none of whose pairs can run is refused: no worker for any, else unsupported."""
     if failed:
-        return MissingToolHttpError()
+        return MissingToolHttpError(failed[0]["converter"])
     return UnsupportedHttpError(
         f"Nothing in this batch can be converted: {skipped[0]['message']}.",
         target=ErrorTargetOut(type="field", name="targets"),
@@ -275,11 +261,16 @@ async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
     # Deduped again once fitted: two pairs that differ only by an option their converter
     # leaves out are the same conversion.
     fitted = _unique(_fit(pairs, sources), lambda entry: entry.identity)
-    todo = [entry for entry in fitted if entry.plan.outcome is None]
+    todo = [(entry.pair, entry.plan) for entry in fitted if isinstance(entry.plan, PairPlan)]
     skipped = [
-        _not_run(entry, entry.plan.outcome.code, entry.plan.outcome.message)
+        SkippedPair(
+            file_id=entry.pair.file_id,
+            target=entry.plan.target,
+            code=entry.plan.skipped.code,
+            message=entry.plan.skipped.message,
+        )
         for entry in fitted
-        if entry.plan.outcome is not None
+        if isinstance(entry.plan, SkippedPairPlan)
     ]
     batch_id = new_id()
     capable = await workers.worker_converters(redis)

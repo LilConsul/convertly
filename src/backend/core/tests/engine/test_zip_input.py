@@ -9,13 +9,11 @@ import pytest
 
 from convertly_core.engine.zip_input import (
     ZipEntry,
-    ZipTooLargeError,
-    ZipUnsafeError,
     extract_entry,
     list_entries,
     open_zip,
 )
-from convertly_core.errors import InvalidInputError
+from convertly_core.errors import InvalidInputError, ZipTooLargeError, ZipUnsafeError
 from core.tests.engine.zips import (
     encrypted_flag_zip,
     lying_size_zip,

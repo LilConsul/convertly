@@ -8,7 +8,7 @@ import zlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from convertly_core.errors import ConvertlyError, InvalidInputError
+from convertly_core.errors import InvalidInputError, ZipTooLargeError, ZipUnsafeError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -16,21 +16,6 @@ if TYPE_CHECKING:
 RATIO_MIN_SIZE: Final = 1 << 20
 JUNK_NAMES: Final = frozenset({".DS_Store", "Thumbs.db"})
 CHUNK_SIZE: Final = 64 * 1024
-
-
-class ZipUnsafeError(ConvertlyError):
-    """A zip is unsafe to unpack (path escaping the folder, too many entries, a zip bomb).
-
-    Raised only while a worker unpacks a zip batch; the batch stores it as its error.
-    """
-
-    code = "zip_unsafe"
-
-
-class ZipTooLargeError(ConvertlyError):
-    """A zip would unpack to more bytes than the configured limit (stored like `ZipUnsafeError`)."""
-
-    code = "zip_too_large"
 
 
 _S_IFMT: Final = 0o170000

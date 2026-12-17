@@ -118,6 +118,21 @@ class ConversionCancelledError(ConvertlyError):
     code = "cancelled"
 
 
+class ZipUnsafeError(ConvertlyError):
+    """A zip is unsafe to unpack (path escaping the folder, too many entries, a zip bomb).
+
+    A zip batch's unpack stores it as the batch's error.
+    """
+
+    code = "zip_unsafe"
+
+
+class ZipTooLargeError(ConvertlyError):
+    """A zip would unpack to more bytes than the configured limit (stored like `ZipUnsafeError`)."""
+
+    code = "zip_too_large"
+
+
 class TargetSizeError(InvalidOptionsError):
     """The requested target size is below what the smallest encode reaches.
 

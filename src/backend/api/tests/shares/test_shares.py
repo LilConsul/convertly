@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from convertly_api.main import app
 from convertly_api.shares import service
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call
 from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
 from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
 from integration_tests.conftest import browser_client
@@ -35,7 +36,7 @@ def _succeed(redis, conv_id, sha256, *, result_expires_at=None):
     now = now_ms()
     conv = ConversionRecord.from_hash(conv_id, run(redis.hgetall(keys.conv(conv_id))))
     script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
-    run(redis.eval(START, len(script_keys), *script_keys, *argv))
+    run(call(redis, START, script_keys, argv))
     result = FileRecord(
         id=f"r{conv_id}",
         owner=conv.owner,
@@ -48,7 +49,7 @@ def _succeed(redis, conv_id, sha256, *, result_expires_at=None):
         kind="result",
     )
     script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=None)
-    assert run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
+    assert run(call(redis, SUCCEED, script_keys, argv)) == 1
     return result
 
 

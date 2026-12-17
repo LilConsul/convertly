@@ -1,7 +1,7 @@
 """Report a running conversion's progress to Redis, throttled.
 
 The core calls the reporter synchronously in the converting thread; each admitted report is
-written by the `PROGRESS` script on the worker's event loop. Progress is advisory: a failed
+written by the `PROGRESS` function on the worker's event loop. Progress is advisory: a failed
 write is logged and dropped, never failing the conversion.
 """
 
@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from convertly_core.infra.functions import call
 from convertly_core.infra.records import ProgressStage
 from convertly_core.infra.scripts import PROGRESS, progress_args
 
@@ -103,6 +104,6 @@ class ProgressReporter:
             script_keys, argv = progress_args(
                 self._conv, worker=self._worker_id, stage=stage, step=step, percent=percent
             )
-            await self._redis.eval(PROGRESS, len(script_keys), *script_keys, *argv)
+            await call(self._redis, PROGRESS, script_keys, argv)
         except Exception:  # progress is advisory: nothing in a write may fail the conversion
             logger.warning(f"Could not write progress of {self._conv.id}", exc_info=True)

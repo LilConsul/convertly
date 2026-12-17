@@ -300,7 +300,7 @@ def test_newer_schema_version_goes_back_on_the_queue(redis, storage, caplog, mon
 
 def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storage, monkeypatch):
     job = seed()
-    real_save, real_eval = storage.save_file, redis.eval
+    real_save, real_fcall = storage.save_file, redis.fcall
 
     def blob_already_stored(staged, sha):
         copy = storage.temp_path()
@@ -308,14 +308,14 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
         real_save(copy, sha)  # an earlier result with the same content
         return real_save(staged, sha)
 
-    async def scheduler_deletes_first(script, *args):
-        if script == SUCCEED:
+    async def scheduler_deletes_first(function, *args):
+        if function == SUCCEED.name:
             argv = args[1 + args[0] :]
             storage.delete(argv[9])  # ARGV[10], the result's sha256: the sweep unlinked it
-        return await real_eval(script, *args)
+        return await real_fcall(function, *args)
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
-    monkeypatch.setattr(redis, "eval", scheduler_deletes_first)
+    monkeypatch.setattr(redis, "fcall", scheduler_deletes_first)
 
     process(job, redis, storage)
 
@@ -329,7 +329,7 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
 
 def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monkeypatch):
     job = seed()
-    real_save, real_eval = storage.save_file, redis.eval
+    real_save, real_fcall = storage.save_file, redis.fcall
 
     def blob_already_stored(staged, sha):
         copy = storage.temp_path()
@@ -337,16 +337,16 @@ def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monke
         real_save(copy, sha)  # an earlier result with the same content
         return real_save(staged, sha)
 
-    async def taken_then_lost(script, *args):
-        result = await real_eval(script, *args)
-        if script == SUCCEED:
+    async def taken_then_lost(function, *args):
+        result = await real_fcall(function, *args)
+        if function == SUCCEED.name:
             argv = args[1 + args[0] :]
             storage.delete(argv[9])  # the sweep had unlinked it before SUCCEED took the reference
             raise RedisConnectionError("connection reset")  # and the reply never came
         return result
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
-    monkeypatch.setattr(redis, "eval", taken_then_lost)
+    monkeypatch.setattr(redis, "fcall", taken_then_lost)
 
     process(job, redis, storage)
 
@@ -391,14 +391,14 @@ def test_storage_error_after_converting_fails_and_unpins(seed, redis, storage, m
 
 def test_redis_error_storing_the_result_fails_and_unpins(seed, redis, storage, monkeypatch):
     job = seed(attempts=LAST)
-    real_eval = redis.eval
+    real_fcall = redis.fcall
 
-    async def flaky_eval(script, *args):
-        if script == SUCCEED:
+    async def flaky_fcall(function, *args):
+        if function == SUCCEED.name:
             raise RedisConnectionError("connection reset")
-        return await real_eval(script, *args)
+        return await real_fcall(function, *args)
 
-    monkeypatch.setattr(redis, "eval", flaky_eval)
+    monkeypatch.setattr(redis, "fcall", flaky_fcall)
 
     process(job, redis, storage)
 

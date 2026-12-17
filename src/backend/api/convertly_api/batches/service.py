@@ -406,7 +406,7 @@ async def cancel(
 
     A batch still ``unpacking`` ends ``cancelled`` at once with what it extracted released
     (`end_unpacking`; the worker then takes and stores nothing more), and nothing else is done.
-    Otherwise (also when the worker stored its items first) one script (``cancel_batch.lua``) drops
+    Otherwise (also when the worker stored its items first) one Redis function (`CANCEL_BATCH`) drops
     the held list and cancels each item as ``DELETE /conversions/{id}`` does: held and queued
     ones at once, a running one gets a cancel request its worker acts on. Of a zip batch, the
     extracted files nothing pins any more are released; a pinned one is left to the expiry

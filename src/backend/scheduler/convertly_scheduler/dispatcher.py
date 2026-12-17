@@ -6,21 +6,22 @@ queue's free worker slots by taking the head of the first session's list, kickin
 into the queue's stream and moving the session to the back, so one session with many jobs
 cannot starve the others.
 
-The order is peek, kick, then advance (`scripts.ADVANCE`): a scheduler that dies after the
-kick kicks the same attempt again next time, and the worker's start script skips the copy.
+The order is peek, kick, then advance (`functions.ADVANCE`): a scheduler that dies after the
+kick kicks the same attempt again next time, and the worker's `START` skips the copy.
 """
 
 import asyncio
 import logging
 from typing import TYPE_CHECKING, Final
 
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, ResponseError
 from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call, is_missing_function, load
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -29,14 +30,12 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import (
-    ADVANCE,
-    EMIT_FN,
     FINISH,
-    advance_args,
+    SET_POSITION,
     finish_args,
-    load_lua,
     session_ttl_ms,
 )
+from convertly_scheduler.functions import ADVANCE, advance_args
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -61,7 +60,6 @@ NOT_DISPATCHED: Final = StoredError(
 )
 
 # Set a waiting conversion's queue position and emit it when it changed.
-_SET_POSITION: Final = EMIT_FN + load_lua("convertly_scheduler", "set_position.lua")
 
 
 async def _capacity(redis: Redis, queue: str) -> int:
@@ -130,12 +128,12 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
         now=now_ms(),
         required_status=ConversionStatus.NOT_STARTED,  # never fail one a worker has started
     )
-    return bool(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
+    return bool(await call(redis, FINISH, script_keys, argv))
 
 
 async def _advance(redis: Redis, queue: str, owner: str, conv_id: str | None) -> None:
     script_keys, argv = advance_args(queue, owner, conv_id)
-    await redis.eval(ADVANCE, len(script_keys), *script_keys, *argv)
+    await call(redis, ADVANCE, script_keys, argv)
 
 
 async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str) -> bool | None:
@@ -217,11 +215,27 @@ async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> Non
         for r, owner in enumerate(sessions[:limit]):
             pipe.lrange(keys.pending(queue, owner), 0, (limit - r - 1) // n)
         heads = await pipe.execute()
+    try:
+        await _set_positions(redis, sessions, heads, ttl)
+    except ResponseError as exc:
+        # A pipeline cannot go through `call`: when Redis lost the library, load it and set
+        # every position again (setting one twice changes nothing).
+        if not is_missing_function(exc):
+            raise
+        await load(redis, SET_POSITION.library)
+        await _set_positions(redis, sessions, heads, ttl)
+
+
+async def _set_positions(
+    redis: Redis, sessions: list[str], heads: list[list[str]], ttl: str
+) -> None:
+    """Set the position of each conversion of `heads` (one list per session) in one pipeline."""
+    n = len(sessions)
     async with redis.pipeline(transaction=False) as pipe:
         for r, conv_ids in enumerate(heads):
             for i, conv_id in enumerate(conv_ids):
-                pipe.eval(
-                    _SET_POSITION,
+                pipe.fcall(
+                    SET_POSITION.name,
                     3,
                     keys.conv(str(conv_id)),
                     keys.conv_events(str(conv_id)),

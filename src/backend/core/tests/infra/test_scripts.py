@@ -18,9 +18,7 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import (
-    ADVANCE,
     CANCEL,
-    CLAIM_ORPHAN,
     CREATE_BATCH,
     CREATE_UNPACKED,
     END_UNPACK,
@@ -29,15 +27,15 @@ from convertly_core.infra.scripts import (
     PROGRESS,
     RELEASE_FILE,
     REQUEUE,
+    SET_POSITION,
     START,
+    STATE,
     SUCCEED,
     TAKE_FILE,
     TAKE_UPLOAD,
     CreateBatchOutcome,
     TakeUploadOutcome,
-    advance_args,
     cancel_args,
-    claim_orphan_args,
     create_batch_args,
     create_unpacked_args,
     end_unpack_args,
@@ -56,7 +54,7 @@ from convertly_core.settings import settings
 from core.tests.infra.factories import zip_batch
 
 SHA = "a" * 64
-# A real time: a finishing script expires the conversion FILE_TTL after it, so it must be ahead.
+# A real time: a finishing function expires the conversion FILE_TTL after it, so it must be ahead.
 NOW = now_ms()
 TTL = settings.file_ttl_seconds * 1000
 
@@ -77,12 +75,15 @@ def make_file(file_id: str = "f1", owner: str = "o") -> FileRecord:
 
 @pytest.fixture
 def redis() -> fakeredis.FakeRedis:
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    """A fresh Redis with the shared library loaded."""
+    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client.function_load(STATE.text)
+    return client
 
 
 def take(redis: fakeredis.FakeRedis, record: FileRecord) -> None:
     file_keys, argv = take_file_args(record)
-    redis.eval(TAKE_FILE, len(file_keys), *file_keys, *argv)
+    redis.fcall(TAKE_FILE.name, len(file_keys), *file_keys, *argv)
 
 
 def release(
@@ -91,7 +92,7 @@ def release(
     file_keys, argv = release_file_args(
         record.id, owner=owner, sha256=record.sha256, now=now, file_owner=record.owner
     )
-    return int(redis.eval(RELEASE_FILE, len(file_keys), *file_keys, *argv))
+    return int(redis.fcall(RELEASE_FILE.name, len(file_keys), *file_keys, *argv))
 
 
 def test_take_file_indexes_and_counts_the_blob(redis: fakeredis.FakeRedis) -> None:
@@ -244,7 +245,7 @@ def test_result_over_quota_is_stored(redis: fakeredis.FakeRedis) -> None:
     result = live_file("r1", size=10).model_copy(update={"kind": "result", "created_at": NOW})
     script_keys, argv = succeed_args(conv, result, worker="w1", now=NOW, report=None)
 
-    assert redis.eval(SUCCEED, len(script_keys), *script_keys, *argv) == 1
+    assert redis.fcall(SUCCEED.name, len(script_keys), *script_keys, *argv) == 1
 
     assert redis.hget(keys.file("r1"), "kind") == "result"
     assert used(redis) == settings.session_storage_quota + 10
@@ -278,7 +279,7 @@ def load(redis: fakeredis.FakeRedis, conv_id: str = "c1") -> ConversionRecord:
 
 def start(redis: fakeredis.FakeRedis, *, attempt: int, worker: str = "w1", now: int = 2_000) -> int:
     script_keys, argv = start_args(make_conv(), attempt=attempt, worker=worker, now=now)
-    return int(redis.eval(START, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(START.name, len(script_keys), *script_keys, *argv))
 
 
 def test_start_takes_the_next_attempt_only(redis: fakeredis.FakeRedis) -> None:
@@ -350,7 +351,7 @@ def succeed(
 ) -> int:
     result = make_file("r1").model_copy(update={"kind": "result", "created_at": now})
     script_keys, argv = succeed_args(conv, result, worker=worker, now=now, report=report)
-    return int(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(SUCCEED.name, len(script_keys), *script_keys, *argv))
 
 
 def test_succeed_stores_the_result_and_expires_the_conversion(redis: fakeredis.FakeRedis) -> None:
@@ -422,7 +423,7 @@ def finish(
 ) -> int:
     error = StoredError(code="conversion_failed", message="Boom.")
     script_keys, argv = finish_args(conv, status, worker=worker, errors=[error], now=now)
-    return int(redis.eval(FINISH, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(FINISH.name, len(script_keys), *script_keys, *argv))
 
 
 def test_finish_sets_a_ttl_and_unpins(redis: fakeredis.FakeRedis) -> None:
@@ -482,7 +483,7 @@ def requeue(
     redis: fakeredis.FakeRedis, conv: ConversionRecord, *, worker: str | None = "w1"
 ) -> int:
     script_keys, argv = requeue_args(conv, worker=worker)
-    return int(redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(REQUEUE.name, len(script_keys), *script_keys, *argv))
 
 
 def test_requeue_puts_the_job_first_in_its_session(redis: fakeredis.FakeRedis) -> None:
@@ -530,46 +531,9 @@ def test_finish_sets_only_failed_or_cancelled() -> None:
         finish_args(make_conv(), ConversionStatus.SUCCEEDED, worker=None, errors=[], now=1)
 
 
-def advance(redis: fakeredis.FakeRedis, owner: str, conv_id: str | None) -> int:
-    script_keys, argv = advance_args("fast", owner, conv_id)
-    return int(redis.eval(ADVANCE, len(script_keys), *script_keys, *argv))
-
-
-def test_advance_pops_the_head_and_rotates_the_session(redis: fakeredis.FakeRedis) -> None:
-    redis.rpush(keys.pending("fast", "a"), "a1", "a2")
-    redis.rpush(keys.pending_sessions("fast"), "a", "b")
-
-    assert advance(redis, "a", "a1") == 1
-
-    assert redis.lrange(keys.pending("fast", "a"), 0, -1) == ["a2"]
-    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b", "a"]
-
-
-def test_advance_keeps_a_head_that_changed(redis: fakeredis.FakeRedis) -> None:
-    # A retry went to the front between the peek and the advance: it must not be dropped.
-    redis.rpush(keys.pending("fast", "a"), "retry", "a1")
-    redis.rpush(keys.pending_sessions("fast"), "a", "b")
-
-    advance(redis, "a", "a1")
-
-    assert redis.lrange(keys.pending("fast", "a"), 0, -1) == ["retry", "a1"]
-    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b", "a"]
-
-
-def test_advance_drops_a_session_with_nothing_left(redis: fakeredis.FakeRedis) -> None:
-    redis.rpush(keys.pending("fast", "a"), "a1")
-    redis.rpush(keys.pending_sessions("fast"), "a", "b")
-
-    advance(redis, "a", "a1")
-    assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["b"]
-
-    advance(redis, "b", None)  # b's list was already empty
-    assert not redis.exists(keys.pending_sessions("fast"))
-
-
 def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, now: int = NOW) -> str:
     script_keys, argv = cancel_args(conv, now=now)
-    return str(redis.eval(CANCEL, len(script_keys), *script_keys, *argv))
+    return str(redis.fcall(CANCEL.name, len(script_keys), *script_keys, *argv))
 
 
 def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None:
@@ -616,60 +580,6 @@ def test_cancel_of_a_missing_conversion_is_empty(redis: fakeredis.FakeRedis) -> 
     assert cancel(redis, make_conv()) == ""
 
 
-def claim(redis: fakeredis.FakeRedis, *, older_than: int | None = 1_000) -> int:
-    script_keys, argv = claim_orphan_args(SHA, older_than=older_than)
-    return int(redis.eval(CLAIM_ORPHAN, len(script_keys), *script_keys, *argv))
-
-
-def test_claim_orphan_takes_a_blob_orphaned_before_the_cutoff(redis: fakeredis.FakeRedis) -> None:
-    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
-    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
-
-    assert claim(redis) == 1
-
-    assert not redis.exists(keys.blob(SHA))
-    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
-
-
-def test_claim_orphan_waits_for_the_grace(redis: fakeredis.FakeRedis) -> None:
-    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
-    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 1_100})
-
-    assert claim(redis) == 0
-
-    assert redis.exists(keys.blob(SHA))
-    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) == 1_100
-
-
-def test_claim_orphan_leaves_a_blob_in_use(redis: fakeredis.FakeRedis) -> None:
-    redis.hset(keys.blob(SHA), mapping={"refs": 1, "size": 10})
-    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
-
-    assert claim(redis) == 0
-
-    assert redis.hget(keys.blob(SHA), "refs") == "1"
-    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is None
-
-
-def test_claim_orphan_leaves_a_rescued_blob(redis: fakeredis.FakeRedis) -> None:
-    redis.zadd(keys.BLOBS_ORPHAN, {SHA: 900})
-    take(redis, make_file())
-
-    assert claim(redis) == 0
-
-    assert redis.hget(keys.blob(SHA), "refs") == "1"
-
-
-def test_claim_orphan_without_a_cutoff_takes_only_an_unknown_blob(
-    redis: fakeredis.FakeRedis,
-) -> None:
-    assert claim(redis, older_than=None) == 1
-
-    redis.hset(keys.blob(SHA), mapping={"refs": 0, "size": 10})
-    assert claim(redis, older_than=None) == 0
-    assert redis.exists(keys.blob(SHA))
-
-
 CONV_EVENTS = keys.conv_events("c1")
 SESSION_EVENTS = keys.session_events("o")
 
@@ -689,7 +599,7 @@ def progress(
     percent: int = 10,
 ) -> int:
     script_keys, argv = progress_args(conv, worker=worker, stage=stage, step=step, percent=percent)
-    return int(redis.eval(PROGRESS, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(PROGRESS.name, len(script_keys), *script_keys, *argv))
 
 
 def test_start_emits_converting(redis: fakeredis.FakeRedis) -> None:
@@ -1042,11 +952,10 @@ def test_requeue_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
 def test_emit_tags_events_of_a_batch_item(
     redis: fakeredis.FakeRedis, batch: str | None, expected: str | None
 ) -> None:
-    from convertly_core.infra.scripts import EMIT_FN
-
+    # Through set_position, the simplest function that emits.
     store(redis, make_conv(batch=batch))
-    script = EMIT_FN + "emit(KEYS[1], KEYS[2], KEYS[3], ARGV[1], {'event', 'progress'})"
-    redis.eval(script, 3, keys.conv("c1"), keys.conv_events("c1"), keys.session_events("o"), "1000")
+    event_keys = [keys.conv("c1"), keys.conv_events("c1"), keys.session_events("o")]
+    redis.fcall(SET_POSITION.name, 3, *event_keys, "1", "c1", "1000")
     for stream in (keys.conv_events("c1"), keys.session_events("o")):
         [fields] = entries(redis, stream)
         assert fields.get("batch_id") == expected
@@ -1095,7 +1004,7 @@ def create_batch(
         active_limit=5,
         open_limit=open_limit,
     )
-    return int(redis.eval(CREATE_BATCH, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(CREATE_BATCH.name, len(script_keys), *script_keys, *argv))
 
 
 def create_unpacked(redis: fakeredis.FakeRedis, batch: BatchRecord) -> int:
@@ -1103,7 +1012,7 @@ def create_unpacked(redis: fakeredis.FakeRedis, batch: BatchRecord) -> int:
     script_keys, argv = create_unpacked_args(
         batch, [item], [item.id], active_members=[], now=NOW, active_limit=5
     )
-    return int(redis.eval(CREATE_UNPACKED, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(CREATE_UNPACKED.name, len(script_keys), *script_keys, *argv))
 
 
 def file_batch(**changes: object) -> BatchRecord:
@@ -1213,7 +1122,7 @@ def end_unpack(
     error: BatchError | None = None,
 ) -> int:
     script_keys, argv = end_unpack_args(unpacking_batch(), status, error, now=NOW)
-    return int(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(END_UNPACK.name, len(script_keys), *script_keys, *argv))
 
 
 def test_end_unpack_fails_once_and_releases_the_zip_pin(redis: fakeredis.FakeRedis) -> None:
@@ -1268,7 +1177,7 @@ def take_upload(
         store_batch(redis, unpacking_batch())
     entry = record.model_copy(update={"batch": "b1"})
     script_keys, argv = take_upload_args(entry, index=index, quota=quota)
-    return int(redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(TAKE_UPLOAD.name, len(script_keys), *script_keys, *argv))
 
 
 def test_take_upload_records_how_far_the_batch_extracted(redis: fakeredis.FakeRedis) -> None:

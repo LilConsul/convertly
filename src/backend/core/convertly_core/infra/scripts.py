@@ -1,30 +1,33 @@
-"""Lua scripts the API, the worker and the scheduler share, and the helpers that build their arguments.
+"""Redis Functions the API, the worker and the scheduler share, and the helpers that build their arguments.
+
+The functions live in the library `STATE` (``convertly_state``, ``lua/state.lua`` next to this
+module), which every service loads at startup; each constant below is one of its functions, which
+`convertly_core.infra.functions.call` runs (``FCALL``). ``state.lua`` documents each function's
+``KEYS``, ``ARGV`` and return value and declares the helpers they share (``emit``, ``holds``,
+``take_file``, ``release_held``, ...) once, as local functions. Every key a function touches is
+passed in ``KEYS``.
 
 A file reference is taken and released in one place each (`TAKE_FILE`, `RELEASE_FILE`), so every
-service keeps ``file:{id}``, its index entries and ``blob:{sha256}.refs`` consistent. Scripts that
-need more (the API's upload dedupe, the worker's result) embed `TAKE_FILE_FN` in their own script,
-so Redis still applies each as one atomic ``EVAL``. The scheduler deletes a blob from disk only
-after `CLAIM_ORPHAN` claimed it. Every key a script touches is passed in ``KEYS``.
+service keeps ``file:{id}``, its index entries and ``blob:{sha256}.refs`` consistent; the functions
+that need more (the API's upload dedupe, the worker's result) call the same ``take_file`` helper.
+The scheduler deletes a blob from disk only after its ``claim_orphan`` claimed it.
 
-The scheduler hands queued conversions to the broker round-robin across sessions
-(`ADVANCE`). A conversion's status changes only through `START`, `SUCCEED`, `FINISH`, `CANCEL`
-and `REQUEUE`; `PROGRESS` reports how far a running one is. Each of them appends an event to
-``conv:{id}:events`` and ``session:{owner}:events`` (`EMIT_FN`). A worker
-holds the lease on a conversion while its status is ``in_progress`` and ``worker`` names it, so
-a worker whose job was taken away (requeued, cancelled) can no longer finish it.
+The scheduler hands queued conversions to the broker round-robin across sessions (``advance``, in
+its own library). A conversion's status changes only through `START`, `SUCCEED`, `FINISH`,
+`CANCEL` and `REQUEUE`; `PROGRESS` reports how far a running one is. Each of them appends an event
+to ``conv:{id}:events`` and ``session:{owner}:events``. A worker holds the lease on a conversion
+while its status is ``in_progress`` and ``worker`` names it, so a worker whose job was taken away
+(requeued, cancelled) can no longer finish it.
 
-The script text lives in ``lua/`` next to this module, one ``.lua`` file per script or embedded
-function, each documenting its ``KEYS`` and ``ARGV``; this module loads them and joins the embedded
-functions to the scripts that use them. Pure strings and lists: no Redis import. What the keys hold
-is in ``docs/info/redis-keys.md``.
+Pure strings and lists: no Redis import. What the keys hold is in ``docs/info/redis-keys.md``.
 """
 
 import json
 from enum import IntEnum
-from importlib.resources import files
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions import read_library
 from convertly_core.infra.records import BatchStatus, ConversionStatus
 from convertly_core.settings import settings
 
@@ -41,132 +44,82 @@ if TYPE_CHECKING:
         StoredError,
     )
 
-# About how many entries each event stream keeps (trimmed with ``MAXLEN ~``).
+# About how many entries each event stream keeps (trimmed with ``MAXLEN ~``); ``state.lua``
+# declares the same number (``local EVENTS_MAXLEN``), and a test checks they agree.
 EVENTS_MAXLEN: Final = 1000
 
-# Where the shared scripts live: ``convertly_core/infra/lua/``.
-_PACKAGE: Final = "convertly_core.infra"
-
-
-def load_lua(package: str, name: str) -> str:
-    """The text of ``lua/{name}`` in `package`: every Lua script lives in a ``.lua`` file.
-
-    Each service keeps its own scripts in a ``lua/`` folder next to the module that runs them
-    and joins the embedded functions (`EMIT_FN`, ...) to them in Python.
-    """
-    return (files(package) / "lua" / name).read_text(encoding="utf-8")
-
-
-# Embedded function: create the file record, index it, take a blob reference and count its size
-# against the owner's storage quota.
-TAKE_FILE_FN: Final = load_lua(_PACKAGE, "take_file_fn.lua")
+# The shared library, ``convertly_core/infra/lua/state.lua``: every function below.
+STATE: Final = read_library("convertly_core.infra", "state.lua")
 
 # Take a file reference (never touches files:hash).
-TAKE_FILE: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_file.lua")
+TAKE_FILE: Final = STATE.function("take_file")
 
 # Release a file reference (and its size from the owner's storage quota): 1 released, 0 gone or
 # not the owner's, -1 pinned by a conversion.
-RELEASE_FILE: Final = load_lua(_PACKAGE, "release_file.lua")
-
-# Claim a blob for deletion from disk: 1 claimed, 0 still in use or not due.
-CLAIM_ORPHAN: Final = load_lua(_PACKAGE, "claim_orphan.lua")
-
-# Embedded function: whether a worker holds a conversion's lease.
-_HOLDS_FN: Final = load_lua(_PACKAGE, "holds_fn.lua")
-
-# Embedded function: put a session on the round-robin list unless it is already there.
-JOIN_ROTATION_FN: Final = load_lua(_PACKAGE, "join_rotation_fn.lua")
-
-# Embedded functions: `emit` appends an event to the conversion's and the session's streams,
-# `append_event` to one stream.
-EMIT_FN: Final = load_lua(_PACKAGE, "emit_fn.lua").replace("{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN))
-
-# Embedded functions: `keep_listed` adds a finished conversion back to its owner's index and
-# extends the index; `expire_not_before` makes a key live at least until a time.
-KEEP_LISTED_FN: Final = load_lua(_PACKAGE, "keep_listed_fn.lua")
-
-# Embedded function: drop the listed active-set members whose conversion is gone or finished.
-PRUNE_ACTIVE_FN: Final = load_lua(_PACKAGE, "prune_active_fn.lua")
-
-# Embedded function: cancel one conversion (`cancel`, `cancel_at` for `cancel_args`' layout).
-CANCEL_FN: Final = load_lua(_PACKAGE, "cancel_fn.lua")
-
-# Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
-START: Final = EMIT_FN + load_lua(_PACKAGE, "start.lua")
-
-# Store the result and mark the conversion succeeded: 1, or 0 without the lease.
-SUCCEED: Final = (
-    EMIT_FN + TAKE_FILE_FN + _HOLDS_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "succeed.lua")
-)
-
-# Fail or cancel a conversion: 1, or 0 when it may not.
-FINISH: Final = EMIT_FN + _HOLDS_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "finish.lua")
-
-# Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = EMIT_FN + KEEP_LISTED_FN + CANCEL_FN + load_lua(_PACKAGE, "cancel.lua")
-
-# Put a running conversion back at the front of its session's pending list: 1, or 0 without the
-# lease.
-REQUEUE: Final = EMIT_FN + _HOLDS_FN + JOIN_ROTATION_FN + load_lua(_PACKAGE, "requeue.lua")
-
-# Report progress of a running conversion: 1, or 0 without the lease.
-PROGRESS: Final = EMIT_FN + _HOLDS_FN + load_lua(_PACKAGE, "progress.lua")
-
-# Drop a convs:running entry whose conversion is not running: 1 dropped, 0 kept.
-DROP_STALE_RUNNING: Final = load_lua(_PACKAGE, "drop_stale_running.lua")
-
-# Release a queue message a dead stream consumer held: 1 put back on its pending list, 0 acked.
-REPEND: Final = JOIN_ROTATION_FN + load_lua(_PACKAGE, "repend.lua")
-
-# Move a session's round-robin turn past the head of its pending list the scheduler kicked.
-ADVANCE: Final = load_lua(_PACKAGE, "advance.lua")
-
-# Embedded functions: release held batch items into the owner's free active slots
-# (`release_held`, `release_held_at` for `release_held_args`' layout). Joined with the
-# functions it calls, so a script embeds just this.
-RELEASE_HELD_FN: Final = (
-    JOIN_ROTATION_FN + EMIT_FN + PRUNE_ACTIVE_FN + load_lua(_PACKAGE, "release_held_fn.lua")
-)
-
-# Release held items of one batch: the number released.
-RELEASE_HELD: Final = RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
-
-# Embedded function: count a new batch among its owner's open batches, within the open-batches
-# limit, and list it.
-OPEN_BATCH_FN: Final = load_lua(_PACKAGE, "open_batch_fn.lua")
-
-# Embedded function: whether a file is its owner's and unexpired.
-_LIVE_FILE_FN: Final = load_lua(_PACKAGE, "live_file_fn.lua")
-
-# Embedded functions: check a batch's sources and store its new items held. Joined with the
-# functions they call (release held items too), so a script embeds just this.
-_ITEMS_FN: Final = (
-    RELEASE_HELD_FN + KEEP_LISTED_FN + _LIVE_FILE_FN + load_lua(_PACKAGE, "add_items_fn.lua")
-)
-
-# Create a file batch and its held items, pin their sources and release what fits: a
-# `CreateBatchOutcome` (the API).
-CREATE_BATCH: Final = _ITEMS_FN + OPEN_BATCH_FN + load_lua(_PACKAGE, "create_batch.lua")
-
-# Store a zip batch `unpacking`, with no items yet, keeping its zip: a `CreateBatchOutcome`
-# (the API).
-STORE_UNPACKING: Final = OPEN_BATCH_FN + _LIVE_FILE_FN + load_lua(_PACKAGE, "store_unpacking.lua")
-
-# Create the held items of a zip batch still unpacking, store what the unpack found and release
-# what fits: a `CreateBatchOutcome` (the unpacking worker).
-CREATE_UNPACKED: Final = _ITEMS_FN + load_lua(_PACKAGE, "create_unpacked.lua")
-
-# Embedded function: what every batch's end shares (leave the open sets, emit
-# `done`, expire), used by END_UNPACK and the scheduler's finish_batch.lua. Joined with the
-# functions it calls, so a script embeds just this.
-END_BATCH_FN: Final = EMIT_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "end_batch_fn.lua")
-
-# End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
-END_UNPACK: Final = END_BATCH_FN + load_lua(_PACKAGE, "end_unpack.lua")
+RELEASE_FILE: Final = STATE.function("release_file")
 
 # Take a zip entry's file under its derived id, within the storage quota, while its batch unpacks,
 # recording how far the batch extracted: a `TakeUploadOutcome`.
-TAKE_UPLOAD: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_upload.lua")
+TAKE_UPLOAD: Final = STATE.function("take_upload")
+
+# The API's upload: the new or the existing file's id, -1 over the storage quota.
+CREATE_UPLOAD: Final = STATE.function("create_upload")
+
+# The API's submit: 1 created, 0 the source is gone, -2 over the active-conversions limit.
+CREATE_CONVERSION: Final = STATE.function("create_conversion")
+
+# Start the next attempt: 1 started, 0 not this attempt's turn, -1 queued with a cancel request.
+START: Final = STATE.function("start")
+
+# Report progress of a running conversion: 1, or 0 without the lease.
+PROGRESS: Final = STATE.function("progress")
+
+# Store the result and mark the conversion succeeded: 1, or 0 without the lease.
+SUCCEED: Final = STATE.function("succeed")
+
+# Fail or cancel a conversion: 1, or 0 when it may not.
+FINISH: Final = STATE.function("finish")
+
+# Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
+CANCEL: Final = STATE.function("cancel")
+
+# The API's batch cancel: cancel every unfinished item of a batch, the number still running.
+CANCEL_BATCH: Final = STATE.function("cancel_batch")
+
+# Put a running conversion back at the front of its session's pending list: 1, or 0 without the
+# lease.
+REQUEUE: Final = STATE.function("requeue")
+
+# Release a queue message a dead stream consumer held: 1 put back on its pending list, 0 acked.
+REPEND: Final = STATE.function("repend")
+
+# The scheduler's queue positions: set a waiting conversion's position, emit it when it changed.
+SET_POSITION: Final = STATE.function("set_position")
+
+# Release held items of one batch: the number released.
+RELEASE_HELD: Final = STATE.function("release_held")
+
+# Create a file batch and its held items, pin their sources and release what fits: a
+# `CreateBatchOutcome` (the API).
+CREATE_BATCH: Final = STATE.function("create_batch")
+
+# Store a zip batch `unpacking`, with no items yet, keeping its zip: a `CreateBatchOutcome`
+# (the API).
+STORE_UNPACKING: Final = STATE.function("store_unpacking")
+
+# Create the held items of a zip batch still unpacking, store what the unpack found and release
+# what fits: a `CreateBatchOutcome` (the unpacking worker).
+CREATE_UNPACKED: Final = STATE.function("create_unpacked")
+
+# End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
+END_UNPACK: Final = STATE.function("end_unpack")
+
+# The scheduler's batch counts: publish a batch's summary if it changed: 1 published, 0 not.
+PUBLISH_BATCH: Final = STATE.function("publish_batch")
+
+# The scheduler's batch end: set its final status once every item finished: 1, or 0 when it is
+# already final.
+FINISH_BATCH: Final = STATE.function("finish_batch")
 
 
 class CreateBatchOutcome(IntEnum):
@@ -179,7 +132,7 @@ class CreateBatchOutcome(IntEnum):
 
 
 class TakeUploadOutcome(IntEnum):
-    """What `TAKE_UPLOAD` did; the values are the codes ``take_upload.lua`` returns."""
+    """What `TAKE_UPLOAD` did; the values are the codes ``take_upload`` returns."""
 
     NOT_UNPACKING = -2
     OVER_QUOTA = -1
@@ -201,8 +154,8 @@ def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
 
     `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
     conversions of those ids that still exist, `active_members` the ids in
-    ``convs:active:{owner}``. A gone id is passed too, so the script pops it; its queue keys are
-    never written, so any queue's will do. A script that releases after its own work (the
+    ``convs:active:{owner}``. A gone id is passed too, so the function pops it; its queue keys are
+    never written, so any queue's will do. A function that releases after its own work (the
     API's create_batch) appends these after its own KEYS and ARGV.
     """
     script_keys: list[str] = [
@@ -241,7 +194,7 @@ def flatten(fields: dict[str, str]) -> list[str]:
 
 
 def take_file_args(record: FileRecord) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `TAKE_FILE` (and for scripts embedding `TAKE_FILE_FN`)."""
+    """``(KEYS, ARGV)`` for `TAKE_FILE` (and for the functions that take a file)."""
     file_keys = [
         keys.file(record.id),
         keys.files_owner(record.owner),
@@ -314,25 +267,13 @@ def take_upload_args(record: FileRecord, *, index: int, quota: int) -> tuple[lis
     return [*file_keys, keys.batch(record.batch)], [str(quota), str(index), *argv]
 
 
-def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `CLAIM_ORPHAN`.
-
-    Args:
-        sha256: The blob to claim.
-        older_than: Claim it only if orphaned at or before this epoch ms; None claims it only
-            when Redis has no ``blob:{sha256}`` at all (reconciliation).
-    """
-    cutoff = "" if older_than is None else str(older_than)
-    return [keys.blob(sha256), keys.BLOBS_ORPHAN], [sha256, cutoff]
-
-
 def event_keys(conv: ConversionRecord) -> list[str]:
-    """The two event streams a script emitting for `conv` writes: its own, then its session's."""
+    """The two event streams a function emitting for `conv` writes: its own, then its session's."""
     return [keys.conv_events(conv.id), keys.session_events(conv.owner)]
 
 
 def session_ttl_ms() -> str:
-    """The lifetime of a session's event stream (the session TTL) as the ARGV of an emitting script."""
+    """The lifetime of a session's event stream (the session TTL) as the ARGV of an emitting function."""
     return str(settings.session_ttl_seconds * 1000)
 
 
@@ -449,11 +390,6 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> tuple[list[str], list[st
     return script_keys, [conv.id, str(now), str(finished_expiry(now)), session_ttl_ms()]
 
 
-def drop_stale_running_args(conv_id: str) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `DROP_STALE_RUNNING`."""
-    return [keys.conv(conv_id), keys.CONVS_RUNNING], [conv_id]
-
-
 def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[str], list[str]]:
     """``(KEYS, ARGV)`` for `REQUEUE`; `worker` None (the scheduler) skips the worker check."""
     script_keys = [
@@ -464,11 +400,6 @@ def requeue_args(conv: ConversionRecord, *, worker: str | None) -> tuple[list[st
         *event_keys(conv),
     ]
     return script_keys, [conv.id, worker or "", conv.owner, session_ttl_ms()]
-
-
-def advance_args(queue: str, owner: str, conv_id: str | None) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `ADVANCE`: move past `conv_id` (None: the list was empty)."""
-    return [keys.pending_sessions(queue), keys.pending(queue, owner)], [owner, conv_id or ""]
 
 
 def repend_args(
@@ -487,7 +418,7 @@ def repend_args(
 def _items_layout(
     items: Sequence[ConversionRecord],
 ) -> tuple[list[str], list[str], list[str]]:
-    """The sources, KEYS and ARGV of `items` as ``add_items_fn.lua`` lays them out."""
+    """The sources, KEYS and ARGV of `items` as ``add_items`` (``state.lua``) lays them out."""
     sources = list(dict.fromkeys(item.source_file for item in items))
     source_index = {source: position for position, source in enumerate(sources, start=1)}
     item_keys = [key for source in sources for key in (keys.file(source), keys.file_pins(source))]

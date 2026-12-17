@@ -7,6 +7,7 @@ caller passes its own client, so `redis` is only imported for type checking.
 from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.reads import load_batch, load_files
 from convertly_core.infra.records import BatchStatus
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
     from redis.asyncio import Redis
 
+    from convertly_core.infra.functions import Function
     from convertly_core.infra.records import (
         BatchError,
         BatchRecord,
@@ -47,7 +49,7 @@ async def release_files(redis: Redis, files: Iterable[FileRecord], *, now: int) 
         script_keys, argv = release_file_args(
             file.id, owner=file.owner, sha256=file.sha256, now=now
         )
-        await redis.eval(RELEASE_FILE, len(script_keys), *script_keys, *argv)
+        await call(redis, RELEASE_FILE, script_keys, argv)
 
 
 async def release_extracted(redis: Redis, batch_id: str, *, now: int) -> None:
@@ -74,9 +76,11 @@ async def _open(redis: Redis, owner: str) -> list[str]:
     return sorted(str(member) for member in await redis.smembers(keys.batches_open_owner(owner)))
 
 
-async def _run(redis: Redis, script: str, args: tuple[list[str], list[str]]) -> CreateBatchOutcome:
+async def _run(
+    redis: Redis, function: Function, args: tuple[list[str], list[str]]
+) -> CreateBatchOutcome:
     script_keys, argv = args
-    return CreateBatchOutcome(int(await redis.eval(script, len(script_keys), *script_keys, *argv)))
+    return CreateBatchOutcome(int(await call(redis, function, script_keys, argv)))
 
 
 async def store_batch(
@@ -154,7 +158,7 @@ async def end_unpacking(
     (``in_progress``) keeps them for its items.
     """
     script_keys, argv = end_unpack_args(batch, status, error, now=now)
-    ended = bool(await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+    ended = bool(await call(redis, END_UNPACK, script_keys, argv))
     current = await load_batch(redis, batch.id)
     if current is not None and current.status in _ENDED_UNPACKING:
         await release_extracted(redis, batch.id, now=now)

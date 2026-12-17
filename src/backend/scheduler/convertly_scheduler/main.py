@@ -15,11 +15,14 @@ from taskiq.exceptions import SendTaskError
 from taskiq_redis import RedisStreamBroker
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions import load_at_startup
 from convertly_core.infra.logs import configure_logging
 from convertly_core.infra.records import now_ms
+from convertly_core.infra.scripts import STATE
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
 from convertly_scheduler import batches, cleanup, dispatcher, loop, queue_timeout, recovery
+from convertly_scheduler.functions import SCHEDULER
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -126,6 +129,7 @@ async def _main() -> None:
     async with contextlib.AsyncExitStack() as stack:
         stack.callback(logger.info, "Scheduler stopped")
         redis = await stack.enter_async_context(redis_client(settings))
+        await load_at_startup(redis, STATE, SCHEDULER)
         # The scheduler only kicks jobs into the streams, it never consumes them.
         brokers = {
             queue: RedisStreamBroker(

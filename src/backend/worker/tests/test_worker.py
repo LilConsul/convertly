@@ -150,3 +150,21 @@ def test_worker_without_a_queue_refuses_to_start(monkeypatch):
 def test_worker_queue_must_be_fast_or_slow():
     with pytest.raises(ValueError, match="worker_queue"):
         Settings.model_validate({"worker_queue": "medium"})
+
+
+def test_startup_loads_the_state_library(monkeypatch, redis):
+    async def no_heartbeat(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(heartbeat, "run", no_heartbeat)
+    monkeypatch.setattr(app, "redis_client", lambda _config: redis)
+    state = TaskiqState()
+
+    async def scenario():
+        for event in (app._startup(state), app._shutdown(state)):
+            assert event is not None
+            await event
+        return await redis.function_list()
+
+    [library] = asyncio.run(scenario())
+    assert dict(zip(library[::2], library[1::2], strict=True))["library_name"] == "convertly_state"

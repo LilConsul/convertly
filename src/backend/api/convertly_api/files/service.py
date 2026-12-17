@@ -73,10 +73,10 @@ async def store_upload(
 ) -> tuple[FileRecord, bool]:
     """Detect the format, keep the blob and record the file.
 
-    When the blob is already stored, the staged copy stays until the upload script has taken
+    When the blob is already stored, the staged copy stays until the upload function has taken
     its reference: the scheduler may delete an orphan blob up to that moment, and
     `Storage.finish_save` then puts the copy back in place.
-    When the upload script raised, it may have taken the reference all the same, so the copy
+    When the upload function raised, it may have taken the reference all the same, so the copy
     is put in place then too (reconciliation removes a blob nothing references).
 
     Returns:

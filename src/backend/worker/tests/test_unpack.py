@@ -12,6 +12,7 @@ from PIL import Image
 
 from convertly_core.errors import BatchErrorCode
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import (
     BatchRecord,
@@ -339,7 +340,7 @@ def test_unpack_after_cancel_releases_extracted_files(monkeypatch, redis, storag
 
     async def cancelled_meanwhile(redis_):
         script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
-        await redis_.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
+        await call(redis_, END_UNPACK, script_keys, argv)
         return await real(redis_)
 
     monkeypatch.setattr(unpack, "worker_converters", cancelled_meanwhile)
@@ -363,7 +364,7 @@ def test_a_cancel_while_unpacking_stops_taking_entries(monkeypatch, redis, stora
             script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
             server = redis.connection_pool.connection_kwargs["server"]
             owner = fakeredis.FakeRedis(server=server, decode_responses=True)
-            owner.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
+            owner.fcall(END_UNPACK.name, len(script_keys), *script_keys, *argv)
         return real(path)
 
     monkeypatch.setattr(unpack, "detect_format", cancel_after_the_first)
@@ -410,7 +411,7 @@ def test_fail_releases_the_files_of_a_batch_cancelled_before(redis, storage, see
     assert prepared is not None
     assert quota_bytes(redis) > 0
     script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
-    run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))  # nothing released yet
+    run(call(redis, END_UNPACK, script_keys, argv))  # nothing released yet
 
     run(unpack.fail(redis, batch, BatchErrorCode.INTERNAL_ERROR, "boom"))
 

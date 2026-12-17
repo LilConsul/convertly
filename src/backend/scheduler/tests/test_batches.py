@@ -12,6 +12,7 @@ from taskiq import InMemoryBroker
 
 from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import (
     BatchRecord,
@@ -152,7 +153,7 @@ async def test_cancelled_held_item_is_skipped_and_counted(redis):
     await store(redis, conv("x1", stage=ProgressStage.QUEUED, batch=None))
     await store(redis, conv("x2", stage=ProgressStage.QUEUED, batch=None))
     script_keys, argv = cancel_args(conv("a"), now=NOW)
-    assert await redis.eval(CANCEL, len(script_keys), *script_keys, *argv) == "cancelled"
+    assert await call(redis, CANCEL, script_keys, argv) == "cancelled"
 
     await finish(redis, "x1")
     await tick_batches(redis, IDLE, now=NOW)
@@ -314,7 +315,7 @@ async def test_a_timed_out_batch_releases_the_files_taken_from_its_zip(redis, se
         batch="b1",
     )
     script_keys, argv = take_upload_args(entry, index=0, quota=1_000)
-    await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv)  # a worker that died
+    await call(redis, TAKE_UPLOAD, script_keys, argv)  # a worker that died
 
     await tick_batches(redis, IDLE, now=NOW)
 

@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from taskiq import InMemoryBroker
 from taskiq.exceptions import SendTaskError
@@ -9,7 +10,7 @@ from convertly_core.infra import keys
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
-from convertly_scheduler import dispatcher
+from convertly_scheduler import dispatcher, main
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.main import (
     batches_job,
@@ -131,3 +132,22 @@ def test_batches_job_runs_every_tick(redis):
     assert job.name == "batches"
     assert job.every_seconds == settings.scheduler_tick_seconds
     assert asyncio.run(job.run()) is None
+
+
+def test_main_loads_the_state_and_scheduler_libraries_first(monkeypatch, redis):
+    loaded = []
+
+    class LoadedError(Exception):  # stops the scheduler right after loading
+        pass
+
+    async def record(_redis, *libraries):
+        loaded.extend(library.name for library in libraries)
+        raise LoadedError
+
+    monkeypatch.setattr(main, "redis_client", lambda _config: redis)
+    monkeypatch.setattr(main, "load_at_startup", record)
+
+    with pytest.raises(LoadedError):
+        asyncio.run(main._main())
+
+    assert loaded == ["convertly_state", "convertly_scheduler"]

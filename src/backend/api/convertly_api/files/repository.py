@@ -1,17 +1,17 @@
 """File records in Redis: ``file:{id}`` and the indexes that point to it.
 
 Key names come from `convertly_core.infra.keys` and the hash encoding from `convertly_core.infra.records`,
-shared with the worker. Multi-key changes are Lua scripts, so Redis applies them atomically.
+shared with the worker. Multi-key changes are Redis functions, so Redis applies them atomically.
 """
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys, reads
+from convertly_core.infra.functions import call
 from convertly_core.infra.records import FileRecord, RecordError
 from convertly_core.infra.scripts import (
+    CREATE_UPLOAD,
     RELEASE_FILE,
-    TAKE_FILE_FN,
-    load_lua,
     release_file_args,
     take_file_args,
 )
@@ -19,9 +19,6 @@ from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
-
-# Create an upload record unless this session already has the same content.
-_CREATE_UPLOAD: Final = TAKE_FILE_FN + load_lua("convertly_api.files", "create_upload.lua")
 
 
 async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, bool] | None:
@@ -35,13 +32,11 @@ async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, b
         and a blob no file references is put on ``blobs:orphan`` for the cleanup.
     """
     file_keys, argv = take_file_args(record)
-    file_id = await redis.eval(
-        _CREATE_UPLOAD,
-        len(file_keys) + 1,
-        keys.files_hash(record.owner, record.sha256),
-        *file_keys,
-        str(settings.session_storage_quota),
-        *argv,
+    file_id = await call(
+        redis,
+        CREATE_UPLOAD,
+        [keys.files_hash(record.owner, record.sha256), *file_keys],
+        [str(settings.session_storage_quota), *argv],
     )
     if file_id == -1:
         return None
@@ -79,4 +74,4 @@ async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:
     release_keys, argv = release_file_args(
         record.id, owner=record.owner, sha256=record.sha256, now=now
     )
-    return int(await redis.eval(RELEASE_FILE, len(release_keys), *release_keys, *argv))
+    return int(await call(redis, RELEASE_FILE, release_keys, argv))

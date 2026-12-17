@@ -9,6 +9,7 @@ from convertly_core import __version__
 from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
 from convertly_core.infra import store as store_module
+from convertly_core.infra.functions import call
 from convertly_core.infra.items import Capabilities, entry_file_id, plan_item
 from convertly_core.infra.reads import load_batch, load_file, load_files
 from convertly_core.infra.records import (
@@ -174,7 +175,7 @@ def take_entries(redis, batch: BatchRecord, indexes: list[int]) -> None:
                 update={"batch": batch.id}
             )
             script_keys, argv = take_upload_args(entry, index=index, quota=10_000)
-            await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv)
+            await call(redis, TAKE_UPLOAD, script_keys, argv)
 
     run(write())
 

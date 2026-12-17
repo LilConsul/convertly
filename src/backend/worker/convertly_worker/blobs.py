@@ -1,4 +1,4 @@
-"""Keeping a file the worker made (a result, a zip entry) as a blob, around the script that takes it."""
+"""Keeping a file the worker made (a result, a zip entry) as a blob, around the Redis function that takes it."""
 
 import asyncio
 from typing import TYPE_CHECKING
@@ -18,7 +18,7 @@ async def keep_blob[T](
     *,
     taken: Callable[[T], bool],
 ) -> T:
-    """Save `staged` as blob `sha256`, run `take` (the script taking its reference), and finish.
+    """Save `staged` as blob `sha256`, run `take` (the Redis function taking its reference), and finish.
 
     A blob already stored keeps `staged` until the reference is taken: the scheduler may have
     deleted that orphan blob meanwhile, so `Storage.finish_save` puts the bytes back. When `take`

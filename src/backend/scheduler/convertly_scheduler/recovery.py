@@ -28,6 +28,7 @@ from taskiq.message import TaskiqMessage
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.errors import BatchErrorCode, ErrorCode
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call
 from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
     BatchError,
@@ -38,11 +39,9 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import (
-    DROP_STALE_RUNNING,
     FINISH,
     REPEND,
     REQUEUE,
-    drop_stale_running_args,
     finish_args,
     repend_args,
     requeue_args,
@@ -50,6 +49,7 @@ from convertly_core.infra.scripts import (
 from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import WORKERS_GROUP
+from convertly_scheduler.functions import DROP_STALE_RUNNING, drop_stale_running_args
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -72,13 +72,13 @@ async def _finish(
     redis: Redis, conv: ConversionRecord, status: ConversionStatus, errors: list[StoredError]
 ) -> int:
     script_keys, argv = finish_args(conv, status, worker=conv.worker, errors=errors, now=now_ms())
-    return int(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
+    return int(await call(redis, FINISH, script_keys, argv))
 
 
 async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
     """Move one lost conversion; False when it was not ours to move any more.
 
-    Each script checks the lease against the worker just seen dead (`conv.worker`), so a worker
+    Each function checks the lease against the worker just seen dead (`conv.worker`), so a worker
     that re-started the conversion since the load keeps it.
     """
     if conv.cancel:
@@ -93,7 +93,7 @@ async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
         return bool(await _finish(redis, conv, ConversionStatus.FAILED, [error]))
     logger.info(f"Conversion {conv.id} lost its worker {conv.worker}; requeueing")
     script_keys, argv = requeue_args(conv, worker=conv.worker)
-    return bool(await redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
+    return bool(await call(redis, REQUEUE, script_keys, argv))
 
 
 async def _still_running(redis: Redis, conv: ConversionRecord, *, now: int) -> bool:
@@ -103,7 +103,7 @@ async def _still_running(redis: Redis, conv: ConversionRecord, *, now: int) -> b
     ``started_at``) does not list it, and the start is two beats old, so a beat that was
     already on its way when the job started cannot drop it.
     """
-    # No worker counts as lost: START always sets it in the same script that starts the run.
+    # No worker counts as lost: START always sets it in the same function that starts the run.
     if conv.worker is None:
         return False
     worker_key = keys.worker(conv.worker)
@@ -127,7 +127,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
         conv = await load_conversion(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
             script_keys, argv = drop_stale_running_args(conv_id)
-            await redis.eval(DROP_STALE_RUNNING, len(script_keys), *script_keys, *argv)
+            await call(redis, DROP_STALE_RUNNING, script_keys, argv)
             continue
         if await _still_running(redis, conv, now=now_ms()):
             continue
@@ -207,7 +207,7 @@ async def _release(redis: Redis, stream: str, message_id: str) -> None:
     script_keys, argv = repend_args(
         conv, stream=stream, group=WORKERS_GROUP, message_id=message_id, attempt=delivery.attempt
     )
-    if await redis.eval(REPEND, len(script_keys), *script_keys, *argv):
+    if await call(redis, REPEND, script_keys, argv):
         logger.info(f"Conversion {conv.id} never started on a dead worker; queued again")
 
 

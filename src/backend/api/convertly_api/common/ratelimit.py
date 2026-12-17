@@ -16,10 +16,11 @@ from convertly_api.common.errors import (
     error_response,
 )
 from convertly_api.common.urls import API_ROOT, API_V1
+from convertly_api.functions import RATE_LIMIT
 from convertly_api.sessions.service import owner_of, verify
 from convertly_core.infra import keys
+from convertly_core.infra.functions import call
 from convertly_core.infra.records import now_ms
-from convertly_core.infra.scripts import load_lua
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ type Bucket = Literal["session", "upload", "write", "read"]
 type LimitScope = Literal["ip", "session"]
 
 WINDOW_MS: Final = 60_000
-_RATE_LIMIT: Final = load_lua("convertly_api.common", "rate_limit.lua")
+
 _UNLIMITED_PATHS: Final = frozenset({f"{API_V1}/health", f"{API_V1}/ready"})
 _READ_METHODS: Final = frozenset({"GET", "HEAD"})
 # (method, path) -> bucket, before the default by method; `POST /conversions` is an upload only
@@ -113,7 +114,7 @@ async def hit(redis: Redis, buckets: Sequence[tuple[str, int]], *, now_ms: int) 
     """Count one request against each `(key, limit)` of the window that holds `now_ms`."""
     ttl_ms = (now_ms // WINDOW_MS + 1) * WINDOW_MS - now_ms
     names = [key for key, _ in buckets]
-    flat = await redis.eval(_RATE_LIMIT, len(names), *names, str(ttl_ms))
+    flat = await call(redis, RATE_LIMIT, names, [str(ttl_ms)])
     counted = [
         (limit, int(flat[2 * i]), int(flat[2 * i + 1])) for i, (_, limit) in enumerate(buckets)
     ]

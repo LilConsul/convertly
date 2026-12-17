@@ -1,15 +1,13 @@
 """Session records in Redis: ``session:{owner}``, a hash with a sliding TTL."""
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
+from convertly_api.functions import TOUCH
 from convertly_core.infra import keys
-from convertly_core.infra.scripts import load_lua
+from convertly_core.infra.functions import call
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
-
-# Renew a session if it exists: 1 renewed, 0 gone.
-_TOUCH: Final = load_lua("convertly_api.sessions", "touch.lua")
 
 
 async def create(redis: Redis, owner: str, *, now: int, ttl_ms: int) -> None:
@@ -22,4 +20,4 @@ async def create(redis: Redis, owner: str, *, now: int, ttl_ms: int) -> None:
 
 async def touch(redis: Redis, owner: str, *, now: int, ttl_ms: int) -> bool:
     """Renew the session; False when it has expired or never existed."""
-    return bool(await redis.eval(_TOUCH, 1, keys.session(owner), str(now), str(ttl_ms)))
+    return bool(await call(redis, TOUCH, [keys.session(owner)], [str(now), str(ttl_ms)]))

@@ -98,9 +98,14 @@ def _convert(files: Sequence[str], target: str) -> None:
     try:
         # One click at a time: a later click checks for existing outputs only once the earlier
         # one has placed its files, so the shell's copy never meets a name taken meanwhile.
-        with gather.held(cache_dir() / "clicks" / PLACE_LOCK, limit=PLACE_WAIT) as held:
+        with contextlib.ExitStack() as stack:
+            lock = gather.held(cache_dir() / "clicks" / PLACE_LOCK, limit=PLACE_WAIT)
+            try:
+                held = stack.enter_context(lock)
+            except OSError:  # the placing still never replaces a file; it only waits less
+                held = False
             if not held:
-                logger.warning("an earlier click still holds %s; converting anyway", PLACE_LOCK)
+                logger.warning("could not take %s; converting anyway", PLACE_LOCK)
             with contextlib.suppress(SystemExit):
                 app.cli.main([*args, "--", *files], prog_name="convertly", standalone_mode=False)
     finally:

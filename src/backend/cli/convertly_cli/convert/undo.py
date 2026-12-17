@@ -74,7 +74,10 @@ function Test-Arrived($file) {
     try {
         # Shared, so a sync client, virus scanner or the indexer reading it does not hold us up.
         $stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
-        try { return $stream.Length -eq $file.Length } finally { $stream.Dispose() }
+        # The copy dates the file only once it is done; a full length alone may be preallocated.
+        try {
+            return $stream.Length -eq $file.Length -and [IO.File]::GetLastWriteTimeUtc($path) -eq $file.LastWriteTimeUtc
+        } finally { $stream.Dispose() }
     } catch [IO.IOException] {
         # The copy still writes it, or another program locked it: whole and dated, it is busy only briefly.
         $info = [IO.FileInfo]::new($path)
@@ -330,10 +333,14 @@ def _arrived(staged: Path, wanted: Path) -> bool:
 
 
 def _is_partial_copy(staged: Path, wanted: Path, since: float) -> bool:
-    """Whether `wanted` is the start of the staged file, made since staging began."""
+    """Whether `wanted` is our own copy stopped halfway, made since staging began.
+
+    The copy may have made the file full size first, so it is the start of the staged file,
+    then nothing or zeros.
+    """
     try:
         info = wanted.stat()
-        if not wanted.is_file() or info.st_size >= staged.stat().st_size:
+        if not wanted.is_file() or info.st_size > staged.stat().st_size:
             return False
         made = info.st_birthtime if sys.platform in {"win32", "darwin"} else info.st_mtime
         return made >= since - _CLOCK_SLACK and _is_prefix(wanted, staged)
@@ -342,11 +349,24 @@ def _is_partial_copy(staged: Path, wanted: Path, since: float) -> bool:
 
 
 def _is_prefix(part: Path, whole: Path) -> bool:
+    """Whether `part` holds the bytes of `whole` up to some point, and only zeros after it."""
+    copied = True
     with part.open("rb") as start, whole.open("rb") as full:
         while chunk := start.read(_CHUNK):
-            if full.read(len(chunk)) != chunk:
+            if copied:
+                same = _common_length(chunk, full.read(len(chunk)))
+                copied, chunk = same == len(chunk), chunk[same:]
+            if chunk.count(0) != len(chunk):
                 return False
     return True
+
+
+def _common_length(first: bytes, second: bytes) -> int:
+    """How many leading bytes `first` and `second` share."""
+    for i, (a, b) in enumerate(zip(first, second, strict=False)):
+        if a != b:
+            return i
+    return min(len(first), len(second))
 
 
 def _free_names(wanted: Path) -> Iterator[Path]:

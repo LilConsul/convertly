@@ -181,6 +181,14 @@ def test_a_click_waits_until_the_one_before_has_placed_its_files(tmp_path, jpg, 
     assert [(n.error, "already exists" in n.body) for n in shown] == [(True, True)]
 
 
+def test_a_lock_that_cannot_be_made_blocks_no_click(jpg, shown):
+    cache_dir().mkdir(parents=True, exist_ok=True)
+    (cache_dir() / "clicks").write_bytes(b"")  # a file where the folder would go
+    windowless.main(["png", str(jpg)])
+    assert shown == [Notice("Converted to PNG", "photo.png")]
+    assert jpg.with_suffix(".png").is_file()
+
+
 def test_a_terminal_run_never_waits_for_a_click(jpg):
     from cli.tests.conftest import run
 

@@ -153,16 +153,19 @@ Rules for placing:
   the system if the process dies) from before converting until its files are placed, at most 10 minutes.
   So a later click checks for existing outputs only after the earlier one has put its files back, and
   `photo.jpg` and `photo.webp` clicked to PNG a second apart give one PNG and one "already exists", never
-  one lost PNG. Terminal runs never take it.
+  one lost PNG. Terminal runs never take it. A lock that cannot be made (a cache folder that cannot be
+  written) only means no waiting: the click converts anyway, and the check below still protects every file.
 - Right before the copy, the script checks that no output's name is taken; if one is, it exits at once
   and the files are moved back (below), so the shell never replaces or asks about anything.
 - The shell copies in the background, so its hidden PowerShell (no window, paths in its environment, never
   in the script) waits, bounded by 30 s plus 1 s per 10 MB (60 s plus 1 s per 2 MB on a network share),
-  until every file has arrived whole: the size matches and a shared open succeeds. A file that is whole
+  until every file has arrived whole: a shared open succeeds and the size and modification time match the
+  staged file's (the copy may make a file full size first, and dates it only once it is done). A file that is whole
   and dated but locked by another program (a sync client, a virus scanner) counts after 2 s.
 - An output is never lost. Every staged file whose copy did not arrive byte for byte (PowerShell could not
   start, timed out, or a file is missing) is moved back by rename. Our own copy stopped halfway (made since
-  staging began, smaller, and the start of our file) is removed first. If something else now has the name,
+  staging began, no larger than our file, and its bytes up to some point followed only by zeros) is removed
+  first. If something else now has the name,
   the output is kept under the first free name (`photo (1).png`) and the end notice says so.
 - A killed run (Task Manager, a crash, logging off, power loss) can leave files in its staging folder.
   Each staging folder holds a lock on its `owner` file while its run lives, which the system releases

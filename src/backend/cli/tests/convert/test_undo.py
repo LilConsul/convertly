@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,7 +22,22 @@ from convertly_cli.convert import notices, undo
 from convertly_cli.convert.undo import system_copier as real_system_copier
 from convertly_cli.integrate import gather
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 Image = pytest.importorskip("PIL.Image")
+
+
+_LEFT_BEHIND: dict[str, Callable[[bytes], bytes]] = {
+    # Ours, stopped at its time limit halfway through.
+    "partial": lambda data: data[: len(data) // 2],
+    # Ours, stopped halfway into a file it had made full size first.
+    "preallocated": lambda data: data[: len(data) // 2] + bytes(len(data) - len(data) // 2),
+    # Someone else's.
+    "same size": lambda data: data[:2] + b"y" * (len(data) - 2),
+    "smaller": lambda _data: b"x",
+    "taken": lambda _data: b"someone else's",
+}
 
 
 class FakeCopier:
@@ -46,17 +62,9 @@ class FakeCopier:
             case "one missing":
                 shutil.copy2(staging / staged[0], folder / staged[0])
                 return False
-            case "partial":  # stopped at its time limit, halfway through the first file
-                data = (staging / staged[0]).read_bytes()
-                (folder / staged[0]).write_bytes(data[: len(data) // 2])
-                return False
-            case "smaller":
+            case str(left) if left in _LEFT_BEHIND:  # the copy stopped, or someone took the name
                 for name in staged:
-                    (folder / name).write_bytes(b"x")
-                return False
-            case "taken":
-                for name in staged:
-                    (folder / name).write_bytes(b"someone else's")
+                    (folder / name).write_bytes(_LEFT_BEHIND[left]((staging / name).read_bytes()))
                 return False
         for name in staged:
             shutil.copy2(staging / name, folder / name)
@@ -174,6 +182,24 @@ def test_our_own_partial_copy_is_replaced_by_the_whole_file(tmp_path):
     assert not _staging_left(tmp_path)
 
 
+def test_our_own_copy_stopped_after_making_it_full_size_is_replaced(tmp_path):
+    new = _write(tmp_path / "photo.png", b"\x01" * 1000)
+    where = undo.place([new], FakeCopier(fail="preallocated"))
+    assert where == {new: new}
+    assert _snapshot(tmp_path) == {"photo.png": b"\x01" * 1000}
+    assert not _staging_left(tmp_path)
+
+
+def test_a_file_of_the_same_size_that_is_not_ours_stays(tmp_path):
+    new = _write(tmp_path / "photo.png", b"ours, and longer")
+    where = undo.place([new], FakeCopier(fail="same size"))
+    assert where == {new: tmp_path / "photo (1).png"}
+    assert _snapshot(tmp_path) == {
+        "photo.png": b"ouyyyyyyyyyyyyyy",
+        "photo (1).png": b"ours, and longer",
+    }
+
+
 def test_a_smaller_file_that_is_not_ours_stays(tmp_path):
     new = _write(tmp_path / "photo.png", b"ours, and longer")
     where = undo.place([new], FakeCopier(fail="smaller"))
@@ -281,6 +307,8 @@ def test_the_script_refuses_a_taken_name_before_copying_and_shares_while_waiting
     script = argv[-1]
     assert script.index("exit 3") < script.index("CopyHere")
     assert "'ReadWrite'" in script
+    shared = script[script.index("'ReadWrite'") : script.index("catch [IO.IOException]")]
+    assert "LastWriteTimeUtc" in shared  # a full length alone may be a copy still going
     assert "'None'" not in script
 
 
@@ -489,8 +517,9 @@ def test_a_taken_name_in_a_batch_is_in_the_notice(tmp_path, monkeypatch, events)
     ]
 
 
-def test_a_partial_copy_is_not_called_taken(png, monkeypatch, events):
-    monkeypatch.setattr(undo, "system_copier", lambda: FakeCopier(fail="partial"))
+@pytest.mark.parametrize("fail", ["partial", "preallocated"])
+def test_a_partial_copy_is_not_called_taken(png, monkeypatch, events, fail):
+    monkeypatch.setattr(undo, "system_copier", lambda: FakeCopier(fail=fail))
     r = run(png, "-t", "jpg", "--notify", "--undoable")
     assert r.exit_code == 0, r.output
     assert events == [Notice("Converted to JPEG", "photo.jpg")]

@@ -9,7 +9,46 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from smoke_cli import SmokeError, find_wheels, png_bytes
+from smoke_cli import SmokeError, check_windowless, find_wheels, png_bytes
+
+ENTRY_POINTS = """\
+[console_scripts]
+convertly = convertly_cli.main:main
+
+[gui_scripts]
+convertlyw = convertly_cli.integrate.windowless:main
+"""
+
+
+@pytest.fixture
+def installed(tmp_path):
+    """A folder with an installed CLI, laid out as on Windows."""
+    info = tmp_path / "convertly-cli" / "Lib" / "site-packages" / "convertly_cli-1.2.3.dist-info"
+    info.mkdir(parents=True)
+    (info / "entry_points.txt").write_text(ENTRY_POINTS, "utf-8")
+    scripts = tmp_path / "convertly-cli" / "Scripts"
+    scripts.mkdir()
+    (scripts / "convertlyw.exe").touch()
+    return tmp_path
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_check_windowless_accepts_the_program(installed, platform):
+    check_windowless(installed, platform)
+
+
+@pytest.mark.parametrize("text", ["", ENTRY_POINTS.partition("[gui_scripts]")[0]])
+def test_check_windowless_needs_the_entry_point(installed, text):
+    next(installed.rglob("entry_points.txt")).write_text(text, "utf-8")
+    with pytest.raises(SmokeError, match="no convertlyw entry point"):
+        check_windowless(installed, "linux")
+
+
+def test_check_windowless_needs_the_program_on_windows(installed):
+    next(installed.rglob("convertlyw.exe")).unlink()
+    check_windowless(installed, "linux")
+    with pytest.raises(SmokeError, match=r"convertlyw\.exe"):
+        check_windowless(installed, "win32")
 
 
 def test_find_wheels(tmp_path):

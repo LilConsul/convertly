@@ -1,35 +1,32 @@
-import { useId, useMemo, useState } from 'react'
-import { InputFilePanel } from '@/components/InputFilePanel'
-import { OutputFormatPicker } from '@/components/OutputFormatPicker'
+import { Plus } from 'lucide-react'
+import {
+  FileUpload,
+  FileUploadDropzone,
+  FileUploadErrors,
+  FileUploadPreviewContainer,
+  useFileUpload,
+} from '@/components/FileUpload'
 import { Button } from '@/components/ui/button'
+import { WorkspaceRow } from '@/components/WorkspaceRow'
+import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
-import type { components } from '@/lib/api/schema'
-import { extensionOf } from '@/lib/fileFormats'
 
-type FormatRow = components['schemas']['FormatRow']
+const getEmptyFileMessage = (file: File) => `${file.name} is empty. Choose a file with content.`
 
-export function ConverterWorkspace() {
-  const [file, setFile] = useState<File | null>(null)
-  const [target, setTarget] = useState<string | null>(null)
-  const { health, formats } = useAppContext()
-  // An extension two formats share names neither, so it maps to null and matches nothing.
-  const rowByExtension = useMemo(() => {
-    const rows = new Map<string, FormatRow | null>()
-    for (const row of formats.data?.formats ?? []) {
-      for (const extension of row.extensions) {
-        rows.set(extension, rows.has(extension) ? null : row)
-      }
-    }
-    return rows
-  }, [formats.data])
-  const source =
-    file === null ? undefined : (rowByExtension.get(extensionOf(file.name)) ?? undefined)
-  // Only targets a live worker can run now; the rest would fail on submit.
-  const options = (source?.targets ?? [])
-    .filter((t) => t.available && t.format !== source?.format)
-    .map((t) => ({ id: t.format, label: t.label }))
-  const inputHeadingId = useId()
-  const outputHeadingId = useId()
+function AddMoreButton() {
+  const { open, disabled } = useFileUpload()
+  return (
+    <Button type="button" variant="outline" disabled={disabled} onClick={open}>
+      <Plus />
+      Add more files
+    </Button>
+  )
+}
+
+function Workspace() {
+  const { health, limits } = useAppContext()
+  const { items, convertible, add, convert } = useWorkspace()
+  const empty = items.length === 0
 
   return (
     <section className="flex flex-col gap-6">
@@ -40,52 +37,53 @@ export function ConverterWorkspace() {
         ) : null}
       </div>
 
-      <form
-        className="flex flex-col gap-6"
-        onSubmit={(event) => {
-          event.preventDefault()
-          // TODO(#62): upload the file and start the conversion.
-        }}
+      <FileUpload
+        multiple
+        disabled={limits.isPending || health.isError}
+        minSize={1}
+        maxSize={limits.data?.max_upload_size ?? Number.POSITIVE_INFINITY}
+        onUpload={add}
+        getFileTooSmallMessage={getEmptyFileMessage}
       >
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section aria-labelledby={inputHeadingId} className="flex min-w-0 flex-col gap-3">
-            <h3 id={inputHeadingId} className="text-lg font-medium">
-              Input file
-            </h3>
-            <InputFilePanel
-              file={file}
-              source={source}
-              onFileChange={(next) => {
-                setFile(next)
-                setTarget(null)
-              }}
-            />
-          </section>
+        {empty ? (
+          <FileUploadDropzone
+            buttonLabel="Choose files"
+            aria-label="Choose files, or drag and drop them here"
+          />
+        ) : (
+          <>
+            <FileUploadPreviewContainer>
+              {items.map((item) => (
+                <WorkspaceRow key={item.key} item={item} />
+              ))}
+            </FileUploadPreviewContainer>
+            <AddMoreButton />
+          </>
+        )}
+        <FileUploadErrors />
+      </FileUpload>
 
-          <section aria-labelledby={outputHeadingId} className="flex min-w-0 flex-col gap-3">
-            <h3 id={outputHeadingId} className="text-lg font-medium">
-              Output format
-            </h3>
-            <OutputFormatPicker
-              source={source}
-              options={options}
-              hasFile={file !== null}
-              value={target}
-              onValueChange={setTarget}
-            />
-          </section>
-        </div>
-
-        <div className="border-border flex justify-end border-t pt-6">
+      {empty ? null : (
+        <div className="flex justify-end">
           <Button
-            type="submit"
-            className="pointer-coarse:min-h-11"
-            disabled={file === null || target === null || health.isError}
+            className="max-sm:w-full pointer-coarse:min-h-11"
+            disabled={convertible === 0 || health.isError}
+            onClick={convert}
           >
-            Convert file
+            {convertible === 0
+              ? 'Convert'
+              : `Convert ${convertible} ${convertible === 1 ? 'file' : 'files'}`}
           </Button>
         </div>
-      </form>
+      )}
     </section>
+  )
+}
+
+export function ConverterWorkspace() {
+  return (
+    <WorkspaceProvider>
+      <Workspace />
+    </WorkspaceProvider>
   )
 }

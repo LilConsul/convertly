@@ -22,11 +22,12 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemFooter,
   ItemGroup,
   ItemMedia,
   ItemTitle,
 } from '@/components/ui/item'
-import { Spinner } from '@/components/ui/spinner'
+import { Progress } from '@/components/ui/progress'
 import { useImagePreviewUrl } from '@/hooks/useImagePreviewUrl'
 import { fileTypeIcon, fileTypeLabel } from '@/lib/fileTypes'
 import { formatBytes, formatOr } from '@/lib/format'
@@ -84,7 +85,7 @@ const defaultGetInvalidTypeMessage = (file: File) =>
 
 const defaultGetSizeLimitLabel = (maxSize: number) => `up to ${formatBytes(maxSize)}`
 
-const defaultGetRemoveLabel = (file: File) => `Remove ${file.name}`
+const defaultGetRemoveLabel = (name: string) => `Remove ${name}`
 
 /**
  * File picker built from parts that share state through this root. It only selects files:
@@ -94,8 +95,9 @@ const defaultGetRemoveLabel = (file: File) => `Remove ${file.name}`
  *   `maxFiles` and `validator`, then calls `onUpload` with the accepted ones: one `File`, or
  *   `File[]` when `multiple`. A pick with more files than the limit is rejected as a whole.
  * - `FileUploadDropzone` is the click, keyboard and drag-and-drop target.
- * - `FileUploadPreviewItem` shows one file, with an optional `status` and remove button. Lay out
- *   several in `FileUploadPreviewContainer`.
+ * - `FileUploadPreviewItem` shows one file, with an optional `status`, `progress` bar, remove
+ *   button and `children` row. `getDescription` rewrites the line under the name, and `name`
+ *   replaces `file` when only a name is known. Lay out several in `FileUploadPreviewContainer`.
  * - `FileUploadErrors` lists why files were rejected. Each pick replaces the list, and removing a
  *   file clears it. The `get*Message` props reword the messages.
  * - `useFileUpload()` gives custom parts the same state, e.g. `open()` for a "Replace" button,
@@ -323,33 +325,71 @@ export function FileUploadPreviewContainer({
   return <ItemGroup className={cn('gap-2', className)} {...props} />
 }
 
+type PreviewItemDescription = { type?: string | undefined; size?: string | undefined }
+
+const defaultGetDescription = ({ type, size }: PreviewItemDescription) =>
+  [type, size].filter(Boolean).join(' • ')
+
 type FileUploadPreviewItemProps = Omit<React.ComponentProps<typeof Item>, 'children'> & {
-  file: File
-  status?: 'uploading' | 'success' | 'error'
+  status?: 'uploading' | 'success' | 'error' | undefined
+  /** 0-100, shaded across the card from the left; `null` is indeterminate (nothing drawn), leaving it out shows none. */
+  progress?: number | null | undefined
+  progressLabel?: string
   onRemove?: () => void
   actions?: React.ReactNode
-  errorLabel?: string
-  getRemoveLabel?: (file: File) => string
+  /** A full-width row under the item. */
+  children?: React.ReactNode
+  errorLabel?: string | undefined
+  /** Builds the line under the name from what the item derives from its file. */
+  getDescription?: (info: PreviewItemDescription) => string
+  getRemoveLabel?: (name: string) => string
+} & ({ file: File; name?: never } | { file?: never; name: string })
+
+function PreviewItemMedia({
+  file,
+  status,
+}: {
+  file: File | undefined
+  status: FileUploadPreviewItemProps['status']
+}) {
+  const previewUrl = useImagePreviewUrl(status === 'error' ? null : (file ?? null))
+  const TypeIcon = (file && fileTypeIcon(file)) ?? FileTypeIcon
+
+  return (
+    <ItemMedia variant={previewUrl ? 'image' : 'icon'}>
+      {status === 'error' ? (
+        <AlertCircleIcon className="text-destructive" />
+      ) : previewUrl ? (
+        <img src={previewUrl} alt="" />
+      ) : (
+        <TypeIcon />
+      )}
+    </ItemMedia>
+  )
 }
 
 export function FileUploadPreviewItem({
   file,
+  name,
   status,
+  progress,
+  progressLabel,
   onRemove,
   actions,
+  children,
   errorLabel = 'Upload failed',
+  getDescription = defaultGetDescription,
   getRemoveLabel = defaultGetRemoveLabel,
   className,
   ...props
 }: FileUploadPreviewItemProps) {
-  const previewUrl = useImagePreviewUrl(status === 'error' ? null : file)
-  const TypeIcon = fileTypeIcon(file) ?? FileTypeIcon
   const { clearErrors } = useFileUpload()
+  const title = file?.name ?? name ?? ''
 
   return (
     <Item
       className={cn(
-        'relative',
+        'relative isolate overflow-hidden',
         status === 'uploading' && 'animate-pulse',
         status === 'error' && 'border-destructive',
         className,
@@ -358,24 +398,28 @@ export function FileUploadPreviewItem({
       size="sm"
       {...props}
     >
-      {status === 'uploading' ? (
-        <Spinner className="absolute top-0 left-0 z-10 -translate-x-1/2 -translate-y-1/2" />
-      ) : null}
+      {progress === undefined ? null : (
+        <Progress
+          value={progress}
+          aria-label={progressLabel ?? `${title} progress`}
+          className={cn(
+            'pointer-events-none absolute inset-0 -z-10',
+            '[&_[data-slot=progress-track]]:h-full [&_[data-slot=progress-track]]:rounded-none [&_[data-slot=progress-track]]:bg-transparent',
+            '[&_[data-slot=progress-indicator]]:bg-primary/10',
+            progress === null && '[&_[data-slot=progress-indicator]]:hidden',
+          )}
+        />
+      )}
 
-      <ItemMedia variant={previewUrl ? 'image' : 'icon'}>
-        {status === 'error' ? (
-          <AlertCircleIcon className="text-destructive" />
-        ) : previewUrl ? (
-          <img src={previewUrl} alt="" />
-        ) : (
-          <TypeIcon />
-        )}
-      </ItemMedia>
+      <PreviewItemMedia file={file} status={status} />
 
       <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-none w-full wrap-anywhere">{file.name}</ItemTitle>
+        <ItemTitle className="line-clamp-none w-full wrap-anywhere">{title}</ItemTitle>
         <ItemDescription>
-          {[fileTypeLabel(file), formatBytes(file.size)].filter(Boolean).join(' • ')}
+          {getDescription({
+            type: file && fileTypeLabel(file),
+            size: file && formatBytes(file.size),
+          })}
           {status === 'error' ? <span className="text-destructive"> • {errorLabel}</span> : null}
         </ItemDescription>
       </ItemContent>
@@ -392,13 +436,15 @@ export function FileUploadPreviewItem({
                 clearErrors()
                 onRemove()
               }}
-              aria-label={getRemoveLabel(file)}
+              aria-label={getRemoveLabel(title)}
             >
               <XIcon />
             </Button>
           ) : null}
         </ItemActions>
       ) : null}
+
+      {children ? <ItemFooter className="flex-col items-stretch">{children}</ItemFooter> : null}
     </Item>
   )
 }

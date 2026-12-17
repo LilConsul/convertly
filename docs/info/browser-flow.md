@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-10 | 2026-12-10 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-10 | 2026-12-15 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 How the frontend talks to the API, from opening the page to downloading a result. Every path is under `/api/v1`. The contract itself is [`docs/openapi.json`](../openapi.json); this page shows the order of the calls and why.
 
@@ -127,10 +127,12 @@ The hash check only saves bandwidth. It is never needed for correctness: uploadi
 ### Convert
 
 1. Show only targets of `file.format` that `/formats` marks `available`. An unavailable one carries a `reason` (no worker has the tool).
-2. `POST /conversions` with `{file_id, targets: [one target], options}`. One target per request; more answer `400 batch_not_supported`. Send a fresh `Idempotency-Key` per user action so a retried request (network error) does not queue a second conversion.
+2. `POST /conversions` with `{file_id, targets: [one target], options}`. One target per request; more answer `400 batch_not_supported`, whose message points to `POST /batches`. Send a fresh `Idempotency-Key` per user action so a retried request (network error) does not queue a second conversion.
 3. `202` with `ConversionOut` (`status: not_started`, its queue and position). The same `file_id` can be converted to any number of targets, each its own conversion.
 4. Follow progress on the session's `GET /events` stream (`progress`, then `done`), or one conversion's `GET /conversions/{id}/events`. Without SSE, poll `GET /conversions/{id}` every `Retry-After` seconds.
 5. Once `status` is `succeeded`, `result.file_id` is the converted file, a normal file of the session (it can be converted again). `failed` carries `errors`.
+
+Several files, or several targets, go through `POST /batches` instead (`{file_ids, targets, options}`, or `items` with their own `targets` and `options`): one item per file and target, every item planned before anything is queued, by the CLI's batch rules: an option applies where it fits, and a pair that needs no conversion or has none is listed in `skipped` instead of refusing the batch. Items beyond the session's free active slots wait as `held` and start as slots free up. `GET /batches/{id}` and `GET /batches/{id}/events` report the counts and a combined percent; each item's own progress is on `GET /events`, tagged with `batch_id`. Once the batch ends, `archive` links one zip of every succeeded result (generated on the fly: no `ETag`, no `Range`). `DELETE /batches/{id}` cancels what has not finished.
 
 ### Download and clean up
 

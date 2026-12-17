@@ -100,3 +100,34 @@ QUEUE_SLOW: Final = queue_stream("slow")
 
 def worker(worker_id: str) -> str:
     return f"worker:{worker_id}"
+
+
+# Batches not finished yet; the scheduler's batches job walks them every tick.
+BATCHES_OPEN: Final = "batches:open"
+
+
+def batch(batch_id: str) -> str:
+    return f"batch:{batch_id}"
+
+
+def batch_items(batch_id: str) -> str:
+    """A batch's conversion ids, in request order (a LIST)."""
+    return f"batch:{batch_id}:items"
+
+
+def batch_held(batch_id: str) -> str:
+    """A batch's items not released to the queue yet, in order (a LIST)."""
+    return f"batch:{batch_id}:held"
+
+
+def batch_events(batch_id: str) -> str:
+    return f"batch:{batch_id}:events"
+
+
+def batches_owner(owner: str) -> str:
+    return f"batches:owner:{owner}"
+
+
+def batches_open_owner(owner: str) -> str:
+    """The owner's batches not finished yet (a SET); its size is capped by `max_open_batches`."""
+    return f"batches:open:{owner}"

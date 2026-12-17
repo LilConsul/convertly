@@ -25,10 +25,11 @@ from pydantic import BaseModel, ValidationError
 from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
-from convertly_core.engine.jobs import UNPACK_TASK
+from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.infra import keys
-from convertly_core.infra.reads import load_conversion
+from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
     StoredError,
@@ -44,6 +45,7 @@ from convertly_core.infra.scripts import (
     repend_args,
     requeue_args,
 )
+from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 
@@ -160,11 +162,30 @@ async def _requeue_unpack(
     """Put an unpack message of a dead consumer back on its stream, then ack the old entry.
 
     Unpacking is idempotent (derived file ids, ``TAKE_UPLOAD`` takes nothing twice), so another
-    worker simply carries on.
+    worker simply carries on. Each loss is counted on the batch (``unpack_attempts``): a zip that
+    stopped `job_max_attempts` workers (one that runs them out of memory) fails its batch
+    instead of stopping every worker in turn. A malformed message, or one whose batch no longer
+    unpacks, is only acked.
     """
-    batch_id = message.args[0].get("batch_id") if message.args else None
-    logger.info(f"Unpack of batch {batch_id} lost its worker; queued again")
-    await redis.xadd(stream, {"data": data})
+    try:
+        job = UnpackJob.model_validate(message.args[0])
+    except IndexError, ValidationError:
+        job = None
+    batch = None if job is None else await load_batch(redis, job.batch_id)
+    if batch is None or batch.status is not BatchStatus.UNPACKING:
+        logger.warning(f"Acking unpack message {message_id} of {stream}: no batch unpacks it")
+        await redis.xack(stream, WORKERS_GROUP, message_id)
+        return
+    attempts = int(await redis.hincrby(keys.batch(batch.id), "unpack_attempts", 1))
+    if attempts >= settings.job_max_attempts:
+        logger.warning(f"Unpack of batch {batch.id} lost its worker {attempts} times; failing")
+        error = StoredError(
+            code=STOPPED, message=f"The worker unpacking this zip stopped {attempts} times."
+        )
+        await end_unpacking(redis, batch, BatchStatus.FAILED, error, now=now_ms())
+    else:
+        logger.info(f"Unpack of batch {batch.id} lost its worker; queued again")
+        await redis.xadd(stream, {"data": data})
     await redis.xack(stream, WORKERS_GROUP, message_id)
 
 

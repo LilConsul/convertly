@@ -8,7 +8,10 @@ from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_batch
 from convertly_core.infra.records import (
+    BatchRecord,
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
     ProgressStage,
@@ -336,8 +339,21 @@ def test_a_message_of_an_attempt_that_already_started_is_only_acked(redis):
     assert asyncio.run(scenario()) == (0, {})
 
 
+async def unpacking_batch(redis, batch_id="b1"):
+    batch = BatchRecord(
+        id=batch_id,
+        owner="o",
+        status=BatchStatus.UNPACKING,
+        created_at=1_000,
+        source_archive="zip1",
+        targets=["jpg"],
+    )
+    await redis.hset(keys.batch(batch_id), mapping=batch.to_hash())
+
+
 def test_a_dead_consumers_unpack_message_goes_back_on_the_stream(redis):
     async def scenario():
+        await unpacking_batch(redis)
         await deliver(redis, "dead", {"batch_id": "b1"}, task_name=UNPACK_TASK)
         [(old_id, _)] = await redis.xrange(keys.QUEUE_FAST)
         removed = await reap_dead_consumers(redis)
@@ -352,6 +368,42 @@ def test_a_dead_consumers_unpack_message_goes_back_on_the_stream(redis):
     message = TaskiqMessage.model_validate_json(new[0]["data"])
     assert message.task_name == UNPACK_TASK
     assert message.args == [{"batch_id": "b1"}]
+
+
+def test_an_unpack_that_lost_its_worker_too_often_fails_the_batch(redis):
+    async def scenario():
+        await unpacking_batch(redis)
+        for attempt in range(settings.job_max_attempts):
+            await deliver(redis, f"dead{attempt}", {"batch_id": "b1"}, task_name=UNPACK_TASK)
+            await reap_dead_consumers(redis)
+        return await load_batch(redis, "b1"), await redis.xlen(keys.QUEUE_FAST)
+
+    batch, length = asyncio.run(scenario())
+    assert batch is not None
+    assert batch.status is BatchStatus.FAILED
+    assert batch.error is not None
+    assert batch.error["code"] == recovery.STOPPED
+    # Each lost delivery but the last was queued again; the last was only acked.
+    assert length == 2 * settings.job_max_attempts - 1
+    assert batch.unpack_attempts == settings.job_max_attempts
+
+
+def test_an_unpack_message_of_a_batch_past_unpacking_is_only_acked(redis):
+    async def scenario():
+        await deliver(redis, "dead", {"batch_id": "gone"}, task_name=UNPACK_TASK)
+        removed = await reap_dead_consumers(redis)
+        return removed, await redis.xlen(keys.QUEUE_FAST), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (1, 1, {})
+
+
+def test_a_malformed_unpack_message_is_acked(redis):
+    async def scenario():
+        await deliver(redis, "dead", "not an object", task_name=UNPACK_TASK)
+        removed = await reap_dead_consumers(redis)
+        return removed, await redis.xlen(keys.QUEUE_FAST), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (1, 1, {})
 
 
 def test_a_dead_consumers_malformed_message_is_acked(redis):

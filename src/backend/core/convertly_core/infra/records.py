@@ -295,6 +295,9 @@ class BatchRecord(_Record):
     request_id: str | None = None
     # When the scheduler queued the zip batch's unpack task; unset until it did.
     kicked_at: int | None = None
+    # How many times a worker unpacking the zip stopped (the scheduler counts them); the batch
+    # fails at `job_max_attempts`.
+    unpack_attempts: int = 0
 
     @field_validator(
         "summary",

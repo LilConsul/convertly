@@ -40,6 +40,12 @@ export function isErrorResponse(value: unknown): value is ErrorResponseOut {
   return Array.isArray(errors) && errors.every(isErrorOut)
 }
 
+/** The HTTP status an error carries in `status_code`, `undefined` when it has none. */
+export function statusOf(error: unknown) {
+  const status: unknown = isObject(error) ? Reflect.get(error, 'status_code') : undefined
+  return typeof status === 'number' ? status : undefined
+}
+
 const FALLBACK_MESSAGE = 'Something went wrong. Try again.'
 
 /** What to show for a failure: the API's message, an `Error`'s, or a generic one. */

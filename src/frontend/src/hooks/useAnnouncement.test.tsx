@@ -19,7 +19,7 @@ describe('useAnnouncement', () => {
   it('announces a conversion that just finished, not its progress', () => {
     const { result, rerender } = renderHook(
       ({ state }: { state: ConversionState | undefined }) =>
-        useAnnouncement('a.png', 'jpg', state, rows),
+        useAnnouncement('a.png', 'jpg', state, rows, null),
       { initialProps: { state: { status: 'running', percent: 40 } } },
     )
     expect(result.current).toBe('')
@@ -30,7 +30,7 @@ describe('useAnnouncement', () => {
 
   it('names failed and cancelled conversions', () => {
     const { result, rerender } = renderHook<string, { state: ConversionState | undefined }>(
-      ({ state }) => useAnnouncement('a.png', 'jpg', state, rows),
+      ({ state }) => useAnnouncement('a.png', 'jpg', state, rows, null),
       { initialProps: { state: undefined } },
     )
     rerender({ state: { status: 'failed', message: 'No tool.' } })
@@ -43,12 +43,27 @@ describe('useAnnouncement', () => {
   it('does not announce the same outcome twice', () => {
     const done: ConversionState = { status: 'done', resultFileId: 'r1' }
     const { result, rerender } = renderHook(
-      ({ name }: { name: string }) => useAnnouncement(name, 'jpg', done, rows),
+      ({ name }: { name: string }) => useAnnouncement(name, 'jpg', done, rows, null),
       { initialProps: { name: 'a.png' } },
     )
     expect(result.current).toBe('')
 
     rerender({ name: 'b.png' })
     expect(result.current).toBe('')
+  })
+
+  it('announces a cancel that failed once', () => {
+    const running: ConversionState = { status: 'running', percent: 40 }
+    const { result, rerender } = renderHook<string, { cancelError: string | null; name: string }>(
+      ({ cancelError, name }) => useAnnouncement(name, 'jpg', running, rows, cancelError),
+      { initialProps: { cancelError: null, name: 'a.png' } },
+    )
+    expect(result.current).toBe('')
+
+    rerender({ cancelError: 'Too many requests.', name: 'a.png' })
+    expect(result.current).toBe("Couldn't cancel a.png to JPEG: Too many requests.")
+
+    rerender({ cancelError: 'Too many requests.', name: 'b.png' })
+    expect(result.current).toBe("Couldn't cancel a.png to JPEG: Too many requests.")
   })
 })

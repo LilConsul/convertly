@@ -30,17 +30,20 @@ const abort = vi.fn<() => void>()
 const cancel = vi.fn<() => void>()
 let uploadState: UploadState = { status: 'idle' }
 let liveState: ConversionState | undefined
+let cancelError: string | null = null
 let restored: RestoredConversion[] = []
 
 beforeEach(() => {
   uploadState = { status: 'idle' }
   liveState = undefined
+  cancelError = null
   restored = []
   upload.mockReturnValue(new Promise(() => undefined))
   vi.mocked(useUpload).mockImplementation(() => ({ state: uploadState, upload, abort }))
   vi.mocked(useConversion).mockImplementation((id) => ({
     state: id === null ? undefined : liveState,
     cancel,
+    cancelError,
   }))
   vi.mocked(useRestoredConversions).mockImplementation(() => restored)
   vi.mocked(startConversion).mockResolvedValue('c1')
@@ -178,6 +181,18 @@ describe('WorkspaceRow', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('says a cancel failed and still offers it', async () => {
+    liveState = { status: 'running', percent: 40 }
+    cancelError = 'Too many requests.'
+    const { user } = await uploadedRow()
+
+    await user.click(screen.getByRole('button', { name: 'Go' }))
+
+    expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toBeVisible()
+    expect(screen.getByText(/To PNG • Converting 40%/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
   })
 
   it('cancels a running conversion before removing its row', async () => {

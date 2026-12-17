@@ -69,21 +69,28 @@ function conversionView(
   target: string,
   rows: FormatRow[] | undefined,
   state: ConversionState,
-  buttons: { cancel: () => void; retry: (() => void) | undefined },
+  controls: { cancel: () => void; cancelError: string | null; retry: (() => void) | undefined },
 ) {
   const label = targetLabel(target, rows)
   const failed = state.status === 'failed'
+  const cancellable = state.status === 'queued' || state.status === 'running'
+  // The conversion goes on after a refused cancel, so its state and Cancel stay.
+  const refused = cancellable && controls.cancelError !== null
   let actions: ReactNode = null
-  if (state.status === 'queued' || state.status === 'running') {
-    actions = <RowButton onClick={buttons.cancel}>Cancel</RowButton>
+  if (cancellable) {
+    actions = <RowButton onClick={controls.cancel}>Cancel</RowButton>
   } else if (state.status === 'done') {
     actions = <DownloadLink resultFileId={state.resultFileId} />
-  } else if ((failed || state.status === 'cancelled') && buttons.retry) {
-    actions = <RowButton onClick={buttons.retry}>Retry</RowButton>
+  } else if ((failed || state.status === 'cancelled') && controls.retry) {
+    actions = <RowButton onClick={controls.retry}>Retry</RowButton>
   }
   return {
-    status: failed ? ('error' as const) : undefined,
-    errorLabel: failed ? state.message : undefined,
+    status: failed || refused ? ('error' as const) : undefined,
+    errorLabel: failed
+      ? state.message
+      : refused
+        ? `Couldn't cancel: ${controls.cancelError}`
+        : undefined,
     progress: state.status === 'running' ? state.percent : undefined,
     progressLabel: `Converting to ${label}`,
     text: failed ? `To ${label}` : `To ${label} • ${conversionStatusText(state)}`,
@@ -146,7 +153,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
     item.target !== null && targetsOf(source, rows).some(({ format }) => format === item.target)
       ? item.target
       : null
-  const announcement = useAnnouncement(item.name, conversion?.target, state, rows)
+  const announcement = useAnnouncement(item.name, conversion?.target, state, rows, live.cancelError)
 
   const shownUpload: UploadState = item.uploaded
     ? { status: 'ready', ...item.uploaded }
@@ -155,6 +162,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
     conversion && state
       ? conversionView(conversion.target, rows, state, {
           cancel: live.cancel,
+          cancelError: live.cancelError,
           retry: file ? () => retry(key) : undefined,
         })
       : uploadView(

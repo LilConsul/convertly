@@ -65,6 +65,28 @@ def _no_real_registry(monkeypatch):
         monkeypatch.setattr(windows, "WinRegistry", refuse)
 
 
+class _ShownNotifier:
+    """A start notifier that has already finished, without having shown anything."""
+
+    def wait(self, timeout=None):  # noqa: ARG002 - the signature of Popen.wait
+        return 0
+
+    def kill(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _no_real_start_notice(monkeypatch):
+    """No CLI test may show a real notification: a start notice's program is never started.
+
+    Tests that check notices replace `notify.start` and `notify.show` themselves.
+    """
+    from convertly_cli.common import notify
+
+    monkeypatch.setattr(notify, "_launch", lambda _argv, _env: _ShownNotifier())
+    monkeypatch.setattr(notify, "_starting", [])
+
+
 @pytest.fixture(autouse=True)
 def _plain_terminal(monkeypatch):
     """CI sets FORCE_COLOR and GITHUB_ACTIONS, which make rich-click colour the help; tests expect a plain one.

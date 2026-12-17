@@ -132,7 +132,8 @@ no console.
    *(call)*. It takes the files, releases the lock, then looks once more. If a file arrived in between
    it tries for the lock again, so no file is ever left behind.
 3. **Convert.** It runs the normal `convert` command in the same process, with the files, `-t TARGET`
-   and `--notify`. Detection, limits, name clashes and the batch rules are today's.
+   and `--notify`, which says that it started and then how it ended (see Notifications). Detection,
+   limits, name clashes and the batch rules are today's.
 
 Rules:
 
@@ -156,7 +157,7 @@ and no target: today's target picker. The window waits for Enter at the end, so 
 ## Notifications
 
 `--notify` on `convertly convert` shows one notification when the command ends, for one file or a
-batch. It is off by default, and the right-click entry always passes it. It does not depend on how
+batch, after one saying that it started (below). It is off by default, and the right-click entry always passes it. It does not depend on how
 long the run took *(call)*: whoever types the flag wants the notification.
 
 | Outcome | Title | Text |
@@ -179,6 +180,27 @@ long the run took *(call)*: whoever types the flag wants the notification.
   entry there is nowhere to print a warning, so a failed conversion falls back to a plain message box.
 - `convertlyw` catches anything unexpected and reports it the same way. It appends its log to a file in
   the user's cache folder, kept small.
+
+**The start notice.** Added after trying the menu on Windows 11: a click showed nothing until the end.
+As soon as the run knows what it converts (after planning, before the first conversion), `--notify` also
+says that it started:
+
+| Run | Title | Text |
+|:--|:--|:--|
+| one file | Converting photo.jpg to PNG | the folder's name |
+| a batch | Converting 10 files to PNG | the folder's name, or "in several folders" |
+
+- It counts only the files that will be converted, and the folder is where the results go.
+- A run that ends before planning (a bad command line, a missing file, nothing to convert) sends none,
+  only its end notice. Neither does `--dry-run`.
+- The end notice is still exactly one per run; the start notice is extra.
+- On Windows both toasts carry the same Tag, unique per run (process id, start time and a counter), and
+  the Group `convertly`, so the end notice replaces the start in the notification centre and two clicks
+  at once never replace each other's. macOS and Linux show two notices.
+- The start's notifier is started without waiting for it, so it never slows the conversion. It never
+  falls back to a message box, and its failure is only logged at debug level.
+- Before the end notice is sent, the start's notifier is waited for (at most the notifier's usual
+  timeout, then stopped), so the start can never replace the result.
 
 ## Where the code goes
 

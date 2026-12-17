@@ -9,7 +9,7 @@ listener shows it, and the exit status says how it went (spec 5.8).
 import os
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NoReturn
 
 import click
@@ -63,7 +63,7 @@ class BatchRequest:
     keep_times: bool
     open_: bool
     reveal: bool
-    notify: bool
+    notify_tag: str | None  # the tag of this run's notices; None without --notify
     verbose: bool
     log_file: Path | None
     can_prompt: bool
@@ -95,9 +95,16 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     if request.dry_run:
         print_plan(printer.mode, plan, out_dir=request.output_dir)
         sys.exit(_status(plan, failed=sum(isinstance(i.outcome, Failed) for i in plan.items)))
+    tag = request.notify_tag
+    if tag is not None and plan.todo:
+        todo = [plan.items[i] for i in plan.todo]
+        folders = [(item.output or item.src).parent for item in todo]
+        notify.start(
+            replace(notices.starting([i.src for i in todo], plan.target, folders), tag=tag)
+        )
     finished, listener = _run(plan, request, printer.mode)
-    if request.notify:
-        notify.show(notices.batch(listener.items, plan))
+    if tag is not None:
+        notify.show(replace(notices.batch(listener.items, plan), tag=tag))
     if request.reveal and listener.path is not None:
         click.launch(str(listener.path), locate=True)
     sys.exit(_status(plan, failed=finished.failed))

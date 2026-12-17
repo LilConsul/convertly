@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -150,6 +150,12 @@ Three more flags act on the result:
   converted, what failed, or that nothing was. It is a Windows toast, a macOS notification or `notify-send`
   on Linux. It does nothing with `--dry-run` or after Ctrl+C, and a notification that cannot be shown
   prints a warning and never changes the output or the exit code.
+- Before that, once it knows what it converts, `--notify` also says that it started: "Converting
+  photo.jpg to PNG" or "Converting 10 files to PNG", with the folder's name, or "in several folders".
+  A run that stops before that, on a mistake in the command or with nothing to convert, only sends the
+  notification at the end. On Windows the notification at the end replaces the one at the start, so the
+  notification centre keeps one per run; macOS and Linux show both. The start never holds up the
+  conversion, and if it cannot be shown nothing is printed.
 
 ## Convert many files at once
 
@@ -587,7 +593,7 @@ From `convertly convert --help`:
 | `--keep-times`          |                        | Give the result the source's access and modification times.                        |
 | `--open`                |                        | Open the result when the conversion is done.                                       |
 | `--reveal`              |                        | Show the result in the file manager when done.                                     |
-| `--notify`              |                        | Show a desktop notification when done.                                             |
+| `--notify`              |                        | Show desktop notifications when the conversion starts and ends.                    |
 | `-q`, `--quiet`         |                        | Print nothing on success.                                                          |
 | `-v`, `--verbose`       |                        | Show how long each stage took.                                                     |
 | `--json`                |                        | Print the result as JSON on stdout.                                                |

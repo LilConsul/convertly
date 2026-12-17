@@ -25,13 +25,18 @@ _CLICK = """
 import json, sys
 from pathlib import Path
 from convertly_cli.integrate import gather, windowless
-report = {"streams": [sys.stdin is None, sys.stdout is None, sys.stderr is None], "notices": []}
+report = {
+    "streams": [sys.stdin is None, sys.stdout is None, sys.stderr is None],
+    "notices": [],
+    "starts": [],
+}
 if sys.argv[2] == "taken":
     gather.gather = lambda name, file: []
 else:
     gather.QUIET = 0.01
     from convertly_cli.common import notify
     notify.show = lambda notice: report["notices"].append([notice.title, notice.body, notice.error])
+    notify.start = lambda notice: report["starts"].append([notice.title, notice.body])
 if sys.argv[2] == "bare":
     sys.modules |= dict.fromkeys(HEAVY)
 if sys.argv[2] == "several":
@@ -61,6 +66,14 @@ def shown(monkeypatch):
     monkeypatch.setattr(notify, "show", lambda notice: notices.append(notice) or True)
     monkeypatch.setenv(notify.NO_WINDOW_VAR, "")  # so that what `main` sets is undone too
     monkeypatch.delenv(notify.NO_WINDOW_VAR)
+    return notices
+
+
+@pytest.fixture(autouse=True)
+def begun(monkeypatch):
+    """The start notices a click would show, instead of showing them."""
+    notices: list[Notice] = []
+    monkeypatch.setattr(notify, "start", notices.append)
     return notices
 
 
@@ -122,6 +135,14 @@ def test_converts_next_to_the_original_and_says_so_once(jpg, shown):
     windowless.main(["png", str(jpg)])
     assert jpg.with_suffix(".png").is_file()
     assert shown == [Notice("Converted to PNG", "photo.png")]
+
+
+def test_says_when_it_starts_then_replaces_that_with_the_result(jpg, shown, begun):
+    windowless.main(["png", str(jpg)])
+    assert begun == [Notice("Converting photo.jpg to PNG", jpg.parent.name)]
+    assert shown == [Notice("Converted to PNG", "photo.png")]
+    assert begun[0].tag
+    assert begun[0].tag == shown[0].tag
 
 
 @pytest.mark.parametrize("missing", [False, True])
@@ -267,10 +288,11 @@ def test_after_run_follows_a_conversion(jpg, monkeypatch):
 
 
 @pytest.mark.parametrize("args", [[], ["png"], ["--pick"], ["png", "a.jpg", "b.jpg"]])
-def test_wrong_arguments_are_a_notice(args, shown, started):
+def test_wrong_arguments_are_a_notice(args, shown, started, begun):
     windowless.main(args)
     assert [notice.error for notice in shown] == [True]
     assert not started
+    assert not begun
 
 
 @pytest.mark.parametrize(
@@ -295,9 +317,10 @@ def test_every_format_of_core_is_a_target(target, jpg, shown, monkeypatch):
     assert not shown
 
 
-def test_an_unknown_format_is_a_notice(jpg, shown):
+def test_an_unknown_format_is_a_notice(jpg, shown, begun):
     windowless.main(["nosuchformat", str(jpg)])
     assert [notice.error for notice in shown] == [True]
+    assert not begun
     assert "nosuchformat" in shown[0].body
 
 
@@ -411,6 +434,7 @@ def test_several_files_convert_in_a_real_windowless_process(tmp_path):
     report = _click(tmp_path, "several", "png", *files, python=pythonw)
     assert report["streams"] == [True, True, True]
     assert report["notices"] == [["4 files converted to PNG", "trip", False]]
+    assert report["starts"] == [["Converting 4 files to PNG", "trip"]]
     assert all(file.with_suffix(".png").is_file() for file in files)
     if (os.process_cpu_count() or 1) > 1:
         assert "multiprocessing.managers" in report["modules"]

@@ -1,4 +1,6 @@
-"""What a notification says when a conversion ends: for one file, a failure, a skip or a batch.
+"""What a notification says when a conversion starts, and when it ends.
+
+It ends for one file, with a failure, a skip or a batch.
 
 Only file names are shown, never whole paths. The wording follows the table in the design
 (`docs/superpowers/specs/2026-12-15-cli-right-click-design.md`, "Notifications").
@@ -29,6 +31,12 @@ def _label(target: str) -> str:
 
 def _files(count: int) -> str:
     return f"{count} file{'' if count == 1 else 's'}"
+
+
+def starting(sources: Sequence[PurePath], target: str, folders: Iterable[Path]) -> Notice:
+    """A run about to convert `sources`; `folders` are where the results go."""
+    what = sources[0].name if len(sources) == 1 else _files(len(sources))
+    return Notice(f"Converting {what} to {_label(target)}", _folder_name(folders))
 
 
 def converted(output: Path, target: str) -> Notice:
@@ -100,8 +108,15 @@ def _without_folders(message: str, folders: Iterable[PurePath]) -> str:
 
 def _folder_of(done: Sequence[ItemFinished], plan: BatchPlan) -> str:
     """The name of the folder the results are in, or "in several folders"."""
-    folders = {(item.output or item.src).parent for item in (plan.items[e.index] for e in done)}
-    if len(folders) != 1:
+    return _folder_name(
+        (item.output or item.src).parent for item in (plan.items[e.index] for e in done)
+    )
+
+
+def _folder_name(folders: Iterable[Path]) -> str:
+    """The name of the one folder in `folders`, or "in several folders"."""
+    unique = {folder.absolute() for folder in folders}
+    if len(unique) != 1:
         return "in several folders"
-    folder = next(iter(folders))
+    folder = next(iter(unique))
     return folder.name or str(folder)

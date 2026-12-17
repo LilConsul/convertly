@@ -5,7 +5,7 @@
 | Current | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `integrate` adds "Convert with Convertly" to the right-click menu of Windows Explorer. Right-click one
-or more files, pick a format, and the results appear next to the originals, with one notification and
+or more files, pick a format, and the results appear next to the originals, with a notification and
 no window.
 
 | Command                          | What it does                                                |
@@ -89,8 +89,9 @@ reg delete "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}" 
 
 - Choosing a format runs [`convertly convert`](convert.md) on every selected file in one run, with the
   converter's default options. The results are written next to the originals, which stay as they are.
-- One notification at the end says what was converted, or what went wrong. It is the one
-  [`--notify`](convert.md) shows.
+- A notification says the conversion started ("Converting 3 files to PNG"), and when it ends, a second
+  one says what was converted, or what went wrong. These are the ones [`--notify`](convert.md) shows. On
+  Windows the second replaces the first, so the notification centre keeps one per click.
 - **Other...** opens a console window that asks for the format, and waits for Enter at the end.
 - **An existing file is never overwritten.** If `photo.png` is already there, converting `photo.jpg` to PNG
   fails, and the notification says why.

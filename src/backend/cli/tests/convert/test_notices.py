@@ -78,6 +78,31 @@ def test_skipped():
     )
 
 
+def test_starting_one_file(tmp_path):
+    photo = tmp_path / "pics" / "photo.jpg"
+    assert notices.starting([photo], "png", [photo.parent]) == Notice(
+        "Converting photo.jpg to PNG", "pics"
+    )
+
+
+def test_starting_several_files(tmp_path):
+    files = [tmp_path / "pics" / f"{n}.jpg" for n in range(10)]
+    assert notices.starting(files, "jpeg", [tmp_path / "pics"]) == Notice(
+        "Converting 10 files to JPEG", "pics"
+    )
+
+
+def test_starting_in_several_folders(tmp_path):
+    files = [tmp_path / "one" / "a.jpg", tmp_path / "two" / "b.jpg"]
+    folders = [file.parent for file in files]
+    assert notices.starting(files, "png", folders).body == "in several folders"
+
+
+def test_starting_names_a_relative_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert notices.starting([Path("photo.jpg")], "png", [Path()]).body == tmp_path.name
+
+
 def _plan(tmp_path, folders, per_folder):
     """A plan of real PNG files, `per_folder` in each of the folders, converted to jpg."""
     inputs = []
@@ -171,6 +196,14 @@ def test_batch_text_uses_the_file_name_only(tmp_path):
 def shown(monkeypatch):
     notes = []
     monkeypatch.setattr(notify, "show", lambda notice: notes.append(notice) or True)
+    return notes
+
+
+@pytest.fixture(autouse=True)
+def started(monkeypatch):
+    """The start notices, instead of starting their notifier."""
+    notes = []
+    monkeypatch.setattr(notify, "start", notes.append)
     return notes
 
 
@@ -335,6 +368,92 @@ def test_a_failed_error_notification_leaves_the_exit_status(tmp_path, monkeypatc
     plain = run(tmp_path / "gone.png", "-t", "jpg")
     flagged = run(tmp_path / "gone.png", "-t", "jpg", "--notify")
     assert flagged.exit_code == plain.exit_code != 0
+
+
+# The start notice: sent once the run knows what it converts, before the first conversion.
+
+
+def test_one_file_says_when_it_starts(png, shown, started):
+    assert run(png, "-t", "jpg", "--notify").exit_code == 0
+    assert started == [Notice("Converting photo.png to JPEG", png.parent.name)]
+    assert shown == [Notice("Converted to JPEG", "photo.jpg")]
+
+
+def test_the_start_names_the_output_folder(png, tmp_path, started):
+    run(png, "-t", "jpg", "--notify", "-o", tmp_path / "out")
+    assert [n.body for n in started] == ["out"]
+
+
+def test_a_batch_says_how_many_files_it_starts(tmp_path, shown, started):
+    _pngs(tmp_path, 3)
+    assert run(tmp_path / "*.png", "-t", "jpg", "-j", "1", "--notify").exit_code == 0
+    assert started == [Notice("Converting 3 files to JPEG", tmp_path.name)]
+    assert len(shown) == 1
+
+
+def test_a_batch_in_several_folders_says_so(tmp_path, started):
+    a = _pngs(tmp_path / "a", 1)[0]
+    b = _pngs(tmp_path / "b", 1)[0]
+    run(a, b, "-t", "jpg", "-j", "1", "--notify")
+    assert started == [Notice("Converting 2 files to JPEG", "in several folders")]
+
+
+def test_a_batch_counts_only_what_it_will_convert(tmp_path, started):
+    files = _pngs(tmp_path, 2)
+    files[1].with_suffix(".jpg").write_bytes(b"old")
+    run(*files, "-t", "jpg", "-j", "1", "--skip-existing", "--notify")
+    assert started == [Notice("Converting img_0.png to JPEG", tmp_path.name)]
+
+
+def test_start_and_end_share_a_tag_and_two_runs_do_not(tmp_path, shown, started):
+    first = _pngs(tmp_path / "a", 1)[0]
+    second = _pngs(tmp_path / "b", 2)
+    run(first, "-t", "jpg", "--notify")
+    run(*second, "-t", "jpg", "-j", "1", "--notify")
+    assert len(started) == len(shown) == 2
+    assert all(started[i].tag and started[i].tag == shown[i].tag for i in range(2))
+    assert started[0].tag != started[1].tag
+
+
+def test_a_failure_after_the_start_replaces_it(png, monkeypatch, shown, started):
+    import convertly_cli.convert.command as command
+
+    monkeypatch.setattr(command, "core_convert", _boom)
+    run_main(png, "-t", "jpg", "--notify")
+    assert [n.title for n in started] == ["Converting photo.png to JPEG"]
+    assert len(shown) == 1
+    assert shown[0].error
+    assert shown[0].tag == started[0].tag
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("gone.png", "-t", "jpg", "--notify"),
+        ("*.png", "--notify"),  # a batch with no target
+        ("img_0.png", "-t", "jpg", "--skip-existing", "--notify"),
+        ("*.png", "-t", "jpg", "--skip-existing", "--notify"),
+        ("img_0.png", "-t", "jpg", "--dry-run", "--notify"),
+        ("*.png", "-t", "jpg", "--dry-run", "--notify"),
+        ("img_0.png", "-t", "jpg"),
+        ("*.png", "-t", "jpg"),
+    ],
+    ids=[
+        "missing file",
+        "no target",
+        "nothing to convert",
+        "nothing to convert in a batch",
+        "dry run",
+        "dry run of a batch",
+        "without the flag",
+        "batch without the flag",
+    ],
+)
+def test_no_start_notice(tmp_path, started, args):
+    for path in _pngs(tmp_path, 2):
+        path.with_suffix(".jpg").write_bytes(b"old")
+    run(*(tmp_path / a if a.endswith(".png") else a for a in args), "-j", "1")
+    assert started == []
 
 
 # Unexpected errors: `convert` ends them itself, so the one notice is sent.

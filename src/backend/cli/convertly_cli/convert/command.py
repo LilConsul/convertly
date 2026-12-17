@@ -5,7 +5,7 @@ import logging
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
@@ -512,7 +512,9 @@ EXAMPLES = (
 )
 @click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
 @click.option("--reveal", is_flag=True, help="Show the result in the file manager when done.")
-@click.option("--notify", is_flag=True, help="Show a desktop notification when done.")
+@click.option(
+    "--notify", is_flag=True, help="Show desktop notifications when the conversion starts and ends."
+)
 # For the right-click menu, whose files are names: one that is gone must not match others.
 @click.option("--literal", is_flag=True, hidden=True, help="Never read a FILE as a glob.")
 @output_options
@@ -555,8 +557,9 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         isatty=sys.stdout.isatty(),
         env=os.environ,
     )
-    notify_ends = notify and not dry_run  # a dry run never notifies, not even a failure
-    printer = Printer(mode, _failure_notifier(files, output_dir, enabled=notify_ends))
+    # A dry run never notifies, not even a failure. The notices of one run share a tag.
+    tag = notifier.new_tag() if notify and not dry_run else None
+    printer = Printer(mode, _failure_notifier(files, output_dir, tag=tag))
     ctx.meta[PRINTER_KEY] = printer
     try:
         configure_logging(verbose=verbose, log_file=log_file)
@@ -592,7 +595,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             keep_times=keep_times,
             open_=open_,
             reveal=reveal,
-            notify=notify_ends,
+            notify_tag=tag,
             verbose=verbose,
             log_file=log_file,
             can_prompt=can_prompt,
@@ -613,7 +616,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         existing=existing,
         out_dir=output_dir,
         name=file_name,
-        notify_skip=notify_ends,
+        notify_tag=tag,
     )
     if dry_run:
         try:
@@ -624,6 +627,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
         printer.plan(plan)
         return
+    _notify_starting(path, target, output_dir or path.parent, tag=tag)
     logger.debug("converting %s to %s with %s", path, target, cls.__name__)
     input_size = path.stat().st_size
     with progress(mode) as recorder:
@@ -656,21 +660,27 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         ),
         verbose=verbose,
     )
-    _notify_converted(result, enabled=notify_ends)
+    _notify_converted(result, tag=tag)
     if open_ or reveal:
         click.launch(str(result.output), locate=reveal)
 
 
-def _notify_converted(result: ConversionResult, *, enabled: bool) -> None:
-    if enabled:
-        notifier.show(notices.converted(result.output, result.target_format))
+def _notify_starting(path: Path, target: str, folder: Path, *, tag: str | None) -> None:
+    """Under `--notify`, say that `path` is being converted; the end notice will replace it."""
+    if tag is not None:
+        notifier.start(replace(notices.starting([path], target, [folder]), tag=tag))
+
+
+def _notify_converted(result: ConversionResult, *, tag: str | None) -> None:
+    if tag is not None:
+        notifier.show(replace(notices.converted(result.output, result.target_format), tag=tag))
 
 
 def _failure_notifier(
-    files: Sequence[Path], output_dir: Path | None, *, enabled: bool
+    files: Sequence[Path], output_dir: Path | None, *, tag: str | None
 ) -> Callable[[Failure], None] | None:
-    """What `Printer.fail` calls under `--notify`: one notice naming the file, or the count."""
-    if not enabled:
+    """What `Printer.fail` calls under `--notify` (a `tag`): one notice naming the file, or the count."""
+    if tag is None:
         return None
     name = files[0].name if len(files) == 1 else f"{len(files)} files"
 
@@ -679,7 +689,7 @@ def _failure_notifier(
         folders = [path.parent for path in named]
         if output_dir is not None:
             folders.append(output_dir)
-        notifier.show(notices.failed(name, failure.message, folders))
+        notifier.show(replace(notices.failed(name, failure.message, folders), tag=tag))
 
     return notify_failure
 
@@ -729,7 +739,7 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
     existing: ExistingPolicy,
     out_dir: Path | None,
     name: str | None,
-    notify_skip: bool,
+    notify_tag: str | None,
 ) -> bool:
     """Whether to replace the output of one file; a skip is reported (and notified) and exits 0."""
     if existing in ("fail", "overwrite"):
@@ -745,8 +755,8 @@ def _replace_output(  # noqa: PLR0913 - one keyword per conversion setting
         return True
     reason, said = ("exists", "exists") if existing == "skip" else ("up_to_date", "is up to date")
     _print_skip(printer.mode, plan, reason, f"skipped {path.name}: {output.name} {said}")
-    if notify_skip:
-        notifier.show(notices.skipped(path.name, f"{output.name} {said}"))
+    if notify_tag is not None:
+        notifier.show(replace(notices.skipped(path.name, f"{output.name} {said}"), tag=notify_tag))
     sys.exit(0)
 
 

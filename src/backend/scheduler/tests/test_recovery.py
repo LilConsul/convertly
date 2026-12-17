@@ -8,7 +8,9 @@ from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_batch
 from convertly_core.infra.records import (
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
     ProgressStage,
@@ -18,6 +20,7 @@ from convertly_core.settings import settings
 from convertly_scheduler import dispatcher, recovery
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.recovery import reap_dead_consumers, recover_lost_jobs
+from core.tests.infra.factories import zip_batch
 
 
 async def run_conv(
@@ -202,14 +205,14 @@ def test_a_running_entry_without_a_record_is_dropped(redis):
 
 def restarted_after_load(monkeypatch):
     """Make another worker re-start the conversion right after recovery loaded it."""
-    real_load = recovery._load
+    real_load = recovery.load_conversion
 
     async def load_then_restart(client, conv_id):
         conv = await real_load(client, conv_id)
         await client.hset(keys.conv(conv_id), mapping={"worker": "live", "attempts": 2})
         return conv
 
-    monkeypatch.setattr(recovery, "_load", load_then_restart)
+    monkeypatch.setattr(recovery, "load_conversion", load_then_restart)
 
 
 def test_a_job_restarted_after_the_load_is_not_requeued(redis, monkeypatch):
@@ -336,8 +339,14 @@ def test_a_message_of_an_attempt_that_already_started_is_only_acked(redis):
     assert asyncio.run(scenario()) == (0, {})
 
 
+async def unpacking_batch(redis, batch_id="b1"):
+    batch = zip_batch(id=batch_id)
+    await redis.hset(keys.batch(batch_id), mapping=batch.to_hash())
+
+
 def test_a_dead_consumers_unpack_message_goes_back_on_the_stream(redis):
     async def scenario():
+        await unpacking_batch(redis)
         await deliver(redis, "dead", {"batch_id": "b1"}, task_name=UNPACK_TASK)
         [(old_id, _)] = await redis.xrange(keys.QUEUE_FAST)
         removed = await reap_dead_consumers(redis)
@@ -354,6 +363,42 @@ def test_a_dead_consumers_unpack_message_goes_back_on_the_stream(redis):
     assert message.args == [{"batch_id": "b1"}]
 
 
+def test_an_unpack_that_lost_its_worker_too_often_fails_the_batch(redis):
+    async def scenario():
+        await unpacking_batch(redis)
+        for attempt in range(settings.job_max_attempts):
+            await deliver(redis, f"dead{attempt}", {"batch_id": "b1"}, task_name=UNPACK_TASK)
+            await reap_dead_consumers(redis)
+        return await load_batch(redis, "b1"), await redis.xlen(keys.QUEUE_FAST)
+
+    batch, length = asyncio.run(scenario())
+    assert batch is not None
+    assert batch.status is BatchStatus.FAILED
+    assert batch.error is not None
+    assert batch.error["code"] == recovery.STOPPED
+    # Each lost delivery but the last was queued again; the last was only acked.
+    assert length == 2 * settings.job_max_attempts - 1
+    assert batch.unpack_attempts == settings.job_max_attempts
+
+
+def test_an_unpack_message_of_a_batch_past_unpacking_is_only_acked(redis):
+    async def scenario():
+        await deliver(redis, "dead", {"batch_id": "gone"}, task_name=UNPACK_TASK)
+        removed = await reap_dead_consumers(redis)
+        return removed, await redis.xlen(keys.QUEUE_FAST), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (1, 1, {})
+
+
+def test_a_malformed_unpack_message_is_acked(redis):
+    async def scenario():
+        await deliver(redis, "dead", "not an object", task_name=UNPACK_TASK)
+        removed = await reap_dead_consumers(redis)
+        return removed, await redis.xlen(keys.QUEUE_FAST), await consumers(redis)
+
+    assert asyncio.run(scenario()) == (1, 1, {})
+
+
 def test_a_dead_consumers_malformed_message_is_acked(redis):
     async def scenario():
         await deliver(redis, "dead", {"nonsense": True})
@@ -367,7 +412,7 @@ def test_reaping_without_streams_does_nothing(redis):
 
 
 def test_a_running_entry_started_after_the_load_is_kept(redis, monkeypatch):
-    real_load = recovery._load
+    real_load = recovery.load_conversion
 
     async def load_then_start(client, conv_id):
         conv = await real_load(client, conv_id)  # still not_started: a stale entry
@@ -378,7 +423,7 @@ def test_a_running_entry_started_after_the_load_is_kept(redis, monkeypatch):
     async def scenario():
         await queued_conv(redis)
         await redis.zadd(keys.CONVS_RUNNING, {"c1": 1})
-        monkeypatch.setattr(recovery, "_load", load_then_start)
+        monkeypatch.setattr(recovery, "load_conversion", load_then_start)
         await recover_lost_jobs(redis)
         return await redis.zscore(keys.CONVS_RUNNING, "c1")
 

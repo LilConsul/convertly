@@ -6,7 +6,6 @@ The header aliases are read by FastAPI at runtime.
 from typing import Final
 
 from convertly_api.common.errors import (
-    ActiveConversionsLimitHttpError,
     BatchNotFinishedHttpError,
     BatchTooLargeHttpError,
     IdempotencyKeyReusedHttpError,
@@ -16,6 +15,7 @@ from convertly_api.common.errors import (
     MissingFieldHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
+    OpenBatchesLimitHttpError,
     RequestInProgressHttpError,
     ServiceUnavailableHttpError,
     SessionExpiredHttpError,
@@ -40,7 +40,8 @@ SUBMIT_ERRORS: Final = (
     NotFoundHttpError,
     IdempotencyKeyReusedHttpError,
     RequestInProgressHttpError,
-    ActiveConversionsLimitHttpError,
+    # Items over the free active slots are held, never refused; open batches are capped.
+    OpenBatchesLimitHttpError,
     MissingToolHttpError,
     ServiceUnavailableHttpError,
 )

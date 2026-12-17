@@ -261,62 +261,61 @@ def _classify(
     size, read = _read(src)
     if not isinstance(read, str):
         return _item(src, size, read)
-    converter, outcome = _classify_format(read, target, classes, in_place=in_place)
-    return _item(src, size, outcome, source=read, converter=converter)
-
-
-def _classify_format(
-    source: str,
-    target: str,
-    classes: dict[str, tuple[type[Converter], str]],
-    *,
-    in_place: bool = False,
-    check_requirements: bool = True,
-) -> tuple[str | None, Skipped | Failed | None]:
-    """The converter for `source` -> `target` and why it is skipped or fails, if it is.
-
-    A converter that will run is recorded in `classes`, for fitting the options.
-    """
-    if source == target and not in_place:
-        return None, Skipped("same_format", f"already {target}")
+    found = _find_converter(read, target, in_place=in_place)
+    if isinstance(found, Skipped):
+        return _item(src, size, found, source=read)
     try:
-        cls = registry.find(source, target)
+        _check_requirements(found)
+    except MissingToolError as exc:
+        return _item(src, size, Failed(exc.code, str(exc)), source=read, converter=found.name)
+    classes.setdefault(found.name, (found, read))
+    return _item(src, size, None, source=read, converter=found.name)
+
+
+def _find_converter(
+    source: str, target: str, *, in_place: bool = False
+) -> type[Converter] | Skipped:
+    """The converter for `source` -> `target`, or why the pair is skipped."""
+    if source == target and not in_place:
+        return Skipped("same_format", f"already {target}")
+    try:
+        return registry.find(source, target)
     except UnsupportedConversionError:
-        return None, Skipped("unsupported", f"{source} -> {target} is not supported")
-    if check_requirements:
-        try:
-            _check_requirements(cls)
-        except MissingToolError as exc:
-            return cls.name, Failed(exc.code, str(exc))
-    classes.setdefault(cls.name, (cls, source))
-    return cls.name, None
+        return Skipped("unsupported", f"{source} -> {target} is not supported")
 
 
 @dataclass(frozen=True, slots=True)
-class PairPlan:
-    """One (source format, target) pair planned: its converter and fitted options, or why not."""
+class PairPlan[V]:
+    """One (source format, target) pair that will be converted: its converter and options.
 
-    source_format: str
+    `options` are the given options less those the converter leaves out, as given (not coerced),
+    so a service stores them the way it stores a single conversion's.
+    """
+
     target: str
-    converter: str | None
-    options: dict[str, object]
-    dropped: tuple[str, ...]
-    outcome: Skipped | Failed | None
+    converter: str
+    queue: str
+    options: dict[str, V]
 
 
-def plan_pairs(
-    pairs: Sequence[tuple[str, str]],
-    options: Mapping[str, object],
-    *,
-    check_requirements: bool = True,
-) -> list[PairPlan]:
+@dataclass(frozen=True, slots=True)
+class SkippedPairPlan:
+    """One (source format, target) pair that is not converted, and why."""
+
+    target: str
+    skipped: Skipped
+
+
+def plan_pairs[V](
+    pairs: Sequence[tuple[str, str]], options: Mapping[str, V]
+) -> list[PairPlan[V] | SkippedPairPlan]:
     """Plan (source format, target) pairs sharing `options`, by `plan_batch`'s rules, from formats.
 
-    For a service that knows its inputs' formats and reads no files: each pair gets its
-    converter, or is skipped (`same_format`, `unsupported`) or fails (`missing_tool`, only with
-    `check_requirements`). `options` applies where it fits, per target: a converter keeps the
-    options it has and that apply to the target, and leaves out (`dropped`) a value it rejects.
-    Pairs come back in the given order.
+    For a service that knows its inputs' formats, reads no files and has no converter tools
+    (its workers do): each pair gets its converter (`PairPlan`), or is skipped
+    (`SkippedPairPlan`: `same_format`, `unsupported`); requirements are not checked. `options` applies where it fits, per target:
+    a converter keeps the options it has and that apply to the target, and leaves out a value
+    it rejects. Pairs come back in the given order.
 
     Raises:
         UnsupportedConversionError: A target is not a known format.
@@ -324,49 +323,55 @@ def plan_pairs(
             converter that has the option rejects.
     """
     by_target: dict[str, list[int]] = {}
-    targets = [_target_format(target) for _, target in pairs]
-    for index, target in enumerate(targets):
-        by_target.setdefault(target, []).append(index)
-    planned: dict[int, PairPlan] = {}
+    for index, (_, target) in enumerate(pairs):
+        by_target.setdefault(_target_format(target), []).append(index)
+    planned: dict[int, PairPlan[V] | SkippedPairPlan] = {}
     known: set[str] = set()
     for target, indexes in by_target.items():
         classes: dict[str, tuple[type[Converter], str]] = {}
-        found = {
-            i: _classify_format(pairs[i][0], target, classes, check_requirements=check_requirements)
-            for i in indexes
-        }
+        found = {index: _find_converter(pairs[index][0], target) for index in indexes}
+        for index, cls in found.items():
+            if not isinstance(cls, Skipped):
+                classes.setdefault(cls.name, (cls, pairs[index][0]))
         known.update(key for cls, _ in classes.values() for key in cls.model_fields)
         fits = _fit_options(classes, target, dict.fromkeys(classes, options))
-        for i, (converter, outcome) in found.items():
-            fit = fits.get(str(converter)) if outcome is None else None
-            planned[i] = PairPlan(
-                source_format=pairs[i][0],
-                target=target,
-                converter=converter,
-                options={} if fit is None else dict(fit.options),
-                dropped=() if fit is None else fit.dropped,
-                outcome=outcome,
-            )
+        for index, cls in found.items():
+            planned[index] = _pair_plan(target, cls, options, fits)
     _check_known(options, known)
-    return [planned[i] for i in range(len(pairs))]
+    return [planned[index] for index in range(len(pairs))]
+
+
+def _pair_plan[V](
+    target: str,
+    cls: type[Converter] | Skipped,
+    options: Mapping[str, V],
+    fits: Mapping[str, _Fit],
+) -> PairPlan[V] | SkippedPairPlan:
+    if isinstance(cls, Skipped):
+        return SkippedPairPlan(target=target, skipped=cls)
+    dropped = fits[cls.name].dropped
+    kept = {key: value for key, value in options.items() if key not in dropped}
+    return PairPlan(target=target, converter=cls.name, queue=cls.queue, options=kept)
 
 
 def _check_known(options: Mapping[str, object], known: set[str]) -> None:
-    """Raise for an option no converter of the batch has (a typo, most likely)."""
+    """Raise for an option no converter of the batch has (a typo, most likely).
+
+    Worded as the CLI words it (`catalog.unknown_option_message`), with "did you mean".
+    """
     unknown = sorted(key for key in options if key not in known)
-    if unknown:
-        message = f"No converter of this batch has the option {unknown[0]}"
-        raise InvalidOptionsError(
-            message,
-            errors=[
-                {
-                    "loc": (key,),
-                    "msg": "No converter of this batch has it",
-                    "type": "extra_forbidden",
-                }
-                for key in unknown
-            ],
-        )
+    if not unknown:
+        return
+    messages = {
+        key: catalog.unknown_option_message(key, catalog.suggest_option(key, known))
+        for key in unknown
+    }
+    raise InvalidOptionsError(
+        messages[unknown[0]],
+        errors=[
+            {"loc": (key,), "msg": messages[key], "type": "extra_forbidden"} for key in unknown
+        ],
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,13 +25,14 @@ from pydantic import BaseModel, ValidationError
 from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
-from convertly_core.engine.jobs import UNPACK_TASK
+from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
-    RecordError,
     StoredError,
     now_ms,
 )
@@ -45,6 +46,7 @@ from convertly_core.infra.scripts import (
     repend_args,
     requeue_args,
 )
+from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 
@@ -63,17 +65,6 @@ class _Delivery(BaseModel):
 
     conversion_id: str
     attempt: int = 1
-
-
-async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
-    fields = await redis.hgetall(keys.conv(conv_id))
-    if not fields:
-        return None
-    try:
-        return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"Conversion {conv_id} has a malformed record")
-        return None
 
 
 async def _finish(
@@ -132,7 +123,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
     moved = 0
     for member in await redis.zrange(keys.CONVS_RUNNING, 0, -1):
         conv_id = str(member)
-        conv = await _load(redis, conv_id)
+        conv = await load_conversion(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
             script_keys, argv = drop_stale_running_args(conv_id)
             await redis.eval(DROP_STALE_RUNNING, len(script_keys), *script_keys, *argv)
@@ -172,11 +163,30 @@ async def _requeue_unpack(
     """Put an unpack message of a dead consumer back on its stream, then ack the old entry.
 
     Unpacking is idempotent (derived file ids, ``TAKE_UPLOAD`` takes nothing twice), so another
-    worker simply carries on.
+    worker simply carries on. Each loss is counted on the batch (``unpack_attempts``): a zip that
+    stopped `job_max_attempts` workers (one that runs them out of memory) fails its batch
+    instead of stopping every worker in turn. A malformed message, or one whose batch no longer
+    unpacks, is only acked.
     """
-    batch_id = message.args[0].get("batch_id") if message.args else None
-    logger.info(f"Unpack of batch {batch_id} lost its worker; queued again")
-    await redis.xadd(stream, {"data": data})
+    try:
+        job = UnpackJob.model_validate(message.args[0])
+    except IndexError, ValidationError:
+        job = None
+    batch = None if job is None else await load_batch(redis, job.batch_id)
+    if batch is None or batch.status is not BatchStatus.UNPACKING:
+        logger.warning(f"Acking unpack message {message_id} of {stream}: no batch unpacks it")
+        await redis.xack(stream, WORKERS_GROUP, message_id)
+        return
+    attempts = int(await redis.hincrby(keys.batch(batch.id), "unpack_attempts", 1))
+    if attempts >= settings.job_max_attempts:
+        logger.warning(f"Unpack of batch {batch.id} lost its worker {attempts} times; failing")
+        error = StoredError(
+            code=STOPPED, message=f"The worker unpacking this zip stopped {attempts} times."
+        )
+        await end_unpacking(redis, batch, BatchStatus.FAILED, error, now=now_ms())
+    else:
+        logger.info(f"Unpack of batch {batch.id} lost its worker; queued again")
+        await redis.xadd(stream, {"data": data})
     await redis.xack(stream, WORKERS_GROUP, message_id)
 
 
@@ -187,7 +197,7 @@ async def _release(redis: Redis, stream: str, message_id: str) -> None:
         await _requeue_unpack(redis, stream, message_id, *raw)
         return
     delivery = None if raw is None else _delivery(raw[1])
-    conv = None if delivery is None else await _load(redis, delivery.conversion_id)
+    conv = None if delivery is None else await load_conversion(redis, delivery.conversion_id)
     if delivery is None or conv is None:
         logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")
         await redis.xack(stream, WORKERS_GROUP, message_id)

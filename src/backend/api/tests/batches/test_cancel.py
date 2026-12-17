@@ -12,7 +12,7 @@ def run(coro):
 
 
 def statuses(redis, batch):
-    return [run(redis.hget(keys.conv(i["id"]), "status")) for i in batch["items"]["items"]]
+    return [run(redis.hget(keys.conv(item["id"]), "status")) for item in batch["items"]["items"]]
 
 
 def test_delete_cancels_held_and_queued_items(
@@ -24,10 +24,9 @@ def test_delete_cancels_held_and_queued_items(
     assert response.status_code == HTTPStatus.OK
     assert response.json()["counts"]["cancelled"] == 5
     assert statuses(redis, batch) == ["cancelled"] * 5
-    assert run(redis.hget(keys.batch(batch["id"]), "cancel")) == "1"
     assert run(redis.llen(keys.batch_held(batch["id"]))) == 0
     assert run(redis.keys("convs:active:*")) == [] or all(
-        run(redis.scard(k)) == 0 for k in run(redis.keys("convs:active:*"))
+        run(redis.scard(key)) == 0 for key in run(redis.keys("convs:active:*"))
     )
 
 

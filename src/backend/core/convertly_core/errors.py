@@ -37,13 +37,11 @@ class ErrorCode(StrEnum):
     BATCH_NOT_FINISHED = "batch_not_finished"
     RATE_LIMITED = "rate_limited"
     ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
+    OPEN_BATCHES_LIMIT = "open_batches_limit"
     SERVICE_UNAVAILABLE = "service_unavailable"
     STORAGE_FULL = "storage_full"
     STORAGE_UNAVAILABLE = "storage_unavailable"
     INTERNAL_ERROR = "internal_error"
-    # Batch-level codes stored on the batch record (not raised as HTTP errors themselves).
-    ZIP_UNSAFE = "zip_unsafe"
-    ZIP_TOO_LARGE = "zip_too_large"
 
 
 class ErrorDetail(TypedDict):
@@ -160,15 +158,22 @@ class ConversionCancelledError(ConvertlyError):
 
 
 class ZipUnsafeError(ConvertlyError):
-    """A zip is unsafe to unpack (path escaping the folder, too many entries, a zip bomb)."""
+    """A zip entry's name would escape the folder it unpacks into (``..``, absolute, a drive).
 
-    code = ErrorCode.ZIP_UNSAFE
+    A zip batch's unpack stores it as the batch's error.
+    """
+
+    code = "zip_unsafe"
 
 
 class ZipTooLargeError(ConvertlyError):
-    """A zip would unpack to more bytes than the configured limit."""
+    """A zip is too big to unpack (stored like `ZipUnsafeError`).
 
-    code = ErrorCode.ZIP_TOO_LARGE
+    Too many bytes or entries, a bomb's compression ratio, or an entry holding more than it
+    declared.
+    """
+
+    code = "zip_too_large"
 
 
 class TargetSizeError(InvalidOptionsError):

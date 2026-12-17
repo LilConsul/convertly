@@ -68,11 +68,14 @@ def test_targets_times_files_make_items(uploaded_many, submit):
 
 
 def test_item_overrides_replace_the_defaults(uploaded_many, submit):
-    a, b = uploaded_many(2)
+    first_file, second_file = uploaded_many(2)
     response = submit(
         targets=["jpg"],
         options={"quality": 50},
-        items=[{"file_id": a}, {"file_id": b, "targets": ["webp"], "options": {}}],
+        items=[
+            {"file_id": first_file},
+            {"file_id": second_file, "targets": ["webp"], "options": {}},
+        ],
     )
     assert response.status_code == HTTPStatus.ACCEPTED, response.json()
     body = response.json()
@@ -82,17 +85,17 @@ def test_item_overrides_replace_the_defaults(uploaded_many, submit):
 
 
 def test_duplicate_pairs_make_one_item(uploaded_many, submit):
-    [a] = uploaded_many(1)
-    body = submit(file_ids=[a, a], targets=["jpg"]).json()
+    [first_file] = uploaded_many(1)
+    body = submit(file_ids=[first_file, first_file], targets=["jpg"]).json()
     assert body["counts"]["total"] == 1
 
 
 def test_invalid_item_is_400_naming_it_and_stores_nothing(uploaded_many, submit, redis):
-    a, b = uploaded_many(2)
+    first_file, second_file = uploaded_many(2)
     response = submit(
         items=[
-            {"file_id": a, "targets": ["jpg"]},
-            {"file_id": b, "targets": ["jpg"], "options": {"quality": 999}},
+            {"file_id": first_file, "targets": ["jpg"]},
+            {"file_id": second_file, "targets": ["jpg"], "options": {"quality": 999}},
         ]
     )
     assert response.status_code == HTTPStatus.BAD_REQUEST
@@ -104,12 +107,12 @@ def test_invalid_item_is_400_naming_it_and_stores_nothing(uploaded_many, submit,
 
 
 def test_same_format_and_unsupported_pairs_are_skipped_not_refused(uploaded_many, submit):
-    [a] = uploaded_many(1)
-    response = submit(file_ids=[a], targets=["png", "mp3", "jpg"])
+    [first_file] = uploaded_many(1)
+    response = submit(file_ids=[first_file], targets=["png", "mp3", "jpg"])
     assert response.status_code == HTTPStatus.ACCEPTED
     body = response.json()
     assert body["counts"] == counts(total=3, queued=1, skipped=2)
-    assert [(s["target"], s["code"]) for s in body["skipped"]] == [
+    assert [(pair["target"], pair["code"]) for pair in body["skipped"]] == [
         ("png", "same_format"),
         ("mp3", "unsupported"),
     ]
@@ -117,8 +120,8 @@ def test_same_format_and_unsupported_pairs_are_skipped_not_refused(uploaded_many
 
 
 def test_a_batch_with_nothing_to_convert_is_400(uploaded_many, submit, redis):
-    [a] = uploaded_many(1)
-    response = submit(file_ids=[a], targets=["png"])
+    [first_file] = uploaded_many(1)
+    response = submit(file_ids=[first_file], targets=["png"])
     assert response.status_code == HTTPStatus.BAD_REQUEST
     error = response.json()["errors"][0]
     assert error["code"] == "unsupported"
@@ -127,8 +130,8 @@ def test_a_batch_with_nothing_to_convert_is_400(uploaded_many, submit, redis):
 
 
 def test_an_option_no_converter_has_is_400(uploaded_many, submit):
-    [a] = uploaded_many(1)
-    response = submit(file_ids=[a], targets=["jpg"], options={"qualty": 50})
+    [first_file] = uploaded_many(1)
+    response = submit(file_ids=[first_file], targets=["jpg"], options={"qualty": 50})
     assert response.status_code == HTTPStatus.BAD_REQUEST
     error = response.json()["errors"][0]
     assert error["code"] == "invalid_options"
@@ -150,29 +153,47 @@ def test_too_many_bytes_is_batch_too_large(uploaded_many, submit, settings, use_
 
 
 def test_another_sessions_file_is_404(uploaded_many, submit, client):
-    [a] = uploaded_many(1)
+    [first_file] = uploaded_many(1)
     client.cookies.clear()
-    response = submit(file_ids=[a], targets=["jpg"])
+    response = submit(file_ids=[first_file], targets=["jpg"])
     assert response.status_code == HTTPStatus.NOT_FOUND
 
 
 def test_exactly_one_of_file_ids_or_items(uploaded_many, submit):
-    [a] = uploaded_many(1)
-    both = submit(file_ids=[a], items=[{"file_id": a}], targets=["jpg"])
+    [first_file] = uploaded_many(1)
+    both = submit(file_ids=[first_file], items=[{"file_id": first_file}], targets=["jpg"])
     neither = submit(targets=["jpg"])
-    no_targets = submit(file_ids=[a])
+    no_targets = submit(file_ids=[first_file])
     assert {both.status_code, neither.status_code, no_targets.status_code} == {
         HTTPStatus.BAD_REQUEST
     }
 
 
 def test_reused_conversion_counts_as_succeeded(uploaded_many, submit, client, redis):
-    [a] = uploaded_many(1)
-    conv = client.post(f"{API_V1}/conversions", json={"file_id": a, "targets": ["jpg"]}).json()
-    _succeed(redis, conv["id"], a)
-    body = submit(file_ids=[a], targets=["jpg"]).json()
+    [first_file] = uploaded_many(1)
+    conv = client.post(
+        f"{API_V1}/conversions", json={"file_id": first_file, "targets": ["jpg"]}
+    ).json()
+    _succeed(redis, conv["id"], first_file)
+    body = submit(file_ids=[first_file], targets=["jpg"]).json()
     assert body["counts"] == counts(total=1, succeeded=1)
     assert body["items"]["items"][0]["id"] == conv["id"]
+
+
+def test_a_reused_item_shows_the_batch_that_lists_it(uploaded_many, submit, client, redis):
+    [first_file] = uploaded_many(1)
+    earlier = submit(file_ids=[first_file], targets=["jpg"]).json()
+    [item] = earlier["items"]["items"]
+    _succeed(redis, item["id"], first_file)
+    later = submit(file_ids=[first_file], targets=["jpg"]).json()
+    [reused] = later["items"]["items"]
+    assert reused["id"] == item["id"]
+    assert reused["batch_id"] == later["id"]
+    page = client.get(f"{API_V1}/batches/{later['id']}/items").json()
+    assert page["items"][0]["batch_id"] == later["id"]
+    # Read on its own, it is still the item of the batch that created it.
+    single = client.get(f"{API_V1}/conversions/{item['id']}").json()
+    assert single["batch_id"] == earlier["id"]
 
 
 def _succeed(redis, conv_id, source_id):
@@ -188,9 +209,9 @@ def _succeed(redis, conv_id, source_id):
 
 def test_held_source_cannot_be_deleted(uploaded_many, submit, client, settings, use_settings):
     use_settings(settings.model_copy(update={"max_active_conversions": 1}))
-    a, b = uploaded_many(2)
-    submit(file_ids=[a, b], targets=["jpg"])
-    response = client.delete(f"{API_V1}/files/{b}")
+    first_file, second_file = uploaded_many(2)
+    submit(file_ids=[first_file, second_file], targets=["jpg"])
+    response = client.delete(f"{API_V1}/files/{second_file}")
     assert response.status_code == HTTPStatus.CONFLICT
     assert response.json()["errors"][0]["code"] == "file_in_use"
 
@@ -203,15 +224,15 @@ def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit):
 
 
 def test_several_targets_on_conversions_point_to_batches(uploaded_many, client):
-    [a] = uploaded_many(1)
-    body = {"file_id": a, "targets": ["jpg", "webp"]}
+    [first_file] = uploaded_many(1)
+    body = {"file_id": first_file, "targets": ["jpg", "webp"]}
     response = client.post(f"{API_V1}/conversions", json=body)
     assert "POST /api/v1/batches" in response.json()["errors"][0]["message"]
 
 
 def test_an_item_without_any_target_is_400_naming_it(uploaded_many, submit, redis):
-    a, b = uploaded_many(2)
-    response = submit(items=[{"file_id": a, "targets": ["jpg"]}, {"file_id": b}])
+    first_file, second_file = uploaded_many(2)
+    response = submit(items=[{"file_id": first_file, "targets": ["jpg"]}, {"file_id": second_file}])
     assert response.status_code == HTTPStatus.BAD_REQUEST
     error = response.json()["errors"][0]
     assert error["code"] == "invalid_field"
@@ -220,10 +241,89 @@ def test_an_item_without_any_target_is_400_naming_it(uploaded_many, submit, redi
 
 
 def test_create_keeps_the_owners_batch_index_from_expiring(uploaded_many, submit, redis):
-    a, b = uploaded_many(2)
-    first = submit(file_ids=[a], targets=["jpg"]).json()
+    first_file, second_file = uploaded_many(2)
+    first = submit(file_ids=[first_file], targets=["jpg"]).json()
     [index] = run(redis.keys("batches:owner:*"))
     run(redis.pexpire(index, 60_000))  # as finish_batch leaves it after the first batch ended
-    submit(file_ids=[b], targets=["jpg"])
+    submit(file_ids=[second_file], targets=["jpg"])
     assert run(redis.pttl(index)) == -1
     assert first["id"] in run(redis.zrange(index, 0, -1))
+
+
+def test_a_pair_no_worker_can_run_fails_alone(uploaded_many, submit, add_worker):
+    add_worker("w1", "fast", ["image"])
+    add_worker("w2", "slow", ["image"])  # nobody has `webp`, which turns PNG into WebP
+    [file_id] = uploaded_many(1)
+    response = submit(file_ids=[file_id], targets=["jpg", "webp"])
+    assert response.status_code == HTTPStatus.ACCEPTED, response.json()
+    body = response.json()
+    assert body["counts"] == counts(total=2, queued=1, failed=1)
+    assert body["failed"] == [
+        {
+            "file_id": file_id,
+            "target": "webp",
+            "code": "missing_tool",
+            "message": "No worker can run webp right now.",
+        }
+    ]
+    assert [item["target"] for item in body["items"]["items"]] == ["jpg"]
+
+
+def test_a_batch_no_worker_can_run_at_all_is_501(uploaded_many, submit, add_worker, redis):
+    add_worker("w1", "fast", [])
+    add_worker("w2", "slow", [])
+    response = submit(file_ids=uploaded_many(1), targets=["jpg"])
+    assert response.status_code == HTTPStatus.NOT_IMPLEMENTED
+    assert response.json()["errors"][0]["code"] == "missing_tool"
+    assert run(redis.keys("batch:*")) == []
+
+
+def test_pairs_equal_once_fitted_make_one_item(uploaded_many, submit):
+    [file_id] = uploaded_many(1)
+    # `quality` applies to JPEG only, so the BMP pair leaves it out: both are one conversion.
+    response = submit(
+        items=[
+            {"file_id": file_id, "targets": ["bmp"]},
+            {"file_id": file_id, "targets": ["bmp"], "options": {"quality": 50}},
+        ]
+    )
+    assert response.status_code == HTTPStatus.ACCEPTED, response.json()
+    body = response.json()
+    assert body["counts"]["total"] == 1
+    assert body["items"]["items"][0]["options"] == {}
+
+
+def test_an_unknown_option_reads_as_in_the_cli(uploaded_many, submit):
+    response = submit(file_ids=uploaded_many(1), targets=["jpg"], options={"qualty": 50})
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    error = response.json()["errors"][0]
+    assert error["message"].endswith("No such option 'qualty'. Did you mean 'quality'?")
+    assert error["target"] == {"type": "field", "name": "options.qualty"}
+
+
+def test_open_batches_are_capped_per_session(
+    uploaded_many, submit, settings, use_settings, finish_batch, redis
+):
+    use_settings(settings.model_copy(update={"max_open_batches": 1}))
+    first_file, second_file = uploaded_many(2)
+    first = submit(file_ids=[first_file], targets=["jpg"]).json()
+    refused = submit(file_ids=[second_file], targets=["jpg"])
+    assert refused.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert refused.json()["errors"][0]["code"] == "open_batches_limit"
+    assert refused.headers["Retry-After"]
+    assert run(redis.smembers(keys.BATCHES_OPEN)) == {first["id"]}
+    # Once the first batch is final (its finish lost here), the session may submit again.
+    finish_batch(first, ["cat.jpg"])
+    assert submit(file_ids=[second_file], targets=["jpg"]).status_code == HTTPStatus.ACCEPTED
+
+
+def test_a_conversion_and_a_batch_key_never_collide(uploaded_many, submit, client):
+    [file_id] = uploaded_many(1)
+    single = client.post(
+        f"{API_V1}/conversions",
+        json={"file_id": file_id, "targets": ["jpg"]},
+        headers={"Idempotency-Key": "batch:k"},
+    )
+    assert single.status_code == HTTPStatus.ACCEPTED
+    batch = submit(file_ids=[file_id], targets=["bmp"], headers={"Idempotency-Key": "k"})
+    assert batch.status_code == HTTPStatus.ACCEPTED, batch.json()

@@ -2,12 +2,15 @@
 
 Every tick, for each batch in ``batches:open``: a zip batch still ``unpacking`` gets its
 ``convertly.unpack`` task queued on ``queue:fast`` once (``kicked_at`` marks it; a failed send
-is retried next tick), or fails once it waited `queue_timeout_seconds`. For a batch in progress:
-release as many held items as the owner has free
-active slots (`RELEASE_HELD`), compute the counts from the items, publish them as a ``batch``
-event when they changed, and once nothing is left unfinished set the final status
-(``finish_batch.lua``). Counts are never kept as counters, so a missed event never leaves them
-wrong: the next tick computes them again.
+is retried next tick), or fails once it was queued `queue_timeout_seconds` ago, releasing what it
+extracted. For a batch in progress:
+release as many held items as the owner has free active slots (`RELEASE_HELD`), then count the
+items again when the session's event stream has a new event since the last count (every item
+change emits one there) or the last count is `RECOUNT_EVERY_MS` old, publish the counts as a
+``batch`` event when they changed (``publish_batch.lua``), and once nothing is left unfinished
+set the final status (``finish_batch.lua``). Counts are never kept as counters: a change that
+emitted no event (a held item's hash expiring) is counted by the next periodic count, at most a
+minute late.
 """
 
 import logging
@@ -20,97 +23,84 @@ from taskiq.kicker import AsyncKicker
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
-from convertly_core.infra.batches import final_status, summarize
-from convertly_core.infra.records import (
-    BatchRecord,
-    BatchStatus,
-    ConversionRecord,
-    RecordError,
-    StoredError,
-)
+from convertly_core.infra.batches import final_status, summarize_batch
+from convertly_core.infra.reads import load_batch, load_conversions
+from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, StoredError
 from convertly_core.infra.scripts import (
-    END_UNPACK,
-    EVENTS_MAXLEN,
+    EMIT_FN,
+    END_BATCH_FN,
     RELEASE_HELD,
-    end_unpack_args,
     load_lua,
     release_held_args,
     session_ttl_ms,
 )
+from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from redis.asyncio import Redis
-    from redis.typing import EncodableT, FieldT
     from taskiq.abc.broker import AsyncBroker
 
-    from convertly_core.infra.records import BatchSummary
+    from convertly_core.infra.records import BatchSummary, ConversionRecord
 
 logger = logging.getLogger(__name__)
 
-_FINISH_BATCH: Final = load_lua("convertly_scheduler", "finish_batch.lua").replace(
-    "{{EVENTS_MAXLEN}}", str(EVENTS_MAXLEN)
-)
+# Counts are recomputed at least this often, even when no event says an item changed: a held
+# item whose hash expired, for one, emits nothing.
+RECOUNT_EVERY_MS: Final = 60_000
+
+_PUBLISH_BATCH: Final = EMIT_FN + load_lua("convertly_scheduler", "publish_batch.lua")
+_FINISH_BATCH: Final = END_BATCH_FN + load_lua("convertly_scheduler", "finish_batch.lua")
 _MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
 UNPACK_TIMED_OUT: Final = StoredError(
-    code=ErrorCode.TIMEOUT, message="The zip waited too long in the queue to be unpacked."
+    code=ErrorCode.TIMEOUT, message="The zip was not unpacked in time."
 )
 
 
-def _decoded(fields: Mapping[bytes | str, bytes | str]) -> dict[str, str]:
-    return {str(k): str(v) for k, v in fields.items()}
-
-
-async def _load(redis: Redis, ids: list[str]) -> dict[str, ConversionRecord]:
-    """The conversions with these ids that still exist (a malformed one is left out)."""
-    async with redis.pipeline(transaction=False) as pipe:
-        for conv_id in ids:
-            pipe.hgetall(keys.conv(conv_id))
-        rows = await pipe.execute()
-    found: dict[str, ConversionRecord] = {}
-    for conv_id, row in zip(ids, rows, strict=True):
-        if not row:
-            continue
-        try:
-            found[conv_id] = ConversionRecord.from_hash(conv_id, _decoded(row))
-        except RecordError:
-            logger.warning(f"Skipping malformed conversion {conv_id} of a batch")
-    return found
-
-
-async def release(redis: Redis, batch: BatchRecord) -> int:
+async def release(redis: Redis, batch: BatchRecord, *, now: int) -> int:
     """Release held items of `batch` into the owner's free active slots; the number released."""
     limit = settings.max_active_conversions
-    head = [str(i) for i in await redis.lrange(keys.batch_held(batch.id), 0, limit - 1)]
+    head = [str(conv_id) for conv_id in await redis.lrange(keys.batch_held(batch.id), 0, limit - 1)]
     if not head:
         return 0
-    members = sorted(str(m) for m in await redis.smembers(keys.convs_active(batch.owner)))
+    members = sorted(str(member) for member in await redis.smembers(keys.convs_active(batch.owner)))
+    records = {
+        record.id: record for record in await load_conversions(redis, head) if record is not None
+    }
     script_keys, argv = release_held_args(
-        batch.owner, batch.id, head, await _load(redis, head), members, limit=limit
+        batch.owner, batch.id, head, records, members, limit=limit, now=now
     )
     return int(await redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv))
 
 
-async def publish(redis: Redis, batch: BatchRecord, summary: BatchSummary) -> bool:
-    """Store `summary` and append a ``batch`` event, unless it is the one published last."""
-    if summary == batch.summary:
-        return False
-    encoded = summary.model_dump_json()
-    fields: dict[FieldT, EncodableT] = {
-        "event": "batch",
-        "batch_id": batch.id,
-        "status": str(batch.status),
-        "summary": encoded,
-    }
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.hset(keys.batch(batch.id), "summary", encoded)
-        pipe.xadd(keys.batch_events(batch.id), fields, maxlen=EVENTS_MAXLEN, approximate=True)
-        pipe.xadd(keys.session_events(batch.owner), fields, maxlen=EVENTS_MAXLEN, approximate=True)
-        pipe.pexpire(keys.session_events(batch.owner), int(session_ttl_ms()))
-        await pipe.execute()
-    return True
+async def newest_event(redis: Redis, owner: str) -> str:
+    """The id of the newest event on the owner's session stream; "" when it has none."""
+    newest = await redis.xrevrange(keys.session_events(owner), count=1)
+    return str(newest[0][0]) if newest is not None and len(newest) > 0 else ""
+
+
+async def publish(
+    redis: Redis, batch: BatchRecord, summary: BatchSummary, *, seen: str, now: int
+) -> bool:
+    """Record the count made after event `seen`, and publish `summary` if it changed.
+
+    Publishing stores it and appends a ``batch`` event (``publish_batch.lua``); True when it
+    did.
+    """
+    script_keys = [
+        keys.batch(batch.id),
+        keys.batch_events(batch.id),
+        keys.session_events(batch.owner),
+    ]
+    argv = [
+        summary.model_dump_json(),
+        batch.id,
+        str(batch.status),
+        session_ttl_ms(),
+        seen,
+        str(now),
+    ]
+    return bool(await redis.eval(_PUBLISH_BATCH, len(script_keys), *script_keys, *argv))
 
 
 async def finish(  # noqa: PLR0913 - keyword-only: the final state
@@ -129,10 +119,9 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
         keys.batch_held(batch.id),
         keys.batch_events(batch.id),
         keys.BATCHES_OPEN,
+        keys.batches_open_owner(batch.owner),
         keys.batches_owner(batch.owner),
         keys.session_events(batch.owner),
-        # A zip batch's zip pin; a key that never exists (a batch id is no file id) otherwise.
-        keys.file_pins(batch.source_archive or batch.id),
     ]
     argv = [
         batch.id,
@@ -145,16 +134,25 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
     return bool(await redis.eval(_FINISH_BATCH, len(script_keys), *script_keys, *argv))
 
 
-async def _time_out_unpack(redis: Redis, batch: BatchRecord, *, now: int) -> bool:
-    """Fail a batch still unpacking `queue_timeout_seconds` or more after it was created.
+def _expires_at(items: list[ConversionRecord | None], *, now: int) -> int:
+    """When a finished batch expires: with its latest item, else a file TTL from `now`."""
+    latest = max((item.expires_at for item in items if item is not None), default=None)
+    return latest if latest is not None else now + settings.file_ttl_seconds * 1000
 
-    True when it was that old (failed now, or by a worker or a cancel just before).
+
+async def _time_out_unpack(redis: Redis, batch: BatchRecord, *, now: int) -> bool:
+    """Fail a batch still unpacking `queue_timeout_seconds` or more after its task was queued.
+
+    Counted from ``kicked_at`` (from ``created_at`` before the first kick), so a zip that
+    waited for the scheduler is not charged for it. The files already taken from the zip are
+    released (`end_unpacking`). True when it was that old (failed now, or by a worker or a
+    cancel just before).
     """
-    if now - batch.created_at < int(settings.queue_timeout_seconds * 1000):
+    since = batch.created_at if batch.kicked_at is None else batch.kicked_at
+    if now - since < int(settings.queue_timeout_seconds * 1000):
         return False
-    script_keys, argv = end_unpack_args(batch, BatchStatus.FAILED, UNPACK_TIMED_OUT, now=now)
-    if await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv):
-        logger.warning(f"Batch {batch.id} waited too long to be unpacked")
+    if await end_unpacking(redis, batch, BatchStatus.FAILED, UNPACK_TIMED_OUT, now=now):
+        logger.warning(f"Batch {batch.id} was not unpacked in time")
     return True
 
 
@@ -179,42 +177,48 @@ async def kick_unpack(redis: Redis, broker: AsyncBroker, batch: BatchRecord, *, 
 
 
 async def _tick(redis: Redis, broker: AsyncBroker, batch_id: str, *, now: int) -> None:
-    fields = await redis.hgetall(keys.batch(batch_id))
-    if not fields:
+    batch = await load_batch(redis, batch_id)
+    if batch is None:
         await redis.srem(keys.BATCHES_OPEN, batch_id)
         return
-    batch = BatchRecord.from_hash(batch_id, _decoded(fields))
     if batch.status is BatchStatus.UNPACKING:  # its items do not exist yet
         if not await _time_out_unpack(redis, batch, now=now):
             await kick_unpack(redis, broker, batch, now=now)
         return
-    if batch.status is not BatchStatus.IN_PROGRESS:
+    if batch.status.finished:
         return  # final but not yet off the set
     # The owner's batch index lives while any of its batches is open: another batch's finish
     # may have set a TTL on it, which would drop this one from the list.
     await redis.persist(keys.batches_owner(batch.owner))
-    await release(redis, batch)
-    ids = [str(i) for i in await redis.lrange(keys.batch_items(batch_id), 0, -1)]
-    found = await _load(redis, ids)
-    summary = summarize([found.get(conv_id) for conv_id in ids], skipped=len(batch.skipped))
-    await publish(redis, batch, summary)  # the final counts too, before `done`
+    await release(redis, batch, now=now)
+    # Read before the items, so an event that lands while they load is counted next tick.
+    newest = await newest_event(redis, batch.owner)
+    due = batch.counted_at is None or now - batch.counted_at >= RECOUNT_EVERY_MS
+    if newest == batch.counted_at_event and not due:
+        return  # no item changed since the last count, and it is recent
+    ids = [str(item_id) for item_id in await redis.lrange(keys.batch_items(batch_id), 0, -1)]
+    items = await load_conversions(redis, ids)
+    summary = summarize_batch(batch, items)
+    await publish(redis, batch, summary, seen=newest, now=now)  # the final counts before `done`
     status = final_status(summary)
     if status is None:
         return
-    latest = max((item.expires_at for item in found.values()), default=None)
-    expires_at = latest if latest is not None else now + settings.file_ttl_seconds * 1000
+    expires_at = _expires_at(items, now=now)
     if await finish(redis, batch, status, summary, now=now, expires_at=expires_at):
         logger.info(f"Batch {batch_id} finished {status}")
 
 
 async def _oldest_first(redis: Redis) -> list[str]:
     """The open batches, oldest first, so freed slots go to a session's earlier batch first."""
-    ids = sorted(str(b) for b in await redis.smembers(keys.BATCHES_OPEN))
+    ids = sorted(str(batch_id) for batch_id in await redis.smembers(keys.BATCHES_OPEN))
     async with redis.pipeline(transaction=False) as pipe:
         for batch_id in ids:
             pipe.hget(keys.batch(batch_id), "created_at")
         created = await pipe.execute()
-    order = {i: int(c) if str(c or "").isdigit() else 0 for i, c in zip(ids, created, strict=True)}
+    order = {
+        batch_id: int(at) if str(at or "").isdigit() else 0
+        for batch_id, at in zip(ids, created, strict=True)
+    }
     return sorted(ids, key=lambda batch_id: (order[batch_id], batch_id))
 
 

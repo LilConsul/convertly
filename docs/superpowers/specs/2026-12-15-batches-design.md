@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-15 | 2026-12-16 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Approved | 2026-12-15 | 2026-12-17 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Design for issue [#51](https://github.com/LilConsul/convertly/issues/51), stream D of the
 [API epic overview](2026-12-09-api-epic-remaining-overview.md). Decision 7 of that overview (counts, zip extraction,
@@ -91,13 +91,14 @@ The user picked A.
 
 ## Decisions taken during plan-2 implementation
 
-- **Decision 2 (plan 2). Skipped pairs go into `skipped`, entry-level errors into `unpack_errors`.**
-  A same-format or unsupported (entry, target) pair becomes a `SkippedPair` with the extracted file's id, exactly
-  as plan 1 does. `unpack_errors` holds what is about an entry: symlink, directory, encrypted, unknown format,
-  quota hit, missing tool — each `{entry, target?, code, message}`. Per-entry codes: `skipped` (a directory, a
+- **Decision 2 (plan 2). Pairs go where a file batch puts them, entry-level errors into `unpack_errors`.**
+  The extracted files' (file, target) pairs are planned exactly as plan 1 plans a file batch's
+  (`plan_pairs`, then `convertly_core.infra.items.plan_batch_items`): a same-format or unsupported pair becomes a
+  `SkippedPair` in `skipped`, and a pair no worker can run a `FailedPair` in `failed` (`missing_tool`), each with
+  the extracted file's id. `unpack_errors` holds only what kept an entry from becoming a file: symlink, directory,
+  encrypted, unknown format, quota hit — each `{entry, code, message}`. Per-entry codes: `skipped` (a directory, a
   symbolic link, an entry that names no file, or an encrypted entry, whose message says "… is encrypted"),
-  `unsupported`, `invalid_field`, `storage_quota_exceeded`, `unknown_format`, `missing_tool`. There is no
-  `encrypted` code.
+  `storage_quota_exceeded`, `unknown_format`. There is no `encrypted` code.
 
 - **Decision 4 (plan 2). The batch gets a batch-level `error` field.**  `BatchOut.error` (a `StoredError`:
   `code` + `message`) appears when the whole batch fails. Batch-level codes: `zip_unsafe`, `zip_too_large`,
@@ -115,10 +116,18 @@ The user picked A.
   highest zip entry index taken), so `DELETE` finds every extracted file without an extra key. `extracted` is
   not a count: junk, directories and skipped entries leave gaps in the index sequence.
 
+- **Decision 7 (plan 2). A zip batch counts against `MAX_OPEN_BATCHES` from its submit.**  The API checks the
+  limit when it stores the batch `unpacking` (`create_batch.lua` with no items, `429 open_batches_limit` over it) and adds
+  it to `batches:open:{owner}`, so a session cannot get past the limit with zips that have not unpacked yet. The
+  worker's `create_batch.lua` for its items checks no limit again (the batch is counted already), and both
+  `finish_batch.lua` and `end_unpack.lua` take it out (`end_batch_fn.lua`). The limit check is `open_batch_fn.lua`,
+  embedded in `create_batch.lua`. Its held items wait for a slot from the moment the worker
+  created them (`released_at`), not from the submit.
+
 - **R6. The zip stays pinned while the batch unpacks.**  The zip's pin member is the batch id. The scheduler's
-  expiry sweep keeps it while the batch is `unpacking`. `finish_batch.lua` drops it when the batch finishes (the
-  sweep drops one whose batch is past `unpacking`); `end_unpack.lua` drops it only when the unpack ends the batch
-  (failed, cancelled, timed out).
+  expiry sweep keeps it while the batch is `unpacking`. `create_batch.lua` drops it when the worker creates the
+  items, which pin their own files, so the zip can be deleted while they convert (the sweep drops one whose batch
+  is past `unpacking`); `end_unpack.lua` drops it when the unpack ends the batch (failed, cancelled, timed out).
 
 - **R5. `core` gained a `zip` format in a new `archive` category.**  `convertly_core/formats/archive.py`
   (class `Zip`, family `ArchiveFormat` in `formats/base.py`). A zip given to the CLI's `convert` now says
@@ -168,7 +177,7 @@ Replace the planned rows in `redis-keys.md` §6 and §8 with these and mark them
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `batch:{id}` | `HASH` | `owner`, `status` (only `unpacking`, `in_progress`, or the final status once known), `cancel` (`0`/`1`), `source_archive` (file id, zip input only), `targets`/`options` (JSON, zip input only, for the unpack job), `unpack_errors` (JSON list of `{entry, target?, code, message}`), `error` (JSON `{code, message}`, set when the whole batch fails), `extracted` (zip input: one past the highest entry index taken as a file, not a count; junk, directories and skipped entries leave gaps), `created_at`, `finished_at`, `expires_at`, `summary` (JSON of the counts and percent last published, so the scheduler publishes only changes) | API (create, cancel), worker (unpack), scheduler (release, summary, final status) | API, scheduler | No TTL while open; once final, `PEXPIREAT` the latest `expires_at` of its items |
+| `batch:{id}` | `HASH` | `owner`, `status` (only `unpacking`, `in_progress`, or the final status once known), `source_archive` (file id, zip input only), `targets`/`options` (JSON, zip input only, for the unpack job), `unpack_errors` (JSON list of `{entry, code, message}`), `error` (JSON `{code, message}`, set when the whole batch fails), `extracted` (zip input: one past the highest entry index taken as a file, not a count; junk, directories and skipped entries leave gaps), `created_at`, `finished_at`, `expires_at`, `summary` (JSON of the counts and percent last published, so the scheduler publishes only changes) | API (create, cancel), worker (unpack), scheduler (release, summary, final status) | API, scheduler | No TTL while open; once final, `PEXPIREAT` the latest `expires_at` of its items |
 | `batch:{id}:items` | `LIST` | Conversion ids in order | API (create) or worker (unpack) | API (status, item pages, archive), scheduler | Same as the batch |
 | `batch:{id}:held` | `LIST` | Ids of items not yet released, in order | Create (API or unpack); the scheduler and the create script pop it; `DELETE` empties it | Scheduler | Deleted when empty |
 | `batches:open` | `SET` | Ids of batches not finished yet | Create adds; the scheduler removes when it sets the final status | Scheduler, every tick | Permanent; members leave when final |
@@ -258,8 +267,8 @@ The `convertly.unpack` task:
    the remaining entries with `storage_quota_exceeded`, not the batch.
 5. Each entry's format is detected, and each (entry, target) pair is validated like a file-based item. Per pair,
    not per entry: an entry gets items for the targets it can reach, and each target it cannot reach (or that
-   equals its format) goes into `skipped`, as in a file batch; options that fail for that pair's converter go
-   into `unpack_errors` as `invalid_field` with the validation message. None of these fail the batch.
+   equals its format) goes into `skipped`, and a pair no worker can run into `failed`, as in a file batch;
+   options apply where they fit, as in a file batch. None of these fail the batch.
 6. The items are created with the same `create_batch` logic (status `unpacking` → `in_progress`); if no entry is
    usable the batch fails.
 
@@ -282,7 +291,7 @@ A new periodic job `batches` runs every tick (`SCHEDULER_TICK_SECONDS`, 1 s by d
    store them and `XADD` a `batch` event to `batch:{id}:events` and `session:{owner}:events`.
 3. **Finish.** When `held + queued + running` is 0 and the batch is not `unpacking`: set the final status,
    `finished_at`, `expires_at` (the latest item `expires_at`), `PEXPIREAT` the batch keys, `XADD` a `done` event to
-   both streams, remove it from `batches:open`, and release the zip's pin when there is one.
+   both streams, and remove it from `batches:open`.
 
 The queue-timeout sweep also covers held items: a held item of a batch created `QUEUE_TIMEOUT_SECONDS` or more
 ago fails with `timeout`, so a batch can never wait forever.
@@ -326,7 +335,8 @@ the scripts that call `emit` stay as they are.
 
 ### Cancel
 
-`DELETE /v1/batches/{id}`: set `cancel`, then cancel every held item at once (stage → `cancelled`, unpinned) and
+`DELETE /v1/batches/{id}`: a batch still `unpacking` ends `cancelled` at once (`END_UNPACK`; the worker then
+stores nothing). Otherwise cancel every held item at once (stage → `cancelled`, unpinned) and
 run `CANCEL` on each queued or running item. Running items stop through the existing worker poll. Answers `202`
 while items are still running, `200` when everything is already finished. Results that succeeded are kept and stay
 in the archive. Files extracted from a zip input (`file:{id}` with this `batch`) that no conversion pins any more
@@ -345,11 +355,10 @@ single-target: more than one target stays `400 batch_not_supported`, and the mes
 
 New `ErrorCode`s, each with its `...HttpError` subclass: `batch_too_large` (400), `batch_not_finished` (409),
 `zip_unsafe` and `zip_too_large` (stored on the batch, not HTTP errors of the request, since the zip is checked by
-the worker). Per-entry codes in `unpack_errors` (each with the entry path and, where it applies, the target): `skipped`,
-`unsupported`, `invalid_field`, `storage_quota_exceeded`, `unknown_format`, `missing_tool` (an encrypted entry is
-`skipped`, message "… is encrypted").
+the worker). Per-entry codes in `unpack_errors` (each with the entry path): `skipped`, `storage_quota_exceeded`,
+`unknown_format` (an encrypted entry is `skipped`, message "… is encrypted").
 Batch-level codes on `batch:{id}.error`: `zip_unsafe`, `zip_too_large`, `invalid_input`, `invalid_options`,
-`unsupported`, `timeout`, `internal_error` (unexpected worker crash — ends the batch `failed` instead of leaving it
+`unsupported`, `missing_tool` (no pair of the zip can run), `timeout`, `internal_error` (unexpected worker crash — ends the batch `failed` instead of leaving it
 in `unpacking` for the timeout). The batch-level `timeout` reuses the existing code.
 
 ### Settings and limits

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -275,6 +275,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API, `plan_conversion()` for dry runs |
 | `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
 | `engine/batch.py` | `plan_batch()`: turns many inputs and one target into a `BatchPlan` of `BatchItem`s, each either to convert or with an `outcome` (`Skipped` or `Failed`); output names come from a `--name` template |
+| `engine/zip_input.py` | A zip batch's input: `open_zip`, `list_entries` (refuses names that escape the folder, bombs and zips over the limits; skips links and encrypted entries; drops folders and junk) and `extract_entry` (never past an entry's declared size). Pure, so the CLI could reuse it |
 | `engine/batch_events.py` | The batch events (`ItemStarted`, `ItemProgress`, `ItemFinished`, `BatchFinished`), `planned_events()`, the `Tally` counter and `guarded_listener()` |
 | `infra/storage.py` | `Storage` abstract base class, `LocalStorage`, `sha256_file` |
 | `infra/keys.py` | Redis key names |
@@ -288,7 +289,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
-| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `text.py` | Built-in formats by family |
+| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
 | `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use; `catalog()` and `resolve()` for `convertly formats` |

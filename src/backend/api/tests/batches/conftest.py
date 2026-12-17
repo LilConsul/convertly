@@ -9,13 +9,13 @@ from convertly_api.common.urls import API_V1
 
 @pytest.fixture
 def uploaded_many(client, make_png):
-    """``upload(n)``: upload `n` PNGs with distinct content; returns their ids in order."""
+    """``upload(count)``: upload `count` PNGs with distinct content; returns their ids in order."""
 
-    def upload(n: int) -> list[str]:
+    def upload(count: int) -> list[str]:
         ids: list[str] = []
-        for i in range(n):
-            png = make_png((i % 256, i // 256, 7))
-            response = client.post(f"{API_V1}/files", files={"file": (f"cat{i}.png", png)})
+        for index in range(count):
+            png = make_png((index % 256, index // 256, 7))
+            response = client.post(f"{API_V1}/files", files={"file": (f"cat{index}.png", png)})
             ids.append(response.json()["id"])
         return ids
 
@@ -48,11 +48,11 @@ def finish_batch(redis):
     def finish(batch, names, statuses=None, final="succeeded"):
         items = batch["items"]["items"]
         statuses = statuses or ["succeeded"] * len(items)
-        for i, (item, name, status) in enumerate(zip(items, names, statuses, strict=True)):
+        for index, (item, name, status) in enumerate(zip(items, names, statuses, strict=True)):
             mapping = {"status": status}
             if status == "succeeded":
                 source = asyncio.run(redis.hgetall(f"file:{item['source']['file_id']}"))
-                result_id = f"res-{batch['id']}-{i}"
+                result_id = f"res-{batch['id']}-{index}"
                 result = {**source, "kind": "result", "name": name}
                 asyncio.run(redis.hset(f"file:{result_id}", mapping=result))
                 mapping["result_file"] = result_id

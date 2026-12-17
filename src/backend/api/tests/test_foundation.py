@@ -7,10 +7,11 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from convertly_api.common.errors import ApiError, ErrorCode
 from convertly_api.main import create_app
-from convertly_api.system import repository
 from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
 from convertly_core.framework import Module, registry
+from convertly_core.infra.items import worker_converters
 
 
 def assert_error(response, status, code):
@@ -43,6 +44,7 @@ def test_limits_report_quotas(client, settings):
         "max_batch_bytes": settings.batch_bytes_limit,
         "max_zip_uncompressed_size": settings.zip_uncompressed_limit,
         "max_zip_ratio": settings.max_zip_ratio,
+        "max_open_batches": settings.max_open_batches,
     }
 
 
@@ -131,7 +133,7 @@ def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
     add_worker("w1", "fast", ["image"])
     add_worker("w2", "fast", ["other"])
     add_worker("w3", "slow", [])
-    assert asyncio.run(repository.worker_converters(redis)) == {
+    assert asyncio.run(worker_converters(redis)) == {
         "fast": {"image", "other"},
         "slow": set(),
     }
@@ -141,12 +143,12 @@ def test_worker_converters_mark_a_queue_with_an_older_worker_unknown(redis, add_
     add_worker("w1", "fast", ["image"])
     asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
     add_worker("w2", "slow", ["image"])
-    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None, "slow": {"image"}}
+    assert asyncio.run(worker_converters(redis)) == {"fast": None, "slow": {"image"}}
 
 
 def test_worker_converters_treat_an_unreadable_field_as_unknown(redis):
     asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": "not json"}))
-    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None}
+    assert asyncio.run(worker_converters(redis)) == {"fast": None}
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -311,3 +313,16 @@ def test_ready_with_redis_down_is_503(client):
     response = client.get("/api/v1/ready")
     body = assert_error(response, 503, "service_unavailable")
     assert any("Redis" in e["message"] for e in body["errors"])
+
+
+def test_every_error_code_has_its_http_error_class():
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    raised = {sub.code for sub in subclasses(ApiError)}
+    # Starlette answers a wrong method itself; the handler only names its code.
+    routed = {ErrorCode.METHOD_NOT_ALLOWED}
+
+    assert set(ErrorCode) - routed <= raised

@@ -98,3 +98,12 @@ def test_duplicates_removed(tmp_path, monkeypatch):
     touch(tmp_path, "a.png", "b.png")
     result = expand(["a.png", "*.png"], recursive=False, exclude=None)
     assert [item.src for item in result] == [Path("a.png"), Path("b.png")]
+
+
+def test_literal_names_are_never_patterns(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    touch(tmp_path, "a1.png")
+    assert is_batch(["a[1].png"], recursive=False)
+    assert not is_batch(["a[1].png"], recursive=False, literal=True)
+    result = expand(["a[1].png"], recursive=False, exclude=None, literal=True)
+    assert [item.src for item in result] == [Path("a[1].png")]

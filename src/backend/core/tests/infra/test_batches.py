@@ -2,8 +2,9 @@ import fakeredis
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.batches import final_status, summarize
+from convertly_core.infra.batches import final_status, summarize, summarize_batch
 from convertly_core.infra.records import (
+    BatchRecord,
     BatchStatus,
     BatchSummary,
     ConversionRecord,
@@ -42,10 +43,18 @@ def test_summarize_counts_and_percent() -> None:
         make_conv("f", status=ConversionStatus.FAILED, percent=10),
         None,
     ]
-    s = summarize(items)
-    counts = (s.total, s.held, s.queued, s.running, s.succeeded, s.failed, s.cancelled)
+    summary = summarize(items)
+    counts = (
+        summary.total,
+        summary.held,
+        summary.queued,
+        summary.running,
+        summary.succeeded,
+        summary.failed,
+        summary.cancelled,
+    )
     assert counts == (6, 1, 1, 1, 1, 2, 0)
-    assert s.percent == round((0 + 0 + 40 + 100 + 100 + 100) / 6)
+    assert summary.percent == round((0 + 0 + 40 + 100 + 100 + 100) / 6)
 
 
 def test_summarize_of_nothing() -> None:
@@ -93,18 +102,21 @@ def hold(redis: fakeredis.FakeRedis, *convs: ConversionRecord) -> None:
 
 
 def hash_of(redis: fakeredis.FakeRedis, conv_id: str) -> dict[str, str]:
-    return {str(k): str(v) for k, v in redis.hgetall(keys.conv(conv_id)).items()}
+    return {str(field): str(value) for field, value in redis.hgetall(keys.conv(conv_id)).items()}
+
+
+NOW = 5_000
 
 
 def release(redis: fakeredis.FakeRedis, *, limit: int) -> int:
-    head = [str(i) for i in redis.lrange(keys.batch_held("b1"), 0, limit - 1)]
+    head = [str(conv_id) for conv_id in redis.lrange(keys.batch_held("b1"), 0, limit - 1)]
     records = {
-        i: ConversionRecord.from_hash(i, hash_of(redis, i))
-        for i in head
-        if redis.exists(keys.conv(i))
+        conv_id: ConversionRecord.from_hash(conv_id, hash_of(redis, conv_id))
+        for conv_id in head
+        if redis.exists(keys.conv(conv_id))
     }
-    members = sorted(str(m) for m in redis.smembers(keys.convs_active("o")))
-    script_keys, argv = release_held_args("o", "b1", head, records, members, limit=limit)
+    members = sorted(str(member) for member in redis.smembers(keys.convs_active("o")))
+    script_keys, argv = release_held_args("o", "b1", head, records, members, limit=limit, now=NOW)
     return int(redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv))
 
 
@@ -124,6 +136,22 @@ def test_release_fills_only_free_slots_in_order(redis: fakeredis.FakeRedis) -> N
     assert redis.smembers(keys.convs_active("o")) == {"single", "a"}
     assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["a"]
     assert redis.lrange(keys.pending_sessions("fast"), 0, -1) == ["o"]
+
+
+def test_release_stamps_the_item_and_the_batch(redis: fakeredis.FakeRedis) -> None:
+    hold(redis, held("a"), held("b"))
+    release(redis, limit=1)
+    assert hash_of(redis, "a")["queued_at"] == str(NOW)
+    assert "queued_at" not in hash_of(redis, "b")
+    assert redis.hget(keys.batch("b1"), "released_at") == str(NOW)
+
+
+def test_a_release_of_nothing_leaves_the_batch_alone(redis: fakeredis.FakeRedis) -> None:
+    redis.sadd(keys.convs_active("o"), "busy")
+    store(redis, make_conv("busy", stage=ProgressStage.QUEUED))
+    hold(redis, held("a"))
+    assert release(redis, limit=1) == 0
+    assert redis.hget(keys.batch("b1"), "released_at") is None
 
 
 def test_release_drops_stale_active_members(redis: fakeredis.FakeRedis) -> None:
@@ -153,7 +181,7 @@ def test_a_gone_item_at_the_head_is_popped(redis: fakeredis.FakeRedis) -> None:
 def test_release_never_doubles_an_item(redis: fakeredis.FakeRedis) -> None:
     hold(redis, held("a"), held("b"))
     records = {"a": ConversionRecord.from_hash("a", hash_of(redis, "a"))}
-    script_keys, argv = release_held_args("o", "b1", ["a"], records, [], limit=5)
+    script_keys, argv = release_held_args("o", "b1", ["a"], records, [], limit=5, now=NOW)
     assert int(redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv)) == 1
     # The same stale candidate again: "a" is no longer the head, so nothing more is released.
     assert int(redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv)) == 0
@@ -174,11 +202,37 @@ def test_release_emits_queued_with_the_batch_id(redis: fakeredis.FakeRedis) -> N
 
 
 def test_skipped_pairs_count_as_done_not_failed() -> None:
-    s = summarize([make_conv("s", status=ConversionStatus.SUCCEEDED)], skipped=1)
-    assert (s.total, s.succeeded, s.skipped, s.percent) == (2, 1, 1, 100)
-    assert final_status(s) is BatchStatus.SUCCEEDED
+    summary = summarize([make_conv("s", status=ConversionStatus.SUCCEEDED)], skipped=1)
+    assert (summary.total, summary.succeeded, summary.skipped, summary.percent) == (2, 1, 1, 100)
+    assert final_status(summary) is BatchStatus.SUCCEEDED
+
+
+def test_failed_pairs_count_as_failed() -> None:
+    summary = summarize([make_conv("s", status=ConversionStatus.SUCCEEDED)], failed=1)
+    assert (summary.total, summary.succeeded, summary.failed, summary.percent) == (2, 1, 1, 100)
+    assert final_status(summary) is BatchStatus.PARTIALLY_SUCCEEDED
 
 
 def test_skipped_pairs_with_a_failure_is_failed() -> None:
-    s = summarize([make_conv("f", status=ConversionStatus.FAILED)], skipped=2)
-    assert final_status(s) is BatchStatus.FAILED
+    summary = summarize([make_conv("f", status=ConversionStatus.FAILED)], skipped=2)
+    assert final_status(summary) is BatchStatus.FAILED
+
+
+def test_a_zip_entry_lost_to_the_quota_counts_as_failed() -> None:
+    batch = BatchRecord(
+        id="b1",
+        owner="o",
+        status=BatchStatus.IN_PROGRESS,
+        created_at=1_000,
+        source_archive="zip1",
+        unpack_errors=[
+            {"entry": "big.png", "code": "storage_quota_exceeded", "message": "no room"},
+            {"entry": "notes.txt", "code": "unknown_format", "message": "unknown"},
+            {"entry": "link", "code": "skipped", "message": "a symbolic link"},
+        ],
+    )
+
+    summary = summarize_batch(batch, [make_conv("s", status=ConversionStatus.SUCCEEDED)])
+
+    assert (summary.total, summary.succeeded, summary.failed, summary.skipped) == (4, 1, 1, 2)
+    assert final_status(summary) is BatchStatus.PARTIALLY_SUCCEEDED

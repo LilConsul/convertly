@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -42,7 +42,7 @@ flowchart TD
 
 A format is one class. Defining it registers it, makes its name and aliases valid
 everywhere, and adds it to detection. Put it in the module for its family:
-`formats/image.py`, `audio.py`, `video.py`, `document.py` or `text.py`. A new family module must be
+`formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py` or `text.py`. A new family module must be
 imported in `formats/__init__.py`.
 
 **Binary format with a signature**
@@ -60,8 +60,8 @@ class Avif(ImageFormat):
   defaults to `name.upper()` (`"AVIF"`); set it when that is wrong (`label = "WebP"`). It is
   not inherited from a concrete parent format.
 - Names and aliases must be unique across all formats, or the class statement raises.
-- Subclass the format's family: `ImageFormat`, `AudioFormat`, `VideoFormat`, `DocumentFormat`
-  or `TextFormat`. The family gives the format its `category`, which `convertly formats` and
+- Subclass the format's family: `ImageFormat`, `AudioFormat`, `VideoFormat`, `DocumentFormat`,
+  `ArchiveFormat` or `TextFormat`. The family gives the format its `category`, which `convertly formats` and
   `GET /api/v1/formats` group rows by, and `convertly formats video` searches by. A class that
   subclasses `Format` directly is rejected.
 - `compressed = False` if zipping should deflate it (default: stored as-is).

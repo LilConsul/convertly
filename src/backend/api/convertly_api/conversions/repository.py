@@ -9,12 +9,14 @@ all at once.
 from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Literal, cast
 
-from convertly_core.infra import keys
+from convertly_core.infra import keys, reads
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.scripts import (
     CANCEL,
     EMIT_FN,
     JOIN_ROTATION_FN,
+    KEEP_LISTED_FN,
+    PRUNE_ACTIVE_FN,
     cancel_args,
     flatten,
     load_lua,
@@ -26,7 +28,11 @@ if TYPE_CHECKING:
 
 # Pin the file, create the conversion and queue it; returns a `CreateOutcome` code.
 _CREATE_CONVERSION: Final = (
-    JOIN_ROTATION_FN + EMIT_FN + load_lua("convertly_api.conversions", "create_conversion.lua")
+    JOIN_ROTATION_FN
+    + EMIT_FN
+    + PRUNE_ACTIVE_FN
+    + KEEP_LISTED_FN
+    + load_lua("convertly_api.conversions", "create_conversion.lua")
 )
 
 
@@ -59,12 +65,6 @@ async def complete_idempotency(
 async def release_idempotency(redis: Redis, owner: str, key: str) -> None:
     """Forget a key (its request failed, or it points at an expired conversion)."""
     await redis.delete(keys.idem(owner, key))
-
-
-async def get_reuse(redis: Redis, owner: str, reuse_key: str) -> str | None:
-    """The id of the conversion that last produced this result for `owner`, if any."""
-    conv_id = await redis.get(keys.reuse(owner, reuse_key))
-    return None if conv_id is None else str(conv_id)
 
 
 class CreateOutcome(IntEnum):
@@ -142,17 +142,8 @@ async def get_conversion(redis: Redis, conv_id: str, *, owner: str) -> Conversio
 
 
 async def load_conversions(redis: Redis, conv_ids: list[str]) -> list[ConversionRecord | None]:
-    """The conversions with these ids, in order; None for one whose hash is gone."""
-    async with redis.pipeline(transaction=False) as pipe:
-        for conv_id in conv_ids:
-            pipe.hgetall(keys.conv(conv_id))
-        rows = await pipe.execute()
-    return [
-        ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in row.items()})
-        if row
-        else None
-        for conv_id, row in zip(conv_ids, rows, strict=True)
-    ]
+    """The conversions with these ids, in order; None for one whose hash is gone (core's read)."""
+    return await reads.load_conversions(redis, conv_ids)
 
 
 async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> str:

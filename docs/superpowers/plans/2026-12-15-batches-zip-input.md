@@ -2,14 +2,14 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-15 | 2026-12-16 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Done | 2026-12-15 | 2026-12-17 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** `POST /v1/batches` with `archive_file_id`: a worker unpacks the uploaded zip safely (no zip-slip, no
 zip bomb) into ordinary uploads and turns them into the batch's items, which then run exactly like plan 1's.
 
-**Architecture:** The API stores the batch as `unpacking`, pins the zip and kicks `convertly.unpack` straight
+**Architecture:** (as first planned; the scheduler kicks the task instead, see decision 7) The API stores the batch as `unpacking`, pins the zip and kicks `convertly.unpack` straight
 onto `queue:fast`. The fast worker checks the zip with a pure core module (`convertly_core.engine.zip_input`),
 streams each entry into storage as a `file:{id}` (quota-checked), plans the pairs with core's batch rules and
 creates the items with the same `create_batch.lua` the API uses, moved into core. A batch that cannot unpack

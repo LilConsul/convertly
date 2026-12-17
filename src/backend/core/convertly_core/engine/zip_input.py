@@ -17,6 +17,7 @@ RATIO_MIN_SIZE: Final = 1 << 20
 JUNK_NAMES: Final = frozenset({".DS_Store", "Thumbs.db"})
 CHUNK_SIZE: Final = 64 * 1024
 
+
 _S_IFMT: Final = 0o170000
 _S_IFLNK: Final = 0o120000
 
@@ -49,19 +50,26 @@ def open_zip(path: Path) -> zipfile.ZipFile:
         raise InvalidInputError("The archive has an entry name that is not valid UTF-8") from exc
 
 
-def _check_path_safety(raw: str) -> None:
-    """Ensure the raw zip entry filename is safe and does not escape extraction directory."""
-    if "\\" in raw:
-        raise ZipUnsafeError(f"Zip entry {raw!r} contains backslashes")
-    if "\x00" in raw:
-        raise ZipUnsafeError(f"Zip entry {raw!r} contains a NUL character")
-    if raw.startswith("/"):
-        raise ZipUnsafeError(f"Zip entry {raw!r} is an absolute path")
-    parts = raw.split("/")
+def _entry_name(raw: str) -> str:
+    """The entry's name with ``/`` between folders: old Windows tools write a backslash."""
+    return raw.replace("\\", "/")
+
+
+def _check_path_safety(name: str) -> None:
+    """Refuse an entry name that would escape the folder it is extracted into.
+
+    `name` uses ``/`` between folders (`_entry_name`), so a parent reference written with
+    backslashes is caught too.
+    """
+    if "\x00" in name:
+        raise ZipUnsafeError(f"Zip entry {name!r} contains a NUL character")
+    if name.startswith("/"):
+        raise ZipUnsafeError(f"Zip entry {name!r} is an absolute path")
+    parts = name.split("/")
     if parts and re.match(r"^[A-Za-z]:", parts[0]):
-        raise ZipUnsafeError(f"Zip entry {raw!r} starts with a drive letter")
+        raise ZipUnsafeError(f"Zip entry {name!r} starts with a drive letter")
     if any(part == ".." for part in parts):
-        raise ZipUnsafeError(f"Zip entry {raw!r} contains parent directory reference '..'")
+        raise ZipUnsafeError(f"Zip entry {name!r} contains parent directory reference '..'")
 
 
 def _is_junk(raw: str) -> bool:
@@ -74,9 +82,7 @@ def _is_junk(raw: str) -> bool:
 
 
 def _skip_reason(info: zipfile.ZipInfo, raw_name: str, norm_path: str) -> str | None:
-    """Why the entry cannot become a file, or None when it can."""
-    if info.is_dir():
-        return f"{norm_path} is a directory"
+    """Why the entry cannot become a file, or None when it can (a folder is dropped before)."""
     # A file entry that names the folder itself ("." or "./.") has no file name
     if norm_path == ".":
         return f"{raw_name} has no file name"
@@ -101,10 +107,11 @@ def list_entries(
     skipped: list[tuple[str, str, str]] = []
 
     for idx, info in enumerate(zf.infolist()):
-        raw_name = info.orig_filename
+        raw_name = _entry_name(info.orig_filename)
         _check_path_safety(raw_name)
 
-        if _is_junk(raw_name):
+        # Junk and folders are no files: a folder's files are entries of their own.
+        if _is_junk(raw_name) or raw_name.endswith("/"):
             continue
 
         norm_path = posixpath.normpath(raw_name)
@@ -123,9 +130,12 @@ def list_entries(
 
         entries.append(ZipEntry(index=idx, path=norm_path, size=info.file_size, info=info))
 
-    if len(entries) * targets > max_items:
+    # Each skipped entry is a row of the batch's unpack errors: they count like items, so a zip
+    # of many unusable entries cannot grow the batch without bound.
+    rows = len(entries) * targets + len(skipped)
+    if rows > max_items:
         raise ZipTooLargeError(
-            f"Batch would create {len(entries) * targets} items, exceeding the limit of {max_items}"
+            f"Batch would create {rows} items and errors, exceeding the limit of {max_items}"
         )
 
     total_size = sum(e.size for e in entries)
@@ -137,20 +147,16 @@ def list_entries(
     return ZipListing(entries=entries, skipped=skipped)
 
 
-def _check_extract_limits(written: int, entry: ZipEntry, budget: int) -> None:
-    """Verify extracted byte count against entry's declared size and total budget."""
-    if written > entry.size:
-        raise ZipTooLargeError(
-            f"Zip entry {entry.path!r} exceeded its declared size ({entry.size} bytes)"
-        )
-    if written > budget:
-        raise ZipTooLargeError(
-            f"Zip entry {entry.path!r} exceeded remaining storage budget ({budget} bytes)"
-        )
+def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path) -> int:
+    """Stream one entry to `dest`, never past the size it declared; the bytes written.
 
+    The declared sizes were checked against the zip's limit by `list_entries`, so holding each
+    entry to its own keeps the whole zip within it.
 
-def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path, *, budget: int) -> int:
-    """Safely stream a single zip entry to dest, enforcing declared size and byte budget."""
+    Raises:
+        ZipTooLargeError: The entry holds more bytes than it declared (`dest` is removed).
+        InvalidInputError: The entry's data cannot be read.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
     written = 0
     success = False
@@ -162,7 +168,10 @@ def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path, *, budget: i
             with zf.open(info, "r") as src_f, dest.open("wb") as dst_f:
                 while chunk := src_f.read(CHUNK_SIZE):
                     written += len(chunk)
-                    _check_extract_limits(written, entry, budget)
+                    if written > entry.size:
+                        raise ZipTooLargeError(
+                            f"Zip entry {entry.path!r} exceeded its declared size ({entry.size} bytes)"
+                        )
                     dst_f.write(chunk)
             success = True
         except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:

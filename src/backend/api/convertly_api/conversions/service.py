@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -21,21 +20,14 @@ from convertly_api.common.errors import (
 from convertly_api.common.pagination import PageStart, Window, walk_index
 from convertly_api.conversions import repository
 from convertly_api.files import repository as files
-from convertly_api.system import repository as workers
-from convertly_core import (
-    MissingToolError,
-    UnsupportedConversionError,
-    __version__,
-    validate_conversion,
-)
+from convertly_core import UnsupportedConversionError, validate_conversion
+from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
-from convertly_core.infra.items import build_item
+from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
     ConversionRecord,
-    ConversionStatus,
     now_ms,
-    reuse_key,
 )
 from convertly_core.settings import settings
 
@@ -47,9 +39,6 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
-    from convertly_api.system.repository import Capabilities
-    from convertly_core.engine.conversion import CheckedConversion
-    from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -57,13 +46,17 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> CheckedConversion:
-    """Validate target and options against the converter, before anything is stored."""
+def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> PairPlan[JsonValue]:
+    """Validate target and options against the converter, before anything is stored.
+
+    The plan keeps the options as given: they are stored and part of the reuse key.
+    """
     try:
         # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
-        return validate_conversion(source_format, target, options, check_requirements=False)
+        checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
+    return PairPlan(checked.target, checked.converter, checked.queue, options)
 
 
 def _valid_key(key: str) -> str:
@@ -100,6 +93,7 @@ async def submit(
         create=partial(_create, redis, body, owner=owner),
         load=partial(repository.get_conversion, redis, owner=owner),
         ident=lambda record: record.id,
+        namespace="conversion",
     )
 
 
@@ -112,17 +106,18 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
     create: Callable[[], Awaitable[T]],
     load: Callable[[str], Awaitable[T | None]],
     ident: Callable[[T], str],
-    namespace: str = "",
+    namespace: str,
 ) -> T:
     """`create` once per `Idempotency-Key`: a retry with the same key and body gets the first T.
 
     The same key with another body is ``409``, and so is the key while its first request runs.
     `load` finds the T a finished request made by its id (`ident`); when it is gone, the request
-    runs again. `namespace` keeps another resource's keys apart (batches use ``batch:``).
+    runs again. `namespace` (``conversion``, ``batch``) keeps each resource's keys apart: the
+    same key on a conversion and on a batch are two keys, whatever characters it has.
     """
     if idempotency_key is None:
         return await create()
-    key = namespace + _valid_key(idempotency_key)
+    key = f"{namespace}:{_valid_key(idempotency_key)}"
     body_hash = _hash_of(body.model_dump(mode="json"))
     while True:
         outcome, made_id = await repository.claim_idempotency(
@@ -161,60 +156,6 @@ async def _create_claimed[T](
     return made
 
 
-@dataclass(frozen=True, slots=True)
-class PlannedItem:
-    """A conversion ready to store (`reused` False), or the earlier one to return instead."""
-
-    record: ConversionRecord
-    reused: bool
-
-
-async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
-    redis: Redis,
-    source: FileRecord,
-    target: str,
-    options: dict[str, JsonValue],
-    *,
-    owner: str,
-    now: int,
-    capable: Capabilities,
-) -> PlannedItem:
-    """Validate converting `source` to `target` and pick its queue; nothing is stored.
-
-    An earlier succeeded conversion of the same content, target, options and converter whose
-    result is still there is returned instead (`reused`).
-
-    Raises:
-        UnsupportedHttpError: No converter turns the source into the target.
-        InvalidOptionsError: The options are not valid for the converter.
-        MissingToolHttpError: No worker can run it.
-    """
-    checked = _check(source.format, target, options)
-    key = reuse_key(
-        sha256=source.sha256,
-        target=checked.target,
-        options=options,
-        converter=checked.converter,
-        version=__version__,
-    )
-    earlier = await _reusable(redis, owner, key, now=now)
-    if earlier is not None:
-        return PlannedItem(earlier, reused=True)
-    try:
-        record = build_item(
-            source,
-            checked,
-            options,
-            owner=owner,
-            now=now,
-            capable=capable,
-            request_id=request_id.get(),
-        )
-    except MissingToolError:
-        raise MissingToolHttpError(checked.converter) from None
-    return PlannedItem(record, reused=False)
-
-
 async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
     """Validate, pin the source file, store the conversion and queue it."""
     if len(body.targets) > 1:
@@ -223,15 +164,18 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:
         raise NotFoundHttpError("File")
+    item = _check(source.format, body.targets[0], body.options)
     planned = await plan_item(
         redis,
         source,
-        body.targets[0],
-        body.options,
+        item,
         owner=owner,
         now=now,
-        capable=await workers.worker_converters(redis),
+        capable=await worker_converters(redis),
+        request_id=request_id.get(),
     )
+    if planned is None:
+        raise MissingToolHttpError(item.converter)
     if planned.reused:
         return planned.record
     record = planned.record
@@ -244,20 +188,6 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
             raise ActiveConversionsLimitHttpError
         case _:
             raise NotFoundHttpError("File")
-
-
-async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> ConversionRecord | None:
-    """The session's earlier succeeded conversion for `key`, if its result is still there."""
-    conv_id = await repository.get_reuse(redis, owner, key)
-    if conv_id is None:
-        return None
-    earlier = await repository.get_conversion(redis, conv_id, owner=owner)
-    if earlier is None or earlier.status is not ConversionStatus.SUCCEEDED:
-        return None
-    if earlier.result_file is None:
-        return None
-    result = await files.get_file(redis, earlier.result_file, owner=owner, now=now)
-    return earlier if result is not None else None
 
 
 async def owned_conversion(

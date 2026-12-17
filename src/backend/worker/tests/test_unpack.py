@@ -6,6 +6,7 @@ import io
 import os
 import zipfile
 
+import fakeredis
 import pytest
 from PIL import Image
 
@@ -21,7 +22,13 @@ from convertly_core.infra.records import (
 from convertly_core.infra.scripts import END_UNPACK, end_unpack_args
 from convertly_core.settings import Settings
 from convertly_worker import unpack
-from worker.tests.zips import lying_size_zip, make_zip, ratio_bomb_zip, raw_name_zip, symlink_zip
+from core.tests.engine.zips import (
+    lying_size_zip,
+    make_zip,
+    ratio_bomb_zip,
+    raw_name_zip,
+    symlink_zip,
+)
 
 BATCH = "batch1"
 OWNER = "owner1"
@@ -282,6 +289,22 @@ def test_unpack_quota_hit_fails_remaining_entries_only(monkeypatch, redis, stora
     assert quota_bytes(redis) == size
 
 
+def test_unpack_with_every_entry_over_the_quota_fails_storage_quota_exceeded(
+    monkeypatch, redis, storage, seed_zip
+):
+    monkeypatch.setattr(
+        unpack,
+        "settings",
+        Settings(_env_file=None, session_storage_quota=1, max_zip_uncompressed_size=10**6),
+    )
+    seed_zip(make_zip([("1.png", image()), ("2.png", image((9, 9, 9)))]))
+
+    run_unpack(redis, storage)
+
+    assert_failed(redis, "storage_quota_exceeded")
+    assert_released(redis)
+
+
 def test_unpack_redelivered_creates_no_duplicates(monkeypatch, redis, storage, seed_zip):
     seed_zip(make_zip([("a.png", image()), ("b.png", image((9, 9, 9)))]))
     real = unpack.extract_entry
@@ -328,6 +351,29 @@ def test_unpack_after_cancel_releases_extracted_files(monkeypatch, redis, storag
     assert run(redis.exists(keys.quota(OWNER))) == 0  # the quota was given back
 
 
+def test_a_cancel_while_unpacking_stops_taking_entries(monkeypatch, redis, storage, seed_zip):
+    batch = seed_zip(make_zip([(f"{n}.png", image((n, n, n))) for n in (1, 2, 3)]))
+    real = unpack.detect_format
+    staged = []
+
+    def cancel_after_the_first(path):
+        staged.append(path)
+        if len(staged) == 2:  # the owner cancels while the second entry is extracted
+            script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
+            server = redis.connection_pool.connection_kwargs["server"]
+            owner = fakeredis.FakeRedis(server=server, decode_responses=True)
+            owner.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
+        return real(path)
+
+    monkeypatch.setattr(unpack, "detect_format", cancel_after_the_first)
+
+    run_unpack(redis, storage)
+
+    assert len(staged) == 2  # the third entry was never extracted
+    assert stored_batch(redis).status is BatchStatus.CANCELLED
+    assert_released(redis)  # the entry taken before the cancel gave its quota back
+
+
 def test_unpack_keeps_the_files_when_a_concurrent_delivery_won_the_batch(
     monkeypatch, redis, storage, seed_zip
 ):
@@ -357,17 +403,15 @@ def test_unpack_lying_header_fails_zip_too_large_and_releases_the_files(redis, s
     assert_released(redis)  # the entry taken before the lie gave its quota back
 
 
-def test_fail_and_release_releases_the_files_of_a_batch_cancelled_before(redis, storage, seed_zip):
+def test_fail_releases_the_files_of_a_batch_cancelled_before(redis, storage, seed_zip):
     batch = seed_zip(make_zip([("a.png", image())]))
-    taken = []
-    prepared = run(unpack.prepare(redis, storage, BATCH, taken=taken))
+    prepared = run(unpack.prepare(redis, storage, BATCH))
     assert prepared is not None
-    assert len(taken) == 1
     assert quota_bytes(redis) > 0
     script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
-    run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+    run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))  # nothing released yet
 
-    run(unpack.fail_and_release(redis, batch, taken, "internal_error", "boom"))
+    run(unpack.fail(redis, batch, "internal_error", "boom"))
 
     assert stored_batch(redis).status is BatchStatus.CANCELLED  # fail did not overwrite the cancel
     assert_released(redis)
@@ -426,3 +470,84 @@ def test_unpack_skips_a_batch_past_unpacking(redis, storage, seed_zip):
 
 def test_unpack_drops_a_malformed_message(redis, storage):
     run(unpack.unpack({"batch_id": ""}, redis=redis, storage=storage))  # no raise: not redelivered
+
+
+def seed_earlier_result(redis, data: bytes, *, target="jpg") -> str:
+    """A succeeded conversion of `data` to `target` with its result, as a file batch leaves it."""
+    from convertly_core import __version__, validate_conversion
+    from convertly_core.infra.records import ConversionStatus, reuse_key
+
+    checked = validate_conversion("png", target, {}, check_requirements=False)
+    now = now_ms()
+    result = FileRecord(
+        id="result1",
+        owner=OWNER,
+        name="a.jpg",
+        size=1,
+        format="jpeg",
+        sha256="0" * 64,
+        created_at=now,
+        expires_at=now + 60_000,
+        kind="result",
+    )
+    key = reuse_key(
+        sha256=hashlib.sha256(data).hexdigest(),
+        target=checked.target,
+        options={},
+        converter=checked.converter,
+        version=__version__,
+    )
+    earlier = ConversionRecord(
+        id="earlier1",
+        owner=OWNER,
+        source_file="upload1",
+        source_format="png",
+        target=checked.target,
+        converter=checked.converter,
+        options={},
+        status=ConversionStatus.SUCCEEDED,
+        queue="fast",
+        created_at=now,
+        expires_at=now + 60_000,
+        reuse_key=key,
+        result_file="result1",
+    )
+
+    async def write():
+        await redis.hset(keys.file("result1"), mapping=result.to_hash())
+        await redis.hset(keys.conv("earlier1"), mapping=earlier.to_hash())
+        await redis.set(keys.reuse(OWNER, key), "earlier1")
+
+    run(write())
+    return "earlier1"
+
+
+def test_unpack_reuses_an_earlier_result_like_a_file_batch(redis, storage, seed_zip):
+    png = image()
+    earlier = seed_earlier_result(redis, png)
+    seed_zip(make_zip([("a.png", png), ("b.png", image((9, 9, 9)))]))
+
+    run_unpack(redis, storage)
+
+    batch = stored_batch(redis)
+    assert batch.status is BatchStatus.IN_PROGRESS
+    order = run(redis.lrange(keys.batch_items(BATCH), 0, -1))
+    assert order[0] == earlier
+    assert len(order) == 2
+    assert [i.id for i in items(redis)] == order  # the earlier one is listed, not copied
+    assert [i.source_file for i in items(redis)[1:]] == [extracted_files(redis)[1].id]
+
+
+def test_unpack_a_pair_no_worker_can_run_fails_alone_like_a_file_batch(redis, storage, seed_zip):
+    run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": '["image"]'}))
+    run(redis.hset("worker:w2", mapping={"queue": "slow", "converters": '["image"]'}))
+    seed_zip(make_zip([("a.png", image())]), targets=("jpg", "webp"))
+
+    run_unpack(redis, storage)
+
+    assert stored_batch(redis).status is BatchStatus.IN_PROGRESS
+    assert [i.target for i in items(redis)] == ["jpg"]
+    [file] = extracted_files(redis)
+    batch = stored_batch(redis)
+    assert batch.unpack_errors == []
+    assert batch.failed == [{"file_id": file.id, "target": "webp", "converter": "webp"}]

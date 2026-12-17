@@ -22,7 +22,7 @@ from convertly_core.framework.options import CHOICE_LABELS_KEY, TARGETS_KEY, sen
 from convertly_core.framework.requirements import check
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Sequence
 
     from convertly_core.framework.converter import Converter
 
@@ -113,6 +113,28 @@ def suggest_format(text: str, n: int = 3) -> list[str]:
         if canonical not in out:
             out.append(canonical)
     return out[:n]
+
+
+def suggest_option(typed: str, names: Iterable[str], n: int = 3) -> list[str]:
+    """Option names close to what was typed, best first: the "did you mean" candidates."""
+    return difflib.get_close_matches(typed, list(names), n=n, cutoff=0.6)
+
+
+def unknown_option_message(typed: str, possible: Sequence[str]) -> str:
+    """The message for an option nothing has, worded as Click words it.
+
+    The CLI (`--qualty`) and the API's batches (`qualty`) both use it, so the same mistake
+    reads the same everywhere.
+    """
+    message = f"No such option '{typed}'."
+    match sorted(possible):
+        case []:
+            return message
+        case [only]:
+            return f"{message} Did you mean '{only}'?"
+        case several:
+            listed = ", ".join(f"'{name}'" for name in several)
+            return f"{message} (Did you mean one of: {listed}?)"
 
 
 def local_availability(cls: type[Converter]) -> str | None:

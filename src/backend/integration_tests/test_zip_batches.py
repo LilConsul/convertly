@@ -31,6 +31,7 @@ from convertly_core.settings import Settings
 from convertly_scheduler import dispatcher
 from convertly_scheduler.batches import tick_batches
 from convertly_worker import heartbeat, tasks, unpack
+from core.tests.engine.zips import make_zip, ratio_bomb_zip
 from integration_tests.conftest import browser_client
 
 if TYPE_CHECKING:
@@ -52,26 +53,9 @@ def _png_bytes(color: tuple[int, int, int] = (10, 200, 30)) -> bytes:
     return buf.getvalue()
 
 
-def _make_zip(entries: dict[str, bytes]) -> bytes:
-    """Return a zip with one entry per key→value pair."""
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
-        for name, data in entries.items():
-            zf.writestr(name, data)
-    return buf.getvalue()
-
-
 def _png_header_then_garbage() -> bytes:
     """Bytes that detect as PNG (signature and IHDR) but cannot be converted."""
     return _png_bytes()[:33] + b"garbage where the image data should be"
-
-
-def _ratio_bomb_zip(size: int = 8 << 20) -> bytes:
-    """A zip with one entry of `size` zero bytes: far over the compression ratio limit."""
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("bomb.bin", b"\x00" * size)
-    return buf.getvalue()
 
 
 def _kick_unpack(redis_server: fakeredis.FakeServer, batch_id: str) -> dict[str, JsonValue]:
@@ -197,7 +181,7 @@ def test_zip_of_50_images_becomes_an_archive_of_50_webps(stack):
     # Build zip with 50 tiny PNGs
     colors = [(i * 5, i * 3, 255 - i * 4) for i in range(50)]
     entries = {f"img_{i:02d}.png": _png_bytes(c) for i, c in enumerate(colors)}
-    zip_data = _make_zip(entries)
+    zip_data = make_zip(list(entries.items()))
 
     # Upload the zip
     up = client.post("/api/v1/files", files={"file": ("photos.zip", zip_data, "application/zip")})
@@ -242,7 +226,7 @@ def test_one_corrupt_image_fails_only_its_item(stack):
 
     entries = {f"img_{i:02d}.png": _png_bytes((i * 5, 100, 200)) for i in range(49)}
     entries["broken.png"] = _png_header_then_garbage()
-    zip_data = _make_zip(entries)
+    zip_data = make_zip(list(entries.items()))
 
     up = client.post("/api/v1/files", files={"file": ("mixed.zip", zip_data, "application/zip")})
     assert up.status_code == 201
@@ -300,7 +284,7 @@ def test_zip_slip_and_zip_bomb_are_refused_with_a_clear_error(stack):
 
     # --- zip bomb: 8 MiB of zeros deflate to a few KiB, far over the default ratio limit ---
     up2 = client.post(
-        "/api/v1/files", files={"file": ("bomb.zip", _ratio_bomb_zip(), "application/zip")}
+        "/api/v1/files", files={"file": ("bomb.zip", ratio_bomb_zip(), "application/zip")}
     )
     assert up2.status_code == 201
     bomb_id = up2.json()["id"]
@@ -351,7 +335,7 @@ def test_batch_events_show_unpacking_then_progress(stack):
     client.get("/api/v1/session")
 
     entries = {f"img_{i}.png": _png_bytes((i * 10, 50, 180)) for i in range(3)}
-    zip_data = _make_zip(entries)
+    zip_data = make_zip(list(entries.items()))
 
     up = client.post("/api/v1/files", files={"file": ("tiny.zip", zip_data, "application/zip")})
     assert up.status_code == 201

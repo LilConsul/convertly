@@ -198,9 +198,10 @@ def test_default_min_ssim(monkeypatch):
 def test_batch_limits_default_to_500_items_and_the_storage_quota():
     from convertly_core.settings import Settings
 
-    s = Settings(_env_file=None, session_storage_quota=123)
-    assert s.max_batch_items == 500
-    assert s.batch_bytes_limit == 123
+    configured = Settings(_env_file=None, session_storage_quota=123)
+    assert configured.max_batch_items == 500
+    assert configured.max_open_batches == 5
+    assert configured.batch_bytes_limit == 123
     assert Settings(_env_file=None, max_batch_bytes=7).batch_bytes_limit == 7
 
 

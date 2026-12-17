@@ -17,6 +17,7 @@ from convertly_api.common.pagination import Cursor, PageStart, Window, walk_inde
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.infra import keys
+from convertly_core.infra.names import sanitize_filename
 from convertly_core.infra.records import FileRecord, now_ms
 from convertly_core.settings import settings
 
@@ -221,7 +222,8 @@ async def download(storage: Storage, record: FileRecord) -> Download:
     return Download(
         path=path,
         media_type=fmt.mime if fmt else _OCTET_STREAM,
-        filename=record.name,
+        # A zip entry's name keeps its folders (`photos/a.png`); the download names the file only.
+        filename=sanitize_filename(record.name),
         etag=f'"{record.sha256}"',
     )
 

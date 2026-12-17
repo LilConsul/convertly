@@ -362,11 +362,30 @@ class ActiveConversionsLimitHttpError(ApiError):
         super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
 
 
+class OpenBatchesLimitHttpError(ApiError):
+    """``429``: the session already has its limit of unfinished batches."""
+
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    code = ErrorCode.OPEN_BATCHES_LIMIT
+    message = (
+        "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in "
+        f"`GET {API_V1}/limits`."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+
+
 class ConversionFailedHttpError(ApiError):
     """``500``: the converter crashed; our side, not the client's."""
 
     code = ErrorCode.CONVERSION_FAILED
     message = "The conversion failed."
+
+
+def missing_tool_message(converter: str) -> str:
+    """Why `converter` cannot run: a single conversion's ``501`` and a batch's failed pair."""
+    return f"No worker can run {converter} right now."
 
 
 class MissingToolHttpError(ApiError):
@@ -378,9 +397,7 @@ class MissingToolHttpError(ApiError):
     target = ErrorTargetOut(type="field", name="targets.0")
 
     def __init__(self, converter: str | None = None) -> None:
-        super().__init__(
-            f"No worker can run {converter} right now." if converter is not None else None
-        )
+        super().__init__(missing_tool_message(converter) if converter is not None else None)
 
 
 class ServiceUnavailableHttpError(ApiError):
@@ -408,20 +425,6 @@ class StorageUnavailableHttpError(ServiceUnavailableHttpError):
 
     code = ErrorCode.STORAGE_UNAVAILABLE
     message = "File storage is temporarily unavailable. Retry later."
-
-
-class ZipUnsafeHttpError(BadRequestHttpError):
-    """``400``: a zip is unsafe (path traversal, zip bomb); stored on the batch, not HTTP."""
-
-    code = ErrorCode.ZIP_UNSAFE
-    message = "The zip archive is not safe to unpack."
-
-
-class ZipTooLargeHttpError(BadRequestHttpError):
-    """``400``: a zip would exceed the uncompressed size limit; stored on the batch, not HTTP."""
-
-    code = ErrorCode.ZIP_TOO_LARGE
-    message = "The zip archive would unpack to too many bytes."
 
 
 class ToolTimeoutHttpError(ApiError):

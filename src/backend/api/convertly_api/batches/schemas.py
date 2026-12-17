@@ -1,11 +1,12 @@
 """Request and response models of the batch endpoints, and their hrefs."""
 
 from datetime import datetime
-from typing import Final, Self
+from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from starlette.datastructures import URL
 
+from convertly_api.common.errors import ErrorCode, missing_tool_message
 from convertly_api.common.ids import from_ms
 from convertly_api.common.pagination import Page, Window
 from convertly_api.common.urls import API_V1
@@ -15,6 +16,7 @@ from convertly_core.infra.records import (
     BatchStatus,
     BatchSummary,
     ConversionRecord,
+    FailedPair,
     UnpackError,
 )
 
@@ -127,24 +129,40 @@ class BatchSkippedOut(BaseModel):
 
     file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
     target: str = Field(examples=["png"])
-    code: str = Field(
+    code: Literal["same_format", "unsupported"] = Field(
         description="`same_format` (the file already is the target) or `unsupported`.",
         examples=["same_format"],
     )
     message: str = Field(examples=["already png"])
 
 
+class BatchFailedPairOut(BaseModel):
+    """A requested (file, target) pair that could not start, and why."""
+
+    file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
+    target: str = Field(examples=["mp4"])
+    code: Literal[ErrorCode.MISSING_TOOL] = Field(
+        description="`missing_tool`: no live worker can run its converter.",
+        examples=[ErrorCode.MISSING_TOOL],
+    )
+    message: str = Field(examples=[missing_tool_message("ffmpeg")])
+
+    @classmethod
+    def of(cls, pair: FailedPair) -> Self:
+        return cls(
+            file_id=pair["file_id"],
+            target=pair["target"],
+            code=ErrorCode.MISSING_TOOL,
+            message=missing_tool_message(pair["converter"]),
+        )
+
+
 class BatchUnpackErrorOut(BaseModel):
-    """A zip entry (or entry+target) that could not become a batch item, and why."""
+    """A zip entry that could not become a file of the batch, and why."""
 
     entry: str = Field(
         description="The zip entry path that could not be used.",
         examples=["photos/broken.dat"],
-    )
-    target: str | None = Field(
-        None,
-        description="The target format, when the error is pair-specific.",
-        examples=[None],
     )
     code: str = Field(
         description=(
@@ -153,7 +171,7 @@ class BatchUnpackErrorOut(BaseModel):
         ),
         examples=["skipped"],
     )
-    message: str = Field(examples=["already jpg"])
+    message: str = Field(examples=["photos/link.jpg is a symbolic link"])
 
     @classmethod
     def of(cls, error: UnpackError) -> Self:
@@ -195,6 +213,11 @@ class BatchSummaryOut(BaseModel):
         description="Pairs not converted, as the CLI skips them; the rest of the batch runs.",
         examples=[[]],
     )
+    failed: list[BatchFailedPairOut] = Field(
+        description="Pairs that could not start (counted in `counts.failed`), as a failed "
+        "item in the CLI; the rest of the batch runs.",
+        examples=[[]],
+    )
     unpack_errors: list[BatchUnpackErrorOut] = Field(
         default_factory=list,
         description="Zip entries that could not become batch items.",
@@ -223,6 +246,7 @@ class BatchSummaryOut(BaseModel):
             percent=summary.percent,
             archive=archive_href(record.id) if ready else None,
             skipped=[BatchSkippedOut.model_validate(pair) for pair in record.skipped],
+            failed=[BatchFailedPairOut.of(pair) for pair in record.failed],
             unpack_errors=[BatchUnpackErrorOut.of(e) for e in record.unpack_errors],
             error=BatchErrorOut.model_validate(record.error) if record.error else None,
             created_at=from_ms(record.created_at),
@@ -252,7 +276,7 @@ class BatchOut(BatchSummaryOut):
         limit: int = FIRST_PAGE,
     ) -> Self:
         page = BatchItemsOut.of(
-            [ConversionOut.of(item) for item in window.items],
+            [ConversionOut.of(item, in_batch=record.id) for item in window.items],
             url=URL(items_href(record.id)),
             limit=limit,
             next_start=window.next,

@@ -47,14 +47,19 @@ async def create_batch(
 ) -> BatchOut:
     """Queue a conversion of every (file, target) pair; poll ``Location``.
 
-    With `file_ids` or `items`: pairs are planned by the CLI's batch rules, options apply where
-    they fit, and a pair that needs no conversion or has none is listed in `skipped`. Refused
-    only for an option no converter has, a value every one rejects, or when nothing can be
-    converted. Items beyond the session's free active slots wait as ``held``.
+    With `file_ids` or `items`: pairs are planned by the CLI's batch rules: options apply where
+    they fit, a pair that needs no conversion or has none is listed in `skipped`, and one no
+    worker can run in `failed`, instead of refusing the batch. It is refused only for an option
+    no converter has, a value every one rejects (naming ``items[3].options`` for an item's own
+    options), or when nothing can be converted. Items beyond the session's free active slots
+    wait as ``held`` and start as slots free up.
 
     With `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for
     a worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the
-    worker has unpacked it.
+    worker has unpacked it, its entries planned the same way.
+
+    Either way it is refused when the session already has `max_open_batches` unfinished
+    batches.
     """
     record = await service.create(
         redis, submitted, owner=session.owner, idempotency_key=idempotency_key
@@ -107,7 +112,7 @@ async def list_batch_items(
     record = await service.owned_batch(redis, batch_id, session)
     view = await service.view(redis, record, start=_start(query), limit=query.limit)
     return BatchItemsOut.of(
-        [ConversionOut.of(item) for item in view.window.items],
+        [ConversionOut.of(item, in_batch=record.id) for item in view.window.items],
         url=request.url,
         limit=query.limit,
         next_start=view.window.next,

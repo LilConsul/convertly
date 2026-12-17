@@ -175,12 +175,15 @@ class ConversionOut(BaseModel):
         examples=["8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"],
     )
     batch_id: str | None = Field(
-        description="The batch this conversion is an item of; null for a single conversion.",
+        description="The batch this conversion is an item of; null for a single conversion. "
+        "On a batch's own pages it is that batch, also for an earlier conversion the batch "
+        "reused; elsewhere, the batch that created it.",
         examples=[None],
     )
 
     @classmethod
-    def of(cls, record: ConversionRecord) -> Self:
+    def of(cls, record: ConversionRecord, *, in_batch: str | None = None) -> Self:
+        """`record` as returned; `in_batch` is the batch whose page lists it, if any."""
         return cls(
             id=record.id,
             href=conversion_href(record.id),
@@ -201,7 +204,7 @@ class ConversionOut(BaseModel):
             finished_at=_maybe(record.finished_at),
             expires_at=from_ms(record.expires_at),
             trace=record.request_id,
-            batch_id=record.batch,
+            batch_id=record.batch if in_batch is None else in_batch,
         )
 
 

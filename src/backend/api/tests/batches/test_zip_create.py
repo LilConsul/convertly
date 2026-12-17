@@ -121,6 +121,30 @@ def test_unknown_target_is_400_unsupported(client, upload_zip):
     assert errors[0]["code"] == "unsupported"
 
 
+@pytest.mark.parametrize(
+    ("options", "name"),
+    [({"qualty": 80}, "options.qualty"), ({"quality": 1000}, "options.quality")],
+)
+def test_options_no_converter_of_the_targets_takes_are_400_at_submit(
+    client, upload_zip, redis, options, name
+):
+    """As a file batch's: an unknown option, or a value every converter rejects, is refused."""
+    response = submit_zip(client, upload_zip, options=options)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST, response.json()
+    [error] = response.json()["errors"]
+    assert error["code"] == "invalid_options"
+    assert error["target"]["name"] == name
+    assert run(redis.keys("batch:*")) == []
+
+
+def test_an_option_of_another_target_is_accepted(client, upload_zip):
+    """An option that fits some target is kept for it, as in a file batch."""
+    response = submit_zip(client, upload_zip, targets=["jpg", "webp"], options={"quality": 80})
+
+    assert response.status_code == HTTPStatus.ACCEPTED, response.json()
+
+
 def test_archive_file_id_with_file_ids_is_400(client, upload_zip, upload_png):
     """Cannot give both archive_file_id and file_ids — model_validator returns 400."""
     response = client.post(
@@ -171,3 +195,25 @@ def test_limits_report_zip_settings(client):
     body = response.json()
     assert isinstance(body["max_zip_uncompressed_size"], int)
     assert isinstance(body["max_zip_ratio"], int)
+
+
+def test_a_zip_batch_counts_against_the_open_batches_limit(
+    client, upload_zip, upload_png, settings, use_settings, redis
+):
+    use_settings(settings.model_copy(update={"max_open_batches": 1}))
+    first = submit_zip(client, upload_zip).json()
+    assert run(redis.smembers(keys.batches_open_owner(first_owner(redis, first)))) == {first["id"]}
+
+    another_zip = submit_zip(client, upload_zip)
+    a_file_batch = client.post(
+        f"{API_V1}/batches", json={"file_ids": [upload_png], "targets": ["jpg"]}
+    )
+
+    for refused in (another_zip, a_file_batch):
+        assert refused.status_code == HTTPStatus.TOO_MANY_REQUESTS, refused.json()
+        assert refused.json()["errors"][0]["code"] == "open_batches_limit"
+    assert run(redis.smembers(keys.BATCHES_OPEN)) == {first["id"]}
+
+
+def first_owner(redis, batch):
+    return run(redis.hget(keys.batch(batch["id"]), "owner"))

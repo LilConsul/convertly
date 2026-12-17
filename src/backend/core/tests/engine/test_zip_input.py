@@ -43,18 +43,33 @@ def test_zip_slip_paths_are_unsafe(path: str) -> None:
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
 
 
-@pytest.mark.parametrize(
-    "raw_name",
-    [
-        b"a\\b.png",
-        b"a\\..\\x",
-    ],
-)
-def test_backslash_in_zip_entry_name_is_unsafe(raw_name: bytes) -> None:
-    data = raw_name_zip(raw_name)
-    zf = zipfile.ZipFile(io.BytesIO(data))
+def test_a_backslash_separates_folders_as_old_windows_tools_write_them() -> None:
+    zf = zipfile.ZipFile(io.BytesIO(raw_name_zip(b"photos\\a.png")))
+
+    listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
+
+    assert [entry.path for entry in listing.entries] == ["photos/a.png"]
+
+
+def test_a_parent_reference_written_with_backslashes_is_unsafe() -> None:
+    zf = zipfile.ZipFile(io.BytesIO(raw_name_zip(b"a\\..\\..\\x")))
+
     with pytest.raises(ZipUnsafeError):
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
+
+
+def test_skipped_entries_count_against_the_items_limit() -> None:
+    buf = io.BytesIO(make_zip([("a.txt", b"a")]))
+    with zipfile.ZipFile(buf, "a") as zf:
+        for n in range(5):
+            link = zipfile.ZipInfo(f"link{n}")
+            link.create_system = 3
+            link.external_attr = 0o120777 << 16
+            zf.writestr(link, "a.txt")
+
+    zf = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+    with pytest.raises(ZipTooLargeError):
+        list_entries(zf, targets=1, max_items=5, max_total=1 << 30, max_ratio=100)
 
 
 def test_nul_byte_in_zip_entry_name_is_unsafe() -> None:
@@ -64,7 +79,7 @@ def test_nul_byte_in_zip_entry_name_is_unsafe() -> None:
         list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
 
 
-def test_directories_symlinks_and_encrypted_are_skipped() -> None:
+def test_folders_are_dropped_and_symlinks_and_encrypted_entries_skipped() -> None:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         # Plain file
@@ -101,14 +116,13 @@ def test_directories_symlinks_and_encrypted_are_skipped() -> None:
     assert listing.entries[0].size == len(b"hello world")
     assert listing.entries[0].index == 0
 
-    assert len(listing.skipped) == 3
+    assert len(listing.skipped) == 2  # a folder is no file: dropped silently
     paths = {s[0] for s in listing.skipped}
-    assert paths == {"photos", "link.txt", "secret.txt"}
+    assert paths == {"link.txt", "secret.txt"}
     codes = {s[1] for s in listing.skipped}
     assert codes == {"skipped"}
 
     messages = {s[0]: s[2] for s in listing.skipped}
-    assert "directory" in messages["photos"].lower()
     assert "link" in messages["link.txt"].lower() or "symlink" in messages["link.txt"].lower()
     assert "encrypted" in messages["secret.txt"].lower()
 
@@ -222,17 +236,7 @@ def test_lying_header_aborts_extraction(tmp_path: Path) -> None:
     listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
     dest = tmp_path / "extracted.txt"
     with pytest.raises(ZipTooLargeError):
-        extract_entry(zf, listing.entries[0], dest, budget=1 << 30)
-    assert not dest.exists()
-
-
-def test_extract_budget_limit_aborts_extraction(tmp_path: Path) -> None:
-    data = make_zip([("data.bin", b"0123456789")])
-    zf = zipfile.ZipFile(io.BytesIO(data))
-    listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
-    dest = tmp_path / "budget_test.bin"
-    with pytest.raises(ZipTooLargeError):
-        extract_entry(zf, listing.entries[0], dest, budget=5)
+        extract_entry(zf, listing.entries[0], dest)
     assert not dest.exists()
 
 
@@ -242,7 +246,7 @@ def test_extract_writes_the_bytes(tmp_path: Path) -> None:
     zf = zipfile.ZipFile(io.BytesIO(data))
     listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
     dest = tmp_path / "subdir" / "out.txt"
-    written = extract_entry(zf, listing.entries[0], dest, budget=1 << 30)
+    written = extract_entry(zf, listing.entries[0], dest)
     assert written == len(payload)
     assert dest.read_bytes() == payload
 
@@ -271,5 +275,5 @@ def test_corrupt_entry_during_extraction_raises_invalid_input(tmp_path: Path) ->
     )
     dest = tmp_path / "corrupt_out.txt"
     with pytest.raises(InvalidInputError):
-        extract_entry(zf, entry, dest, budget=1 << 30)
+        extract_entry(zf, entry, dest)
     assert not dest.exists()

@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 PICK = "--pick"
 LOG_LIMIT = 1_000_000  # bytes after which the log starts again
 
+PLACE_LOCK = "place.lock"  # in the clicks folder; held while a click converts and places
+PLACE_WAIT = 600.0  # seconds a click waits for the one before it at most
+
 _PICK_SPOOL = "pick-format"  # the hyphen keeps it apart from every format name
 
 
@@ -79,7 +82,12 @@ def _spool_name(target: str) -> str:
 
 def _convert(files: Sequence[str], target: str) -> None:
     """Run `convert` on `files`; it notifies of every ending it knows of, then exits."""
+    import logging
+
     from convertly_cli.common.notify import NO_WINDOW_VAR
+    from convertly_cli.completion.cache import cache_dir
+
+    logger = logging.getLogger(__name__)
 
     os.environ[NO_WINDOW_VAR] = "1"
     from convertly_cli import app
@@ -88,8 +96,13 @@ def _convert(files: Sequence[str], target: str) -> None:
     if (log := _open_log()) is not None:
         args.append(f"--log-file={log}")
     try:
-        with contextlib.suppress(SystemExit):
-            app.cli.main([*args, "--", *files], prog_name="convertly", standalone_mode=False)
+        # One click at a time: a later click checks for existing outputs only once the earlier
+        # one has placed its files, so the shell's copy never meets a name taken meanwhile.
+        with gather.held(cache_dir() / "clicks" / PLACE_LOCK, limit=PLACE_WAIT) as held:
+            if not held:
+                logger.warning("an earlier click still holds %s; converting anyway", PLACE_LOCK)
+            with contextlib.suppress(SystemExit):
+                app.cli.main([*args, "--", *files], prog_name="convertly", standalone_mode=False)
     finally:
         app.after_run()
 

@@ -5,9 +5,11 @@ temporary folder and without the allow-undo flag, so the user's undo history sta
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from convertly_cli.common import notify
 from convertly_cli.common.notify import Notice
 from convertly_cli.convert import notices, undo
 from convertly_cli.convert.undo import system_copier as real_system_copier
+from convertly_cli.integrate import gather
 
 Image = pytest.importorskip("PIL.Image")
 
@@ -42,6 +45,14 @@ class FakeCopier:
                 return False
             case "one missing":
                 shutil.copy2(staging / staged[0], folder / staged[0])
+                return False
+            case "partial":  # stopped at its time limit, halfway through the first file
+                data = (staging / staged[0]).read_bytes()
+                (folder / staged[0]).write_bytes(data[: len(data) // 2])
+                return False
+            case "smaller":
+                for name in staged:
+                    (folder / name).write_bytes(b"x")
                 return False
             case "taken":
                 for name in staged:
@@ -109,8 +120,8 @@ def test_one_copy_per_output_folder(tmp_path):
         ("b", ["0.png"]),
     ]
     for staging, folder, _staged in copier.calls:
-        assert staging.parent == folder  # the same volume: the files move by rename
-        assert staging.name.startswith(".convertly-undo-")
+        assert staging.parent.parent == folder  # the same volume: the files move by rename
+        assert re.fullmatch(r"\.convertly-undo-[0-9a-f]{8}", staging.parent.name)
     assert not _staging_left(tmp_path / "a", tmp_path / "b")
 
 
@@ -119,7 +130,7 @@ def test_the_staging_folder_is_hidden(tmp_path):
     hidden = []
 
     def copier(staging, folder):
-        hidden.append(bool(staging.stat().st_file_attributes & 2))  # FILE_ATTRIBUTE_HIDDEN
+        hidden.append(bool(staging.parent.stat().st_file_attributes & 2))  # FILE_ATTRIBUTE_HIDDEN
         return FakeCopier()(staging, folder)
 
     undo.place([_write(tmp_path / "a.png", b"a")], copier)
@@ -154,6 +165,79 @@ def test_a_destination_taken_meanwhile_keeps_both_files(tmp_path):
     assert not _staging_left(tmp_path)
 
 
+def test_our_own_partial_copy_is_replaced_by_the_whole_file(tmp_path):
+    new = _write(tmp_path / "photo.png", os.urandom(1000))
+    data = new.read_bytes()
+    where = undo.place([new], FakeCopier(fail="partial"))
+    assert where == {new: new}
+    assert _snapshot(tmp_path) == {"photo.png": data}
+    assert not _staging_left(tmp_path)
+
+
+def test_a_smaller_file_that_is_not_ours_stays(tmp_path):
+    new = _write(tmp_path / "photo.png", b"ours, and longer")
+    where = undo.place([new], FakeCopier(fail="smaller"))
+    assert where == {new: tmp_path / "photo (1).png"}
+    assert _snapshot(tmp_path) == {"photo.png": b"x", "photo (1).png": b"ours, and longer"}
+
+
+def _stranded(folder: Path, name: str = ".convertly-undo-0badf00d") -> Path:
+    root = folder / name
+    _write(root / "owner", b"")
+    _write(root / "files" / "lost.png", b"stranded output")
+    return root
+
+
+def test_a_stranded_staging_folder_whose_run_is_gone_is_recovered(tmp_path):
+    root = _stranded(tmp_path)
+    new = _write(tmp_path / "photo.png", b"new")
+    undo.place([new], FakeCopier())
+    assert _snapshot(tmp_path) == {"lost.png": b"stranded output", "photo.png": b"new"}
+    assert not root.exists()
+
+
+def test_a_stranded_file_whose_name_is_taken_is_kept_beside(tmp_path):
+    _stranded(tmp_path)
+    _write(tmp_path / "lost.png", b"someone else's")
+    undo.place([_write(tmp_path / "photo.png", b"new")], FakeCopier())
+    assert _snapshot(tmp_path) == {
+        "lost.png": b"someone else's",
+        "lost (1).png": b"stranded output",
+        "photo.png": b"new",
+    }
+    assert not _staging_left(tmp_path)
+
+
+def test_a_staging_folder_of_a_run_still_going_is_left_alone(tmp_path):
+    root = _stranded(tmp_path)
+    fd = gather.try_hold(root / "owner")
+    assert fd is not None
+    try:
+        new = _write(tmp_path / "photo.png", b"new")
+        copier = FakeCopier()
+        undo.place([new], copier)
+    finally:
+        gather.let_go(fd)
+    assert (root / "files" / "lost.png").read_bytes() == b"stranded output"
+    assert new.read_bytes() == b"new"
+    assert [staging.parent for staging, _f, _s in copier.calls] != [root]
+    assert _staging_left(tmp_path) == [root]
+
+
+def test_a_staging_name_that_clashes_is_drawn_again(tmp_path, monkeypatch):
+    taken = _stranded(tmp_path, ".convertly-undo-aaaaaaaa")
+    fd = gather.try_hold(taken / "owner")  # alive, so it stays
+    assert fd is not None
+    names = iter(["aaaaaaaa", "bbbbbbbb"])
+    monkeypatch.setattr(undo.secrets, "token_hex", lambda _n: next(names))
+    copier = FakeCopier()
+    try:
+        undo.place([_write(tmp_path / "photo.png", b"new")], copier)
+    finally:
+        gather.let_go(fd)
+    assert [staging.parent.name for staging, _f, _s in copier.calls] == [".convertly-undo-bbbbbbbb"]
+
+
 def test_a_file_that_is_gone_is_left_out(tmp_path):
     kept = _write(tmp_path / "a.png", b"a")
     gone = tmp_path / "gone.png"
@@ -186,10 +270,25 @@ def test_on_windows_the_copy_allows_undo(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     copier = real_system_copier()
     assert isinstance(copier, undo.ShellCopy)
-    assert copier.flags == 4 | 16 | 64 | 1024
+    assert copier.flags == 4 | 64 | 1024  # never yes-to-all: the shell must not replace a file
 
 
 # The shell copy itself: PowerShell gets the paths as data, never in its script.
+
+
+def test_the_script_refuses_a_taken_name_before_copying_and_shares_while_waiting():
+    argv, _env = undo.ShellCopy(1024).command(Path("s"), Path("f"), wait=30)
+    script = argv[-1]
+    assert script.index("exit 3") < script.index("CopyHere")
+    assert "'ReadWrite'" in script
+    assert "'None'" not in script
+
+
+def test_a_network_folder_gets_more_time(tmp_path):
+    staging = _write(tmp_path / "staging" / "a.png", b"a" * 50_000_000).parent
+    assert undo.copy_seconds(staging, Path(r"\\server\share\pics")) > undo.copy_seconds(
+        staging, tmp_path
+    )
 
 
 def test_the_shell_copy_passes_paths_as_data(tmp_path):
@@ -243,7 +342,7 @@ def test_the_shell_copy_runs_hidden_and_bounded(tmp_path, monkeypatch, code, don
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows shell")
 def test_the_real_shell_copy_puts_the_files_back(tmp_path):
     # Without ALLOW_UNDO (64): a test run adds nothing to the user's undo history in Explorer.
-    flags = undo.NO_UI | undo.YES_TO_ALL | undo.NO_ERROR_UI
+    flags = undo.NO_UI | undo.NO_ERROR_UI
     assert not flags & 64
     outputs = [_write(tmp_path / f"{n} ü.png", os.urandom(100_000)) for n in range(2)]
     data = [p.read_bytes() for p in outputs]
@@ -259,6 +358,26 @@ def test_the_real_shell_copy_puts_the_files_back(tmp_path):
     assert where == {path: path for path in outputs}
     assert [p.read_bytes() for p in outputs] == data
     assert (tmp_path / "photo.jpg").read_bytes() == b"the input"
+    assert not _staging_left(tmp_path)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows shell")
+def test_the_real_shell_copy_never_replaces_a_taken_name(tmp_path):
+    new = _write(tmp_path / "photo.png", b"ours")
+    shell, finished = undo.ShellCopy(undo.NO_UI | undo.NO_ERROR_UI), []
+
+    def copier(staging, folder):
+        (folder / "photo.png").write_bytes(b"someone else's")  # taken just before the copy
+        started = time.monotonic()
+        finished.append(shell(staging, folder))
+        finished.append(time.monotonic() - started < 10)  # no waiting out the deadline
+        return finished[0]
+
+    where = undo.place([new], copier)
+    assert finished == [False, True]
+    assert where == {new: tmp_path / "photo (1).png"}
+    assert _snapshot(tmp_path) == {"photo.png": b"someone else's", "photo (1).png": b"ours"}
     assert not _staging_left(tmp_path)
 
 
@@ -368,6 +487,13 @@ def test_a_taken_name_in_a_batch_is_in_the_notice(tmp_path, monkeypatch, events)
             "pics; img_0.jpg was taken, kept as img_0 (1).jpg, and 1 more",
         )
     ]
+
+
+def test_a_partial_copy_is_not_called_taken(png, monkeypatch, events):
+    monkeypatch.setattr(undo, "system_copier", lambda: FakeCopier(fail="partial"))
+    r = run(png, "-t", "jpg", "--notify", "--undoable")
+    assert r.exit_code == 0, r.output
+    assert events == [Notice("Converted to JPEG", "photo.jpg")]
 
 
 def test_terminal_runs_never_place(tmp_path, png, copier):

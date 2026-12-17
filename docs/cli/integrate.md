@@ -99,7 +99,9 @@ reg delete "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}" 
   per folder. If something took a result's name while it was being put in place, the result is kept under
   a free name such as `photo (1).png`, and the notification names it. If the shell copy cannot run, the
   results stay all the same; only Ctrl+Z does not remove them. A conversion typed in a terminal is not undone
-  this way.
+  this way. Clicks run one after the other, so two clicks that make the same file never overwrite each
+  other: the later one says the file already exists. If a click is stopped halfway (a crash, logging off),
+  the next click in that folder puts its files back.
 - **Other...** opens a console window that asks for the format, and waits for Enter at the end.
 - **An existing file is never overwritten.** If `photo.png` is already there, converting `photo.jpg` to PNG
   fails, and the notification says why.

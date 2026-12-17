@@ -164,6 +164,45 @@ def _try_lock(folder: Path) -> Generator[bool]:
         os.close(fd)
 
 
+def try_hold(path: Path) -> int | None:
+    """Open and lock `path`: the open descriptor, or None while another holder has it.
+
+    The system drops the lock when its holder dies, so a lock that is free means its holder is gone.
+    """
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if _acquire(fd):
+            return fd
+    except BaseException:
+        os.close(fd)
+        raise
+    os.close(fd)
+    return None
+
+
+def let_go(fd: int) -> None:
+    """Release and close a lock `try_hold` took."""
+    with contextlib.suppress(OSError):
+        _release(fd)
+    os.close(fd)
+
+
+@contextlib.contextmanager
+def held(path: Path, *, limit: float) -> Generator[bool]:
+    """Hold the lock `path`, waiting up to `limit` seconds for it; yields whether it is held."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + limit
+    while (fd := try_hold(path)) is None:
+        if time.monotonic() >= deadline:
+            yield False
+            return
+        time.sleep(_POLL * 5)
+    try:
+        yield True
+    finally:
+        let_go(fd)
+
+
 def _wait_until_quiet(folder: Path, quiet: float, deadline: float) -> None:
     """Return once no file arrived for `quiet` seconds, or at the deadline."""
     seen = _spooled(folder)

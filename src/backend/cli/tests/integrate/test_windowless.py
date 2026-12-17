@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -155,6 +157,36 @@ def test_the_new_files_are_placed_for_undo_before_the_notice(tmp_path, jpg, monk
     windowless.main(["png", str(jpg)])
     assert happened == [("copy", tmp_path, ["photo.png"]), "Converted to PNG"]
     assert jpg.with_suffix(".png").is_file()
+
+
+def test_a_click_waits_until_the_one_before_has_placed_its_files(tmp_path, jpg, shown):
+    lock = cache_dir() / "clicks" / "place.lock"
+    holding, wrote = threading.Event(), []
+
+    def earlier_click():
+        with gather.held(lock, limit=0) as held:
+            holding.set()
+            time.sleep(0.5)
+            with (tmp_path / "photo.png").open("xb") as file:  # its output, placed last
+                file.write(b"the earlier click's")
+            wrote.append(held)
+
+    thread = threading.Thread(target=earlier_click)
+    thread.start()
+    assert holding.wait(5)
+    windowless.main(["png", str(jpg)])
+    thread.join()
+    assert wrote == [True]
+    assert (tmp_path / "photo.png").read_bytes() == b"the earlier click's"
+    assert [(n.error, "already exists" in n.body) for n in shown] == [(True, True)]
+
+
+def test_a_terminal_run_never_waits_for_a_click(jpg):
+    from cli.tests.conftest import run
+
+    with gather.held(cache_dir() / "clicks" / "place.lock", limit=0) as held:
+        assert held
+        assert run(jpg, "-t", "png").exit_code == 0
 
 
 def test_says_when_it_starts_then_replaces_that_with_the_result(jpg, shown, begun):

@@ -138,9 +138,10 @@ no console.
 4. **Place for undo.** Explorer's Ctrl+Z covers only what the Windows shell did, and the conversion writes
    its files directly. So `convertlyw` passes the hidden `--undoable`, and once the run has converted,
    the new outputs of each folder move by rename into a hidden staging folder in that folder
-   (`.convertly-undo-<random>`, same volume), and one `Shell.Application` copy of its items into the
-   folder (`CopyHere` with no progress UI, yes to all, allow undo and no error UI: flags 4 + 16 + 64 +
-   1024) puts them back. Then the staging folder is deleted. One copy per folder is one Ctrl+Z per folder;
+   (`.convertly-undo-<8 hex>/files`, same volume), and one `Shell.Application` copy of its items into
+   the folder (`CopyHere` with no progress UI, allow undo and no error UI: flags 4 + 64 + 1024, never
+   "yes to all", which would let the shell replace a file) puts them back. Then the staging folder is
+   deleted. One copy per folder is one Ctrl+Z per folder;
    a click has one folder in practice. Checked by hand on Windows 11: Ctrl+Z removes a copy made this way
    by another process.
 
@@ -148,12 +149,26 @@ Rules for placing:
 
 - Only the files this run created move: never an input, never an output that existed before (the menu
   never passes `--overwrite` or `--replace`, and `--undoable` places nothing with them).
+- One click at a time: `convertlyw` holds a per-user lock (`place.lock` in the clicks folder, released by
+  the system if the process dies) from before converting until its files are placed, at most 10 minutes.
+  So a later click checks for existing outputs only after the earlier one has put its files back, and
+  `photo.jpg` and `photo.webp` clicked to PNG a second apart give one PNG and one "already exists", never
+  one lost PNG. Terminal runs never take it.
+- Right before the copy, the script checks that no output's name is taken; if one is, it exits at once
+  and the files are moved back (below), so the shell never replaces or asks about anything.
 - The shell copies in the background, so its hidden PowerShell (no window, paths in its environment, never
-  in the script) waits, bounded by 30 s plus 1 s per 10 MB, until every file has arrived whole: the size
-  matches and the copy no longer holds it open.
-- An output is never lost. Every staged file whose copy did not arrive (PowerShell could not start,
-  timed out, or a file is missing) is moved back by rename. If something now has its name, it is kept
-  under the first free name (`photo (1).png`) and the end notice says so.
+  in the script) waits, bounded by 30 s plus 1 s per 10 MB (60 s plus 1 s per 2 MB on a network share),
+  until every file has arrived whole: the size matches and a shared open succeeds. A file that is whole
+  and dated but locked by another program (a sync client, a virus scanner) counts after 2 s.
+- An output is never lost. Every staged file whose copy did not arrive byte for byte (PowerShell could not
+  start, timed out, or a file is missing) is moved back by rename. Our own copy stopped halfway (made since
+  staging began, smaller, and the start of our file) is removed first. If something else now has the name,
+  the output is kept under the first free name (`photo (1).png`) and the end notice says so.
+- A killed run (Task Manager, a crash, logging off, power loss) can leave files in its staging folder.
+  Each staging folder holds a lock on its `owner` file while its run lives, which the system releases
+  when the run dies. Before staging in a folder, a run puts back the files of every `.convertly-undo-*`
+  folder there whose owner lock is free, the same way as above, and removes that folder; one whose run is
+  still going is left alone. A staging folder a run could not remove is recovered the same way.
 - The end notice is sent after placing, so what it names is final. The start notice is unchanged.
 - Terminal runs (`convertly convert`, the "Other..." console) and other systems never place.
 

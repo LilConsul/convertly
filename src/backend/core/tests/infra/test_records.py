@@ -159,7 +159,6 @@ def test_batch_record_round_trips_with_its_summary():
 def test_batch_status_finished():
     from convertly_core.infra.records import BatchStatus
 
-    assert not BatchStatus.UNPACKING.finished
     assert not BatchStatus.IN_PROGRESS.finished
     assert BatchStatus.PARTIALLY_SUCCEEDED.finished
     assert BatchStatus.CANCELLED.finished

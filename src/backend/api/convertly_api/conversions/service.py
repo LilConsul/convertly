@@ -121,6 +121,7 @@ async def submit(
         create=partial(_create, redis, body, owner=owner),
         load=partial(repository.get_conversion, redis, owner=owner),
         ident=lambda record: record.id,
+        namespace="conversion",
     )
 
 
@@ -133,17 +134,18 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
     create: Callable[[], Awaitable[T]],
     load: Callable[[str], Awaitable[T | None]],
     ident: Callable[[T], str],
-    namespace: str = "",
+    namespace: str,
 ) -> T:
     """`create` once per `Idempotency-Key`: a retry with the same key and body gets the first T.
 
     The same key with another body is ``409``, and so is the key while its first request runs.
     `load` finds the T a finished request made by its id (`ident`); when it is gone, the request
-    runs again. `namespace` keeps another resource's keys apart (batches use ``batch:``).
+    runs again. `namespace` (``conversion``, ``batch``) keeps each resource's keys apart: the
+    same key on a conversion and on a batch are two keys, whatever characters it has.
     """
     if idempotency_key is None:
         return await create()
-    key = namespace + _valid_key(idempotency_key)
+    key = f"{namespace}:{_valid_key(idempotency_key)}"
     body_hash = _hash_of(body.model_dump(mode="json"))
     while True:
         outcome, made_id = await repository.claim_idempotency(
@@ -193,24 +195,23 @@ class PlannedItem:
 async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
     redis: Redis,
     source: FileRecord,
-    target: str,
+    checked: CheckedConversion,
     options: dict[str, JsonValue],
     *,
     owner: str,
     now: int,
     capable: Capabilities,
 ) -> PlannedItem:
-    """Validate converting `source` to `target` and pick its queue; nothing is stored.
+    """Pick the queue of converting `source` as `checked` says; nothing is stored.
 
-    An earlier succeeded conversion of the same content, target, options and converter whose
-    result is still there is returned instead (`reused`).
+    `checked` is the conversion already validated (`_check` for a single one, the batch's
+    `plan_pairs` for its items); `options` are stored as given. An earlier succeeded conversion
+    of the same content, target, options and converter whose result is still there is returned
+    instead (`reused`).
 
     Raises:
-        UnsupportedHttpError: No converter turns the source into the target.
-        InvalidOptionsError: The options are not valid for the converter.
         MissingToolHttpError: No worker can run it.
     """
-    checked = _check(source.format, target, options)
     key = reuse_key(
         sha256=source.sha256,
         target=checked.target,
@@ -233,6 +234,7 @@ async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the plan
         stage=ProgressStage.QUEUED,
         queue=_queue(checked, source.size, capable),
         created_at=now,
+        queued_at=now,
         expires_at=now + settings.file_ttl_seconds * 1000,
         request_id=request_id.get(),
         reuse_key=key,
@@ -251,7 +253,7 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     planned = await plan_item(
         redis,
         source,
-        body.targets[0],
+        _check(source.format, body.targets[0], body.options),
         body.options,
         owner=owner,
         now=now,

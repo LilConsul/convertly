@@ -167,6 +167,14 @@ class ConversionRecord(_Record):
     report: Report | None = None
     # The batch this conversion is an item of, if any.
     batch: str | None = None
+    # When it joined its pending list: its creation, or a batch item's release from `held`
+    # (None while held). The queue timeout counts from it.
+    queued_at: int | None = None
+
+    @property
+    def waiting_since(self) -> int:
+        """When it started waiting in its queue: `queued_at`, else `created_at`."""
+        return self.created_at if self.queued_at is None else self.queued_at
 
     @field_serializer("cancel")
     def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
@@ -181,7 +189,6 @@ class ConversionRecord(_Record):
 class BatchStatus(StrEnum):
     """Where a batch is; the final ones come from its items' counts (see `infra.batches`)."""
 
-    UNPACKING = "unpacking"
     IN_PROGRESS = "in_progress"
     SUCCEEDED = "succeeded"
     PARTIALLY_SUCCEEDED = "partially_succeeded"
@@ -191,7 +198,7 @@ class BatchStatus(StrEnum):
     @property
     def finished(self) -> bool:
         """True for the final statuses."""
-        return self not in {BatchStatus.UNPACKING, BatchStatus.IN_PROGRESS}
+        return self is not BatchStatus.IN_PROGRESS
 
 
 class BatchSummary(BaseModel):
@@ -212,7 +219,11 @@ class BatchSummary(BaseModel):
 
 
 class SkippedPair(TypedDict):
-    """A requested (file, target) pair that is not converted, and why (a `Skipped` code)."""
+    """A requested (file, target) pair that is not converted, and why.
+
+    In a batch's `skipped`, a `Skipped` code (`same_format`, `unsupported`); in its `failed`,
+    the error code that kept the pair from starting (`missing_tool`).
+    """
 
     file_id: str
     target: str
@@ -225,8 +236,6 @@ class BatchRecord(_Record):
 
     owner: str
     status: BatchStatus
-    # Set by DELETE; stored as 1 / 0 like a conversion's.
-    cancel: bool = False
     created_at: int
     finished_at: int | None = None
     expires_at: int | None = None
@@ -234,12 +243,16 @@ class BatchRecord(_Record):
     summary: BatchSummary | None = None
     # Pairs planned but not converted; counted in `summary.skipped`.
     skipped: list[SkippedPair] = []
+    # Pairs that could not start (no worker has the converter); counted in `summary.failed`.
+    failed: list[SkippedPair] = []
+    # When an item last left `held` (its creation before that); held items fail when nothing
+    # was released for `queue_timeout_seconds`.
+    released_at: int | None = None
+    # The newest ``session:{owner}:events`` id when the scheduler last counted the items: it
+    # counts them again only after a newer event ("" for an empty stream).
+    counted_at_event: str | None = None
 
-    @field_serializer("cancel")
-    def _encode_cancel(self, value: bool) -> int:  # noqa: FBT001 - pydantic passes it positionally
-        return int(value)
-
-    @field_validator("summary", "skipped", mode="before")
+    @field_validator("summary", "skipped", "failed", mode="before")
     @classmethod
     def _decode_json(cls, value: object) -> object:
         return json.loads(value) if isinstance(value, str) else value

@@ -21,15 +21,15 @@ def converters(isolated_registry, make_converter):  # noqa: ARG001 - registers i
     registry.register(make_converter("gif2webp", {"gif"}, {"webp"}))
 
 
-def test_pairs_get_their_converter_and_fitted_options():
+def test_pairs_get_their_converter_and_the_options_it_keeps():
     png, gif = plan_pairs([("png", "webp"), ("gif", "webp")], {"quality": 70})
-    assert png == PairPlan("png", "webp", "img", {"quality": 70}, (), None)
-    assert (gif.converter, gif.options, gif.dropped, gif.outcome) == (
-        "gif2webp",
-        {},
-        ("quality",),
-        None,
-    )
+    assert png == PairPlan("webp", "img", "fast", {"quality": 70}, None)
+    assert (gif.converter, gif.options, gif.outcome) == ("gif2webp", {}, None)
+
+
+def test_kept_options_are_as_given_not_coerced():
+    [png] = plan_pairs([("png", "webp")], {"quality": "70"})
+    assert png.options == {"quality": "70"}
 
 
 def test_same_format_and_unsupported_pairs_are_skipped():
@@ -49,14 +49,16 @@ def test_a_value_rejected_by_one_holder_is_dropped_there(make_converter):
         make_converter("bmp2webp", {"bmp"}, {"webp"}, fields={"quality": (int, Field(50, le=60))})
     )
     png, bmp = plan_pairs([("png", "webp"), ("bmp", "webp")], {"quality": 90})
-    assert (png.options["quality"], png.dropped) == (90, ())
-    assert bmp.dropped == ("quality",)
+    assert png.options == {"quality": 90}
+    assert bmp.options == {}
 
 
 def test_an_option_no_converter_has_raises():
     with pytest.raises(InvalidOptionsError) as caught:
         plan_pairs([("png", "webp")], {"qualty": 70})
     assert caught.value.errors[0]["loc"] == ("qualty",)
+    # The CLI's wording for the same mistake (`--qualty`), from core's one helper.
+    assert str(caught.value) == "No such option 'qualty'. Did you mean 'quality'?"
 
 
 def test_unknown_target_raises():
@@ -64,7 +66,7 @@ def test_unknown_target_raises():
         plan_pairs([("png", "nope")], {})
 
 
-def test_requirements_are_checked_only_when_asked(make_converter):
+def test_requirements_are_never_checked(make_converter):
     class Missing(Requirement):
         label = "tool"
         kind = "program"
@@ -78,11 +80,8 @@ def test_requirements_are_checked_only_when_asked(make_converter):
             return "install the tool"
 
     registry.register(make_converter("needy", {"bmp"}, {"webp"}, requires=[Missing()]))
-    [unchecked] = plan_pairs([("bmp", "webp")], {}, check_requirements=False)
-    [checked] = plan_pairs([("bmp", "webp")], {})
-    assert unchecked.outcome is None
-    assert checked.outcome is not None
-    assert checked.outcome.code == "missing_tool"
+    [needy] = plan_pairs([("bmp", "webp")], {})
+    assert (needy.converter, needy.outcome) == ("needy", None)
 
 
 def test_number_clashes_like_the_cli():

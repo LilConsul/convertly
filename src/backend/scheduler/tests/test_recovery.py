@@ -202,14 +202,14 @@ def test_a_running_entry_without_a_record_is_dropped(redis):
 
 def restarted_after_load(monkeypatch):
     """Make another worker re-start the conversion right after recovery loaded it."""
-    real_load = recovery._load
+    real_load = recovery.load_conversion
 
     async def load_then_restart(client, conv_id):
         conv = await real_load(client, conv_id)
         await client.hset(keys.conv(conv_id), mapping={"worker": "live", "attempts": 2})
         return conv
 
-    monkeypatch.setattr(recovery, "_load", load_then_restart)
+    monkeypatch.setattr(recovery, "load_conversion", load_then_restart)
 
 
 def test_a_job_restarted_after_the_load_is_not_requeued(redis, monkeypatch):
@@ -349,7 +349,7 @@ def test_reaping_without_streams_does_nothing(redis):
 
 
 def test_a_running_entry_started_after_the_load_is_kept(redis, monkeypatch):
-    real_load = recovery._load
+    real_load = recovery.load_conversion
 
     async def load_then_start(client, conv_id):
         conv = await real_load(client, conv_id)  # still not_started: a stale entry
@@ -360,7 +360,7 @@ def test_a_running_entry_started_after_the_load_is_kept(redis, monkeypatch):
     async def scenario():
         await queued_conv(redis)
         await redis.zadd(keys.CONVS_RUNNING, {"c1": 1})
-        monkeypatch.setattr(recovery, "_load", load_then_start)
+        monkeypatch.setattr(recovery, "load_conversion", load_then_start)
         await recover_lost_jobs(redis)
         return await redis.zscore(keys.CONVS_RUNNING, "c1")
 

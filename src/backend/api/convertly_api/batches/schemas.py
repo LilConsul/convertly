@@ -118,6 +118,18 @@ class BatchSkippedOut(BaseModel):
     message: str = Field(examples=["already png"])
 
 
+class BatchFailedPairOut(BaseModel):
+    """A requested (file, target) pair that could not start, and why."""
+
+    file_id: str = Field(examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
+    target: str = Field(examples=["mp4"])
+    code: str = Field(
+        description="`missing_tool`: no live worker can run its converter.",
+        examples=["missing_tool"],
+    )
+    message: str = Field(examples=["No worker can run ffmpeg right now."])
+
+
 class BatchSummaryOut(BaseModel):
     """A batch and where its items stand."""
 
@@ -143,6 +155,11 @@ class BatchSummaryOut(BaseModel):
         description="Pairs not converted, as the CLI skips them; the rest of the batch runs.",
         examples=[[]],
     )
+    failed: list[BatchFailedPairOut] = Field(
+        description="Pairs that could not start (counted in `counts.failed`), as a failed "
+        "item in the CLI; the rest of the batch runs.",
+        examples=[[]],
+    )
     created_at: datetime = Field(examples=["2026-12-10T10:00:00Z"])
     finished_at: datetime | None = Field(examples=[None])
     expires_at: datetime | None = Field(
@@ -161,6 +178,7 @@ class BatchSummaryOut(BaseModel):
             percent=summary.percent,
             archive=archive_href(record.id) if ready else None,
             skipped=[BatchSkippedOut.model_validate(pair) for pair in record.skipped],
+            failed=[BatchFailedPairOut.model_validate(pair) for pair in record.failed],
             created_at=from_ms(record.created_at),
             finished_at=_maybe(record.finished_at),
             expires_at=_maybe(record.expires_at),

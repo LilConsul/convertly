@@ -85,6 +85,8 @@ class Settings(BaseSettings):
     max_batch_items: int = Field(default=500, gt=0)
     # Source bytes one batch may convert; unset means session_storage_quota (batch_bytes_limit).
     max_batch_bytes: int | None = Field(default=None, gt=0)
+    # Unfinished batches one session may have at once; a batch over it is refused (429).
+    max_open_batches: int = Field(default=5, gt=0)
     # Free disk bytes that must remain after an upload; below it an upload is refused (503).
     min_free_space: int = Field(default=1_000_000_000, ge=0)
     # Seconds a share link of a result lives unless its request asks otherwise (60 to 86400).

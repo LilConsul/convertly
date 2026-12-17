@@ -47,10 +47,11 @@ async def create_batch(
 ) -> BatchOut:
     """Queue a conversion of every (file, target) pair; poll ``Location``.
 
-    Pairs are planned by the CLI's batch rules: options apply where they fit, and a pair that
-    needs no conversion or has none is listed in `skipped` instead of refusing the batch. It is
-    refused only for an option no converter has, a value every one rejects (naming
-    ``items[3].options`` for an item's own options), or when nothing can be converted.
+    Pairs are planned by the CLI's batch rules: options apply where they fit, a pair that needs
+    no conversion or has none is listed in `skipped`, and one no worker can run in `failed`,
+    instead of refusing the batch. It is refused only for an option no converter has, a value
+    every one rejects (naming ``items[3].options`` for an item's own options), when nothing
+    can be converted, or when the session already has `max_open_batches` unfinished batches.
     Items beyond the session's free active slots wait as ``held`` and start as slots free up.
     """
     record = await service.create(

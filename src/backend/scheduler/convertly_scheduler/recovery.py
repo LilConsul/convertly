@@ -26,10 +26,10 @@ from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
 from convertly_core.infra import keys
+from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
-    RecordError,
     StoredError,
     now_ms,
 )
@@ -61,17 +61,6 @@ class _Delivery(BaseModel):
 
     conversion_id: str
     attempt: int = 1
-
-
-async def _load(redis: Redis, conv_id: str) -> ConversionRecord | None:
-    fields = await redis.hgetall(keys.conv(conv_id))
-    if not fields:
-        return None
-    try:
-        return ConversionRecord.from_hash(conv_id, {str(k): str(v) for k, v in fields.items()})
-    except RecordError:
-        logger.exception(f"Conversion {conv_id} has a malformed record")
-        return None
 
 
 async def _finish(
@@ -130,7 +119,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
     moved = 0
     for member in await redis.zrange(keys.CONVS_RUNNING, 0, -1):
         conv_id = str(member)
-        conv = await _load(redis, conv_id)
+        conv = await load_conversion(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
             script_keys, argv = drop_stale_running_args(conv_id)
             await redis.eval(DROP_STALE_RUNNING, len(script_keys), *script_keys, *argv)
@@ -158,7 +147,7 @@ async def _delivery(redis: Redis, stream: str, message_id: str) -> _Delivery | N
 async def _release(redis: Redis, stream: str, message_id: str) -> None:
     """Ack one message of a dead consumer, putting an attempt that never started back first."""
     delivery = await _delivery(redis, stream, message_id)
-    conv = None if delivery is None else await _load(redis, delivery.conversion_id)
+    conv = None if delivery is None else await load_conversion(redis, delivery.conversion_id)
     if delivery is None or conv is None:
         logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")
         await redis.xack(stream, WORKERS_GROUP, message_id)

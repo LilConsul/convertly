@@ -2,10 +2,11 @@
 
 Pairs are planned by the CLI's batch rules (`convertly_core.engine.batch.plan_pairs`): options
 apply where they fit (a converter that lacks one, or rejects its value, leaves it out), a
-same-format or unsupported pair is skipped rather than refusing the batch, and only a value
-every converter rejects, or an option none has, refuses it. Nothing is stored before every pair
-is planned. Items over the session's free active slots are created ``held``; the scheduler
-releases them as slots free up.
+same-format or unsupported pair is skipped and a pair no worker can run fails on its own rather
+than refusing the batch, and only a value every converter rejects, or an option none has,
+refuses it. Each pair is validated once, by `plan_pairs`. Pairs that become the same conversion
+once fitted are one item. Nothing is stored before every pair is planned. Items over the
+session's free active slots are created ``held``; the scheduler releases them as slots free up.
 """
 
 import json
@@ -19,24 +20,28 @@ from convertly_api.common.errors import (
     ApiError,
     BatchNotFinishedHttpError,
     BatchTooLargeHttpError,
+    ErrorCode,
     ErrorOut,
     ErrorTargetOut,
     InvalidFieldHttpError,
     ItemHttpError,
+    MissingToolHttpError,
     NotFoundHttpError,
+    OpenBatchesLimitHttpError,
     UnsupportedHttpError,
 )
 from convertly_api.common.handlers import core_errors_out
 from convertly_api.common.ids import new_id
 from convertly_api.common.pagination import Cursor, PageStart, Window, walk_index, window_of
-from convertly_api.conversions import repository as conversions_repository
 from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_api.system import repository as workers
-from convertly_core import ConvertlyError, InvalidOptionsError
-from convertly_core.engine.batch import PairPlan, number_clashes, plan_pairs
+from convertly_core import InvalidOptionsError
+from convertly_core.engine.batch import number_clashes, plan_pairs
+from convertly_core.engine.conversion import CheckedConversion
 from convertly_core.infra import keys
-from convertly_core.infra.batches import summarize
+from convertly_core.infra.batches import summarize_batch
+from convertly_core.infra.reads import load_conversions
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -50,13 +55,20 @@ from convertly_core.infra.records import (
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pydantic import JsonValue
     from redis.asyncio import Redis
 
     from convertly_api.batches.schemas import BatchIn
     from convertly_api.sessions.service import Session
     from convertly_api.system.repository import Capabilities
+    from convertly_core.engine.batch import PairPlan
     from convertly_core.infra.records import FileRecord
+
+
+def _canonical(options: dict[str, JsonValue]) -> str:
+    return json.dumps(options, sort_keys=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,9 +84,18 @@ class _Pair:
     options: dict[str, JsonValue]
     options_path: str = ""
 
+
+@dataclass(frozen=True, slots=True)
+class _Fitted:
+    """A pair with its plan: the converter and the options it keeps, or why it is skipped."""
+
+    pair: _Pair
+    plan: PairPlan[JsonValue]
+
     @property
     def identity(self) -> tuple[str, str, str]:
-        return self.file_id, self.target, json.dumps(self.options, sort_keys=True)
+        """What makes two items the same conversion: file, target and the options kept."""
+        return self.pair.file_id, self.plan.target, _canonical(self.plan.options)
 
 
 def _pairs(body: BatchIn) -> list[_Pair]:
@@ -83,28 +104,32 @@ def _pairs(body: BatchIn) -> list[_Pair]:
     if body.file_ids is not None:
         targets = body.targets or []
         return [
-            _Pair(f"file_ids[{i}]", file_id, target, defaults)
-            for i, file_id in enumerate(body.file_ids)
+            _Pair(f"file_ids[{index}]", file_id, target, defaults)
+            for index, file_id in enumerate(body.file_ids)
             for target in targets
         ]
     pairs: list[_Pair] = []
-    for i, item in enumerate(body.items or []):
+    for index, item in enumerate(body.items or []):
         targets = item.targets or body.targets
         if targets is None:
             raise InvalidFieldHttpError(
                 "This item has no target: give `targets` on it or on the batch.",
-                target=ErrorTargetOut(type="field", name=f"items[{i}].targets"),
+                target=ErrorTargetOut(type="field", name=f"items[{index}].targets"),
             )
-        own = item.options is not None
         options = item.options if item.options is not None else defaults
-        where = f"items[{i}]" if own else ""
-        pairs += [_Pair(f"items[{i}]", item.file_id, target, options, where) for target in targets]
+        where = f"items[{index}]" if item.options is not None else ""
+        pairs += [
+            _Pair(f"items[{index}]", item.file_id, target, options, where) for target in targets
+        ]
     return pairs
 
 
-def _unique(pairs: list[_Pair]) -> list[_Pair]:
-    """The pairs without repeats of the same file, target and options; the first one stays."""
-    return list({pair.identity: pair for pair in reversed(pairs)}.values())[::-1]
+def _unique[T](entries: list[T], identity: Callable[[T], object]) -> list[T]:
+    """`entries` without repeats of the same identity; the first one stays."""
+    seen: dict[object, T] = {}
+    for entry in entries:
+        seen.setdefault(identity(entry), entry)
+    return list(seen.values())
 
 
 def _prefixed(errors: list[ErrorOut], path: str) -> list[ErrorOut]:
@@ -117,41 +142,20 @@ def _prefixed(errors: list[ErrorOut], path: str) -> list[ErrorOut]:
     return named
 
 
-async def _plan(  # noqa: PLR0913 - keyword-only: the context of the plan
-    redis: Redis,
-    pair: _Pair,
-    source: FileRecord,
-    *,
-    owner: str,
-    now: int,
-    capable: Capabilities,
-) -> conversions.PlannedItem:
-    """`conversions.plan_item` for one pair; its errors name the pair's path."""
-    try:
-        return await conversions.plan_item(
-            redis, source, pair.target, pair.options, owner=owner, now=now, capable=capable
-        )
-    except ConvertlyError as exc:
-        status, errors = core_errors_out(exc)
-        raise ItemHttpError(status, _prefixed(errors, pair.path)) from None
-    except ApiError as exc:
-        raise ItemHttpError(exc.status_code, _prefixed(exc.errors, pair.path)) from None
-
-
 async def _sources(
     redis: Redis, pairs: list[_Pair], *, owner: str, now: int
 ) -> dict[str, FileRecord]:
-    """The source file of every pair; ``404`` when one is gone or another session's."""
+    """The source file of every pair, read at once; ``404`` when one is gone or another's."""
+    file_ids = list(dict.fromkeys(pair.file_id for pair in pairs))
     found: dict[str, FileRecord] = {}
-    for file_id in dict.fromkeys(pair.file_id for pair in pairs):
-        source = await files.get_file(redis, file_id, owner=owner, now=now)
-        if source is None:
+    for file_id, source in zip(file_ids, await files.load_files(redis, file_ids), strict=True):
+        if source is None or source.owner != owner or source.expired(now=now):
             raise NotFoundHttpError("File")
         found[file_id] = source
     return found
 
 
-def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[PairPlan]:
+def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[_Fitted]:
     """Plan every pair by the CLI's batch rules, each group of pairs sharing options together.
 
     Raises:
@@ -160,25 +164,76 @@ def _fit(pairs: list[_Pair], sources: dict[str, FileRecord]) -> list[PairPlan]:
     """
     groups: dict[str, list[int]] = {}
     for index, pair in enumerate(pairs):
-        groups.setdefault(json.dumps(pair.options, sort_keys=True), []).append(index)
-    planned: dict[int, PairPlan] = {}
+        groups.setdefault(_canonical(pair.options), []).append(index)
+    planned: dict[int, PairPlan[JsonValue]] = {}
     for indexes in groups.values():
         first = pairs[indexes[0]]
-        formats = [(sources[pairs[i].file_id].format, pairs[i].target) for i in indexes]
+        formats = [(sources[pairs[index].file_id].format, pairs[index].target) for index in indexes]
         try:
-            # Workers, not the API image, have the tools: `_queue` asks them who can run it.
-            plans = plan_pairs(formats, first.options, check_requirements=False)
+            plans = plan_pairs(formats, first.options)
         except InvalidOptionsError as exc:
             status, errors = core_errors_out(exc)
             named = _prefixed(errors, first.options_path) if first.options_path else errors
             raise ItemHttpError(status, named) from None
         planned.update(zip(indexes, plans, strict=True))
-    return [planned[i] for i in range(len(pairs))]
+    return [_Fitted(pair, planned[index]) for index, pair in enumerate(pairs)]
 
 
-def _skipped(pair: _Pair, plan: PairPlan) -> SkippedPair:
-    code, message = ("", "") if plan.outcome is None else (plan.outcome.code, plan.outcome.message)
-    return SkippedPair(file_id=pair.file_id, target=plan.target, code=code, message=message)
+def _not_run(fitted: _Fitted, code: str, message: str) -> SkippedPair:
+    return SkippedPair(
+        file_id=fitted.pair.file_id, target=fitted.plan.target, code=code, message=message
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Items:
+    """What the batch's planned pairs became."""
+
+    new: list[ConversionRecord]  # to store, stage held
+    order: list[str]  # every item id in submit order, reused ones included
+    failed: list[SkippedPair]  # pairs no worker can run
+
+
+async def _plan_items(  # noqa: PLR0913 - keyword-only: the context of the plan
+    redis: Redis,
+    todo: list[_Fitted],
+    sources: dict[str, FileRecord],
+    *,
+    batch_id: str,
+    owner: str,
+    now: int,
+    capable: Capabilities,
+) -> _Items:
+    """Each pair as a conversion (`conversions.plan_item`) with the converter `plan_pairs` found.
+
+    A pair no worker can run fails on its own, as a failed item does in the CLI.
+    """
+    items = _Items(new=[], order=[], failed=[])
+    for fitted in todo:
+        plan = fitted.plan
+        if plan.converter is None or plan.queue is None:
+            continue  # skipped: never in `todo`
+        checked = CheckedConversion(
+            target=plan.target,
+            converter=plan.converter,
+            queue=plan.queue,
+            options=dict(plan.options),
+        )
+        source = sources[fitted.pair.file_id]
+        try:
+            planned = await conversions.plan_item(
+                redis, source, checked, plan.options, owner=owner, now=now, capable=capable
+            )
+        except MissingToolHttpError as exc:
+            items.failed.append(_not_run(fitted, ErrorCode.MISSING_TOOL, exc.errors[0].message))
+            continue
+        record = planned.record
+        if not planned.reused:
+            update = {"stage": ProgressStage.HELD, "batch": batch_id, "queued_at": None}
+            record = record.model_copy(update=update)
+            items.new.append(record)
+        items.order.append(record.id)
+    return items
 
 
 async def create(
@@ -193,60 +248,69 @@ async def create(
         create=lambda: _create(redis, body, owner=owner),
         load=lambda batch_id: repository.get_batch(redis, batch_id, owner=owner),
         ident=lambda record: record.id,
-        namespace="batch:",
+        namespace="batch",
+    )
+
+
+def _nothing_to_run(skipped: list[SkippedPair], failed: list[SkippedPair]) -> ApiError:
+    """Why a batch none of whose pairs can run is refused: no worker for any, else unsupported."""
+    if failed:
+        return MissingToolHttpError()
+    return UnsupportedHttpError(
+        f"Nothing in this batch can be converted: {skipped[0]['message']}.",
+        target=ErrorTargetOut(type="field", name="targets"),
     )
 
 
 async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
-    pairs = _unique(_pairs(body))
+    pairs = _unique(
+        _pairs(body), lambda pair: (pair.file_id, pair.target, _canonical(pair.options))
+    )
     if len(pairs) > settings.max_batch_items:
         raise BatchTooLargeHttpError
     now = now_ms()
     sources = await _sources(redis, pairs, owner=owner, now=now)
     if sum(source.size for source in sources.values()) > settings.batch_bytes_limit:
         raise BatchTooLargeHttpError
-    plans = _fit(pairs, sources)
-    todo = [(pair, plan) for pair, plan in zip(pairs, plans, strict=True) if plan.outcome is None]
-    skipped = [_skipped(p, plan) for p, plan in zip(pairs, plans, strict=True) if plan.outcome]
-    if not todo:
-        raise UnsupportedHttpError(
-            f"Nothing in this batch can be converted: {skipped[0]['message']}.",
-            target=ErrorTargetOut(type="field", name="targets"),
-        )
+    # Deduped again once fitted: two pairs that differ only by an option their converter
+    # leaves out are the same conversion.
+    fitted = _unique(_fit(pairs, sources), lambda entry: entry.identity)
+    todo = [entry for entry in fitted if entry.plan.outcome is None]
+    skipped = [
+        _not_run(entry, entry.plan.outcome.code, entry.plan.outcome.message)
+        for entry in fitted
+        if entry.plan.outcome is not None
+    ]
+    batch_id = new_id()
+    capable = await workers.worker_converters(redis)
+    items = await _plan_items(
+        redis, todo, sources, batch_id=batch_id, owner=owner, now=now, capable=capable
+    )
+    if not items.order:
+        raise _nothing_to_run(skipped, items.failed)
     batch = BatchRecord(
-        id=new_id(),
+        id=batch_id,
         owner=owner,
         status=BatchStatus.IN_PROGRESS,
         created_at=now,
         skipped=skipped,
+        failed=items.failed,
     )
-    capable = await workers.worker_converters(redis)
-    items: list[ConversionRecord] = []
-    order: list[str] = []
-    for pair, plan in todo:
-        # The options as given, less those this converter leaves out: stored like a single
-        # conversion's, so the reuse of earlier results works across both.
-        kept = {k: v for k, v in pair.options.items() if k not in plan.dropped}
-        fitted = _Pair(pair.path, pair.file_id, plan.target, kept)
-        planned = await _plan(
-            redis, fitted, sources[pair.file_id], owner=owner, now=now, capable=capable
-        )
-        record = planned.record
-        if not planned.reused:
-            record = record.model_copy(update={"stage": ProgressStage.HELD, "batch": batch.id})
-            items.append(record)
-        order.append(record.id)
-    outcome = await repository.create_batch(
+    match await repository.create_batch(
         redis,
         batch,
-        items,
-        list(dict.fromkeys(order)),
+        items.new,
+        list(dict.fromkeys(items.order)),
         now=now,
-        limit=settings.max_active_conversions,
-    )
-    if outcome is repository.CreateBatchOutcome.SOURCE_GONE:
-        raise NotFoundHttpError("File")
-    return batch
+        active_limit=settings.max_active_conversions,
+        open_limit=settings.max_open_batches,
+    ):
+        case repository.CreateBatchOutcome.CREATED:
+            return batch
+        case repository.CreateBatchOutcome.TOO_MANY_OPEN:
+            raise OpenBatchesLimitHttpError
+        case _:
+            raise NotFoundHttpError("File")
 
 
 async def owned_batch(redis: Redis, batch_id: str, session: Session | None) -> BatchRecord:
@@ -270,28 +334,31 @@ class BatchView:
 async def view(
     redis: Redis, batch: BatchRecord, *, start: PageStart | None = None, limit: int
 ) -> BatchView:
-    """The batch's counts (from every item) and the page of items from `start`.
+    """The batch's counts (`summary_of`) and the page of items from `start`.
 
-    Pages keep submit order; an item whose hash is gone is counted (as failed) but not listed.
+    Pages keep submit order and load only their own items; an item whose hash is gone is left
+    out of its page (counted as failed).
     """
-    loaded = await repository.load_items(redis, batch.id)
-    total = len(loaded)
+    ids = await repository.item_ids(redis, batch.id)
+    total = len(ids)
     entries = [
-        (Cursor(score=total - i, id=item_id), record)
-        for i, (item_id, record) in enumerate(loaded)
-        if record is not None
+        (Cursor(score=total - index, id=item_id), item_id) for index, item_id in enumerate(ids)
     ]
-    window = window_of(entries, start=start, limit=limit)
-    summary = summarize([record for _, record in loaded], skipped=len(batch.skipped))
-    return BatchView(summary=summary, window=window)
+    page = window_of(entries, start=start, limit=limit)
+    records = [record for record in await load_conversions(redis, page.items) if record is not None]
+    window = Window(items=records, next=page.next, prev=page.prev)
+    return BatchView(summary=await summary_of(redis, batch), window=window)
 
 
 async def summary_of(redis: Redis, batch: BatchRecord) -> BatchSummary:
-    """The batch's counts: the published ones once it is final, else computed from its items."""
-    if batch.status.finished and batch.summary is not None:
+    """The batch's counts: those the scheduler last published, else computed from every item.
+
+    The scheduler recounts on every change, so published counts are at most a tick old; only a
+    batch too new to have any is counted here.
+    """
+    if batch.summary is not None:
         return batch.summary
-    loaded = await repository.load_items(redis, batch.id)
-    return summarize([record for _, record in loaded], skipped=len(batch.skipped))
+    return summarize_batch(batch, await repository.load_items(redis, batch.id))
 
 
 async def list_owned(
@@ -321,15 +388,18 @@ async def archive_entries(redis: Redis, batch: BatchRecord) -> list[Entry]:
     if not batch.status.finished:
         raise BatchNotFinishedHttpError
     now = now_ms()
-    results: list[FileRecord] = []
-    for _, record in await repository.load_items(redis, batch.id):
-        if record is None or record.status is not ConversionStatus.SUCCEEDED:
-            continue
-        if record.result_file is None:
-            continue
-        result = await files.get_file(redis, record.result_file, owner=batch.owner, now=now)
-        if result is not None:
-            results.append(result)
+    result_ids = [
+        item.result_file
+        for item in await repository.load_items(redis, batch.id)
+        if item is not None
+        and item.status is ConversionStatus.SUCCEEDED
+        and item.result_file is not None
+    ]
+    results = [
+        result
+        for result in await files.load_files(redis, result_ids)
+        if result is not None and result.owner == batch.owner and not result.expired(now=now)
+    ]
     if not results:
         raise NotFoundHttpError("Archive")
     names = number_clashes([result.name for result in results])
@@ -344,17 +414,17 @@ async def cancel(
 ) -> tuple[BatchRecord, BatchSummary, bool]:
     """Cancel every unfinished item of the session's batch; succeeded results are kept.
 
-    Held and queued items are cancelled at once (`CANCEL`, as `DELETE /conversions/{id}`); a
-    running one gets a cancel request its worker acts on. Returns the batch, its counts, and
-    whether an item is still running. The scheduler sets the final status on its next tick.
+    One script (``cancel_batch.lua``) drops the held list and cancels each item as
+    ``DELETE /conversions/{id}`` does: held and queued ones at once, a running one gets a
+    cancel request its worker acts on. Returns the batch, its counts, and whether an item is
+    still running. The scheduler sets the final status once nothing is left unfinished.
     """
     batch = await owned_batch(redis, batch_id, session)
-    await redis.hset(keys.batch(batch.id), "cancel", 1)
-    now = now_ms()
-    for _, record in await repository.load_items(redis, batch.id):
-        if record is not None and not record.status.finished:
-            await conversions_repository.cancel_conversion(redis, record, now=now)
-    await redis.delete(keys.batch_held(batch.id))
-    loaded = [record for _, record in await repository.load_items(redis, batch.id)]
-    running = any(r is not None and r.status is ConversionStatus.IN_PROGRESS for r in loaded)
-    return batch, summarize(loaded, skipped=len(batch.skipped)), running
+    unfinished = [
+        item
+        for item in await repository.load_items(redis, batch.id)
+        if item is not None and not item.status.finished
+    ]
+    running = await repository.cancel_batch(redis, batch, unfinished, now=now_ms())
+    summary = summarize_batch(batch, await repository.load_items(redis, batch.id))
+    return batch, summary, running > 0

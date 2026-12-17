@@ -151,9 +151,13 @@ describe('ConverterWorkspace', () => {
 
     await user.dblClick(screen.getByRole('button', { name: 'Convert 2 files' }))
 
-    expect(startConversion).toHaveBeenCalledTimes(2)
-    expect(startConversion).toHaveBeenCalledWith({ fileId: 'id-a.md', target: 'pdf' })
-    expect(startConversion).toHaveBeenCalledWith({ fileId: 'id-b.md', target: 'pdf' })
+    await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
+    expect(startConversion).toHaveBeenCalledWith(
+      expect.objectContaining({ fileId: 'id-a.md', target: 'pdf' }),
+    )
+    expect(startConversion).toHaveBeenCalledWith(
+      expect.objectContaining({ fileId: 'id-b.md', target: 'pdf' }),
+    )
     expect(await screen.findAllByText(/To PDF • Queued/)).toHaveLength(2)
   })
 

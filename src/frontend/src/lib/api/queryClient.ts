@@ -18,5 +18,9 @@ function retryServerErrors(failureCount: number, error: unknown) {
 
 /** The app's only query cache. Set `staleTime` per query for data that rarely changes. */
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: retryServerErrors } },
+  // TanStack never retries a mutation unless told to.
+  defaultOptions: {
+    queries: { retry: retryServerErrors },
+    mutations: { retry: retryServerErrors },
+  },
 })

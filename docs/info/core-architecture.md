@@ -275,7 +275,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `engine/conversion.py` | `convert()`: preflight → find → validate → run → zip → place; progress start/done. `validate_conversion()` for the API, `plan_conversion()` for dry runs |
 | `engine/jobs.py` | `Job` (queue message), `run_job()`, the task name `CONVERT_TASK` |
 | `engine/batch.py` | `plan_batch()`: turns many inputs and one target into a `BatchPlan` of `BatchItem`s, each either to convert or with an `outcome` (`Skipped` or `Failed`); output names come from a `--name` template |
-| `engine/zip_input.py` | A zip batch's input: `open_zip`, `list_entries` (refuses names that escape the folder, bombs and zips over the limits; skips links and encrypted entries; drops folders and junk) and `extract_entry` (never past an entry's declared size). Pure, so the CLI could reuse it |
+| `engine/zip_input.py` | A zip batch's input: `open_zip`, `list_entries` (refuses names that escape the folder, bombs and zips over the limits; skips links and encrypted entries; drops folders and junk) and `extract_entry` (never past an entry's declared size: `zipfile` stops there, and a lying header fails its CRC check as `invalid_input`). Pure, so the CLI could reuse it |
 | `engine/batch_events.py` | The batch events (`ItemStarted`, `ItemProgress`, `ItemFinished`, `BatchFinished`), `planned_events()`, the `Tally` counter and `guarded_listener()` |
 | `infra/storage.py` | `Storage` abstract base class, `LocalStorage`, `sha256_file` |
 | `infra/keys.py` | Redis key names |

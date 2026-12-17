@@ -394,12 +394,12 @@ def test_unpack_keeps_the_files_when_a_concurrent_delivery_won_the_batch(
     assert quota_bytes(redis) > 0
 
 
-def test_unpack_lying_header_fails_zip_too_large_and_releases_the_files(redis, storage, seed_zip):
+def test_unpack_lying_header_fails_invalid_input_and_releases_the_files(redis, storage, seed_zip):
     seed_zip(lying_size_zip(before=[("a.png", image())]))
 
     run_unpack(redis, storage)
 
-    assert_failed(redis, "zip_too_large")
+    assert_failed(redis, "invalid_input")
     assert items(redis) == []
     assert_released(redis)  # the entry taken before the lie gave its quota back
 

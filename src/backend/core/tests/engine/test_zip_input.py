@@ -230,12 +230,12 @@ def test_declared_total_over_limit_is_too_large() -> None:
         list_entries(zf, targets=1, max_items=500, max_total=15, max_ratio=100)
 
 
-def test_lying_header_aborts_extraction(tmp_path: Path) -> None:
+def test_lying_header_is_invalid_input(tmp_path: Path) -> None:
     data = lying_size_zip()
     zf = zipfile.ZipFile(io.BytesIO(data))
     listing = list_entries(zf, targets=1, max_items=500, max_total=1 << 30, max_ratio=100)
     dest = tmp_path / "extracted.txt"
-    with pytest.raises(ZipTooLargeError):
+    with pytest.raises(InvalidInputError, match="Bad CRC"):
         extract_entry(zf, listing.entries[0], dest)
     assert not dest.exists()
 

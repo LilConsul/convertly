@@ -195,8 +195,7 @@ class ZipUnsafeError(ConvertlyError):
 class ZipTooLargeError(ConvertlyError):
     """A zip is too big to unpack (stored like `ZipUnsafeError`).
 
-    Too many bytes or entries, a bomb's compression ratio, or an entry holding more than it
-    declared.
+    Too many bytes or entries, or a bomb's compression ratio.
     """
 
     code = BatchErrorCode.ZIP_TOO_LARGE

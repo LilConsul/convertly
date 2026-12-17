@@ -1,6 +1,5 @@
 """Zip input safety inspection and extraction."""
 
-import copy
 import posixpath
 import re
 import zipfile
@@ -155,33 +154,25 @@ def list_entries(
 def extract_entry(zf: zipfile.ZipFile, entry: ZipEntry, dest: Path) -> int:
     """Stream one entry to `dest`, never past the size it declared; the bytes written.
 
-    The declared sizes were checked against the zip's limit by `list_entries`, so holding each
-    entry to its own keeps the whole zip within it.
+    The declared sizes were checked against the zip's limit by `list_entries`, and `zipfile`
+    never reads an entry past its declared size, so the whole zip stays within that limit. An
+    entry holding more than it declared then fails its CRC check, as a corrupt one does.
 
     Raises:
-        ZipTooLargeError: The entry holds more bytes than it declared (`dest` is removed).
-        InvalidInputError: The entry's data cannot be read.
+        InvalidInputError: The entry's data cannot be read, or it is not what its header says
+            (`dest` is removed).
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     written = 0
-    success = False
-    # Copy info and set file_size large so zipfile doesn't truncate before we can count real bytes
-    info = copy.copy(entry.info)
-    info.file_size = 1 << 40
     try:
-        try:
-            with zf.open(info, "r") as src_f, dest.open("wb") as dst_f:
-                while chunk := src_f.read(CHUNK_SIZE):
-                    written += len(chunk)
-                    if written > entry.size:
-                        raise ZipTooLargeError(
-                            f"Zip entry {entry.path!r} exceeded its declared size ({entry.size} bytes)"
-                        )
-                    dst_f.write(chunk)
-            success = True
-        except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
-            raise InvalidInputError(f"Cannot read {entry.path}: {exc}") from exc
-    finally:
-        if not success:
-            dest.unlink(missing_ok=True)
+        with zf.open(entry.info, "r") as src_f, dest.open("wb") as dst_f:
+            while chunk := src_f.read(CHUNK_SIZE):
+                written += len(chunk)
+                dst_f.write(chunk)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
+        dest.unlink(missing_ok=True)
+        raise InvalidInputError(f"Cannot read {entry.path}: {exc}") from exc
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
     return written

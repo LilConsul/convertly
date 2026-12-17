@@ -258,8 +258,9 @@ The `convertly.unpack` task:
 2. For each entry: a path that is absolute, has `..`, a drive letter or a backslash escape is fatal for the whole
    batch (`zip_unsafe`: zip-slip is an attack, not a bad file). Symlinks and directories are skipped and reported
    as `skipped`. Hidden and system junk (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) is skipped silently.
-3. Extraction streams each entry into storage while counting real bytes, and aborts the batch if the real size
-   passes the declared limits (a lying header).
+3. Extraction streams each entry into storage, never past its declared size (`zipfile` stops there). An entry
+   holding more than it declared (a lying header) then fails its CRC check and the batch fails with
+   `invalid_input`, as for a corrupt zip.
 4. Each entry becomes a `file:{id}` (kind `upload`, its name the entry's path inside the zip with every segment
    sanitized like an upload name, and a new optional
    field `batch` with the batch id) through `TAKE_UPLOAD`. These files are ordinary uploads otherwise: listed in

@@ -50,19 +50,26 @@ def open_zip(path: Path) -> zipfile.ZipFile:
         raise InvalidInputError("The archive has an entry name that is not valid UTF-8") from exc
 
 
-def _check_path_safety(raw: str) -> None:
-    """Ensure the raw zip entry filename is safe and does not escape extraction directory."""
-    if "\\" in raw:
-        raise ZipUnsafeError(f"Zip entry {raw!r} contains backslashes")
-    if "\x00" in raw:
-        raise ZipUnsafeError(f"Zip entry {raw!r} contains a NUL character")
-    if raw.startswith("/"):
-        raise ZipUnsafeError(f"Zip entry {raw!r} is an absolute path")
-    parts = raw.split("/")
+def _entry_name(raw: str) -> str:
+    """The entry's name with ``/`` between folders: old Windows tools write a backslash."""
+    return raw.replace("\\", "/")
+
+
+def _check_path_safety(name: str) -> None:
+    """Refuse an entry name that would escape the folder it is extracted into.
+
+    `name` uses ``/`` between folders (`_entry_name`), so a parent reference written with
+    backslashes is caught too.
+    """
+    if "\x00" in name:
+        raise ZipUnsafeError(f"Zip entry {name!r} contains a NUL character")
+    if name.startswith("/"):
+        raise ZipUnsafeError(f"Zip entry {name!r} is an absolute path")
+    parts = name.split("/")
     if parts and re.match(r"^[A-Za-z]:", parts[0]):
-        raise ZipUnsafeError(f"Zip entry {raw!r} starts with a drive letter")
+        raise ZipUnsafeError(f"Zip entry {name!r} starts with a drive letter")
     if any(part == ".." for part in parts):
-        raise ZipUnsafeError(f"Zip entry {raw!r} contains parent directory reference '..'")
+        raise ZipUnsafeError(f"Zip entry {name!r} contains parent directory reference '..'")
 
 
 def _is_junk(raw: str) -> bool:
@@ -75,9 +82,7 @@ def _is_junk(raw: str) -> bool:
 
 
 def _skip_reason(info: zipfile.ZipInfo, raw_name: str, norm_path: str) -> str | None:
-    """Why the entry cannot become a file, or None when it can."""
-    if info.is_dir():
-        return f"{norm_path} is a directory"
+    """Why the entry cannot become a file, or None when it can (a folder is dropped before)."""
     # A file entry that names the folder itself ("." or "./.") has no file name
     if norm_path == ".":
         return f"{raw_name} has no file name"
@@ -102,10 +107,11 @@ def list_entries(
     skipped: list[tuple[str, str, str]] = []
 
     for idx, info in enumerate(zf.infolist()):
-        raw_name = info.orig_filename
+        raw_name = _entry_name(info.orig_filename)
         _check_path_safety(raw_name)
 
-        if _is_junk(raw_name):
+        # Junk and folders are no files: a folder's files are entries of their own.
+        if _is_junk(raw_name) or raw_name.endswith("/"):
             continue
 
         norm_path = posixpath.normpath(raw_name)
@@ -124,9 +130,12 @@ def list_entries(
 
         entries.append(ZipEntry(index=idx, path=norm_path, size=info.file_size, info=info))
 
-    if len(entries) * targets > max_items:
+    # Each skipped entry is a row of the batch's unpack errors: they count like items, so a zip
+    # of many unusable entries cannot grow the batch without bound.
+    rows = len(entries) * targets + len(skipped)
+    if rows > max_items:
         raise ZipTooLargeError(
-            f"Batch would create {len(entries) * targets} items, exceeding the limit of {max_items}"
+            f"Batch would create {rows} items and errors, exceeding the limit of {max_items}"
         )
 
     total_size = sum(e.size for e in entries)

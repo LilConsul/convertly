@@ -24,7 +24,8 @@ Behaviour stays the same: it is still Lua and every function is still atomic.
 
 - Every atomic operation runs through `FCALL`; no `redis.eval(` is left.
 - No Lua is joined in Python. Each helper is a `local function` declared once, inside its library.
-- Three libraries, one `.lua` file each, every function documenting its `KEYS`, `ARGV` and return value.
+- Three libraries, one folder each: the shared helpers in `helpers.lua`, then one `.lua` file per function,
+  each documenting its `KEYS`, `ARGV` and return value.
 - Every service loads the libraries it calls at startup and recovers by itself when Redis lost them.
 
 ## Non-goals
@@ -60,38 +61,49 @@ the one service that calls it.
 
 | Library | File | Loaded by | Functions |
 |:--|:--|:--|:--|
-| `convertly_state` | `core/convertly_core/infra/lua/state.lua` | API, worker, scheduler | `take_file`, `release_file`, `take_upload`, `create_upload`, `create_conversion`, `start`, `progress`, `succeed`, `finish`, `cancel`, `cancel_batch`, `requeue`, `repend`, `set_position`, `release_held`, `create_batch`, `store_unpacking`, `create_unpacked`, `end_unpack`, `publish_batch`, `finish_batch` |
-| `convertly_api` | `api/convertly_api/lua/api.lua` | API | `touch`, `rate_limit`, `claim_idempotency`, `complete_idempotency` |
-| `convertly_scheduler` | `scheduler/convertly_scheduler/lua/scheduler.lua` | scheduler | `renew_lock`, `release_lock`, `mark_kicked`, `advance`, `claim_orphan`, `drop_stale_running` |
+| `convertly_state` | `core/convertly_core/infra/lua/convertly_state/` | API, worker, scheduler | `take_file`, `release_file`, `take_upload`, `create_upload`, `create_conversion`, `start`, `progress`, `succeed`, `finish`, `cancel`, `cancel_batch`, `requeue`, `repend`, `set_position`, `release_held`, `create_batch`, `store_unpacking`, `create_unpacked`, `end_unpack`, `publish_batch`, `finish_batch` |
+| `convertly_api` | `api/convertly_api/lua/convertly_api/` | API | `touch`, `rate_limit`, `claim_idempotency`, `complete_idempotency` |
+| `convertly_scheduler` | `scheduler/convertly_scheduler/lua/convertly_scheduler/` | scheduler | `renew_lock`, `release_lock`, `mark_kicked`, `advance`, `claim_orphan`, `drop_stale_running` |
 
 `create_conversion`, `create_upload` and `cancel_batch` (only the API calls them) and `set_position`,
 `publish_batch` and `finish_batch` (only the scheduler) are in core because they use a shared helper.
 The other way round, `advance`, `claim_orphan` and `drop_stale_running` leave core for the scheduler:
 only it calls them and they use no helper (their argument builders move with them). Function names are
-global across all libraries in Redis, so they stay unique across the three files.
+global across all libraries in Redis, so they stay unique across the three folders.
 
-Each file starts with `#!lua name=<library>`, declares its helpers as `local function` at the top in
-dependency order, then registers its functions with
-`redis.register_function{function_name=..., callback=function(KEYS, ARGV) ... end}`. The body and the
-doc comment of each old script move in unchanged (a script compared token for token with its function
-matches). Two kinds of change only:
+### One folder per library
+
+For Redis a library is one text that starts with `#!lua name=<library>`, and a function only sees the
+`local function`s of its own text. So a library lives in a folder named after it: `helpers.lua` declares
+the shared helpers as `local function`s in dependency order, and every other file registers one function
+with `redis.register_function{function_name=..., callback=function(KEYS, ARGV) ... end}` and is named
+after it (`start.lua` registers `start`). `read_library` joins the folder into the text Redis loads: the
+header, `helpers.lua`, then the function files in name order, each after a `-- file: <name>` line, so a
+Redis error's line can be traced back to its file. It refuses a folder with no function file, a
+`helpers.lua` that registers a function, and a function file that does not register exactly its own
+function. Unlike the old concatenation, this join is the same for every function: each one sees every
+helper, the only order that matters is inside `helpers.lua`, and nothing is picked per function.
+
+The body and the doc comment of each old script move in unchanged (a script compared token for token
+with its function matches). Two kinds of change only:
 
 - `KEYS` and `ARGV` are the callback's parameters, not globals, so the helpers that read another
   function's arguments in its layout (`cancel_at`, `release_held_at`, `open_batch_at`, `sources_live`,
   `add_items`) take them as their first parameters.
-- The `{{EVENTS_MAXLEN}}` placeholder becomes `local EVENTS_MAXLEN = 1000` in `state.lua`, the only
-  library that emits; a test checks it equals `EVENTS_MAXLEN` in `scripts.py`, which the API's event
+- The `{{EVENTS_MAXLEN}}` placeholder becomes `local EVENTS_MAXLEN = 1000` in `convertly_state`'s
+  `helpers.lua`, the only library that emits; a test checks it equals `EVENTS_MAXLEN` in `scripts.py`, which the API's event
   reader keeps using, and that every `XADD` goes through `append_event`.
 
-The API keeps its domain folders for Python, but its Lua becomes the one file `convertly_api/lua/api.lua`
-(a library is one file; one library per domain would be four libraries of one or two functions).
+The API keeps its domain folders for Python, but its Lua becomes the one library folder
+`convertly_api/lua/convertly_api/` (one library per domain would be four libraries of one or two
+functions).
 
 No function gets `no-writes`: every one of them writes.
 
 ### Naming a function in Python
 
-`convertly_core.infra.functions` holds `Library` (its name, from the header, and its text), `Function`
-(a library and a function name), `read_library`, `load`, `load_at_startup` and `call`. Each module that
+`convertly_core.infra.functions` holds `Library` (its name and the joined text), `Function` (a library
+and a function name), `build_library` / `read_library`, `load`, `load_at_startup` and `call`. Each module that
 owns a library names its functions as `Function`s: `START: Final = STATE.function("start")`.
 `Library.function` refuses a name the library does not register, so a constant that points at the
 wrong library, or at a function that was renamed, fails at import, and a caller never has to say which
@@ -144,8 +156,9 @@ out the downgrade but make every Lua edit bump a version.
 
 ### Tests
 
-- `core/tests/infra/test_functions.py`: the loader (reload after a flush, no reload on a function's own
-  error, one retry only, an unregistered name refused, startup without Redis only warns).
+- `core/tests/infra/test_functions.py`: the folder join and its refusals, the loader (reload after a
+  flush, no reload on a function's own error, one retry only, an unregistered name refused, startup
+  without Redis only warns).
 - `integration_tests/test_functions.py`: all three libraries load into one Redis; each library registers
   exactly what Python reads from it; names are unique; exactly the six functions above carry
   `allow-oom`; `EVENTS_MAXLEN` agrees.

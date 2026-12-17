@@ -1,11 +1,11 @@
 """Redis Functions the API, the worker and the scheduler share, and the helpers that build their arguments.
 
-The functions live in the library `STATE` (``convertly_state``, ``lua/state.lua`` next to this
+The functions live in the library `STATE` (``convertly_state``, ``lua/convertly_state/`` next to this
 module), which every service loads at startup; each constant below is one of its functions, which
-`convertly_core.infra.functions.call` runs (``FCALL``). ``state.lua`` documents each function's
-``KEYS``, ``ARGV`` and return value and declares the helpers they share (``emit``, ``holds``,
-``take_file``, ``release_held``, ...) once, as local functions. Every key a function touches is
-passed in ``KEYS``.
+`convertly_core.infra.functions.call` runs (``FCALL``). Each function has its own file there,
+which documents its ``KEYS``, ``ARGV`` and return value, and ``helpers.lua`` declares the helpers
+they share (``emit``, ``holds``, ``take_file``, ``release_held``, ...) once, as local functions.
+Every key a function touches is passed in ``KEYS``.
 
 A file reference is taken and released in one place each (`TAKE_FILE`, `RELEASE_FILE`), so every
 service keeps ``file:{id}``, its index entries and ``blob:{sha256}.refs`` consistent; the functions
@@ -44,12 +44,12 @@ if TYPE_CHECKING:
         StoredError,
     )
 
-# About how many entries each event stream keeps (trimmed with ``MAXLEN ~``); ``state.lua``
+# About how many entries each event stream keeps (trimmed with ``MAXLEN ~``); ``helpers.lua``
 # declares the same number (``local EVENTS_MAXLEN``), and a test checks they agree.
 EVENTS_MAXLEN: Final = 1000
 
-# The shared library, ``convertly_core/infra/lua/state.lua``: every function below.
-STATE: Final = read_library("convertly_core.infra", "state.lua")
+# The shared library, ``convertly_core/infra/lua/convertly_state/``: every function below.
+STATE: Final = read_library("convertly_core.infra", "convertly_state")
 
 # Take a file reference (never touches files:hash).
 TAKE_FILE: Final = STATE.function("take_file")
@@ -418,7 +418,7 @@ def repend_args(
 def _items_layout(
     items: Sequence[ConversionRecord],
 ) -> tuple[list[str], list[str], list[str]]:
-    """The sources, KEYS and ARGV of `items` as ``add_items`` (``state.lua``) lays them out."""
+    """The sources, KEYS and ARGV of `items` as ``add_items`` (``helpers.lua``) lays them out."""
     sources = list(dict.fromkeys(item.source_file for item in items))
     source_index = {source: position for position, source in enumerate(sources, start=1)}
     item_keys = [key for source in sources for key in (keys.file(source), keys.file_pins(source))]

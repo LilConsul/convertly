@@ -1,8 +1,8 @@
-"""The scheduler's own Redis Functions: the library `SCHEDULER` (``convertly_scheduler``, ``lua/scheduler.lua``).
+"""The scheduler's own Redis Functions: the library `SCHEDULER` (``lua/convertly_scheduler/``).
 
 The scheduler loads it together with the shared `convertly_core.infra.scripts.STATE` at start
 (`convertly_scheduler.main`) and runs each constant through `convertly_core.infra.functions.call`;
-``scheduler.lua`` documents each function's ``KEYS``, ``ARGV`` and return value. Only the
+each function's file documents its ``KEYS``, ``ARGV`` and return value. Only the
 scheduler calls these and they use no shared helper, so they live here and not in the core.
 """
 
@@ -11,7 +11,7 @@ from typing import Final
 from convertly_core.infra import keys
 from convertly_core.infra.functions import read_library
 
-SCHEDULER: Final = read_library("convertly_scheduler", "scheduler.lua")
+SCHEDULER: Final = read_library("convertly_scheduler", "convertly_scheduler")
 
 # Extend ``scheduler:lock`` only while the caller holds it.
 RENEW_LOCK: Final = SCHEDULER.function("renew_lock")

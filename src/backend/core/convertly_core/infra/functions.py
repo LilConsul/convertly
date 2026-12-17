@@ -1,16 +1,20 @@
 """Redis Functions libraries: Lua loaded into Redis once and called by name.
 
-A library is one ``.lua`` file in a ``lua/`` folder that starts with ``#!lua name=<library>`` and
-registers its functions with ``redis.register_function``. Every service loads the libraries it calls
-at startup (`load`, ``FUNCTION LOAD REPLACE``) and calls them through `call` (``FCALL``), which
-loads the function's library again and retries once when Redis no longer has it (an empty volume,
-a ``FUNCTION FLUSH``). Redis keeps loaded functions in the AOF, so a restart does not lose them.
+A library is a ``lua/<library>/`` folder: an optional ``helpers.lua`` with the ``local function``s
+its functions share, and one ``<function>.lua`` per function, which registers exactly that function
+with ``redis.register_function``. `read_library` joins them into the one text Redis loads (``#!lua
+name=<library>``, the helpers, then every function file, each marked ``-- file: <name>``): helpers
+first, so every function sees all of them, and the functions in any order. Every service loads the
+libraries it calls at startup (`load_at_startup`, ``FUNCTION LOAD REPLACE``) and calls them through
+`call` (``FCALL``), which loads the function's library again and retries once when Redis no longer
+has it (an empty volume, a ``FUNCTION FLUSH``). Redis keeps loaded functions in the AOF, so a
+restart does not lose them.
 
 A `Function` names its library, so a caller never says which library to load: `Library.function`
 refuses a name the library does not register, at import time.
 
 Core never depends on Redis at run time: the client is the caller's, ``redis`` is imported for
-type checking and, in `call`, only once a client raised.
+type checking and, in `call` and `load_at_startup`, only once a client is in hand.
 """
 
 import logging
@@ -21,13 +25,17 @@ from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from importlib.resources.abc import Traversable
 
     from redis.asyncio import Redis
 
 logger = logging.getLogger(__name__)
 
-# The first line of every library file: ``#!lua name=<library>``.
+# The first line of a library's text: ``#!lua name=<library>``.
 _HEADER: Final = "#!lua name="
+
+# The file of a library folder that holds the helpers, loaded before the functions.
+_HELPERS: Final = "helpers.lua"
 
 # How a library registers a function: ``redis.register_function{function_name = '<name>', ...}``.
 _REGISTERED: Final = re.compile(r"function_name\s*=\s*'([A-Za-z0-9_]+)'")
@@ -38,7 +46,7 @@ _MISSING: Final = "Function not found"
 
 @dataclass(frozen=True, slots=True)
 class Library:
-    """A Redis Functions library: its name (from the header) and its Lua text."""
+    """A Redis Functions library: its name and the Lua text Redis loads."""
 
     name: str
     text: str
@@ -67,21 +75,36 @@ class Function:
     name: str
 
 
-def parse_library(text: str) -> Library:
-    """The library in `text`, named by its ``#!lua name=<library>`` first line.
+def build_library(name: str, folder: Traversable) -> Library:
+    """The library `name` from `folder`: its ``helpers.lua`` (if any), then its other ``.lua`` files.
 
     Raises:
-        ValueError: The first line is not that header.
+        ValueError: The folder has no function file, ``helpers.lua`` registers a function, or a
+            function file does not register exactly the function it is named after.
     """
-    first = text.split("\n", 1)[0].strip()
-    if not first.startswith(_HEADER) or not first.removeprefix(_HEADER):
-        raise ValueError(f"A library must start with '{_HEADER}<library>', not {first!r}")
-    return Library(name=first.removeprefix(_HEADER), text=text)
+    sources = {
+        entry.name: entry.read_text(encoding="utf-8")
+        for entry in folder.iterdir()
+        if entry.is_file() and entry.name.endswith(".lua")
+    }
+    helpers = sources.pop(_HELPERS, None)
+    if not sources:
+        raise ValueError(f"Library {name} has no function file")
+    if helpers is not None and _REGISTERED.findall(helpers):
+        raise ValueError(f"{_HELPERS} of library {name} must not register a function")
+    for file, text in sources.items():
+        if _REGISTERED.findall(text) != [file.removesuffix(".lua")]:
+            raise ValueError(f"{file} of library {name} must register exactly its own function")
+    parts = [f"{_HEADER}{name}"]
+    if helpers is not None:
+        parts.append(f"-- file: {_HELPERS}\n{helpers}")
+    parts += [f"-- file: {file}\n{sources[file]}" for file in sorted(sources)]
+    return Library(name=name, text="\n".join(parts))
 
 
-def read_library(package: str, file: str) -> Library:
-    """The library in ``lua/{file}`` of `package`."""
-    return parse_library((files(package) / "lua" / file).read_text(encoding="utf-8"))
+def read_library(package: str, name: str) -> Library:
+    """The library `name` from the ``lua/{name}/`` folder of `package`."""
+    return build_library(name, files(package) / "lua" / name)
 
 
 def is_missing_function(exc: BaseException) -> bool:

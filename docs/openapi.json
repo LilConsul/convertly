@@ -147,6 +147,48 @@
         "title": "BatchEventOut",
         "type": "object"
       },
+      "BatchFailedPairOut": {
+        "description": "A requested (file, target) pair that could not start, and why.",
+        "properties": {
+          "code": {
+            "description": "`missing_tool`: no live worker can run its converter.",
+            "examples": [
+              "missing_tool"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "file_id": {
+            "examples": [
+              "3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"
+            ],
+            "title": "File Id",
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "No worker can run ffmpeg right now."
+            ],
+            "title": "Message",
+            "type": "string"
+          },
+          "target": {
+            "examples": [
+              "mp4"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "target",
+          "code",
+          "message"
+        ],
+        "title": "BatchFailedPairOut",
+        "type": "object"
+      },
       "BatchIn": {
         "additionalProperties": false,
         "description": "Convert several uploaded files; each (file, target) pair is one item.\n\nGive `file_ids` with shared `targets` and `options`, or `items` with their own.",
@@ -480,6 +522,17 @@
             ],
             "title": "Expires At"
           },
+          "failed": {
+            "description": "Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchFailedPairOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -549,6 +602,7 @@
           "percent",
           "archive",
           "skipped",
+          "failed",
           "created_at",
           "finished_at",
           "expires_at",
@@ -602,7 +656,6 @@
       "BatchStatus": {
         "description": "Where a batch is; the final ones come from its items' counts (see `infra.batches`).",
         "enum": [
-          "unpacking",
           "in_progress",
           "succeeded",
           "partially_succeeded",
@@ -656,6 +709,17 @@
               null
             ],
             "title": "Expires At"
+          },
+          "failed": {
+            "description": "Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BatchFailedPairOut"
+            },
+            "title": "Failed",
+            "type": "array"
           },
           "finished_at": {
             "anyOf": [
@@ -723,6 +787,7 @@
           "percent",
           "archive",
           "skipped",
+          "failed",
           "created_at",
           "finished_at",
           "expires_at"
@@ -1277,6 +1342,7 @@
           "batch_not_finished",
           "rate_limited",
           "active_conversions_limit",
+          "open_batches_limit",
           "service_unavailable",
           "storage_full",
           "storage_unavailable",
@@ -1746,6 +1812,14 @@
             "title": "Max Batch Items",
             "type": "integer"
           },
+          "max_open_batches": {
+            "description": "Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.",
+            "examples": [
+              5
+            ],
+            "title": "Max Open Batches",
+            "type": "integer"
+          },
           "max_upload_size": {
             "description": "Largest accepted upload, in bytes.",
             "examples": [
@@ -1769,7 +1843,8 @@
           "session_storage_quota",
           "max_active_conversions",
           "max_batch_items",
-          "max_batch_bytes"
+          "max_batch_bytes",
+          "max_open_batches"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -2726,7 +2801,7 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nPairs are planned by the CLI's batch rules: options apply where they fit, and a pair that\nneeds no conversion or has none is listed in `skipped` instead of refusing the batch. It is\nrefused only for an option no converter has, a value every one rejects (naming\n``items[3].options`` for an item's own options), or when nothing can be converted.\nItems beyond the session's free active slots wait as ``held`` and start as slots free up.",
+        "description": "Queue a conversion of every (file, target) pair; poll ``Location``.\n\nPairs are planned by the CLI's batch rules: options apply where they fit, a pair that needs\nno conversion or has none is listed in `skipped`, and one no worker can run in `failed`,\ninstead of refusing the batch. It is refused only for an option no converter has, a value\nevery one rejects (naming ``items[3].options`` for an item's own options), when nothing\ncan be converted, or when the session already has `max_open_batches` unfinished batches.\nItems beyond the session's free active slots wait as ``held`` and start as slots free up.",
         "operationId": "create_batch",
         "parameters": [
           {
@@ -2993,12 +3068,12 @@
             "content": {
               "application/json": {
                 "examples": {
-                  "active_conversions_limit": {
+                  "open_batches_limit": {
                     "value": {
                       "errors": [
                         {
-                          "code": "active_conversions_limit",
-                          "message": "Too many conversions are queued or running; wait for one to finish.",
+                          "code": "open_batches_limit",
+                          "message": "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.",
                           "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
                         }
                       ],
@@ -3026,7 +3101,7 @@
                 }
               }
             },
-            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down.",
+            "description": "`open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",

@@ -41,6 +41,7 @@ def test_limits_report_quotas(client, settings):
         "max_active_conversions": settings.max_active_conversions,
         "max_batch_items": settings.max_batch_items,
         "max_batch_bytes": settings.batch_bytes_limit,
+        "max_open_batches": settings.max_open_batches,
     }
 
 

@@ -16,7 +16,7 @@ from convertly_core.infra.records import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from convertly_core.infra.records import ConversionRecord
+    from convertly_core.infra.records import BatchRecord, ConversionRecord
 
 
 def _percent(item: ConversionRecord | None) -> int:
@@ -25,21 +25,30 @@ def _percent(item: ConversionRecord | None) -> int:
     return item.percent or 0
 
 
-def summarize(items: Sequence[ConversionRecord | None], *, skipped: int = 0) -> BatchSummary:
+def summarize(
+    items: Sequence[ConversionRecord | None], *, skipped: int = 0, failed: int = 0
+) -> BatchSummary:
     """The counts and combined percent of a batch's items, in any order.
 
     A gone item (None: its hash expired) counts as failed. `skipped` pairs (planned but not
     converted: `same_format`, `unsupported`, as `plan_pairs` and the CLI skip them) count as
-    done. A finished item counts 100 towards the percent, a held or queued one 0, a running one
-    its last reported percent.
+    done; `failed` pairs (that could not start: `missing_tool`, a failed item in the CLI) as
+    failed. A finished item counts 100 towards the percent, a held or queued one 0, a running
+    one its last reported percent.
     """
     counts = dict.fromkeys(("held", "queued", "running", "succeeded", "failed", "cancelled"), 0)
     for item in items:
         counts[_bucket(item)] += 1
-    total = len(items) + skipped
-    done = sum(_percent(item) for item in items) + 100 * skipped
+    counts["failed"] += failed
+    total = len(items) + skipped + failed
+    done = sum(_percent(item) for item in items) + 100 * (skipped + failed)
     percent = round(done / total) if total else 0
     return BatchSummary(total=total, skipped=skipped, percent=percent, **counts)
+
+
+def summarize_batch(batch: BatchRecord, items: Sequence[ConversionRecord | None]) -> BatchSummary:
+    """`summarize` for `batch`, counting its skipped and failed pairs too."""
+    return summarize(items, skipped=len(batch.skipped), failed=len(batch.failed))
 
 
 def _bucket(item: ConversionRecord | None) -> str:

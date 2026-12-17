@@ -506,7 +506,7 @@ def test_batch_stream_snapshot_batch_then_done(client, batch, redis):
     assert data(progress_event) == {
         "batch_id": batch_id,
         "status": "in_progress",
-        "counts": {k: v for k, v in SUMMARY.items() if k != "percent"},
+        "counts": {field: count for field, count in SUMMARY.items() if field != "percent"},
         "percent": 40,
     }
     assert done is not None

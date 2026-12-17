@@ -1,17 +1,23 @@
--- A function the scripts that emit an event embed: append `fields` (a flat field/value list)
--- to the conversion's stream and to its session's stream. The conversion's stream lives until the
--- conversion expires, the session's stream as long as the session (`session_ttl_ms`).
--- The event of a batch item carries `batch_id` (the conversion's `batch` field).
--- The MAXLEN placeholder is filled in from EVENTS_MAXLEN in scripts.py when the module loads.
+-- Functions the scripts that emit an event embed. The MAXLEN placeholder is filled in from
+-- EVENTS_MAXLEN in scripts.py when the module loads.
+-- `append_event` appends `fields` (a flat field/value list) to one stream, trimmed to about
+-- EVENTS_MAXLEN entries; the caller sets the stream's expiry.
+local function append_event(stream, fields)
+  return redis.call('XADD', stream, 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*', unpack(fields))
+end
+
+-- `emit` appends a conversion's event to its stream and to its session's stream. The
+-- conversion's stream lives until the conversion expires, the session's stream as long as the
+-- session (`session_ttl_ms`). The event of a batch item carries `batch_id` (the conversion's
+-- `batch` field), read with `expires_at` in one HMGET.
 local function emit(conv_key, conv_events, session_events, session_ttl_ms, fields)
-  local batch = redis.call('HGET', conv_key, 'batch')
-  if batch then
+  local conv = redis.call('HMGET', conv_key, 'batch', 'expires_at')
+  if conv[1] then
     fields[#fields + 1] = 'batch_id'
-    fields[#fields + 1] = batch
+    fields[#fields + 1] = conv[1]
   end
-  redis.call('XADD', conv_events, 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*', unpack(fields))
-  local expires_at = redis.call('HGET', conv_key, 'expires_at')
-  if expires_at then redis.call('PEXPIREAT', conv_events, expires_at) end
-  redis.call('XADD', session_events, 'MAXLEN', '~', {{EVENTS_MAXLEN}}, '*', unpack(fields))
+  append_event(conv_events, fields)
+  if conv[2] then redis.call('PEXPIREAT', conv_events, conv[2]) end
+  append_event(session_events, fields)
   redis.call('PEXPIRE', session_events, session_ttl_ms)
 end

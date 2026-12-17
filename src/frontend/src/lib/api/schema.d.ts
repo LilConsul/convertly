@@ -21,10 +21,11 @@ export interface paths {
          * Create Batch
          * @description Queue a conversion of every (file, target) pair; poll ``Location``.
          *
-         *     Pairs are planned by the CLI's batch rules: options apply where they fit, and a pair that
-         *     needs no conversion or has none is listed in `skipped` instead of refusing the batch. It is
-         *     refused only for an option no converter has, a value every one rejects (naming
-         *     ``items[3].options`` for an item's own options), or when nothing can be converted.
+         *     Pairs are planned by the CLI's batch rules: options apply where they fit, a pair that needs
+         *     no conversion or has none is listed in `skipped`, and one no worker can run in `failed`,
+         *     instead of refusing the batch. It is refused only for an option no converter has, a value
+         *     every one rejects (naming ``items[3].options`` for an item's own options), when nothing
+         *     can be converted, or when the session already has `max_open_batches` unfinished batches.
          *     Items beyond the session's free active slots wait as ``held`` and start as slots free up.
          */
         post: operations["create_batch"];
@@ -566,6 +567,33 @@ export interface components {
             status: components["schemas"]["BatchStatus"];
         };
         /**
+         * BatchFailedPairOut
+         * @description A requested (file, target) pair that could not start, and why.
+         */
+        BatchFailedPairOut: {
+            /**
+             * Code
+             * @description `missing_tool`: no live worker can run its converter.
+             * @example missing_tool
+             */
+            code: string;
+            /**
+             * File Id
+             * @example 3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d
+             */
+            file_id: string;
+            /**
+             * Message
+             * @example No worker can run ffmpeg right now.
+             */
+            message: string;
+            /**
+             * Target
+             * @example mp4
+             */
+            target: string;
+        };
+        /**
          * BatchIn
          * @description Convert several uploaded files; each (file, target) pair is one item.
          *
@@ -728,6 +756,12 @@ export interface components {
              */
             expires_at: string | null;
             /**
+             * Failed
+             * @description Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.
+             * @example []
+             */
+            failed: components["schemas"]["BatchFailedPairOut"][];
+            /**
              * Finished At
              * @example null
              */
@@ -793,7 +827,7 @@ export interface components {
          * @description Where a batch is; the final ones come from its items' counts (see `infra.batches`).
          * @enum {string}
          */
-        BatchStatus: "unpacking" | "in_progress" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+        BatchStatus: "in_progress" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
         /**
          * BatchSummaryOut
          * @description A batch and where its items stand.
@@ -818,6 +852,12 @@ export interface components {
              * @example null
              */
             expires_at: string | null;
+            /**
+             * Failed
+             * @description Pairs that could not start (counted in `counts.failed`), as a failed item in the CLI; the rest of the batch runs.
+             * @example []
+             */
+            failed: components["schemas"]["BatchFailedPairOut"][];
             /**
              * Finished At
              * @example null
@@ -1125,7 +1165,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -1398,6 +1438,12 @@ export interface components {
              * @example 500
              */
             max_batch_items: number;
+            /**
+             * Max Open Batches
+             * @description Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.
+             * @example 5
+             */
+            max_open_batches: number;
             /**
              * Max Upload Size
              * @description Largest accepted upload, in bytes.
@@ -1936,7 +1982,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down. */
+            /** @description `open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

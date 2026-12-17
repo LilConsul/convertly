@@ -14,6 +14,9 @@ from convertly_cli.common import notify
 from convertly_cli.common.notify import Notice
 from convertly_cli.completion.cache import cache_dir
 from convertly_cli.integrate import gather, installed, windowless
+from convertly_core import install_hint
+from convertly_core.formats import FORMATS
+from convertly_core.install_hint import reinstall_command
 
 _POPEN = subprocess.Popen
 
@@ -29,6 +32,8 @@ else:
     gather.QUIET = 0.01
     from convertly_cli.common import notify
     notify.show = lambda notice: report["notices"].append([notice.title, notice.body, notice.error])
+if sys.argv[2] == "bare":
+    sys.modules |= dict.fromkeys(HEAVY)
 if sys.argv[2] == "several":
     files = sys.argv[4:]
     gather.gather = lambda name, file: files
@@ -105,7 +110,7 @@ def _click(tmp_path, kind, *args, python=sys.executable, cwd=None):
     with pytest.MonkeyPatch.context() as real:
         real.setattr(subprocess, "Popen", _POPEN)
         subprocess.run(
-            [python, "-c", _CLICK, str(report), kind, *map(str, args)],
+            [python, "-c", f"HEAVY = {HEAVY!r}\n{_CLICK}", str(report), kind, *map(str, args)],
             check=True,
             timeout=120,
             cwd=cwd,
@@ -224,6 +229,36 @@ def test_an_app_that_cannot_be_imported_is_a_notice(jpg, shown, monkeypatch):
     assert [(n.title, n.error) for n in shown] == [("Could not convert photo.jpg", True)]
 
 
+@pytest.mark.slow
+def test_a_missing_package_is_a_notice_with_the_repair(tmp_path, jpg):
+    """In a process where no third-party package can be imported."""
+    report = _click(tmp_path, "bare", "png", jpg)
+    [[title, body, error]] = report["notices"]
+    assert title == "Could not convert photo.jpg"
+    package = body.removeprefix("the Python package '").partition("'")[0]
+    assert package in HEAVY
+    assert body == (
+        f"the Python package '{package}' is missing. Reinstall convertly: {reinstall_command()}"
+    )
+    assert error
+
+
+def test_the_repair_fits_the_installer(tmp_path, jpg, shown, monkeypatch):
+    def fail(*_args):
+        raise ModuleNotFoundError("No module named 'rich.live'", name="rich.live")
+
+    monkeypatch.setattr(windowless, "_convert", fail)
+    monkeypatch.setattr(install_hint, "editable_source", lambda _dist: None)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "uv-receipt.toml").touch()
+    windowless.main(["png", str(jpg)])
+    [notice] = shown
+    assert notice.body == (
+        "the Python package 'rich' is missing. "
+        "Reinstall convertly: uv tool install --reinstall convertly-cli"
+    )
+
+
 def test_after_run_follows_a_conversion(jpg, monkeypatch):
     ended = []
     monkeypatch.setattr(app, "after_run", lambda: ended.append(jpg.with_suffix(".png").is_file()))
@@ -251,6 +286,15 @@ def test_a_target_that_is_no_format_name_is_a_notice(target, jpg, shown, monkeyp
     assert "not a format" in shown[0].body
 
 
+@pytest.mark.parametrize("target", FORMATS)
+def test_every_format_of_core_is_a_target(target, jpg, shown, monkeypatch):
+    names = []
+    monkeypatch.setattr(gather, "gather", lambda name, _file: names.append(name) or [])
+    windowless.main([target, str(jpg)])
+    assert names == [target]
+    assert not shown
+
+
 def test_an_unknown_format_is_a_notice(jpg, shown):
     windowless.main(["nosuchformat", str(jpg)])
     assert [notice.error for notice in shown] == [True]
@@ -261,6 +305,17 @@ def test_runs_from_home_and_marks_that_nobody_sees_a_window(jpg, home):
     windowless.main(["png", str(jpg)])
     assert Path.cwd() == home
     assert notify.NO_WINDOW_VAR in os.environ
+
+
+def test_an_unreachable_home_is_one_notice_for_the_whole_click(tmp_path, shown, monkeypatch):
+    files = [str(tmp_path / f"{n}.jpg") for n in range(3)]
+    results = iter([files, [], []])  # the first process of the click gets every file
+    monkeypatch.setattr(gather, "gather", lambda _name, _file: next(results))
+    for var in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(var, str(tmp_path / "gone"))
+    for file in files:
+        windowless.main(["png", file])
+    assert [(n.title, n.error) for n in shown] == [("Could not convert 3 files", True)]
 
 
 def test_logs_to_the_cache_folder(jpg, log):

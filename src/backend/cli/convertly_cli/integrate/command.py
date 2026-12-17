@@ -8,6 +8,7 @@ import rich_click
 
 from convertly_cli.common.output import Failure, printer_for
 from convertly_cli.integrate import installed
+from convertly_core.install_hint import reinstall_command
 
 if TYPE_CHECKING:
     from convertly_cli.common.output import Printer
@@ -43,7 +44,9 @@ def install(*, as_json: bool) -> None:
     menu = _integration(printer)
     program = installed.program()
     if not program.is_file():
-        hint = "Run 'make install-cli' in the repository again, then 'convertly integrate install'."
+        hint = (
+            f"Reinstall convertly: {reinstall_command()}. Then run 'convertly integrate install'."
+        )
         printer.fail(Failure("missing_tool", f"{program} is missing", [], [], hint))
     try:
         installed.install(menu)
@@ -71,10 +74,13 @@ def uninstall(*, as_json: bool) -> None:
     printer = printer_for(as_json=as_json)
     menu = _integration(printer)
     try:
-        removed = installed.uninstall(menu)
+        removed, kept = installed.uninstall(menu)
     except OSError as err:
         _fail_to_change(printer, err)
     if as_json:
         click.echo(json.dumps({"removed": removed}))
         return
     click.echo('Removed "Convert with Convertly".' if removed else "Nothing to remove.")
+    if kept:
+        verb, them = ("stays", "it") if len(kept) == 1 else ("stay", "them")
+        printer.note(f"{', '.join(kept)} {verb}: a conversion is using {them}.")

@@ -1,6 +1,8 @@
+import ctypes
 import html
 import logging
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -75,7 +77,11 @@ def test_show_runs_the_program_with_a_timeout(monkeypatch, boxes):
     fake = FakeRun()
     monkeypatch.setattr(subprocess, "run", fake)
     assert notify.show(Notice("T", "B")) is True
-    assert fake.calls[0][1]["timeout"] == 10
+    options = fake.calls[0][1]
+    assert options["timeout"] == 10
+    # A program started by Explorer may have no valid stdin to hand on.
+    assert options["stdin"] == subprocess.DEVNULL
+    assert options["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
     assert boxes == []
 
 
@@ -126,6 +132,16 @@ def test_a_message_box_that_raises_does_not_escape(monkeypatch):
     monkeypatch.setattr(notify, "_message_box", broken)
     monkeypatch.setattr(subprocess, "run", FakeRun(code=1))
     assert notify.show(Notice("T", "B", error=True)) is False
+
+
+def test_the_message_box_comes_to_the_front(monkeypatch):
+    calls = []
+    user32 = SimpleNamespace(MessageBoxW=lambda *args: calls.append(args))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+    monkeypatch.setattr(notify.sys, "platform", "win32")
+    notify._message_box(Notice("T", "B", error=True))
+    ok_icon_error, set_foreground, topmost = 0x10, 0x10000, 0x40000
+    assert calls == [(None, "B", "T", ok_icon_error | set_foreground | topmost)]
 
 
 def test_control_characters_are_dropped_before_sending(monkeypatch):

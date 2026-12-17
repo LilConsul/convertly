@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from convertly_cli.common import notify
 from convertly_cli.integrate.windows import WindowsMenu
 
 if TYPE_CHECKING:
@@ -32,6 +33,12 @@ def test_entries_use_the_submenu_form_that_works_on_windows_11(registry):
     assert values[shell + r"\03png\command"] == {"": r'"C:\x y\convertlyw.exe" png "%1"'}
     assert values[shell + r"\99other\command"] == {"": r'"C:\x y\convertlyw.exe" --pick "%1"'}
     assert values[r"AppUserModelId\Convertly"] == {"DisplayName": "Convertly"}
+
+
+def test_notifications_look_for_the_app_id_the_menu_registers(registry):
+    keys = [rf"Software\Classes\{key}" for key in menu(registry).entries()]
+    assert notify._REGISTERED_KEY in keys
+    assert notify._REGISTERED_KEY.endswith(rf"\{notify.APP_ID}")
 
 
 @pytest.mark.usefixtures("isolated_registry")

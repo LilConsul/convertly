@@ -8,6 +8,7 @@ every target once per file. (Microsoft's documented form, a list in `SubCommands
 import sys
 from typing import TYPE_CHECKING, Protocol
 
+from convertly_cli.common.notify import APP_ID, APP_ID_KEY
 from convertly_cli.integrate.menu import build_menu
 
 if TYPE_CHECKING:
@@ -18,7 +19,6 @@ r"""Registry key below `Software\Classes` -> value name -> text (`""` is the def
 
 TITLE = "Convert with Convertly"
 _ASSOCIATIONS = "SystemFileAssociations"
-_APP_ID = r"AppUserModelId\Convertly"
 _OTHER = "99other"
 
 
@@ -59,7 +59,7 @@ class WindowsMenu:
         menu = build_menu()
         if not menu:
             return {}
-        values: Values = {_APP_ID: {"DisplayName": "Convertly"}}
+        values: Values = {APP_ID_KEY: {"DisplayName": APP_ID}}
         for extension, entries in menu.items():
             base = rf"{_ASSOCIATIONS}\{extension}\shell\Convertly"
             shell = base + r"\shell"
@@ -110,7 +110,7 @@ class WindowsMenu:
             for i in range(1, len(parts)):
                 keep.setdefault("\\".join(parts[:i]), {})
         removed: list[str] = []
-        for root in [_APP_ID, *self._menu_keys()]:
+        for root in [APP_ID_KEY, *self._menu_keys()]:
             for key in self._tree(root):
                 named = keep.get(key.casefold())
                 if named is None:

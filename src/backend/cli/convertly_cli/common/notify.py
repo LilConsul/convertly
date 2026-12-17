@@ -17,13 +17,18 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 APP_ID = "Convertly"
+APP_ID_KEY = rf"AppUserModelId\{APP_ID}"
+r"""Where `integrate install` registers the app ID, below `Software\Classes`."""
 NO_WINDOW_VAR = "CONVERTLY_NO_WINDOW"
 """Set by `convertlyw`: nobody sees a terminal, so a failure that cannot be toasted gets a message box."""
 
 _TIMEOUT_SECONDS = 10
 _POWERSHELL_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
-_REGISTERED_KEY = rf"Software\Classes\AppUserModelId\{APP_ID}"
+_REGISTERED_KEY = rf"Software\Classes\{APP_ID_KEY}"
 _MB_OK_ICONERROR = 0x10
+# Nothing of ours has a window in front, so the box would open behind the others.
+_MB_SETFOREGROUND = 0x10000
+_MB_TOPMOST = 0x40000
 _TOAST_SCRIPT = """\
 $ErrorActionPreference = 'Stop'
 $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
@@ -91,6 +96,7 @@ def _run(notice: Notice) -> bool:
         done = subprocess.run(  # noqa: S603 - an argument list, no shell; the text is data
             argv,
             env={**os.environ, **extra},
+            stdin=subprocess.DEVNULL,  # ours may be an invalid handle when Explorer started us
             capture_output=True,
             timeout=_TIMEOUT_SECONDS,
             check=False,
@@ -140,4 +146,5 @@ def _message_box(notice: Notice) -> None:
     if sys.platform == "win32":
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, notice.body, notice.title, _MB_OK_ICONERROR)
+        flags = _MB_OK_ICONERROR | _MB_SETFOREGROUND | _MB_TOPMOST
+        ctypes.windll.user32.MessageBoxW(None, notice.body, notice.title, flags)

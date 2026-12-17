@@ -2,8 +2,10 @@
 
 import json
 import logging
+import site
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -111,7 +113,7 @@ def test_a_broken_record_is_ignored_and_can_be_replaced_or_removed(menu, content
     installed.install(menu)
     assert _record()["entries"] == menu.planned
     path.write_bytes(content)
-    assert str(path) in installed.uninstall(menu)
+    assert str(path) in installed.uninstall(menu).removed
     assert not path.exists()
     assert menu.menu is None
 
@@ -193,11 +195,30 @@ def test_uninstall_removes_the_menu_and_every_file_of_ours(menu):
     (clicks / "png" / "lock").touch()
     log = cache_dir() / "right-click.log"
     log.write_text("x", encoding="utf-8")
-    removed = installed.uninstall(menu)
+    removed, kept = installed.uninstall(menu)
+    assert kept == []
     assert sorted(removed) == sorted(["jpg", str(installed.record_path()), str(clicks), str(log)])
     assert not cache_dir().exists()
     assert not installed.record_path().parent.exists()
-    assert installed.uninstall(menu) == []
+    assert installed.uninstall(menu) == ([], [])
+
+
+def test_uninstall_leaves_what_a_conversion_uses(menu, in_use):
+    installed.install(menu)
+    clicks = cache_dir() / "clicks"
+    for name in ("jpg", "png"):
+        (clicks / name).mkdir(parents=True)
+        (clicks / name / f"{name}.lock").touch()
+    log = installed.log_path()
+    log.touch()
+    in_use |= {"png.lock", log.name}
+    removed, kept = installed.uninstall(menu)
+    assert removed == ["jpg", str(installed.record_path())]
+    assert kept == [str(clicks / "png" / "png.lock"), str(log)]
+    assert not (clicks / "jpg").exists()
+    assert menu.menu is None
+    in_use.clear()
+    assert installed.uninstall(menu) == ([str(clicks), str(log)], [])
 
 
 def test_uninstall_keeps_other_files(menu):
@@ -214,7 +235,7 @@ def test_uninstall_keeps_other_files(menu):
 
 def test_uninstall_removes_a_menu_without_a_record(menu):
     menu.menu = {"old": {}}
-    assert installed.uninstall(menu) == ["old"]
+    assert installed.uninstall(menu).removed == ["old"]
     assert menu.menu is None
 
 
@@ -226,7 +247,7 @@ def test_a_failed_uninstall_can_be_repeated(menu):
     menu.error = None
     menu.planned = NEW_TARGET
     assert _refresh(menu) is False  # whoever asked to remove it never gets it back
-    assert "jpg" in installed.uninstall(menu)
+    assert "jpg" in installed.uninstall(menu).removed
 
 
 def test_current_is_none_off_windows(monkeypatch):
@@ -239,7 +260,60 @@ def test_the_program_is_in_the_environments_scripts_folder():
     assert installed.program().parent in (Path(sys.prefix) / "Scripts", Path(sys.prefix) / "bin")
 
 
+@pytest.fixture
+def schemes(monkeypatch, tmp_path):
+    """A Python outside a virtual environment, with a scripts folder of its own and the user's."""
+    folders = {"": tmp_path / "Scripts", "user": tmp_path / "Roaming" / "Scripts"}
+    for folder in folders.values():
+        folder.mkdir(parents=True)
+    monkeypatch.setattr(sysconfig, "get_preferred_scheme", lambda key: key)
+    monkeypatch.setattr(sysconfig, "get_path", lambda _name, scheme="": str(folders[scheme]))
+    monkeypatch.setattr(site, "ENABLE_USER_SITE", True)
+    monkeypatch.setattr(sys, "base_prefix", sys.prefix)
+    return folders[""] / "convertlyw.exe", folders["user"] / "convertlyw.exe"
+
+
+def test_a_user_install_has_its_program_in_the_users_scripts_folder(schemes):
+    own, users = schemes
+    assert installed.program() == own  # what the error names when there is none at all
+    users.touch()
+    assert installed.program() == users
+    own.touch()
+    assert installed.program() == own
+
+
+@pytest.mark.parametrize("how", ["virtual environment", "no user packages"])
+def test_the_users_scripts_folder_counts_only_where_its_packages_do(schemes, monkeypatch, how):
+    """There the user's program would run another environment than the one in the record."""
+    own, users = schemes
+    users.touch()
+    if how == "virtual environment":
+        monkeypatch.setattr(sys, "base_prefix", "/another/python")
+    else:
+        monkeypatch.setattr(site, "ENABLE_USER_SITE", False)
+    assert installed.program() == own
+
+
+def test_a_user_installs_menu_starts_its_program_and_stays_current(schemes, registry):
+    _, users = schemes
+    users.touch()
+    installed.install(windows.WindowsMenu(registry, installed.program()))
+    base = r"SystemFileAssociations\.jpg\shell\Convertly\shell\99other\command"
+    assert registry.snapshot()[base] == {"": f'"{users}" --pick "%1"'}
+    assert _record()["environment"] == sys.prefix
+    assert _refresh(windows.WindowsMenu(registry, installed.program())) is False
+
+
 if sys.platform == "win32":
+
+    def test_uninstall_while_a_process_has_the_log_and_a_lock_open(menu):
+        installed.install(menu)
+        lock = cache_dir() / "clicks" / "png" / "lock"
+        lock.parent.mkdir(parents=True)
+        with lock.open("wb"), installed.log_path().open("ab"):
+            removed, kept = installed.uninstall(menu)
+        assert removed == ["jpg", str(installed.record_path())]
+        assert kept == [str(lock), str(installed.log_path())]
 
     def test_current_writes_commands_for_this_environment(monkeypatch, registry):
         monkeypatch.setattr(windows, "WinRegistry", lambda: registry)

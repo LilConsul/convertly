@@ -43,11 +43,12 @@ def main(argv: list[str] | None = None) -> None:
                 raise _RefusedError(  # noqa: TRY301 - every ending is reported below
                     'right-click a file and choose "Convert with Convertly" instead'
                 )
-        # Settings are read from the working directory, and the clicked folder must not set any.
-        os.chdir(Path.home())
         files = gather.gather(_spool_name(target), files[0])
         if not files:
             return  # another process of this click has them
+        # Settings are read from the working directory, and the clicked folder must not set any.
+        # Only now, so that a home folder that cannot be reached is one notice and not one per file.
+        os.chdir(Path.home())
         if target == PICK:
             _open_console(files)
         else:
@@ -151,9 +152,23 @@ def _report(error: Exception, files: Sequence[str]) -> None:
             title = f"Could not convert {Path(file).name}"
         case _:
             title = f"Could not convert {len(files)} files"
-    known = isinstance(error, _RefusedError)
-    body = str(error) if known else f"unexpected error: {error or type(error).__name__}"
-    notify.show(notify.Notice(title, body, error=True))
+    notify.show(notify.Notice(title, _reason(error), error=True))
+
+
+def _reason(error: Exception) -> str:
+    """What to tell the user about `error`; needs only the standard library and core's hint."""
+    if isinstance(error, _RefusedError):
+        return str(error)
+    if isinstance(error, ModuleNotFoundError):
+        package = (error.name or "").partition(".")[0]
+        if package and not package.startswith("convertly_"):  # ours: a bug, not a bad install
+            from convertly_core.install_hint import reinstall_command
+
+            return (
+                f"the Python package '{package}' is missing. "
+                f"Reinstall convertly: {reinstall_command()}"
+            )
+    return f"unexpected error: {error or type(error).__name__}"
 
 
 def _log(error: Exception) -> None:

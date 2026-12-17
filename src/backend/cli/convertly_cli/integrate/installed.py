@@ -12,10 +12,11 @@ import contextlib
 import json
 import logging
 import shutil
+import site
 import sys
 import sysconfig
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, NamedTuple, Protocol, cast
 
 from convertly_cli.completion.cache import cache_dir, write_json
 from convertly_cli.completion.install import data_dir, remove_data_dir
@@ -33,6 +34,13 @@ SCHEMA = 1
 
 class NothingToOfferError(Exception):
     """No converter can run here, so the menu would have no formats."""
+
+
+class Uninstalled(NamedTuple):
+    """What `uninstall` did: the entries and files removed, and the cache files still in use."""
+
+    removed: list[str]
+    kept: list[str]
 
 
 class Integration(Protocol):
@@ -56,8 +64,18 @@ class Integration(Protocol):
 
 
 def program() -> Path:
-    """The windowless program of this Python environment, which the menu starts."""
-    return Path(sysconfig.get_path("scripts")) / "convertlyw.exe"
+    """The windowless program of this Python environment, which the menu starts.
+
+    `pip install --user` puts it in the user's own scripts folder. That one counts only outside a
+    virtual environment: the program there runs the base Python, so from inside one the menu would
+    belong to another environment than the record says.
+    """
+    own = Path(sysconfig.get_path("scripts")) / "convertlyw.exe"
+    if own.is_file() or sys.prefix != sys.base_prefix or site.ENABLE_USER_SITE is not True:
+        return own
+    scheme = sysconfig.get_preferred_scheme("user")
+    users = Path(sysconfig.get_path("scripts", scheme)) / "convertlyw.exe"
+    return users if users.is_file() else own
 
 
 def current() -> Integration | None:
@@ -91,23 +109,38 @@ def install(integration: Integration) -> None:
     _write(integration, entries)
 
 
-def uninstall(integration: Integration) -> list[str]:
-    """Remove the menu and every file that belongs to it; returns the entries and files removed."""
+def uninstall(integration: Integration) -> Uninstalled:
+    """Remove the menu and every file that belongs to it.
+
+    On Windows a running conversion holds the log or a lock open. The menu is gone by then, so a
+    cache file that cannot be deleted is reported and not an error.
+
+    Raises:
+        OSError: the record or the menu could not be removed.
+    """
     files: list[str] = []
     # First, so that a run never rewrites a menu whose removal failed halfway.
     if _delete(record_path()):
         files.append(str(record_path()))
     entries = integration.remove()
     clicks = cache_dir() / "clicks"
+    kept: list[str] = []
     if clicks.is_dir():
-        shutil.rmtree(clicks)
-        files.append(str(clicks))
-    if _delete(log_path()):
-        files.append(str(log_path()))
+        shutil.rmtree(clicks, ignore_errors=True)
+        if clicks.is_dir():
+            left = sorted(str(path) for path in clicks.rglob("*") if path.is_file())
+            kept.extend(left or [str(clicks)])
+        else:
+            files.append(str(clicks))
+    try:
+        if _delete(log_path()):
+            files.append(str(log_path()))
+    except OSError:
+        kept.append(str(log_path()))
     remove_data_dir()
     with contextlib.suppress(OSError):  # Tab's catalog is there too
         cache_dir().rmdir()
-    return [*entries, *files]
+    return Uninstalled([*entries, *files], kept)
 
 
 def refresh(integration: Callable[[], Integration | None] = current) -> bool:

@@ -1,4 +1,6 @@
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -94,6 +96,29 @@ class FakeIntegration:
 
     def present(self) -> bool:
         return self.menu is not None
+
+
+@pytest.fixture
+def in_use(monkeypatch) -> set[str]:
+    """Names of files that cannot be deleted, as when another process on Windows has them open."""
+    names: set[str] = set()
+    unlink, os_unlink = Path.unlink, os.unlink
+
+    def refuse(path) -> None:
+        if Path(path).name in names:
+            raise PermissionError(13, "The file is in use", str(path))
+
+    def path_unlink(self, *, missing_ok=False):
+        refuse(self)
+        unlink(self, missing_ok=missing_ok)
+
+    def plain_unlink(path, **kwargs):  # what `shutil.rmtree` calls
+        refuse(path)
+        os_unlink(path, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", path_unlink)
+    monkeypatch.setattr(os, "unlink", plain_unlink)
+    return names
 
 
 @pytest.fixture

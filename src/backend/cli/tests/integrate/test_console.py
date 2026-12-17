@@ -53,6 +53,15 @@ def test_converts_every_file_without_a_target_then_waits(listed, home, waits, mo
     assert not listed.exists()
 
 
+def test_a_list_that_cannot_be_deleted_stops_nothing(listed, waits, monkeypatch, capsys, in_use):
+    in_use.add(listed.name)
+    runs = []
+    monkeypatch.setattr(entry, "main", runs.append)
+    console.main([str(listed)])
+    assert len(runs) == len(waits) == 1
+    assert not capsys.readouterr().err
+
+
 @pytest.mark.parametrize("error", [SystemExit(4), RuntimeError("broken")])
 def test_waits_after_a_failure_too(listed, waits, monkeypatch, capsys, error):
     def fail(_args):

@@ -1,6 +1,7 @@
 """`convertly integrate install` and `uninstall`, and the refresh at the end of every run."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from cli.tests.conftest import run, run_main
 from convertly_cli import app
 from convertly_cli.integrate import installed
 from convertly_cli.integrate.menu import build_menu
+from convertly_core import install_hint
 
 CONVERTERS = "convertly_core.converters"
 
@@ -81,8 +83,20 @@ def test_install_without_the_windowless_program_says_how_to_get_it(windows, menu
     r = run("integrate", "install")
     assert r.exit_code == 5
     assert str(windows) in r.stderr
-    assert "make install-cli" in r.stderr
+    assert "make install-cli" in r.stderr  # the tests run from a checkout
     assert not menu.present()
+
+
+def test_the_repair_for_a_missing_program_fits_the_installer(windows, monkeypatch, tmp_path):
+    windows.unlink()
+    monkeypatch.setattr(install_hint, "editable_source", lambda _dist: None)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "pipx_metadata.json").touch()
+    r = run("integrate", "install")
+    assert r.exit_code == 5
+    assert "pipx reinstall convertly-cli" in r.stderr
+    assert "'convertly integrate install'" in r.stderr
+    assert "make" not in r.stderr
 
 
 @pytest.mark.usefixtures("windows")
@@ -97,6 +111,45 @@ def test_install_without_any_conversion_points_to_doctor(menu):
     assert not installed.record_path().exists()
     body = json.loads(run("integrate", "install", "--json").stdout)
     assert body["error"]["code"] == "missing_tool"
+
+
+@pytest.mark.usefixtures("windows")
+def test_uninstall_during_a_conversion_says_which_file_stays(menu, in_use):
+    run("integrate", "install")
+    log = installed.log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch()
+    in_use.add(log.name)
+    r = run("integrate", "uninstall")
+    assert r.exit_code == 0
+    assert r.stdout == 'Removed "Convert with Convertly".\n'
+    assert r.stderr == f"{log} stays: a conversion is using it.\n"
+    assert not menu.present()
+    again = run("integrate", "uninstall")
+    assert (again.exit_code, again.stdout) == (0, "Nothing to remove.\n")
+    assert str(log) in again.stderr
+
+
+@pytest.mark.usefixtures("windows")
+def test_uninstall_during_a_conversion_prints_only_json(in_use):
+    run("integrate", "install")
+    log = installed.log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch()
+    in_use.add(log.name)
+    r = run("integrate", "uninstall", "--json")
+    assert r.exit_code == 0
+    assert json.loads(r.output) == {"removed": ["jpg", str(installed.record_path())]}
+
+
+@pytest.mark.usefixtures("windows")
+def test_uninstall_fails_when_the_record_cannot_be_deleted(menu, in_use):
+    run("integrate", "install")
+    in_use.add(installed.record_path().name)
+    r = run("integrate", "uninstall")
+    assert r.exit_code == 3
+    assert str(installed.record_path()) in r.stderr
+    assert menu.present()
 
 
 def test_uninstall_needs_no_windowless_program(windows):

@@ -31,7 +31,8 @@ def _run(listed: Path) -> None:
     try:
         files = cast("list[str]", json.loads(listed.read_text(encoding="utf-8")))
     finally:
-        listed.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # a leftover temporary file harms nobody
+            listed.unlink()
     # Settings are read from the working directory, and the clicked folder must not set any.
     os.chdir(Path.home())
     sys.argv = ["convertly", *files]  # what the rerun hint of a batch repeats

@@ -117,11 +117,11 @@ The user picked A.
   not a count: junk, directories and skipped entries leave gaps in the index sequence.
 
 - **Decision 7 (plan 2). A zip batch counts against `MAX_OPEN_BATCHES` from its submit.**  The API checks the
-  limit when it stores the batch `unpacking` (`create_unpacking.lua`, `429 open_batches_limit` over it) and adds
+  limit when it stores the batch `unpacking` (`create_batch.lua` with no items, `429 open_batches_limit` over it) and adds
   it to `batches:open:{owner}`, so a session cannot get past the limit with zips that have not unpacked yet. The
   worker's `create_batch.lua` for its items checks no limit again (the batch is counted already), and both
-  `finish_batch.lua` and `end_unpack.lua` take it out (`end_batch_fn.lua`). The limit check is one embedded
-  function, `open_batch_fn.lua`, shared by both creates. Its held items wait for a slot from the moment the worker
+  `finish_batch.lua` and `end_unpack.lua` take it out (`end_batch_fn.lua`). The limit check is `open_batch_fn.lua`,
+  embedded in `create_batch.lua`. Its held items wait for a slot from the moment the worker
   created them (`released_at`), not from the submit.
 
 - **R6. The zip stays pinned while the batch unpacks.**  The zip's pin member is the batch id. The scheduler's

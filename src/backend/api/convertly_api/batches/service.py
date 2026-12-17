@@ -57,7 +57,7 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import CreateBatchOutcome
-from convertly_core.infra.store import end_unpacking, release_extracted
+from convertly_core.infra.store import end_unpacking, release_extracted, store_batch
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -243,9 +243,7 @@ async def _create_from_zip(
         options=options,
         request_id=request_id.get(),
     )
-    outcome = await repository.create_unpacking_batch(
-        redis, batch, archive, now=now, open_limit=settings.max_open_batches
-    )
+    outcome = await store_batch(redis, batch, [], [], now=now, open_limit=settings.max_open_batches)
     return _created(batch, outcome)
 
 
@@ -300,14 +298,8 @@ async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
         skipped=items.skipped,
         failed=items.failed,
     )
-    outcome = await repository.create_batch(
-        redis,
-        batch,
-        items.new,
-        items.order,
-        now=now,
-        active_limit=settings.max_active_conversions,
-        open_limit=settings.max_open_batches,
+    outcome = await store_batch(
+        redis, batch, items.new, items.order, now=now, open_limit=settings.max_open_batches
     )
     return _created(batch, outcome)
 

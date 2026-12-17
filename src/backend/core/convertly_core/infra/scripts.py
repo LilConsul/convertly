@@ -134,8 +134,8 @@ RELEASE_HELD: Final = RELEASE_HELD_FN + load_lua(_PACKAGE, "release_held.lua")
 OPEN_BATCH_FN: Final = load_lua(_PACKAGE, "open_batch_fn.lua")
 
 # Create a batch and its held items, pin their sources and release what fits: a
-# `CreateBatchOutcome`. The API creates file batches with it, the unpacking worker a zip batch's
-# items.
+# `CreateBatchOutcome`. The API creates file batches and stores zip batches `unpacking` with it,
+# the unpacking worker a zip batch's items.
 CREATE_BATCH: Final = (
     RELEASE_HELD_FN + KEEP_LISTED_FN + OPEN_BATCH_FN + load_lua(_PACKAGE, "create_batch.lua")
 )
@@ -523,7 +523,7 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read, li
         script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
     script_keys += [keys.batch(open_id) for open_id in open_batches]
     if batch.source_archive is not None:
-        script_keys.append(keys.file_pins(batch.source_archive))
+        script_keys += [keys.file(batch.source_archive), keys.file_pins(batch.source_archive)]
     script_keys += release_keys
     argv = [
         owner,

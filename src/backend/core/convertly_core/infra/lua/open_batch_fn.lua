@@ -1,5 +1,4 @@
--- A function the scripts that create a batch embed (create_batch.lua, the API's
--- create_unpacking.lua): count a batch among its owner's open (unfinished) batches.
+-- A function create_batch.lua embeds: count a batch among its owner's open (unfinished) batches.
 -- `open_batch` first drops the listed open batches that are gone or final, so a batch whose
 -- finish was lost never blocks the session; then, when `limit` is given, refuses (returns false,
 -- nothing written) once the owner has `limit` open batches. Otherwise the batch joins

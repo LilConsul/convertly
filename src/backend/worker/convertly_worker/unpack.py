@@ -33,7 +33,6 @@ from convertly_core.engine.batch import plan_pairs
 from convertly_core.engine.jobs import UnpackJob
 from convertly_core.engine.zip_input import extract_entry, list_entries, open_zip
 from convertly_core.formats.detection import detect_format
-from convertly_core.infra import keys
 from convertly_core.infra.items import (
     BatchItems,
     entry_file_id,
@@ -52,15 +51,13 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import (
-    CREATE_BATCH,
     TAKE_UPLOAD,
     CreateBatchOutcome,
     TakeUploadOutcome,
-    create_batch_args,
     take_upload_args,
 )
 from convertly_core.infra.storage import sha256_file
-from convertly_core.infra.store import end_unpacking, release_extracted
+from convertly_core.infra.store import end_unpacking, release_extracted, store_batch
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -405,21 +402,16 @@ async def _create(
             "released_at": now,
         }
     )
-    active = sorted(str(member) for member in await redis.smembers(keys.convs_active(batch.owner)))
-    script_keys, argv = create_batch_args(
+    outcome = await store_batch(
+        redis,
         stored,
         planned.new,
         planned.order,
-        active_members=active,
-        open_batches=[],
         now=now,
-        active_limit=settings.max_active_conversions,
         open_limit=None,
         expect=BatchStatus.UNPACKING,
     )
-    match CreateBatchOutcome(
-        int(await redis.eval(CREATE_BATCH, len(script_keys), *script_keys, *argv))
-    ):
+    match outcome:
         case CreateBatchOutcome.CREATED:
             logger.info(f"Batch {batch.id} unpacked into {len(planned.new)} items")
         case CreateBatchOutcome.NOT_UNPACKING:

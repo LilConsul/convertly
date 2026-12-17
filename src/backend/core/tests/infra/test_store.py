@@ -19,8 +19,8 @@ from convertly_core.infra.records import (
     now_ms,
     reuse_key,
 )
-from convertly_core.infra.scripts import TAKE_UPLOAD, take_upload_args
-from convertly_core.infra.store import end_unpacking, release_files
+from convertly_core.infra.scripts import TAKE_UPLOAD, CreateBatchOutcome, take_upload_args
+from convertly_core.infra.store import end_unpacking, release_files, store_batch
 from convertly_core.settings import settings
 
 OWNER = "o"
@@ -206,3 +206,47 @@ def test_end_unpacking_keeps_the_files_of_a_batch_that_went_on(redis):
 
     assert not ended
     assert run(load_file(redis, entry_file_id("b1", 0))) is not None
+
+
+def stored_zip(redis, *, owner: str = OWNER, expires_at: int = LATER) -> None:
+    run(
+        redis.hset(
+            keys.file("zip1"), mapping=file("zip1", owner=owner, expires_at=expires_at).to_hash()
+        )
+    )
+
+
+def test_store_batch_stores_a_zip_batch_unpacking_and_pins_its_zip(redis):
+    stored_zip(redis)
+
+    outcome = run(store_batch(redis, unpacking(), [], [], now=NOW, open_limit=2))
+
+    assert outcome is CreateBatchOutcome.CREATED
+    assert run(load_batch(redis, "b1")).status is BatchStatus.UNPACKING
+    assert run(redis.smembers(keys.file_pins("zip1"))) == {"b1"}
+    assert run(redis.smembers(keys.batches_open_owner(OWNER))) == {"b1"}
+    assert run(redis.zscore(keys.batches_owner(OWNER), "b1")) == NOW
+    assert run(redis.exists(keys.batch_items("b1"))) == 0
+
+
+@pytest.mark.parametrize("zip_file", [{"owner": "someone else"}, {"expires_at": NOW}, None])
+def test_store_batch_refuses_a_zip_that_is_gone(redis, zip_file):
+    if zip_file is not None:
+        stored_zip(redis, **zip_file)
+
+    outcome = run(store_batch(redis, unpacking(), [], [], now=NOW, open_limit=2))
+
+    assert outcome is CreateBatchOutcome.SOURCE_GONE
+    assert run(redis.exists(keys.batch("b1"))) == 0
+    assert run(redis.exists(keys.file_pins("zip1"))) == 0
+
+
+def test_store_batch_counts_a_zip_batch_against_the_open_limit(redis):
+    stored_zip(redis)
+    run(redis.hset(keys.batch("old"), mapping=unpacking(id="old").to_hash()))
+    run(redis.sadd(keys.batches_open_owner(OWNER), "old"))
+
+    outcome = run(store_batch(redis, unpacking(), [], [], now=NOW, open_limit=1))
+
+    assert outcome is CreateBatchOutcome.TOO_MANY_OPEN
+    assert run(redis.exists(keys.batch("b1"))) == 0

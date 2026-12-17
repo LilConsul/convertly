@@ -7,6 +7,7 @@ from http import HTTPStatus
 
 import pytest
 
+from convertly_api.batches import service
 from convertly_api.common.urls import API_V1
 from convertly_core.infra import keys
 from convertly_core.infra.items import entry_file_id
@@ -88,3 +89,24 @@ def test_delete_releases_extracted_files_nothing_pins(client, zip_batch, redis):
     assert run(redis.exists(keys.file(free))) == 0
     assert run(redis.exists(keys.file(pinned))) == 1  # left to the expiry sweep
     assert run(redis.exists(keys.file(archive_id))) == 1
+
+
+def test_delete_while_unpacking_releases_the_extracted_files_once(
+    client, zip_batch, redis, monkeypatch
+):
+    batch, _ = zip_batch
+    extracted = seed_extracted(redis, batch["id"], 2)
+    run(redis.hset(keys.batch(batch["id"]), "status", "unpacking"))
+    calls = []
+
+    async def counted(*args, **kwargs):
+        calls.append((args, kwargs))
+
+    monkeypatch.setattr(service, "release_extracted", counted)
+
+    response = client.delete(f"{API_V1}/batches/{batch['id']}")
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json()["status"] == "cancelled"
+    assert [run(redis.exists(keys.file(file_id))) for file_id in extracted] == [0, 0]
+    assert calls == []  # end_unpacking released them; the cancel does not again

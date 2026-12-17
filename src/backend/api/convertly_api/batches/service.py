@@ -405,7 +405,8 @@ async def cancel(
     """Cancel every unfinished item of the session's batch; succeeded results are kept.
 
     A batch still ``unpacking`` ends ``cancelled`` at once with what it extracted released
-    (`end_unpacking`; the worker then takes and stores nothing more). Otherwise one script (``cancel_batch.lua``) drops
+    (`end_unpacking`; the worker then takes and stores nothing more), and nothing else is done.
+    Otherwise (also when the worker stored its items first) one script (``cancel_batch.lua``) drops
     the held list and cancels each item as ``DELETE /conversions/{id}`` does: held and queued
     ones at once, a running one gets a cancel request its worker acts on. Of a zip batch, the
     extracted files nothing pins any more are released; a pinned one is left to the expiry
@@ -415,9 +416,12 @@ async def cancel(
     batch = await owned_batch(redis, batch_id, session)
     now = now_ms()
     if batch.status is BatchStatus.UNPACKING:
-        await end_unpacking(redis, batch, BatchStatus.CANCELLED, None, now=now)
-        # Cancelled now, or in progress when the worker stored its items first.
+        ended = await end_unpacking(redis, batch, BatchStatus.CANCELLED, None, now=now)
+        # Cancelled now (its files released, no items), or in progress when the worker stored
+        # its items first.
         batch = await owned_batch(redis, batch_id, session)
+        if ended:
+            return batch, summarize_batch(batch, []), False
     unfinished = [
         item
         for item in await repository.load_items(redis, batch.id)

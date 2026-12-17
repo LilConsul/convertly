@@ -148,8 +148,8 @@ END_BATCH_FN: Final = EMIT_FN + KEEP_LISTED_FN + load_lua(_PACKAGE, "end_batch_f
 # End a batch that is still unpacking (failed or cancelled): 1, or 0 when it no longer unpacks.
 END_UNPACK: Final = END_BATCH_FN + load_lua(_PACKAGE, "end_unpack.lua")
 
-# Take a file reference for a file with a chosen id, within the storage quota: 1 taken, 0 the id
-# exists already (nothing done), -1 over the quota.
+# Take a zip entry's file under its derived id, within the storage quota, while its batch unpacks,
+# recording how far the batch extracted: a `TakeUploadOutcome`.
 TAKE_UPLOAD: Final = TAKE_FILE_FN + load_lua(_PACKAGE, "take_upload.lua")
 
 
@@ -160,6 +160,15 @@ class CreateBatchOutcome(IntEnum):
     SOURCE_GONE = 0
     CREATED = 1
     NOT_UNPACKING = 2
+
+
+class TakeUploadOutcome(IntEnum):
+    """What `TAKE_UPLOAD` did; the values are the codes ``take_upload.lua`` returns."""
+
+    NOT_UNPACKING = -2
+    OVER_QUOTA = -1
+    EXISTS = 0
+    TAKEN = 1
 
 
 def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
@@ -274,10 +283,18 @@ def release_file_args(
     return release_keys, [file_id, owner or "", str(now), sha256]
 
 
-def take_upload_args(record: FileRecord, *, quota: int) -> tuple[list[str], list[str]]:
-    """``(KEYS, ARGV)`` for `TAKE_UPLOAD`: take `record` unless its id exists, within `quota` bytes."""
+def take_upload_args(record: FileRecord, *, index: int, quota: int) -> tuple[list[str], list[str]]:
+    """``(KEYS, ARGV)`` for `TAKE_UPLOAD`: take `record`, entry `index` of its batch's zip.
+
+    Taken unless its id exists, within `quota` bytes, while ``record.batch`` still unpacks.
+
+    Raises:
+        ValueError: `record` belongs to no batch.
+    """
+    if record.batch is None:
+        raise ValueError(f"File {record.id} belongs to no batch to record its extraction in")
     file_keys, argv = take_file_args(record)
-    return file_keys, [str(quota), *argv]
+    return [*file_keys, keys.batch(record.batch)], [str(quota), str(index), *argv]
 
 
 def claim_orphan_args(sha256: str, *, older_than: int | None) -> tuple[list[str], list[str]]:

@@ -53,15 +53,14 @@ from convertly_core.infra.records import (
 )
 from convertly_core.infra.scripts import (
     CREATE_BATCH,
-    END_UNPACK,
     TAKE_UPLOAD,
     CreateBatchOutcome,
+    TakeUploadOutcome,
     create_batch_args,
-    end_unpack_args,
     take_upload_args,
 )
 from convertly_core.infra.storage import sha256_file
-from convertly_core.infra.store import release_files
+from convertly_core.infra.store import end_unpacking, release_extracted
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -109,41 +108,27 @@ class _Staged:
     sha256: str
 
 
-async def fail(redis: Redis, batch: BatchRecord, code: str, message: str) -> bool:
-    """End the unpacking `batch` ``failed`` with this error and release its zip pin.
+class _Stopped(Exception):  # noqa: N818 - a signal, not an error
+    """The batch stopped unpacking (cancelled, timed out) while its entries were taken."""
 
-    Returns False when the batch no longer unpacks (it was cancelled meanwhile).
+
+async def fail(redis: Redis, batch: BatchRecord, code: str, message: str) -> None:
+    """End the unpacking `batch` ``failed`` with this error, releasing every file taken for it.
+
+    A batch cancelled or failed meanwhile keeps its status and has its files released too
+    (`end_unpacking`); one that went on (``in_progress``) keeps them for its items.
     """
     error = StoredError(code=code, message=message)
-    script_keys, argv = end_unpack_args(batch, BatchStatus.FAILED, error, now=now_ms())
-    return bool(await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+    await end_unpacking(redis, batch, BatchStatus.FAILED, error, now=now_ms())
 
 
-async def fail_and_release(
-    redis: Redis, batch: BatchRecord, files: list[FileRecord], code: str, message: str
-) -> None:
-    """`fail` the batch, then release the files taken for it, so their quota is given back.
-
-    The files are released when the batch ended here, or was cancelled or failed meanwhile; a
-    batch that went on (``in_progress``) may use them.
-    """
-    if not await fail(redis, batch, code, message):
-        current = await load_batch(redis, batch.id)
-        if current is None or current.status not in {BatchStatus.CANCELLED, BatchStatus.FAILED}:
-            return
-    await release_files(redis, files, now=now_ms())
-
-
-async def prepare(
-    redis: Redis, storage: Storage, batch_id: str, *, taken: list[FileRecord]
-) -> Prepared | None:
+async def prepare(redis: Redis, storage: Storage, batch_id: str) -> Prepared | None:
     """Load the batch, check its zip and take its entries as uploads.
 
-    Every file taken is appended to `taken` as it happens, so the caller still knows them when
-    an error interrupts the taking. Returns None when there is nothing more to do: the batch is
-    gone or past ``unpacking`` (a redelivery, or a cancel), or the zip could not be unpacked, in
-    which case the batch has been ended ``failed`` with the error. Anything else (a Redis or
-    disk error) is raised.
+    Returns None when there is nothing more to do: the batch is gone or past ``unpacking`` (a
+    redelivery, or a cancel, also one that came while the entries were taken: what was taken is
+    released), or the zip could not be unpacked, in which case the batch has been ended
+    ``failed`` with the error. Anything else (a Redis or disk error) is raised.
     """
     batch = await load_batch(redis, batch_id)
     if batch is None or batch.status is not BatchStatus.UNPACKING or batch.source_archive is None:
@@ -154,16 +139,20 @@ async def prepare(
         await fail(redis, batch, InvalidInputError.code, "The uploaded zip is no longer available.")
         return None
     try:
-        extraction = await _read_archive(redis, storage, batch, archive, taken)
+        extraction = await _read_archive(redis, storage, batch, archive)
     except ConvertlyError as exc:
         logger.info(f"Batch {batch.id} cannot be unpacked: {exc.code}")
-        await fail_and_release(redis, batch, taken, exc.code, str(exc))
+        await fail(redis, batch, exc.code, str(exc))
+        return None
+    except _Stopped:
+        logger.info(f"Batch {batch.id} stopped unpacking; releasing its files")
+        await release_extracted(redis, batch.id, now=now_ms())
         return None
     return Prepared(batch, extraction)
 
 
 async def _read_archive(
-    redis: Redis, storage: Storage, batch: BatchRecord, archive: FileRecord, taken: list[FileRecord]
+    redis: Redis, storage: Storage, batch: BatchRecord, archive: FileRecord
 ) -> Extraction:
     """List the zip's entries and take them; ConvertlyError for a zip that cannot be unpacked."""
     zf = await asyncio.to_thread(_open, storage.path(archive.sha256))
@@ -176,7 +165,7 @@ async def _read_archive(
             max_total=settings.zip_uncompressed_limit,
             max_ratio=settings.max_zip_ratio,
         )
-        return await _take_entries(redis, storage, zf, batch, listing, files=taken)
+        return await _take_entries(redis, storage, zf, batch, listing)
     finally:
         await asyncio.to_thread(zf.close)
 
@@ -188,24 +177,20 @@ def _open(path: Path) -> ZipFile:
         raise InvalidInputError("The uploaded zip is no longer available.") from None
 
 
-async def _take_entries(  # noqa: PLR0913 - the zip, its listing and where the files are kept
-    redis: Redis,
-    storage: Storage,
-    zf: ZipFile,
-    batch: BatchRecord,
-    listing: ZipListing,
-    *,
-    files: list[FileRecord],
+async def _take_entries(
+    redis: Redis, storage: Storage, zf: ZipFile, batch: BatchRecord, listing: ZipListing
 ) -> Extraction:
-    """Take every listed entry as an upload (into `files`); the first one over the quota fails the rest.
+    """Take every listed entry as an upload; the first one over the quota fails the rest.
 
     A file of an earlier delivery is reused whatever the quota says: it is charged already.
 
     Raises:
         ZipTooLargeError: An entry holds more bytes than it declared, or the zip's real size
-            passes the limit. Entries already taken stay and expire.
+            passes the limit. The entries already taken are released when the batch fails.
         InvalidInputError: An entry's data cannot be read.
+        _Stopped: The batch stopped unpacking; nothing more is taken.
     """
+    files: list[FileRecord] = []
     errors = [UnpackError(entry=p, code=c, message=m) for p, c, m in listing.skipped]
     extracted = 0
     over_quota = False
@@ -253,7 +238,7 @@ async def _take_entry(  # noqa: PLR0913 - the zip, the entry and where it goes
         kind="upload",
         batch=batch.id,
     )
-    return await _store(redis, storage, record, staged)
+    return await _store(redis, storage, record, staged, index=entry.index)
 
 
 def _stage(zf: ZipFile, entry: ZipEntry, staged: Path, budget: int) -> _Staged | None:
@@ -268,26 +253,37 @@ def _stage(zf: ZipFile, entry: ZipEntry, staged: Path, budget: int) -> _Staged |
 
 
 async def _store(
-    redis: Redis, storage: Storage, record: FileRecord, staged: Path
+    redis: Redis, storage: Storage, record: FileRecord, staged: Path, *, index: int
 ) -> FileRecord | None:
     """Save the blob and take the file's reference (`TAKE_UPLOAD`) as `tasks._succeed` does.
 
     Returns None when the file would take the session past its storage quota.
+
+    Raises:
+        _Stopped: The batch no longer unpacks, so the file was not taken.
     """
     await asyncio.to_thread(storage.save_file, staged, record.sha256)
-    script_keys, argv = take_upload_args(record, quota=settings.session_storage_quota)
+    script_keys, argv = take_upload_args(record, index=index, quota=settings.session_storage_quota)
     # A blob already stored kept `staged` until the reference is taken: the scheduler may have
     # deleted that orphan blob meanwhile, so put the bytes back when the script raised too.
     try:
-        taken = await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv)
+        outcome = TakeUploadOutcome(
+            int(await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv))
+        )
     except BaseException:
         await asyncio.to_thread(storage.finish_save, staged, record.sha256)
         raise
-    if taken == 1:
+    if outcome is TakeUploadOutcome.TAKEN:
         await asyncio.to_thread(storage.finish_save, staged, record.sha256)
     else:
         await asyncio.to_thread(staged.unlink, missing_ok=True)
-    return None if taken == -1 else record
+    match outcome:
+        case TakeUploadOutcome.NOT_UNPACKING:
+            raise _Stopped
+        case TakeUploadOutcome.OVER_QUOTA:
+            return None
+        case _:
+            return record
 
 
 async def plan(  # noqa: PLR0913 - keyword-only: the context of the plan
@@ -338,30 +334,29 @@ async def unpack(payload: dict[str, JsonValue], *, redis: Redis, storage: Storag
         logger.exception("Dropping a malformed unpack message")
         return
     token = request_id.set(job.request_id)
-    taken: list[FileRecord] = []
     try:
-        await _unpack(job, redis, storage, taken)
+        await _unpack(job, redis, storage)
     except Exception:  # a process boundary: the task is not redelivered, so end the batch
         logger.exception(f"Unpacking batch {job.batch_id} failed unexpectedly")
-        await _abort(redis, job.batch_id, taken)
+        await _abort(redis, job.batch_id)
     finally:
         request_id.reset(token)
 
 
-async def _abort(redis: Redis, batch_id: str, taken: list[FileRecord]) -> None:
+async def _abort(redis: Redis, batch_id: str) -> None:
     """Best effort after an unexpected error: end the batch and release what was taken."""
     try:
         batch = await load_batch(redis, batch_id)
         if batch is None or batch.source_archive is None:
             return
         message = "The zip could not be unpacked because of an internal error."
-        await fail_and_release(redis, batch, taken, "internal_error", message)
+        await fail(redis, batch, "internal_error", message)
     except Exception:  # noqa: BLE001 - nothing more can be done; the scheduler's timeout ends it
         logger.warning(f"Could not end batch {batch_id} after an error; leaving it to the timeout")
 
 
-async def _unpack(job: UnpackJob, redis: Redis, storage: Storage, taken: list[FileRecord]) -> None:
-    prepared = await prepare(redis, storage, job.batch_id, taken=taken)
+async def _unpack(job: UnpackJob, redis: Redis, storage: Storage) -> None:
+    prepared = await prepare(redis, storage, job.batch_id)
     if prepared is None:
         return
     batch, extraction = prepared.batch, prepared.extraction
@@ -370,7 +365,7 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage, taken: list[Fi
     try:
         planned = await plan(redis, batch, extraction.files, capable, now=now, trace=job.request_id)
     except (InvalidOptionsError, UnsupportedConversionError) as exc:  # `as` needs parentheses
-        await fail_and_release(redis, batch, extraction.files, exc.code, str(exc))
+        await fail(redis, batch, exc.code, str(exc))
         return
     if not planned.order:
         code, message = (
@@ -378,7 +373,7 @@ async def _unpack(job: UnpackJob, redis: Redis, storage: Storage, taken: list[Fi
             if planned.failed
             else (UnsupportedConversionError.code, "Nothing in this zip can be converted.")
         )
-        await fail_and_release(redis, batch, extraction.files, code, message)
+        await fail(redis, batch, code, message)
         return
     await _create(redis, batch, extraction, planned, now=now)
 
@@ -420,13 +415,11 @@ async def _create(
             logger.info(f"Batch {batch.id} unpacked into {len(planned.new)} items")
         case CreateBatchOutcome.NOT_UNPACKING:
             # Another delivery may have won the batch (now in_progress): its items list the files.
+            # One ended meanwhile was released by whoever ended it; releasing again is harmless.
             current = await load_batch(redis, batch.id)
-            if current is not None and current.status in {
-                BatchStatus.CANCELLED,
-                BatchStatus.FAILED,
-            }:
+            if current is not None and current.status is not BatchStatus.IN_PROGRESS:
                 logger.info(f"Batch {batch.id} was ended while it unpacked; releasing its files")
-                await release_files(redis, extraction.files, now=now_ms())
+                await release_extracted(redis, batch.id, now=now_ms())
         case _:  # SOURCE_GONE: a file taken from the zip is gone
             message = "A file of the zip is gone."
-            await fail_and_release(redis, batch, extraction.files, InvalidInputError.code, message)
+            await fail(redis, batch, InvalidInputError.code, message)

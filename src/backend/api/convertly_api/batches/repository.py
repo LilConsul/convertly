@@ -2,8 +2,8 @@
 
 Creating a batch stores every item, pins every source and releases what fits under the
 active-conversions limit in one Lua script (`CREATE_BATCH`, core, which the unpacking worker
-runs too), so Redis applies it all at once; storing a zip batch ``unpacking``, ending one and
-cancelling one are one script each. Counts are never stored as counters: they are computed from
+runs too), so Redis applies it all at once; storing a zip batch ``unpacking`` and cancelling a
+batch are one script each (ending an unpacking one is `convertly_core.infra.store.end_unpacking`). Counts are never stored as counters: they are computed from
 the items (`convertly_core.infra.batches`).
 """
 
@@ -11,24 +11,19 @@ import json
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys, reads
-from convertly_core.infra.items import entry_file_id
-from convertly_core.infra.records import BatchStatus
 from convertly_core.infra.scripts import (
     CANCEL_FN,
     CREATE_BATCH,
     EMIT_FN,
-    END_UNPACK,
     KEEP_LISTED_FN,
     OPEN_BATCH_FN,
     CreateBatchOutcome,
     cancel_args,
     create_batch_args,
-    end_unpack_args,
     finished_expiry,
     load_lua,
     session_ttl_ms,
 )
-from convertly_core.infra.store import release_files
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -75,26 +70,6 @@ async def create_unpacking_batch(
     ]
     outcome = await redis.eval(_CREATE_UNPACKING, len(script_keys), *script_keys, *argv)
     return CreateBatchOutcome(int(outcome))
-
-
-async def cancel_unpacking(redis: Redis, batch: BatchRecord, *, now: int) -> bool:
-    """End `batch` ``cancelled`` while it is still ``unpacking``, releasing its zip pin.
-
-    False when it no longer unpacks (the worker created its items, or ended it, first).
-    """
-    script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now)
-    return bool(await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
-
-
-async def release_extracted(redis: Redis, batch: BatchRecord, *, now: int) -> None:
-    """Release the uploads the worker extracted from `batch`'s zip, as far as nothing pins them.
-
-    A file a running item still pins stays for the expiry sweep; one already gone or not the
-    batch owner's is skipped.
-    """
-    ids = [entry_file_id(batch.id, index) for index in range(batch.extracted)]
-    extracted = [file for file in await reads.load_files(redis, ids) if file is not None]
-    await release_files(redis, extracted, now=now)
 
 
 async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limits

@@ -6,6 +6,7 @@ import io
 import os
 import zipfile
 
+import fakeredis
 import pytest
 from PIL import Image
 
@@ -328,6 +329,29 @@ def test_unpack_after_cancel_releases_extracted_files(monkeypatch, redis, storag
     assert run(redis.exists(keys.quota(OWNER))) == 0  # the quota was given back
 
 
+def test_a_cancel_while_unpacking_stops_taking_entries(monkeypatch, redis, storage, seed_zip):
+    batch = seed_zip(make_zip([(f"{n}.png", image((n, n, n))) for n in (1, 2, 3)]))
+    real = unpack.detect_format
+    staged = []
+
+    def cancel_after_the_first(path):
+        staged.append(path)
+        if len(staged) == 2:  # the owner cancels while the second entry is extracted
+            script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
+            server = redis.connection_pool.connection_kwargs["server"]
+            owner = fakeredis.FakeRedis(server=server, decode_responses=True)
+            owner.eval(END_UNPACK, len(script_keys), *script_keys, *argv)
+        return real(path)
+
+    monkeypatch.setattr(unpack, "detect_format", cancel_after_the_first)
+
+    run_unpack(redis, storage)
+
+    assert len(staged) == 2  # the third entry was never extracted
+    assert stored_batch(redis).status is BatchStatus.CANCELLED
+    assert_released(redis)  # the entry taken before the cancel gave its quota back
+
+
 def test_unpack_keeps_the_files_when_a_concurrent_delivery_won_the_batch(
     monkeypatch, redis, storage, seed_zip
 ):
@@ -357,17 +381,15 @@ def test_unpack_lying_header_fails_zip_too_large_and_releases_the_files(redis, s
     assert_released(redis)  # the entry taken before the lie gave its quota back
 
 
-def test_fail_and_release_releases_the_files_of_a_batch_cancelled_before(redis, storage, seed_zip):
+def test_fail_releases_the_files_of_a_batch_cancelled_before(redis, storage, seed_zip):
     batch = seed_zip(make_zip([("a.png", image())]))
-    taken = []
-    prepared = run(unpack.prepare(redis, storage, BATCH, taken=taken))
+    prepared = run(unpack.prepare(redis, storage, BATCH))
     assert prepared is not None
-    assert len(taken) == 1
     assert quota_bytes(redis) > 0
     script_keys, argv = end_unpack_args(batch, BatchStatus.CANCELLED, None, now=now_ms())
-    run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+    run(redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))  # nothing released yet
 
-    run(unpack.fail_and_release(redis, batch, taken, "internal_error", "boom"))
+    run(unpack.fail(redis, batch, "internal_error", "boom"))
 
     assert stored_batch(redis).status is BatchStatus.CANCELLED  # fail did not overwrite the cancel
     assert_released(redis)

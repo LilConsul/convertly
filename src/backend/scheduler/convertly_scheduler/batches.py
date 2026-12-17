@@ -2,7 +2,8 @@
 
 Every tick, for each batch in ``batches:open``: a zip batch still ``unpacking`` gets its
 ``convertly.unpack`` task queued on ``queue:fast`` once (``kicked_at`` marks it; a failed send
-is retried next tick), or fails once it waited `queue_timeout_seconds`. For a batch in progress:
+is retried next tick), or fails once it was queued `queue_timeout_seconds` ago, releasing what it
+extracted. For a batch in progress:
 release as many held items as the owner has free active slots (`RELEASE_HELD`), then count the
 items again when the session's event stream has a new event since the last count (every item
 change emits one there) or the last count is `RECOUNT_EVERY_MS` old, publish the counts as a
@@ -27,13 +28,12 @@ from convertly_core.infra.records import BatchRecord, BatchStatus, RecordError, 
 from convertly_core.infra.scripts import (
     EMIT_FN,
     END_BATCH_FN,
-    END_UNPACK,
     RELEASE_HELD,
-    end_unpack_args,
     load_lua,
     release_held_args,
     session_ttl_ms,
 )
+from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -51,9 +51,7 @@ RECOUNT_EVERY_MS: Final = 60_000
 _PUBLISH_BATCH: Final = EMIT_FN + load_lua("convertly_scheduler", "publish_batch.lua")
 _FINISH_BATCH: Final = END_BATCH_FN + load_lua("convertly_scheduler", "finish_batch.lua")
 _MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
-UNPACK_TIMED_OUT: Final = StoredError(
-    code="timeout", message="The zip waited too long in the queue to be unpacked."
-)
+UNPACK_TIMED_OUT: Final = StoredError(code="timeout", message="The zip was not unpacked in time.")
 
 
 async def release(redis: Redis, batch: BatchRecord, *, now: int) -> int:
@@ -142,15 +140,18 @@ def _expires_at(items: list[ConversionRecord | None], *, now: int) -> int:
 
 
 async def _time_out_unpack(redis: Redis, batch: BatchRecord, *, now: int) -> bool:
-    """Fail a batch still unpacking `queue_timeout_seconds` or more after it was created.
+    """Fail a batch still unpacking `queue_timeout_seconds` or more after its task was queued.
 
-    True when it was that old (failed now, or by a worker or a cancel just before).
+    Counted from ``kicked_at`` (from ``created_at`` before the first kick), so a zip that
+    waited for the scheduler is not charged for it. The files already taken from the zip are
+    released (`end_unpacking`). True when it was that old (failed now, or by a worker or a
+    cancel just before).
     """
-    if now - batch.created_at < int(settings.queue_timeout_seconds * 1000):
+    since = batch.created_at if batch.kicked_at is None else batch.kicked_at
+    if now - since < int(settings.queue_timeout_seconds * 1000):
         return False
-    script_keys, argv = end_unpack_args(batch, BatchStatus.FAILED, UNPACK_TIMED_OUT, now=now)
-    if await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv):
-        logger.warning(f"Batch {batch.id} waited too long to be unpacked")
+    if await end_unpacking(redis, batch, BatchStatus.FAILED, UNPACK_TIMED_OUT, now=now):
+        logger.warning(f"Batch {batch.id} was not unpacked in time")
     return True
 
 

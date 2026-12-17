@@ -12,15 +12,17 @@ from taskiq import InMemoryBroker
 
 from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
     ConversionRecord,
     ConversionStatus,
+    FileRecord,
     ProgressStage,
     now_ms,
 )
-from convertly_core.infra.scripts import CANCEL, cancel_args
+from convertly_core.infra.scripts import CANCEL, TAKE_UPLOAD, cancel_args, take_upload_args
 from convertly_scheduler.batches import RECOUNT_EVERY_MS, tick_batches
 
 if TYPE_CHECKING:
@@ -264,12 +266,15 @@ async def test_the_older_batch_gets_a_freed_slot_first(redis):
     assert await stages(redis, "old", "new") == ["queued", "held"]
 
 
-async def make_zip_batch(redis, status: BatchStatus, *, created_at: int) -> None:
+async def make_zip_batch(
+    redis, status: BatchStatus, *, created_at: int, kicked_at: int | None = None
+) -> None:
     batch = BatchRecord(
         id="b1",
         owner="o",
         status=status,
         created_at=created_at,
+        kicked_at=kicked_at,
         source_archive="zip1",
         targets=["jpg"],
         request_id="req-1",
@@ -298,6 +303,44 @@ async def test_unpacking_batch_times_out(redis, settings):
     assert await redis.smembers(keys.file_pins("zip1")) == {"other"}
     done = [e for e in await entries(redis, keys.batch_events("b1")) if e["event"] == "done"]
     assert done == [{"event": "done", "batch_id": "b1", "status": "failed"}]
+
+
+@sync
+async def test_a_timed_out_batch_releases_the_files_taken_from_its_zip(redis, settings):
+    timeout_ms = int(settings.queue_timeout_seconds * 1000)
+    await make_zip_batch(redis, BatchStatus.UNPACKING, created_at=NOW - timeout_ms)
+    entry = FileRecord(
+        id=entry_file_id("b1", 0),
+        owner="o",
+        name="a.png",
+        size=10,
+        format="png",
+        sha256="ab" * 32,
+        created_at=NOW,
+        expires_at=NOW + 10 * timeout_ms,
+        kind="upload",
+        batch="b1",
+    )
+    script_keys, argv = take_upload_args(entry, index=0, quota=1_000)
+    await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv)  # a worker that died
+
+    await tick_batches(redis, IDLE, now=NOW)
+
+    assert await redis.hget(keys.batch("b1"), "status") == "failed"
+    assert not await redis.exists(keys.file(entry.id))
+    assert int(await redis.hget(keys.quota("o"), "bytes") or 0) == 0
+
+
+@sync
+async def test_the_unpack_timeout_counts_from_the_kick(redis, settings, unpacks):
+    timeout_ms = int(settings.queue_timeout_seconds * 1000)
+    await make_zip_batch(
+        redis, BatchStatus.UNPACKING, created_at=NOW - 2 * timeout_ms, kicked_at=NOW - 1
+    )
+
+    await tick_batches(redis, unpacks.broker, now=NOW)
+
+    assert await redis.hget(keys.batch("b1"), "status") == "unpacking"
 
 
 @sync

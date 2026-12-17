@@ -57,6 +57,7 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.infra.scripts import CreateBatchOutcome
+from convertly_core.infra.store import end_unpacking, release_extracted
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -405,8 +406,8 @@ async def cancel(
 ) -> tuple[BatchRecord, BatchSummary, bool]:
     """Cancel every unfinished item of the session's batch; succeeded results are kept.
 
-    A batch still ``unpacking`` ends ``cancelled`` at once (`END_UNPACK`; the worker then stores
-    no items and releases what it extracted). Otherwise one script (``cancel_batch.lua``) drops
+    A batch still ``unpacking`` ends ``cancelled`` at once with what it extracted released
+    (`end_unpacking`; the worker then takes and stores nothing more). Otherwise one script (``cancel_batch.lua``) drops
     the held list and cancels each item as ``DELETE /conversions/{id}`` does: held and queued
     ones at once, a running one gets a cancel request its worker acts on. Of a zip batch, the
     extracted files nothing pins any more are released; a pinned one is left to the expiry
@@ -416,7 +417,7 @@ async def cancel(
     batch = await owned_batch(redis, batch_id, session)
     now = now_ms()
     if batch.status is BatchStatus.UNPACKING:
-        await repository.cancel_unpacking(redis, batch, now=now)
+        await end_unpacking(redis, batch, BatchStatus.CANCELLED, None, now=now)
         # Cancelled now, or in progress when the worker stored its items first.
         batch = await owned_batch(redis, batch_id, session)
     unfinished = [
@@ -426,6 +427,6 @@ async def cancel(
     ]
     running = await repository.cancel_batch(redis, batch, unfinished, now=now)
     if batch.source_archive is not None:
-        await repository.release_extracted(redis, batch, now=now)
+        await release_extracted(redis, batch.id, now=now)
     summary = summarize_batch(batch, await repository.load_items(redis, batch.id))
     return batch, summary, running > 0

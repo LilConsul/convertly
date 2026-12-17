@@ -31,6 +31,7 @@ from convertly_core.infra.scripts import (
     TAKE_FILE,
     TAKE_UPLOAD,
     CreateBatchOutcome,
+    TakeUploadOutcome,
     advance_args,
     cancel_args,
     claim_orphan_args,
@@ -1226,9 +1227,37 @@ def test_end_unpack_leaves_a_started_batch(redis: fakeredis.FakeRedis) -> None:
     assert entries(redis, keys.batch_events("b1")) == []
 
 
-def take_upload(redis: fakeredis.FakeRedis, record: FileRecord, *, quota: int = 100) -> int:
-    script_keys, argv = take_upload_args(record, quota=quota)
+def take_upload(
+    redis: fakeredis.FakeRedis, record: FileRecord, *, quota: int = 100, index: int = 0
+) -> int:
+    if not redis.exists(keys.batch("b1")):
+        store_batch(redis, unpacking_batch())
+    entry = record.model_copy(update={"batch": "b1"})
+    script_keys, argv = take_upload_args(entry, index=index, quota=quota)
     return int(redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv))
+
+
+def test_take_upload_records_how_far_the_batch_extracted(redis: fakeredis.FakeRedis) -> None:
+    assert take_upload(redis, live_file("f3"), index=3) == TakeUploadOutcome.TAKEN
+    assert take_upload(redis, live_file("f1"), index=1) == TakeUploadOutcome.TAKEN
+
+    assert redis.hget(keys.batch("b1"), "extracted") == "4"
+
+
+def test_take_upload_refuses_once_the_batch_stopped_unpacking(redis: fakeredis.FakeRedis) -> None:
+    store_batch(redis, unpacking_batch(status=BatchStatus.CANCELLED))
+
+    assert take_upload(redis, live_file("f1"), index=0) == TakeUploadOutcome.NOT_UNPACKING == -2
+
+    assert not redis.exists(keys.file("f1"))
+    assert used(redis) == 0
+    assert redis.hget(keys.batch("b1"), "extracted") == "0"
+    assert redis.zscore(keys.BLOBS_ORPHAN, SHA) is not None
+
+
+def test_take_upload_needs_the_batch_of_the_file() -> None:
+    with pytest.raises(ValueError, match="batch"):
+        take_upload_args(live_file("f1"), index=0, quota=100)
 
 
 def test_take_upload_is_idempotent_and_charges_quota_once(redis: fakeredis.FakeRedis) -> None:

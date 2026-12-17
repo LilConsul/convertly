@@ -1,4 +1,4 @@
-"""Records loaded from Redis (`reads`), files released (`store`), and `plan_item`'s reuse."""
+"""Records loaded from Redis (`reads`), files released and unpacks ended (`store`), `plan_item`'s reuse."""
 
 import asyncio
 
@@ -8,15 +8,20 @@ import pytest
 from convertly_core import __version__
 from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
-from convertly_core.infra.items import Capabilities, plan_item
+from convertly_core.infra.items import Capabilities, entry_file_id, plan_item
 from convertly_core.infra.reads import load_batch, load_file, load_files
 from convertly_core.infra.records import (
+    BatchRecord,
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
     FileRecord,
+    now_ms,
     reuse_key,
 )
-from convertly_core.infra.store import release_files
+from convertly_core.infra.scripts import TAKE_UPLOAD, take_upload_args
+from convertly_core.infra.store import end_unpacking, release_files
+from convertly_core.settings import settings
 
 OWNER = "o"
 NOW = 1_000
@@ -147,3 +152,57 @@ def test_plan_item_reuses_an_earlier_result_even_with_no_live_worker(redis):
     store(redis, earlier(), file("r1"))
 
     assert planned(redis, {"fast": set(), "slow": set()}).reused
+
+
+# Ending a batch expires it a file TTL after now: the clock must be real, the files live past it.
+LATER = now_ms() + 10 * settings.file_ttl_seconds * 1000
+
+
+def unpacking(**changes: object) -> BatchRecord:
+    fields: dict[str, object] = {
+        "id": "b1",
+        "owner": OWNER,
+        "status": BatchStatus.UNPACKING,
+        "created_at": NOW,
+        "source_archive": "zip1",
+        "targets": ["jpg"],
+    }
+    return BatchRecord.model_validate(fields | changes)
+
+
+def take_entries(redis, batch: BatchRecord, indexes: list[int]) -> None:
+    """Take entry files as the unpacking worker does, then forget them (as a dead worker)."""
+
+    async def write():
+        await redis.hset(keys.batch(batch.id), mapping=batch.to_hash())
+        for index in indexes:
+            entry = file(entry_file_id(batch.id, index), expires_at=LATER).model_copy(
+                update={"batch": batch.id}
+            )
+            script_keys, argv = take_upload_args(entry, index=index, quota=10_000)
+            await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv)
+
+    run(write())
+
+
+def test_end_unpacking_releases_every_file_taken_even_when_the_caller_never_saw_them(redis):
+    stale = unpacking()
+    take_entries(redis, stale, [0, 2])
+
+    ended = run(end_unpacking(redis, stale, BatchStatus.CANCELLED, None, now=now_ms()))
+
+    assert ended
+    assert run(load_batch(redis, "b1")).status is BatchStatus.CANCELLED
+    ids = [entry_file_id("b1", index) for index in range(3)]
+    assert run(load_files(redis, ids)) == [None, None, None]
+    assert int(run(redis.hget(keys.quota(OWNER), "bytes")) or 0) == 0
+
+
+def test_end_unpacking_keeps_the_files_of_a_batch_that_went_on(redis):
+    take_entries(redis, unpacking(), [0])
+    run(redis.hset(keys.batch("b1"), "status", BatchStatus.IN_PROGRESS))
+
+    ended = run(end_unpacking(redis, unpacking(), BatchStatus.FAILED, None, now=now_ms()))
+
+    assert not ended
+    assert run(load_file(redis, entry_file_id("b1", 0))) is not None

@@ -1,7 +1,11 @@
-import { createContext, type ReactNode, useContext, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { createContext, type ReactNode, useContext } from 'react'
 import { $api } from '@/lib/api/client'
+import { sessionQuery } from '@/lib/api/session'
 
 function useAppQueries() {
+  // Only writes and the event stream create a session, so the reads below need not wait for it.
+  const session = useQuery(sessionQuery)
   // Polled so the status recovers from an outage without a reload.
   const health = $api.useQuery('get', '/api/v1/health', undefined, { refetchInterval: 5 * 60_000 })
   // Limits change only when the server is redeployed.
@@ -10,20 +14,22 @@ function useAppQueries() {
   const formats = $api.useQuery('get', '/api/v1/formats', undefined, {
     refetchInterval: 5 * 60_000,
   })
-  return useMemo(() => ({ health, limits, formats }), [health, limits, formats])
+  // Each render's query results are new objects (TanStack wraps them in a fresh proxy), so a memo
+  // over them would never hit.
+  return { session, health, limits, formats }
 }
 
 type AppContextValue = ReturnType<typeof useAppQueries>
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-/** Runs the app-wide queries (health, limits, formats) once; read them with `useAppContext`. */
+/** Runs the app-wide queries (session, health, limits, formats) once; read them with `useAppContext`. */
 export function AppContextProvider({ children }: { children: ReactNode }) {
   const value = useAppQueries()
   return <AppContext value={value}>{children}</AppContext>
 }
 
-/** Query results for health, limits and formats; throws outside `AppContextProvider`. */
+/** Query results for the session, health, limits and formats; throws outside `AppContextProvider`. */
 export function useAppContext() {
   const value = useContext(AppContext)
   if (value === null) {

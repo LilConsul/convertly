@@ -11,6 +11,7 @@ import {
 import { useConversionEvents } from '@/hooks/useConversionEvents'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useAppContext } from '@/lib/api/AppContext'
+import { messageOf } from '@/lib/api/errors'
 import { startConversion } from '@/lib/converter/startConversion'
 import { targetsOf } from '@/lib/converter/targets'
 import type { UploadResult } from '@/lib/converter/types'
@@ -41,10 +42,6 @@ export type Workspace = {
 }
 
 const WorkspaceContext = createContext<Workspace | null>(null)
-
-function messageOf(error: unknown) {
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.'
-}
 
 function change(
   items: WorkspaceItem[],

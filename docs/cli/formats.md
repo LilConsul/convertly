@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-16 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `formats` answers "what can this become?". With no arguments it lists every conversion this
 machine can run. With a QUERY it looks one thing up: a file, a format, an extension, a MIME type,
@@ -177,7 +177,7 @@ convertly formats --from webp --json
 ```
 
 ```json
-{"query": null, "categories": [{"name": "image", "label": "Image"}, {"name": "audio", "label": "Audio"}, {"name": "video", "label": "Video"}, {"name": "document", "label": "Document"}, {"name": "text", "label": "Text"}, {"name": "archive", "label": "Archive"}], "formats": [{"format": "webp", "label": "WebP", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "label": "BMP", "converter": "image", "available": true, "reason": null}, {"format": "gif", "label": "GIF", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "label": "JPEG", "converter": "image", "available": true, "reason": null}, {"format": "png", "label": "PNG", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "label": "TIFF", "converter": "image", "available": true, "reason": null}]}], "converters": []}
+{"query": null, "categories": [{"name": "image", "label": "Image"}, {"name": "audio", "label": "Audio"}, {"name": "video", "label": "Video"}, {"name": "document", "label": "Document"}, {"name": "archive", "label": "Archive"}, {"name": "text", "label": "Text"}], "formats": [{"format": "webp", "label": "WebP", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "label": "BMP", "converter": "image", "available": true, "reason": null}, {"format": "gif", "label": "GIF", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "label": "JPEG", "converter": "image", "available": true, "reason": null}, {"format": "png", "label": "PNG", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "label": "TIFF", "converter": "image", "available": true, "reason": null}]}], "converters": []}
 ```
 
 `formats` has no quiet mode.

@@ -22,7 +22,13 @@ from convertly_core.infra.records import (
 from convertly_core.infra.scripts import END_UNPACK, end_unpack_args
 from convertly_core.settings import Settings
 from convertly_worker import unpack
-from worker.tests.zips import lying_size_zip, make_zip, ratio_bomb_zip, raw_name_zip, symlink_zip
+from core.tests.engine.zips import (
+    lying_size_zip,
+    make_zip,
+    ratio_bomb_zip,
+    raw_name_zip,
+    symlink_zip,
+)
 
 BATCH = "batch1"
 OWNER = "owner1"

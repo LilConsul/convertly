@@ -212,7 +212,8 @@ async def _reusable(redis: Redis, owner: str, key: str, *, now: int) -> Conversi
     return earlier
 
 
-def _canonical(options: dict[str, JsonValue]) -> str:
+def options_key(options: dict[str, JsonValue]) -> str:
+    """The options as one comparable string, so equal options in any order dedupe as one."""
     return json.dumps(options, sort_keys=True)
 
 
@@ -250,7 +251,7 @@ async def plan_batch_items(  # noqa: PLR0913 - keyword-only: the context of the 
     order: dict[str, None] = {}
     for source, plan in pairs:
         kept = {} if isinstance(plan, SkippedPairPlan) else plan.options
-        identity = (source.id, plan.target, _canonical(kept))
+        identity = (source.id, plan.target, options_key(kept))
         if identity in seen:
             continue
         seen.add(identity)

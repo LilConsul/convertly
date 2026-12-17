@@ -59,6 +59,7 @@ from convertly_core.infra.scripts import (
 from convertly_core.infra.storage import sha256_file
 from convertly_core.infra.store import end_unpacking, release_extracted, store_batch
 from convertly_core.settings import settings
+from convertly_worker.blobs import keep_blob
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -253,28 +254,22 @@ def _stage(zf: ZipFile, entry: ZipEntry, staged: Path, budget: int) -> _Staged |
 async def _store(
     redis: Redis, storage: Storage, record: FileRecord, staged: Path, *, index: int
 ) -> FileRecord | None:
-    """Save the blob and take the file's reference (`TAKE_UPLOAD`) as `tasks._succeed` does.
+    """Keep the blob and take the file's reference (`TAKE_UPLOAD`), as `tasks._succeed` does.
 
     Returns None when the file would take the session past its storage quota.
 
     Raises:
         _Stopped: The batch no longer unpacks, so the file was not taken.
     """
-    await asyncio.to_thread(storage.save_file, staged, record.sha256)
     script_keys, argv = take_upload_args(record, index=index, quota=settings.session_storage_quota)
-    # A blob already stored kept `staged` until the reference is taken: the scheduler may have
-    # deleted that orphan blob meanwhile, so put the bytes back when the script raised too.
-    try:
-        outcome = TakeUploadOutcome(
-            int(await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv))
-        )
-    except BaseException:
-        await asyncio.to_thread(storage.finish_save, staged, record.sha256)
-        raise
-    if outcome is TakeUploadOutcome.TAKEN:
-        await asyncio.to_thread(storage.finish_save, staged, record.sha256)
-    else:
-        await asyncio.to_thread(staged.unlink, missing_ok=True)
+
+    async def take() -> TakeUploadOutcome:
+        outcome = await redis.eval(TAKE_UPLOAD, len(script_keys), *script_keys, *argv)
+        return TakeUploadOutcome(int(outcome))
+
+    outcome = await keep_blob(
+        storage, staged, record.sha256, take, taken=lambda o: o is TakeUploadOutcome.TAKEN
+    )
     match outcome:
         case TakeUploadOutcome.NOT_UNPACKING:
             raise _Stopped

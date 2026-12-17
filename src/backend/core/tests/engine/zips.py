@@ -1,4 +1,4 @@
-"""Zip test fixture builders for zip input tests."""
+"""Zip test fixture builders, shared by the zip input, unpack, API and end-to-end tests."""
 
 import io
 import struct
@@ -52,14 +52,19 @@ def encrypted_flag_zip() -> bytes:
     return bytes(data)
 
 
-def lying_size_zip() -> bytes:
-    """Create a zip archive whose central-directory file_size is patched below real size."""
+def lying_size_zip(before: list[tuple[str, bytes]] | None = None) -> bytes:
+    """Create a zip archive whose last entry's central-directory file_size is below its real size.
+
+    `before` lists honest entries stored ahead of the lying one.
+    """
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, content in before or []:
+            zf.writestr(name, content)
         zf.writestr("lying.txt", b"A" * 1024)
     data = bytearray(buf.getvalue())
     cd_sig = b"PK\x01\x02"
-    cd_idx = data.find(cd_sig)
+    cd_idx = data.rfind(cd_sig)
     if cd_idx != -1:
         # Central directory header uncompressed size is at offset 24
         struct.pack_into("<I", data, cd_idx + 24, 10)

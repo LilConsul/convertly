@@ -24,6 +24,7 @@ from convertly_core.infra.records import (
 )
 from convertly_core.infra.scripts import CANCEL, TAKE_UPLOAD, cancel_args, take_upload_args
 from convertly_scheduler.batches import RECOUNT_EVERY_MS, tick_batches
+from core.tests.infra.factories import zip_batch
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -269,16 +270,7 @@ async def test_the_older_batch_gets_a_freed_slot_first(redis):
 async def make_zip_batch(
     redis, status: BatchStatus, *, created_at: int, kicked_at: int | None = None
 ) -> None:
-    batch = BatchRecord(
-        id="b1",
-        owner="o",
-        status=status,
-        created_at=created_at,
-        kicked_at=kicked_at,
-        source_archive="zip1",
-        targets=["jpg"],
-        request_id="req-1",
-    )
+    batch = zip_batch(status=status, created_at=created_at, kicked_at=kicked_at, request_id="req-1")
     await redis.hset(keys.batch("b1"), mapping=batch.to_hash())
     await redis.sadd(keys.BATCHES_OPEN, "b1")
     await redis.zadd(keys.batches_owner("o"), {"b1": created_at})

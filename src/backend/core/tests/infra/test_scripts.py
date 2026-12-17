@@ -49,6 +49,7 @@ from convertly_core.infra.scripts import (
     take_upload_args,
 )
 from convertly_core.settings import settings
+from core.tests.infra.factories import zip_batch
 
 SHA = "a" * 64
 # A real time: a finishing script expires the conversion FILE_TTL after it, so it must be ahead.
@@ -1048,15 +1049,7 @@ def test_emit_tags_events_of_a_batch_item(
 
 
 def unpacking_batch(**changes: object) -> BatchRecord:
-    fields: dict[str, object] = {
-        "id": "b1",
-        "owner": "o",
-        "status": BatchStatus.UNPACKING,
-        "created_at": NOW,
-        "source_archive": "zip1",
-        "targets": ["webp"],
-    }
-    return BatchRecord.model_validate(fields | changes)
+    return zip_batch(**({"created_at": NOW, "targets": ["webp"]} | changes))
 
 
 def store_batch(redis: fakeredis.FakeRedis, batch: BatchRecord) -> None:

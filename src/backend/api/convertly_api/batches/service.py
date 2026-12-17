@@ -14,7 +14,6 @@ A zip batch (`archive_file_id`) is stored ``unpacking`` with its zip pinned; the
 its unpack task, and the worker plans the entries the same way.
 """
 
-import json
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
@@ -44,7 +43,7 @@ from convertly_core.engine.batch import number_clashes, plan_pairs
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
-from convertly_core.infra.items import plan_batch_items, worker_converters
+from convertly_core.infra.items import options_key, plan_batch_items, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.reads import load_conversions
 from convertly_core.infra.records import (
@@ -70,10 +69,6 @@ if TYPE_CHECKING:
     from convertly_api.sessions.service import Session
     from convertly_core.engine.batch import PairPlan, SkippedPairPlan
     from convertly_core.infra.records import FailedPair, FileRecord
-
-
-def _canonical(options: dict[str, JsonValue]) -> str:
-    return json.dumps(options, sort_keys=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +153,7 @@ def _fit(
     """
     groups: dict[str, list[int]] = {}
     for index, pair in enumerate(pairs):
-        groups.setdefault(_canonical(pair.options), []).append(index)
+        groups.setdefault(options_key(pair.options), []).append(index)
     planned: dict[int, PairPlan[JsonValue] | SkippedPairPlan] = {}
     for indexes in groups.values():
         first = pairs[indexes[0]]
@@ -270,7 +265,7 @@ def _nothing_to_run(skipped: list[SkippedPair], failed: list[FailedPair]) -> Api
 
 async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
     pairs = _unique(
-        _pairs(body), lambda pair: (pair.file_id, pair.target, _canonical(pair.options))
+        _pairs(body), lambda pair: (pair.file_id, pair.target, options_key(pair.options))
     )
     if len(pairs) > settings.max_batch_items:
         raise BatchTooLargeHttpError

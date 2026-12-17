@@ -22,6 +22,7 @@ from convertly_core.infra.records import (
 from convertly_core.infra.scripts import TAKE_UPLOAD, CreateBatchOutcome, take_upload_args
 from convertly_core.infra.store import end_unpacking, release_files, store_batch
 from convertly_core.settings import settings
+from core.tests.infra.factories import zip_batch
 
 OWNER = "o"
 NOW = 1_000
@@ -159,15 +160,7 @@ LATER = now_ms() + 10 * settings.file_ttl_seconds * 1000
 
 
 def unpacking(**changes: object) -> BatchRecord:
-    fields: dict[str, object] = {
-        "id": "b1",
-        "owner": OWNER,
-        "status": BatchStatus.UNPACKING,
-        "created_at": NOW,
-        "source_archive": "zip1",
-        "targets": ["jpg"],
-    }
-    return BatchRecord.model_validate(fields | changes)
+    return zip_batch(**({"created_at": NOW} | changes))
 
 
 def take_entries(redis, batch: BatchRecord, indexes: list[int]) -> None:

@@ -10,7 +10,6 @@ from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.reads import load_batch
 from convertly_core.infra.records import (
-    BatchRecord,
     BatchStatus,
     ConversionRecord,
     ConversionStatus,
@@ -21,6 +20,7 @@ from convertly_core.settings import settings
 from convertly_scheduler import dispatcher, recovery
 from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.recovery import reap_dead_consumers, recover_lost_jobs
+from core.tests.infra.factories import zip_batch
 
 
 async def run_conv(
@@ -340,14 +340,7 @@ def test_a_message_of_an_attempt_that_already_started_is_only_acked(redis):
 
 
 async def unpacking_batch(redis, batch_id="b1"):
-    batch = BatchRecord(
-        id=batch_id,
-        owner="o",
-        status=BatchStatus.UNPACKING,
-        created_at=1_000,
-        source_archive="zip1",
-        targets=["jpg"],
-    )
+    batch = zip_batch(id=batch_id)
     await redis.hset(keys.batch(batch_id), mapping=batch.to_hash())
 
 

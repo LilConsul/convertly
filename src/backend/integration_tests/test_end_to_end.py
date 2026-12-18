@@ -57,6 +57,8 @@ def stack(tmp_path, use_settings, monkeypatch):
 def test_upload_convert_poll_download(stack):
     client, redis, storage, settings = stack
     asyncio.run(heartbeat.beat(redis(), "w1", settings=settings, started_at=0))
+    slow = settings.model_copy(update={"worker_queue": "slow"})  # /ready wants every queue served
+    asyncio.run(heartbeat.beat(redis(), "w2", settings=slow, started_at=0))
     assert client.get("/api/v1/ready").status_code == 200
     client.get("/api/v1/session")
     png = io.BytesIO()

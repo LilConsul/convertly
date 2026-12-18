@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-17 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Approved | 2026-12-17 | 2026-12-18 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue #43, the right-click part, for macOS. The Windows menu (`convertly integrate install`) shipped in
 #130 ([its design](2026-12-15-cli-right-click-design.md)). This page brings the same commands to

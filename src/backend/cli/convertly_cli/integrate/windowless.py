@@ -2,6 +2,8 @@
 
 `convertlyw TARGET FILE` converts, `convertlyw --pick FILE` ("Other...") opens a console that asks
 for the format. Explorer starts one process per selected file; one of them gets them all (`gather`).
+On macOS, Finder's Quick Action passes every selected file at once: `convertlyw --choose FILE...`
+asks for the format in a list, then converts them all.
 
 Nobody sees a traceback here, so every way to end tells the user with one notification. `convert`
 sends it itself once its command line has parsed; `main` sends it for everything else. Imports at
@@ -11,13 +13,11 @@ the top stay light: they run in every process of a click.
 import contextlib
 import io
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from convertly_cli.integrate import gather
-from convertly_cli.integrate.macos import CHOOSE
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -25,13 +25,26 @@ if TYPE_CHECKING:
     from convertly_cli.integrate.menu import Entry
 
 PICK = "--pick"
+CHOOSE = "--choose"
 LOG_LIMIT = 1_000_000  # bytes after which the log starts again
 
 PLACE_LOCK = "place.lock"  # in the clicks folder; held while a click converts and places
 PLACE_WAIT = 600.0  # seconds a click waits for the one before it at most
 
 _PICK_SPOOL = "pick-format"  # the hyphen keeps it apart from every format name
+# A Quick Action starts with a bare PATH; these hold the tools a terminal finds (ffmpeg, ...).
 HOMEBREW_PATHS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
+_LIST_SCRIPT = (
+    "on run argv",
+    "activate",
+    (
+        'set picked to choose from list (items 2 thru -1 of argv) with title "Convertly" '
+        'with prompt (item 1 of argv) OK button name "Convert"'
+    ),
+    'if picked is false then return ""',
+    "return item 1 of picked",
+    "end run",
+)
 
 
 class _RefusedError(Exception):
@@ -39,17 +52,16 @@ class _RefusedError(Exception):
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Entry point: `TARGET FILE` or `--pick FILE`."""
+    """Entry point: `TARGET FILE`, `--pick FILE` or `--choose FILE...`."""
     files: list[str] = []
     try:
         _replace_missing_streams()
-        args = sys.argv[1:] if argv is None else argv
-        if args[:1] == [CHOOSE] and len(args) > 1:
-            files = [str(Path(file).absolute()) for file in args[1:]]
-            os.chdir(Path.home())
-            _choose(files)
-            return
-        match args:
+        match sys.argv[1:] if argv is None else argv:
+            case [str() as flag, *chosen] if flag == CHOOSE and chosen:
+                files = [str(Path(file).absolute()) for file in chosen]
+                os.chdir(Path.home())
+                _choose(files)
+                return
             case [target, file]:
                 # Before the working directory changes; it also keeps a leading `-` off the name.
                 files = [str(Path(file).absolute())]
@@ -92,100 +104,80 @@ def _spool_name(target: str) -> str:
 
 
 def _extend_path() -> None:
-    """Add the usual Homebrew and MacPorts folders on macOS when they exist."""
+    """On macOS, add the Homebrew and MacPorts folders that exist and are not on PATH yet."""
     if sys.platform != "darwin":
         return
-    parts = os.environ.get("PATH", "").split(os.pathsep)
-    for folder in HOMEBREW_PATHS:
-        if os.path.isdir(folder) and folder not in parts:  # noqa: PTH112 - test patches this API
-            parts.append(folder)
-    os.environ["PATH"] = os.pathsep.join(part for part in parts if part)
-
-
-def _ask_format(files: Sequence[str], entries: Sequence[Entry]) -> str | None:
-    """Ask macOS for a target and map the returned catalog label back to its format."""
-    count = len(files)
-    prompt = f"Convert {count} files to:" if count != 1 else f"Convert {Path(files[0]).name} to:"
-
-    labels: list[str] = []
-    display_to_target: dict[str, str] = {}
-    for entry in entries:
-        target = entry.target
-        label = entry.label
-        display = label
-        if sum(1 for item in entries if item.label == label) > 1:
-            display = f"{label} ({target})"
-        labels.append(display)
-        display_to_target[display] = target
-
-    script = [
-        "on run argv",
-        "activate",
-        'set picked to choose from list (items 2 thru -1 of argv) with title "Convertly" with prompt (item 1 of argv) OK button name "Convert"',
-        'if picked is false then return ""',
-        "return item 1 of picked",
-        "end run",
-    ]
-    argv = ["osascript"]
-    for line in script:
-        argv.extend(["-e", line])
-    argv.extend([prompt, *labels])
-    try:
-        done = subprocess.run(  # noqa: S603 - argv, never a shell
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=None,
-            check=False,
-        )
-    except OSError as error:
-        raise _RefusedError(f"could not show the list of formats: {error}") from error
-    if done.returncode != 0:
-        detail = (done.stderr or "").strip().splitlines()
-        reason = detail[-1] if detail else f"osascript exited {done.returncode}"
-        raise _RefusedError(f"could not show the list of formats: {reason}")
-    picked = (done.stdout or "").strip()
-    if not picked:
-        return None
-    return display_to_target.get(picked)
+    parts = [part for part in os.environ.get("PATH", "").split(os.pathsep) if part]
+    parts += [f for f in HOMEBREW_PATHS if f not in parts and Path(f).is_dir()]
+    os.environ["PATH"] = os.pathsep.join(parts)
 
 
 def _choose(files: list[str]) -> None:
-    """Detect the selection, ask on macOS, and convert every file without undo."""
+    """Find the formats every file can become, ask for one, then convert them all."""
     _extend_path()
     from convertly_cli.integrate.menu import common_entries
+    from convertly_core.errors import InvalidInputError
     from convertly_core.formats.detection import detect_format
     from convertly_core.framework.catalog import catalog
 
     sources: list[str] = []
     for file in files:
-        name = Path(file).name
         try:
             sources.append(detect_format(Path(file)))
-        except (OSError, ValueError) as error:
-            raise _RefusedError(f"{name}: {error}") from error
-
-    targets = common_entries(sources)
-    if not targets:
-        formats = {item.format: item for item in catalog().formats}
-        for source, file in zip(sources, files, strict=True):
-            row = formats.get(source)
-            available = (
-                []
-                if row is None
-                else [
-                    target.format
-                    for target in row.targets
-                    if target.available and target.format != source
-                ]
-            )
-            if row is None or not available:
-                raise _RefusedError(f"convertly cannot convert {Path(file).name}")
+        except InvalidInputError as error:  # empty, or no format convertly knows
+            raise _RefusedError(str(error)) from None
+        except OSError as error:
+            raise _RefusedError(f"cannot read {Path(file).name}: {error.strerror}") from None
+    rows = catalog().formats
+    for source, file in zip(sources, files, strict=True):
+        if not common_entries([source], rows):
+            raise _RefusedError(f"convertly cannot convert {Path(file).name}")
+    entries = common_entries(sources, rows)
+    if not entries:
         raise _RefusedError("these files have no format in common")
-
-    target = _ask_format(files, targets)
+    target = _ask_format(files, entries)
     if target is not None:
         _convert(files, target, undoable=False)
+
+
+def _ask_format(files: Sequence[str], entries: Sequence[Entry]) -> str | None:
+    """The target picked in a list; None if the list was cancelled.
+
+    The prompt and the labels reach `osascript` as arguments, never inside its script.
+    """
+    import subprocess
+
+    prompt = (
+        f"Convert {Path(files[0]).name} to:"
+        if len(files) == 1
+        else f"Convert {len(files)} files to:"
+    )
+    labels = [entry.label for entry in entries]
+    shown = {
+        (label if labels.count(label) == 1 else f"{label} ({entry.target})"): entry.target
+        for label, entry in zip(labels, entries, strict=True)
+    }
+    script = [part for line in _LIST_SCRIPT for part in ("-e", line)]
+    try:
+        done = subprocess.run(  # noqa: S603 - an argument list, no shell; the text is data
+            ["osascript", *script, prompt, *shown],  # noqa: S607 - osascript is in /usr/bin
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:
+        raise _RefusedError(f"could not show the list of formats: {error}") from error
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        reason = lines[-1] if lines else f"osascript exited with status {done.returncode}"
+        raise _RefusedError(f"could not show the list of formats: {reason}")
+    picked = done.stdout.strip()
+    if not picked:
+        return None
+    if picked not in shown:
+        raise _RefusedError(f"the list returned an unknown format: {picked}")
+    return shown[picked]
 
 
 def _convert(files: Sequence[str], target: str, *, undoable: bool = True) -> None:

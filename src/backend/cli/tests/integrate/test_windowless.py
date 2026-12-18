@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -498,3 +499,166 @@ def test_several_files_convert_in_a_real_windowless_process(tmp_path):
     assert all(file.with_suffix(".png").is_file() for file in files)
     if (os.process_cpu_count() or 1) > 1:
         assert "multiprocessing.managers" in report["modules"]
+
+
+# `--choose`: the macOS Quick Action. `osascript` is faked; the conversion is real.
+
+
+@dataclass
+class _Answer:
+    """What the fake `osascript` does: print, exit, or fail to start."""
+
+    stdout: str = "PNG\n"
+    status: int = 0
+    stderr: str = ""
+    error: OSError | None = None
+
+
+@pytest.fixture
+def listed(monkeypatch):
+    """Answer `osascript` as `_Answer` says; records each argv."""
+    calls: list[list[str]] = []
+    answer = _Answer()
+    run = subprocess.run
+
+    def fake(argv, **kwargs):
+        if argv[0] != "osascript":
+            return run(argv, **kwargs)
+        calls.append(argv)
+        if answer.error is not None:
+            raise answer.error
+        return subprocess.CompletedProcess(argv, answer.status, answer.stdout, answer.stderr)
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    return calls, answer
+
+
+def _shown_list(argv):
+    """The prompt and the items of the list, which come after the script's `-e` lines."""
+    script_end = max(i for i, part in enumerate(argv) if part == "-e") + 2
+    return argv[1:script_end], argv[script_end], argv[script_end + 1 :]
+
+
+def test_choose_converts_every_file_with_the_picked_format(tmp_path, shown, listed):
+    calls, _ = listed
+    first, second = _photo(tmp_path / "a.jpg"), _photo(tmp_path / "b.jpg")
+    windowless.main(["--choose", str(first), str(second)])
+    (argv,) = calls
+    _, prompt, items = _shown_list(argv)
+    assert prompt == "Convert 2 files to:"
+    assert "PNG" in items
+    assert "JPEG" not in items
+    assert (tmp_path / "a.png").is_file()
+    assert (tmp_path / "b.png").is_file()
+    assert [n.error for n in shown] == [False]
+
+
+@pytest.mark.usefixtures("listed")
+def test_choose_never_asks_for_undo(jpg, monkeypatch):
+    runs = []
+    monkeypatch.setattr(windowless, "_convert", lambda *a, **kw: runs.append((a, kw)))
+    windowless.main(["--choose", str(jpg)])
+    assert runs == [(([str(jpg)], "png"), {"undoable": False})]
+
+
+def test_choose_with_one_file_is_not_a_target(jpg, listed):
+    calls, _ = listed
+    windowless.main(["--choose", str(jpg)])
+    assert _shown_list(calls[0])[1] == "Convert photo.jpg to:"
+    assert (jpg.parent / "photo.png").is_file()
+
+
+def test_choose_passes_odd_names_as_data(tmp_path, shown, listed):
+    calls, _ = listed
+    name = "-a b'c$x é.jpg" if sys.platform == "win32" else "-a b'c\"$x é.jpg"
+    photo = _photo(tmp_path / name)
+    windowless.main(["--choose", name])  # relative, with a leading `-`
+    script, prompt, _ = _shown_list(calls[0])
+    assert prompt == f"Convert {name} to:"
+    assert not any(name in line for line in script)
+    assert photo.with_suffix(".png").is_file()
+    assert [n.error for n in shown] == [False]
+
+
+def test_cancel_is_quiet(jpg, shown, begun, listed):
+    _, answer = listed
+    answer.stdout = ""
+    windowless.main(["--choose", str(jpg)])
+    assert (shown, begun) == ([], [])
+    assert not (jpg.parent / "photo.png").exists()
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        ({"status": 1, "stderr": "execution error: boom (-1)\n"}, "execution error: boom (-1)"),
+        ({"status": 1, "stderr": ""}, "osascript exited with status 1"),
+        ({"error": FileNotFoundError(2, "No such file", "osascript")}, "[Errno 2] No such file"),
+    ],
+    ids=["fails", "fails-silently", "missing"],
+)
+def test_a_list_that_cannot_open_is_one_error_notice(jpg, shown, listed, answer, reason):
+    for name, value in answer.items():
+        setattr(listed[1], name, value)
+    windowless.main(["--choose", str(jpg)])
+    (notice,) = shown
+    assert (notice.title, notice.error) == ("Could not convert photo.jpg", True)
+    assert notice.body.startswith(f"could not show the list of formats: {reason}")
+
+
+def test_an_unknown_answer_is_an_error_not_a_cancel(jpg, shown, listed):
+    listed[1].stdout = "Nonsense\n"
+    windowless.main(["--choose", str(jpg)])
+    (notice,) = shown
+    assert notice.body == "the list returned an unknown format: Nonsense"
+
+
+def test_an_unconvertible_file_is_named(tmp_path, jpg, shown, listed):
+    notes = tmp_path / "notes.xyz"
+    notes.write_bytes(b"\x00\x01 not a format")
+    windowless.main(["--choose", str(jpg), str(notes)])
+    (notice,) = shown
+    assert (notice.title, notice.error) == ("Could not convert 2 files", True)
+    assert "notes.xyz" in notice.body
+    assert listed[0] == []
+
+
+def test_an_unreadable_file_is_named(tmp_path, jpg, shown, listed):
+    windowless.main(["--choose", str(jpg), str(tmp_path / "gone.jpg")])
+    (notice,) = shown
+    assert notice.body.startswith("cannot read gone.jpg: ")
+    assert listed[0] == []
+
+
+@pytest.mark.usefixtures("listed")
+def test_no_common_format_is_one_error_notice(tmp_path, jpg, shown, monkeypatch):
+    from convertly_cli.integrate import menu
+
+    real = menu.common_entries
+    monkeypatch.setattr(
+        menu,
+        "common_entries",
+        lambda sources, rows=None: () if len(sources) > 1 else real(sources, rows),
+    )
+    windowless.main(["--choose", str(jpg), str(_photo(tmp_path / "b.jpg"))])
+    (notice,) = shown
+    assert notice.body == "these files have no format in common"
+
+
+def test_homebrew_folders_are_added_on_macos(tmp_path, monkeypatch):
+    brew, ports, absent = tmp_path / "brew", tmp_path / "ports", tmp_path / "absent"
+    brew.mkdir()
+    ports.mkdir()
+    monkeypatch.setattr(windowless, "HOMEBREW_PATHS", (str(brew), str(absent), str(ports)))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("PATH", os.pathsep.join(["/usr/bin", str(ports)]))
+    windowless._extend_path()
+    assert os.environ["PATH"] == os.pathsep.join(["/usr/bin", str(ports), str(brew)])
+
+
+def test_path_stays_as_it_is_elsewhere(tmp_path, monkeypatch):
+    monkeypatch.setattr(windowless, "HOMEBREW_PATHS", (str(tmp_path),))
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    windowless._extend_path()
+    assert os.environ["PATH"] == "/usr/bin"

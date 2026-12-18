@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-18 | 2026-12-18 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Approved | 2026-12-18 | 2026-12-18 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -74,7 +74,7 @@
   - `test_remove_deletes_the_whole_bundle`: returns `[str(bundle)]`, the folder is gone, `services` itself stays, `pbs` called; a second `remove()` returns `[]`.
   - `test_a_failing_pbs_is_logged_and_ignored`: `pbs` raising `OSError` or `subprocess.CalledProcessError` → `write` and `remove` still succeed, a debug record is logged.
 - [ ] **Step 2: Run** `uv run pytest cli/tests/integrate/test_macos.py -q` → fails on the missing module.
-- [ ] **Step 3: Implement `macos.py`.** Build both plists as dicts and serialize with `plistlib.dumps(..., fmt=FMT_XML).decode()`. Copy the remaining `document.wflow` keys (`AMApplicationBuild`, `actions[0].action.ActionParameters` with `CheckedForUserDefaultShell`, `source`, …) from a Quick Action that Automator saves with "Workflow receives current **files or folders** in **Finder**" and one "Run Shell Script" action, pass input "as arguments"; keep the copied sample as `tests/integrate/data/automator-sample.wflow` and note its macOS version in the module docstring. `write` removes the existing bundle (`shutil.rmtree`), writes each file (parents created, UTF-8, LF), then calls `_refresh()`, which wraps `pbs` in `try/except Exception` with `logger.debug`. `remove` likewise.
+- [ ] **Step 3: Implement `macos.py`.** Build both plists as dicts and serialize with `plistlib.dumps(..., fmt=FMT_XML).decode()`. Copy the remaining `document.wflow` keys (`AMApplicationBuild`, `actions[0].action.ActionParameters` with `CheckedForUserDefaultShell`, `source`, …) from a Quick Action that Automator saves with "Workflow receives current **files or folders** in **Finder**" and one "Run Shell Script" action, pass input "as arguments"; until someone saves one on a Mac, write it from Automator's known format with fixed UUIDs, and let the Mac check in Task 5 compare it with a real save (a sample goes into the tests only if it comes from a real Mac). `write` removes the existing bundle (`shutil.rmtree`), writes each file (parents created, UTF-8, LF), then calls `_refresh()`, which wraps `pbs` in `try/except Exception` with `logger.debug`. `remove` likewise.
 - [ ] **Step 4: Run** the same command → all pass; `uv run pytest cli/tests/integrate -q` still green (the `Values` move).
 - [ ] **Step 5: Commit** `feat(be): write a finder quick action for the right-click menu`.
 

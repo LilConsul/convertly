@@ -9,53 +9,22 @@
 -- ARGV: conv id, worker, now, expires_at, session TTL (ms), the converter's report as JSON
 --       ('' when it reported nothing: no `report` field is set), '1' with a reuse key or '',
 --       then the file ARGV of `take_file_args` for the result
--- Returns: 1 succeeded, 0 when the worker no longer holds the lease.
-redis.register_function({
-  function_name = "succeed",
-  callback = function(KEYS, ARGV)
-    if not holds(KEYS[1], ARGV[2]) then
-      return 0
-    end
-    local result = ARGV[8]
-    take_file(
-      KEYS[2],
-      KEYS[3],
-      KEYS[4],
-      KEYS[5],
-      KEYS[6],
-      KEYS[7],
-      result,
-      ARGV[9],
-      ARGV[10],
-      ARGV[11],
-      ARGV[12],
-      { unpack(ARGV, 13) }
-    )
-    if ARGV[6] ~= "" then
-      redis.call("HSET", KEYS[1], "report", ARGV[6])
-    end
-    redis.call("HDEL", KEYS[1], "step")
-    if ARGV[7] == "1" then
-      redis.call("SET", KEYS[14], ARGV[1], "PXAT", ARGV[4])
-    end
-    local conv = {
-      id = ARGV[1],
-      key = KEYS[1],
-      pins = KEYS[8],
-      running = KEYS[9],
-      events = KEYS[10],
-      session_events = KEYS[11],
-      active = KEYS[12],
-      index = KEYS[13],
-    }
-    finalize(
-      conv,
-      "succeeded",
-      ARGV[4],
-      ARGV[5],
-      { "result_file", result, "finished_at", ARGV[3], "percent", 100 },
-      { "result_file", result }
-    )
-    return 1
-  end,
-})
+redis.register_function{function_name = 'succeed', callback = function(KEYS, ARGV)
+  local k = cjson.decode(ARGV[1])
+  if not holds(KEYS[k.conv], ARGV[3]) then return 0 end
+  local result = ARGV[9]
+  take_file(KEYS[k.file], KEYS[k.files_owner], KEYS[k.blob], KEYS[k.files_expiry],
+            KEYS[k.blobs_orphan], KEYS[k.quota],
+            result, ARGV[10], ARGV[11], ARGV[12], ARGV[13],
+            {unpack(ARGV, 14)})
+  if ARGV[7] ~= '' then redis.call('HSET', KEYS[k.conv], 'report', ARGV[7]) end
+  redis.call('HDEL', KEYS[k.conv], 'step')
+  if ARGV[8] == '1' then redis.call('SET', KEYS[k.reuse], ARGV[2], 'PXAT', ARGV[5]) end
+  local conv = {id = ARGV[2], key = KEYS[k.conv], pins = KEYS[k.pins], running = KEYS[k.running],
+                events = KEYS[k.conv_events], session_events = KEYS[k.session_events],
+                active = KEYS[k.active], index = KEYS[k.conv_index]}
+  finalize(conv, 'succeeded', ARGV[5], ARGV[6],
+           {'result_file', result, 'finished_at', ARGV[4], 'percent', 100},
+           {'result_file', result})
+  return 1
+end}

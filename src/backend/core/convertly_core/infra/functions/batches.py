@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
-from convertly_core.infra.functions.common import finished_expiry, session_ttl_ms
+from convertly_core.infra.functions.common import finished_expiry, key_map, session_ttl_ms
 from convertly_core.infra.functions.conversions import finish_keys
 from convertly_core.infra.records import BatchStatus
 
@@ -51,14 +51,16 @@ def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
     *,
     limit: int,
     now: int,
+    include_key_map: bool = True,
 ) -> Args:
-    """``(KEYS, ARGV)`` for `RELEASE_HELD`, laid out as ``release_held_at`` reads them.
+    """``(KEYS, ARGV)`` for `RELEASE_HELD`.
 
     `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
     conversions of those ids that still exist, `active_members` the ids in
     ``convs:active:{owner}``. A gone id is passed too, so the function pops it; its queue keys are
     never written, so any queue's will do. A function that releases after its own work (the
-    API's create_batch) appends these after its own KEYS and ARGV.
+    API's create_batch) appends these after its own KEYS and ARGV; `include_key_map` is false
+    there because the calling function builds its own nested layout.
     """
     batch_keys: list[str] = [
         keys.convs_active(owner),
@@ -79,6 +81,34 @@ def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
             ]
         )
     argv = [
+        *(
+            [
+                key_map(
+                    {
+                        "active": 1,
+                        "held": 2,
+                        "session_events": 3,
+                        "batch": 4,
+                        **{
+                            f"active_{index}": index + 4
+                            for index, _member in enumerate(active_members, start=1)
+                        },
+                        **{
+                            name: 4 + len(active_members) + (head_index - 1) * 4 + offset
+                            for head_index, _conv_id in enumerate(head, start=1)
+                            for name, offset in (
+                                (f"conv_{head_index}", 1),
+                                (f"conv_events_{head_index}", 2),
+                                (f"pending_{head_index}", 3),
+                                (f"pending_sessions_{head_index}", 4),
+                            )
+                        },
+                    }
+                )
+            ]
+            if include_key_map
+            else []
+        ),
         owner,
         str(limit),
         session_ttl_ms(),
@@ -269,6 +299,7 @@ def _release_new(
         active_members,
         limit=active_limit,
         now=now,
+        include_key_map=False,
     )
 
 
@@ -309,7 +340,28 @@ def end_unpack_args(
 def cancel_batch_args(batch: BatchRecord, items: Sequence[ConversionRecord], *, now: int) -> Args:
     """``(KEYS, ARGV)`` for `CANCEL_BATCH`: cancel the unfinished `items` of `batch` at `now`."""
     batch_keys = [keys.batch_held(batch.id), *(key for item in items for key in finish_keys(item))]
-    argv = [str(now), str(finished_expiry(now)), session_ttl_ms(), *(item.id for item in items)]
+    named = {"held": 1}
+    for index, _item in enumerate(items, start=1):
+        base = 1 + (index - 1) * 8
+        named.update(
+            {
+                f"conv_{index}": base + 1,
+                f"pins_{index}": base + 2,
+                f"running_{index}": base + 3,
+                f"pending_{index}": base + 4,
+                f"conv_events_{index}": base + 5,
+                f"session_events_{index}": base + 6,
+                f"conv_index_{index}": base + 7,
+                f"active_{index}": base + 8,
+            }
+        )
+    argv = [
+        key_map(named),
+        str(now),
+        str(finished_expiry(now)),
+        session_ttl_ms(),
+        *(item.id for item in items),
+    ]
     return batch_keys, argv
 
 

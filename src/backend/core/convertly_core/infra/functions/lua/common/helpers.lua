@@ -1,8 +1,8 @@
 -- Helpers for any key. The loader (convertly_core.infra.functions.loader) joins the helpers of
 -- every group first, in the order of GROUPS (common, events, files, conversions, batches), then
 -- every function file, so a helper is declared once, after the helpers it calls. A helper that
--- reads a function's KEYS and ARGV in another function's layout (`conv_at`,
--- `release_held_at`, ...) is passed them: they are the callback's parameters.
+-- reads a function's KEYS and ARGV in another function's layout is passed them: they are the
+-- callback's parameters.
 
 -- `expire_not_before` sets `key` to expire at `at` (epoch ms) unless it already lives longer:
 -- plainly when it has no expiry (GT never sets a TTL on a key without one), with GT otherwise,

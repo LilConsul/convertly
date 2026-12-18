@@ -1,6 +1,13 @@
 """What the argument builders of every group share (``lua/common/``)."""
 
+import json
+
 from convertly_core.settings import settings
+
+
+def key_map(keys: dict[str, int]) -> str:
+    """A name -> 1-based KEYS index map for Lua functions."""
+    return json.dumps(keys)
 
 
 def flatten(fields: dict[str, str]) -> list[str]:

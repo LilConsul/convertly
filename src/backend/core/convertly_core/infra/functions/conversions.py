@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
-from convertly_core.infra.functions.common import finished_expiry, flatten, session_ttl_ms
+from convertly_core.infra.functions.common import finished_expiry, flatten, key_map, session_ttl_ms
 from convertly_core.infra.functions.events import event_keys
 from convertly_core.infra.functions.files import take_file_args
 from convertly_core.infra.records import ConversionStatus
@@ -129,7 +129,25 @@ def succeed_args(
     ]
     if conv.reuse_key is not None:
         succeed_keys.append(keys.reuse(conv.owner, conv.reuse_key))
+    success_map = {
+        "conv": 1,
+        "file": 2,
+        "files_owner": 3,
+        "blob": 4,
+        "files_expiry": 5,
+        "blobs_orphan": 6,
+        "quota": 7,
+        "pins": 8,
+        "running": 9,
+        "conv_events": 10,
+        "session_events": 11,
+        "active": 12,
+        "conv_index": 13,
+    }
+    if conv.reuse_key is not None:
+        success_map["reuse"] = 14
     argv = [
+        key_map(success_map),
         conv.id,
         worker,
         str(now),
@@ -143,7 +161,7 @@ def succeed_args(
 
 
 def finish_keys(conv: ConversionRecord) -> list[str]:
-    """The KEYS of `conv` that ``conv_at`` reads, for `FINISH`, `CANCEL` and `CANCEL_BATCH`.
+    """The KEYS of `conv` used by `FINISH`, `CANCEL` and `CANCEL_BATCH`.
 
     `CANCEL_BATCH` is `convertly_core.infra.functions.batches.CANCEL_BATCH`.
     """
@@ -185,6 +203,18 @@ def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
     if status not in {ConversionStatus.FAILED, ConversionStatus.CANCELLED}:
         raise ValueError(f"FINISH sets failed or cancelled, not {status}")
     argv = [
+        key_map(
+            {
+                "conv": 1,
+                "pins": 2,
+                "running": 3,
+                "pending": 4,
+                "conv_events": 5,
+                "session_events": 6,
+                "conv_index": 7,
+                "active": 8,
+            }
+        ),
         conv.id,
         status,
         worker or "",
@@ -202,7 +232,24 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> Args:
 
     A queued conversion is cancelled then and expires `finished_expiry` of `now`.
     """
-    return finish_keys(conv), [conv.id, str(now), str(finished_expiry(now)), session_ttl_ms()]
+    return finish_keys(conv), [
+        key_map(
+            {
+                "conv": 1,
+                "pins": 2,
+                "running": 3,
+                "pending": 4,
+                "conv_events": 5,
+                "session_events": 6,
+                "conv_index": 7,
+                "active": 8,
+            }
+        ),
+        conv.id,
+        str(now),
+        str(finished_expiry(now)),
+        session_ttl_ms(),
+    ]
 
 
 def requeue_args(conv: ConversionRecord, *, worker: str | None) -> Args:

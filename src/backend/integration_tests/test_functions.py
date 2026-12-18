@@ -71,5 +71,5 @@ def test_events_maxlen_in_lua_matches_python() -> None:
 
     assert match is not None
     assert int(match.group(1)) == EVENTS_MAXLEN
-    assert "MAXLEN', '~', EVENTS_MAXLEN" in LIBRARY.text  # every XADD goes through append_event
-    assert LIBRARY.text.count("'XADD'") == 1
+    assert re.search(r"""["']MAXLEN["']\s*,\s*["']~["']\s*,\s*EVENTS_MAXLEN""", LIBRARY.text)
+    assert len(re.findall(r"""["']XADD["']""", LIBRARY.text)) == 1  # every XADD uses append_event

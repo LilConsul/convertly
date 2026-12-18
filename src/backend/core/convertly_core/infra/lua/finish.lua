@@ -18,7 +18,7 @@ elseif not holds(KEYS[1], ARGV[3]) then
 end
 redis.call('HSET', KEYS[1], 'status', ARGV[2], 'errors', ARGV[4], 'finished_at', ARGV[5],
   'expires_at', ARGV[6])
-redis.call('HDEL', KEYS[1], 'queue_position', 'has_secrets', 'sealed_secrets')
+redis.call('HDEL', KEYS[1], 'queue_position', 'sealed_secrets')
 redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('ZREM', KEYS[3], ARGV[1])
 redis.call('LREM', KEYS[4], 0, ARGV[1])

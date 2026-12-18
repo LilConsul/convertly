@@ -15,7 +15,7 @@ _OPTIONS = TypeAdapter(dict[str, str])
 
 
 class JobSecretsError(Exception):
-    """The conversion's stored credentials are missing or unreadable."""
+    """Stored credentials could not be decrypted."""
 
 
 def _job_key(conversion_id: str) -> bytes:
@@ -32,13 +32,11 @@ def seal_options(conversion_id: str, secrets: dict[str, SecretStr]) -> str:
     return box.encrypt(plaintext.encode(), encoder=Base64Encoder).decode("ascii")
 
 
-def open_options(conversion_id: str, sealed: str | None) -> dict[str, str]:
+def open_options(conversion_id: str, sealed: str) -> dict[str, str]:
     from nacl.encoding import Base64Encoder
     from nacl.exceptions import CryptoError
     from nacl.secret import SecretBox
 
-    if sealed is None:
-        raise JobSecretsError("Encrypted job options are missing.")
     box = SecretBox(_job_key(conversion_id))
     try:
         plaintext = box.decrypt(sealed.encode("ascii"), encoder=Base64Encoder)

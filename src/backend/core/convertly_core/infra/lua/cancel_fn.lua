@@ -20,7 +20,7 @@ local function cancel(conv, now, expires_at, session_ttl_ms)
   if status ~= 'not_started' then return status end
   redis.call('HSET', conv.key, 'status', 'cancelled', 'errors', '[]', 'finished_at', now,
     'expires_at', expires_at)
-  redis.call('HDEL', conv.key, 'queue_position', 'has_secrets', 'sealed_secrets')
+  redis.call('HDEL', conv.key, 'queue_position', 'sealed_secrets')
   redis.call('SREM', conv.pins, conv.id)
   redis.call('ZREM', conv.running, conv.id)
   redis.call('LREM', conv.pending, 0, conv.id)

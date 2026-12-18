@@ -167,7 +167,6 @@ class ConversionRecord(_Record):
     # Names reuse:{owner}:{reuse_key}, written on success.
     reuse_key: str | None = None
     # Only the worker opens these options, and the terminal transition removes them.
-    has_secrets: bool = False
     sealed_secrets: str | None = Field(default=None, repr=False)
     queue_position: int | None = None
     # What the converter reported about the result (JSON); set by SUCCEED, absent when none.

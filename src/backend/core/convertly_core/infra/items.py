@@ -127,7 +127,6 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
         target=item.target,
         converter=item.converter,
         options=item.options,
-        has_secrets=bool(item.secrets),
         sealed_secrets=seal_options(conv_id, item.secrets) if item.secrets else None,
         status=ConversionStatus.NOT_STARTED,
         stage=ProgressStage.QUEUED if batch is None else ProgressStage.HELD,

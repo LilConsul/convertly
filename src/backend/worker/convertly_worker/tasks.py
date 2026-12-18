@@ -179,7 +179,9 @@ async def _convert(
     # conversion in progress with its source pinned.
     try:
         reporter = ProgressReporter(redis, conv, worker_id, asyncio.get_running_loop())
-        secrets = open_options(conv.id, conv.sealed_secrets) if conv.has_secrets else None
+        secrets = (
+            open_options(conv.id, conv.sealed_secrets) if conv.sealed_secrets is not None else None
+        )
         result = await _run_cancellable(job, redis, reporter, secrets=secrets)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)

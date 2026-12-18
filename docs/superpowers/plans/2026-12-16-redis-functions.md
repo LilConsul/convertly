@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Done | 2026-12-16 | 2026-12-17 | [yehorkarabanov](https://github.com/yehorkarabanov) |
+| Done | 2026-12-16 | 2026-12-18 | [yehorkarabanov](https://github.com/yehorkarabanov) |
 
 > [!NOTE]
 > This plan was first carried out on a branch cut from the zip-batch work. Once #121 and #124 were merged,
@@ -10,7 +10,9 @@
 > (`cancel_batch`, `store_unpacking`, `create_unpacked`, `publish_batch`, `finish_batch`). The
 > [spec](../specs/2026-12-16-redis-functions-design.md) holds the final library table and API
 > (`Function` constants, `call(redis, FUNCTION, keys, argv)`, `load_at_startup`); the task lists below
-> record the original order.
+> record the original order. The review of #128 then replaced the three libraries with one, grouped by
+> folder and named after a hash of its text, and gave each `Function` its argument builder and reply type;
+> the spec describes that design, not the tasks below.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

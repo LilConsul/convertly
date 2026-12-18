@@ -236,6 +236,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/converters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Converters
+         * @description Every converter in registration order, `available` when a live worker can run it.
+         */
+        get: operations["list_converters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/converters/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Converter
+         * @description One converter, with the JSON schema of its options.
+         */
+        get: operations["get_converter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -1186,6 +1226,90 @@ export interface components {
          */
         ConversionStatus: "not_started" | "in_progress" | "succeeded" | "failed" | "cancelled";
         /**
+         * ConverterDetailOut
+         * @description A converter with the JSON schema of its options.
+         */
+        ConverterDetailOut: {
+            /**
+             * Available
+             * @description Whether a live worker can run it now.
+             * @example true
+             */
+            available: boolean;
+            /**
+             * Categories
+             * @description Categories of the formats it reads, in family order.
+             * @example [
+             *       "image"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * Href
+             * @description This converter's own URL.
+             * @example /api/v1/converters/image
+             */
+            href: string;
+            /**
+             * Label
+             * @description A name to show to people.
+             * @example Image
+             */
+            label: string;
+            /**
+             * Name
+             * @description The converter's name, its id in the API.
+             * @example image
+             */
+            name: string;
+            /**
+             * Options Schema
+             * @description JSON schema of the options a conversion takes (snake_case keys).
+             * @example {
+             *       "properties": {
+             *         "quality": {
+             *           "type": "integer"
+             *         }
+             *       },
+             *       "type": "object"
+             *     }
+             */
+            options_schema: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Queue
+             * @description The queue its jobs prefer: `slow` for long or heavy conversions.
+             * @example fast
+             * @enum {string}
+             */
+            queue: "fast" | "slow";
+            /**
+             * Reason
+             * @description Why it is not available, or null when it is.
+             * @example null
+             */
+            reason: string | null;
+            /**
+             * Sources
+             * @description Formats it reads.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            sources: string[];
+            /**
+             * Targets
+             * @description Formats it writes.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            targets: string[];
+        };
+        /**
          * ConverterInfo
          * @description A converter and its options.
          */
@@ -1215,6 +1339,87 @@ export interface components {
              * @description Its options, in declaration order.
              */
             options: components["schemas"]["OptionInfo"][];
+        };
+        /**
+         * ConverterOut
+         * @description A converter: what it reads and writes, which queue runs it and whether a worker can.
+         */
+        ConverterOut: {
+            /**
+             * Available
+             * @description Whether a live worker can run it now.
+             * @example true
+             */
+            available: boolean;
+            /**
+             * Categories
+             * @description Categories of the formats it reads, in family order.
+             * @example [
+             *       "image"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * Href
+             * @description This converter's own URL.
+             * @example /api/v1/converters/image
+             */
+            href: string;
+            /**
+             * Label
+             * @description A name to show to people.
+             * @example Image
+             */
+            label: string;
+            /**
+             * Name
+             * @description The converter's name, its id in the API.
+             * @example image
+             */
+            name: string;
+            /**
+             * Queue
+             * @description The queue its jobs prefer: `slow` for long or heavy conversions.
+             * @example fast
+             * @enum {string}
+             */
+            queue: "fast" | "slow";
+            /**
+             * Reason
+             * @description Why it is not available, or null when it is.
+             * @example null
+             */
+            reason: string | null;
+            /**
+             * Sources
+             * @description Formats it reads.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            sources: string[];
+            /**
+             * Targets
+             * @description Formats it writes.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            targets: string[];
+        };
+        /**
+         * ConvertersOut
+         * @description Every converter, in registration order.
+         */
+        ConvertersOut: {
+            /**
+             * Converters
+             * @description All converters.
+             * @example []
+             */
+            converters: components["schemas"]["ConverterOut"][];
         };
         /**
          * DoneEventOut
@@ -3123,6 +3328,145 @@ export interface operations {
             };
             /** @description `result_not_ready`: The conversion has no result yet. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    list_converters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConvertersOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_converter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConverterDetailOut"];
+                };
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

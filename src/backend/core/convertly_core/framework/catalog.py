@@ -145,6 +145,11 @@ def local_availability(cls: type[Converter]) -> str | None:
     return None
 
 
+def converter_categories(cls: type[Converter]) -> list[str]:
+    """The categories a converter reads, in family order, without repeats."""
+    return sorted({FORMATS[s].category for s in cls.sources}, key=_category_rank)
+
+
 def _category_key(fmt: str) -> tuple[int, str]:
     return _category_rank(FORMATS[fmt].category), fmt
 
@@ -182,12 +187,11 @@ def catalog(available: Availability = local_availability) -> Catalog:
                 )
                 for t in cls.targets
             )
-        categories = sorted({FORMATS[s].category for s in cls.sources}, key=_category_rank)
         converters.append(
             ConverterInfo(
                 name=cls.name,
                 label=cls.display_label(),
-                categories=categories,
+                categories=converter_categories(cls),
                 options=list(_options_of(cls)),
             )
         )

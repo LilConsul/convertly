@@ -1344,6 +1344,143 @@
         "title": "ConversionStatus",
         "type": "string"
       },
+      "ConverterDetailOut": {
+        "description": "A converter with the JSON schema of its options.",
+        "properties": {
+          "available": {
+            "description": "Whether a live worker can run it now.",
+            "examples": [
+              true
+            ],
+            "title": "Available",
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "Categories of the formats it reads, in family order.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "href": {
+            "description": "This converter's own URL.",
+            "examples": [
+              "/api/v1/converters/image"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "label": {
+            "description": "A name to show to people.",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The converter's name, its id in the API.",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "options_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "JSON schema of the options a conversion takes (snake_case keys).",
+            "examples": [
+              {
+                "properties": {
+                  "quality": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "title": "Options Schema",
+            "type": "object"
+          },
+          "queue": {
+            "description": "The queue its jobs prefer: `slow` for long or heavy conversions.",
+            "enum": [
+              "fast",
+              "slow"
+            ],
+            "examples": [
+              "fast"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not available, or null when it is.",
+            "examples": [
+              null
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "description": "Formats it reads.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "targets": {
+            "description": "Formats it writes.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "categories",
+          "sources",
+          "targets",
+          "queue",
+          "available",
+          "reason",
+          "href",
+          "options_schema"
+        ],
+        "title": "ConverterDetailOut",
+        "type": "object"
+      },
       "ConverterInfo": {
         "description": "A converter and its options.",
         "properties": {
@@ -1392,6 +1529,145 @@
           "options"
         ],
         "title": "ConverterInfo",
+        "type": "object"
+      },
+      "ConverterOut": {
+        "description": "A converter: what it reads and writes, which queue runs it and whether a worker can.",
+        "properties": {
+          "available": {
+            "description": "Whether a live worker can run it now.",
+            "examples": [
+              true
+            ],
+            "title": "Available",
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "Categories of the formats it reads, in family order.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "href": {
+            "description": "This converter's own URL.",
+            "examples": [
+              "/api/v1/converters/image"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "label": {
+            "description": "A name to show to people.",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The converter's name, its id in the API.",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "queue": {
+            "description": "The queue its jobs prefer: `slow` for long or heavy conversions.",
+            "enum": [
+              "fast",
+              "slow"
+            ],
+            "examples": [
+              "fast"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not available, or null when it is.",
+            "examples": [
+              null
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "description": "Formats it reads.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "targets": {
+            "description": "Formats it writes.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "categories",
+          "sources",
+          "targets",
+          "queue",
+          "available",
+          "reason",
+          "href"
+        ],
+        "title": "ConverterOut",
+        "type": "object"
+      },
+      "ConvertersOut": {
+        "description": "Every converter, in registration order.",
+        "properties": {
+          "converters": {
+            "description": "All converters.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConverterOut"
+            },
+            "title": "Converters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "converters"
+        ],
+        "title": "ConvertersOut",
         "type": "object"
       },
       "DoneEventOut": {
@@ -6616,6 +6892,368 @@
         "summary": "Share Conversion",
         "tags": [
           "shares"
+        ]
+      }
+    },
+    "/api/v1/converters": {
+      "get": {
+        "description": "Every converter in registration order, `available` when a live worker can run it.",
+        "operationId": "list_converters",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "List Converters",
+        "tags": [
+          "converters"
+        ]
+      }
+    },
+    "/api/v1/converters/{name}": {
+      "get": {
+        "description": "One converter, with the JSON schema of its options.",
+        "operationId": "get_converter",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConverterDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "Get Converter",
+        "tags": [
+          "converters"
         ]
       }
     },

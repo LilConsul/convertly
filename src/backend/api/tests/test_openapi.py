@@ -11,6 +11,8 @@ OPERATION_IDS = {
     "ready",
     "limits",
     "formats",
+    "list_converters",
+    "get_converter",
     "get_session",
     "create_token_session",
     "upload_file",

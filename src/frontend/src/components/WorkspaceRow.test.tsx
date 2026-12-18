@@ -17,7 +17,7 @@ import type {
   UploadState,
 } from '@/lib/converter/types'
 import { createTestQueryClient } from '@/test/queryClient'
-import { stubApi } from '@/test/stubApi'
+import { errorBody, stubApi } from '@/test/stubApi'
 import { WorkspaceRow } from './WorkspaceRow'
 
 vi.mock('@/hooks/useUpload', () => ({ useUpload: vi.fn() }))
@@ -30,17 +30,20 @@ const abort = vi.fn<() => void>()
 const cancel = vi.fn<() => void>()
 let uploadState: UploadState = { status: 'idle' }
 let liveState: ConversionState | undefined
+let cancelError: string | null = null
 let restored: RestoredConversion[] = []
 
 beforeEach(() => {
   uploadState = { status: 'idle' }
   liveState = undefined
+  cancelError = null
   restored = []
   upload.mockReturnValue(new Promise(() => undefined))
   vi.mocked(useUpload).mockImplementation(() => ({ state: uploadState, upload, abort }))
   vi.mocked(useConversion).mockImplementation((id) => ({
     state: id === null ? undefined : liveState,
     cancel,
+    cancelError,
   }))
   vi.mocked(useRestoredConversions).mockImplementation(() => restored)
   vi.mocked(startConversion).mockResolvedValue('c1')
@@ -154,15 +157,17 @@ describe('WorkspaceRow', () => {
   })
 
   it('shows a failed start with a Retry that starts it again', async () => {
-    vi.mocked(startConversion).mockRejectedValueOnce(new Error('Boom'))
+    vi.mocked(startConversion).mockRejectedValueOnce(errorBody('unsupported', 400, 'Boom'))
     const { user } = await uploadedRow()
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
     expect(await screen.findByText(/Boom/)).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(startConversion).toHaveBeenCalledTimes(2)
-    expect(startConversion).toHaveBeenLastCalledWith({ fileId: 'f1', target: 'png' })
+    await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
+    expect(startConversion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fileId: 'f1', target: 'png' }),
+    )
   })
 
   it('shows a running conversion, locks the pick, and cancels it', async () => {
@@ -176,6 +181,18 @@ describe('WorkspaceRow', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('says a cancel failed and still offers it', async () => {
+    liveState = { status: 'running', percent: 40 }
+    cancelError = 'Too many requests.'
+    const { user } = await uploadedRow()
+
+    await user.click(screen.getByRole('button', { name: 'Go' }))
+
+    expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toBeVisible()
+    expect(screen.getByText(/To PNG • Converting 40%/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
   })
 
   it('cancels a running conversion before removing its row', async () => {

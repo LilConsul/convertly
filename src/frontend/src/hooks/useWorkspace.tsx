@@ -1,3 +1,4 @@
+import { useMutation } from '@tanstack/react-query'
 import {
   createContext,
   type ReactNode,
@@ -98,37 +99,45 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setItems((current) => change(current, key, (item) => ({ ...item, target })))
   }, [])
 
-  const start = useCallback((key: string, fileId: string, target: string) => {
-    setItems((current) =>
-      change(current, key, (item) => ({
-        ...item,
-        target: null,
-        conversion: { target, id: null, error: null },
-      })),
-    )
-    startConversion({ fileId, target })
-      .then((id) => {
-        seen.current.add(id)
-        setItems((current) =>
-          change(
-            // The restored list can show the conversion before this promise resolves.
-            current.filter((item) => item.file !== null || item.conversion?.id !== id),
-            key,
-            (item) =>
-              item.conversion ? { ...item, conversion: { ...item.conversion, id } } : item,
-          ),
-        )
-      })
-      .catch((error: unknown) => {
-        setItems((current) =>
-          change(current, key, (item) =>
-            item.conversion
-              ? { ...item, conversion: { ...item.conversion, error: messageOf(error) } }
-              : item,
-          ),
-        )
-      })
-  }, [])
+  // A retry reuses the variables, so every attempt of one start sends the same idempotency key.
+  const { mutateAsync: submit } = useMutation({
+    mutationFn: (input: Parameters<typeof startConversion>[0]) => startConversion(input),
+  })
+
+  const start = useCallback(
+    (key: string, fileId: string, target: string) => {
+      setItems((current) =>
+        change(current, key, (item) => ({
+          ...item,
+          target: null,
+          conversion: { target, id: null, error: null },
+        })),
+      )
+      submit({ fileId, target, idempotencyKey: crypto.randomUUID() })
+        .then((id) => {
+          seen.current.add(id)
+          setItems((current) =>
+            change(
+              // The restored list can show the conversion before this promise resolves.
+              current.filter((item) => item.file !== null || item.conversion?.id !== id),
+              key,
+              (item) =>
+                item.conversion ? { ...item, conversion: { ...item.conversion, id } } : item,
+            ),
+          )
+        })
+        .catch((error: unknown) => {
+          setItems((current) =>
+            change(current, key, (item) =>
+              item.conversion
+                ? { ...item, conversion: { ...item.conversion, error: messageOf(error) } }
+                : item,
+            ),
+          )
+        })
+    },
+    [submit],
+  )
 
   const convertible = useMemo(
     () =>

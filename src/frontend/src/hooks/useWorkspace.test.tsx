@@ -8,7 +8,7 @@ import { AppContextProvider, useAppContext } from '@/lib/api/AppContext'
 import { startConversion } from '@/lib/converter/startConversion'
 import type { RestoredConversion } from '@/lib/converter/types'
 import { createTestQueryClient } from '@/test/queryClient'
-import { stubApi } from '@/test/stubApi'
+import { errorBody, stubApi } from '@/test/stubApi'
 
 vi.mock('@/lib/converter/startConversion', () => ({ startConversion: vi.fn() }))
 vi.mock('@/hooks/useRestoredConversions', () => ({ useRestoredConversions: vi.fn() }))
@@ -101,7 +101,7 @@ describe('useWorkspace', () => {
     const { workspace } = await uploadedItem('webp')
     expect(workspace().convertible).toBe(0)
 
-    act(() => workspace().convert())
+    await act(async () => workspace().convert())
     expect(startConversion).not.toHaveBeenCalled()
   })
 
@@ -115,8 +115,10 @@ describe('useWorkspace', () => {
     )
     const { workspace } = await uploadedItem()
 
-    act(() => workspace().convert())
-    expect(startConversion).toHaveBeenCalledExactlyOnceWith({ fileId: 'f1', target: 'png' })
+    await act(async () => workspace().convert())
+    expect(startConversion).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ fileId: 'f1', target: 'png' }),
+    )
     expect(workspace().items[0]).toMatchObject({
       target: null,
       conversion: { target: 'png', id: null, error: null },
@@ -128,21 +130,66 @@ describe('useWorkspace', () => {
 
   it('starts an item once when convert is called twice', async () => {
     const { workspace } = await uploadedItem()
-    act(() => workspace().convert())
-    act(() => workspace().convert())
+    await act(async () => workspace().convert())
+    await act(async () => workspace().convert())
     expect(startConversion).toHaveBeenCalledOnce()
   })
 
   it('keeps a failed start as the error and retries it with the same target', async () => {
-    vi.mocked(startConversion).mockRejectedValueOnce(new Error('Boom'))
+    vi.mocked(startConversion).mockRejectedValueOnce(errorBody('unsupported', 400, 'Boom'))
     const { workspace, key } = await uploadedItem()
 
     await act(async () => workspace().convert())
     expect(workspace().items[0]?.conversion?.error).toBe('Boom')
 
-    act(() => workspace().retry(key))
-    expect(startConversion).toHaveBeenLastCalledWith({ fileId: 'f1', target: 'png' })
+    await act(async () => workspace().retry(key))
+    expect(startConversion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fileId: 'f1', target: 'png' }),
+    )
     expect(workspace().items[0]?.conversion).toEqual({ target: 'png', id: null, error: null })
+  })
+
+  it('gives each start its own idempotency key', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(errorBody('unsupported', 400, 'Boom'))
+    const { workspace, key } = await uploadedItem()
+
+    await act(async () => workspace().convert())
+    await act(async () => workspace().retry(key))
+
+    const keys = vi.mocked(startConversion).mock.calls.map(([input]) => input.idempotencyKey)
+    expect(keys).toHaveLength(2)
+    expect(new Set(keys).size).toBe(2)
+  })
+
+  it('retries a start the server could not answer with the same key', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.mocked(startConversion)
+      .mockRejectedValueOnce(errorBody('service_unavailable', 503, 'Could not reach the server.'))
+      .mockResolvedValueOnce('c1')
+    const { workspace } = await uploadedItem()
+
+    await act(async () => workspace().convert())
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    vi.useRealTimers()
+
+    const keys = vi.mocked(startConversion).mock.calls.map(([input]) => input.idempotencyKey)
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+    await waitFor(() => expect(workspace().items[0]?.conversion?.id).toBe('c1'))
+  })
+
+  it('does not retry a start the server refused', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(
+      errorBody('unsupported', 400, 'This conversion is not supported.'),
+    )
+    const { workspace } = await uploadedItem()
+
+    await act(async () => workspace().convert())
+
+    expect(startConversion).toHaveBeenCalledOnce()
+    await waitFor(() =>
+      expect(workspace().items[0]?.conversion?.error).toBe('This conversion is not supported.'),
+    )
   })
 
   it('ignores an upload that finishes after its item was removed', async () => {
@@ -210,7 +257,7 @@ describe('useWorkspace', () => {
         }),
     )
     const { workspace, rerender } = await uploadedItem()
-    act(() => workspace().convert())
+    await act(async () => workspace().convert())
 
     restored = [{ conversionId: 'c1', name: 'a.jpg', target: 'png' }]
     rerender()

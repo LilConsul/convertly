@@ -2,10 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { AppContextProvider } from '@/lib/api/AppContext'
+import { queryClient } from '@/lib/api/queryClient'
 
-/** Retries off, so a failing query errors at once instead of backing off past the timeout. */
+/**
+ * Query retries off, so a failing query errors at once instead of backing off past the timeout.
+ * Mutations keep the app's retry, which tests rely on to check idempotency keys.
+ */
 export function createTestQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return new QueryClient({
+    defaultOptions: { ...queryClient.getDefaultOptions(), queries: { retry: false } },
+  })
 }
 
 /** Renders `ui` in the app context and a fresh test client, or `client` for a handle on it. */

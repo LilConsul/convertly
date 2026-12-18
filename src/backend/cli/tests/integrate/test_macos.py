@@ -1,5 +1,6 @@
 """The Finder Quick Action: its two plists, and writing and removing it in a Services folder."""
 
+import base64
 import json
 import logging
 import plistlib
@@ -10,7 +11,8 @@ import sys
 import pytest
 
 from convertly_cli.integrate import macos
-from convertly_cli.integrate.macos import BUNDLE, INFO, TITLE, WORKFLOW, MacMenu
+from convertly_cli.integrate.macos import BUNDLE, IMAGE, INFO, RESOURCE, TITLE, WORKFLOW, MacMenu
+from convertly_cli.integrate.menu import ICONS
 
 
 @pytest.fixture
@@ -36,13 +38,30 @@ def _action(menu):
     return _plist(menu, WORKFLOW)["actions"][0]["action"]
 
 
-def test_entries_are_the_two_plists(mac):
-    assert set(mac.entries()) == {INFO, WORKFLOW}
+def _written(named):
+    """The bytes a bundle file holds: text, or an image as base64."""
+    if "base64" in named:
+        return base64.b64decode(named["base64"])
+    return named[""].encode()
+
+
+def test_entries_are_the_two_plists_and_the_image(mac):
+    assert set(mac.entries()) == {INFO, WORKFLOW, RESOURCE}
+
+
+def test_the_image_is_the_template_png_of_the_package(mac):
+    data = _written(mac.entries()[RESOURCE])
+    assert data == (ICONS / "convertly-template.png").read_bytes()
+    assert data.startswith(b"\x89PNG")
+    # A name ending in "Template" makes macOS tint it for light and dark menus.
+    assert f"Contents/Resources/{IMAGE}.png" == RESOURCE
+    assert IMAGE.endswith("Template")
 
 
 def test_info_plist_offers_the_action_in_finder_for_files(mac):
     (service,) = _plist(mac, INFO)["NSServices"]
     assert service == {
+        "NSIconName": IMAGE,
         "NSMenuItem": {"default": TITLE},
         "NSMessage": "runWorkflowAsService",
         "NSRequiredContext": {"NSApplicationIdentifier": "com.apple.finder"},
@@ -103,18 +122,17 @@ def test_install_creates_the_services_folder(mac, refreshed):
     assert mac.present()
     assert mac.bundle.name == BUNDLE
     for relative, named in entries.items():
-        assert (mac.bundle / relative).read_bytes() == named[""].encode()
+        assert (mac.bundle / relative).read_bytes() == _written(named)
     assert refreshed == [1]
 
 
 def test_write_replaces_an_edited_bundle(mac):
     mac.write(mac.entries())
     extra = mac.bundle / "Contents" / "Resources" / "x"
-    extra.parent.mkdir()
     extra.touch()
     (mac.bundle / WORKFLOW).write_text("edited", encoding="utf-8")
     mac.write(mac.entries())
-    assert not extra.parent.exists()
+    assert not extra.exists()
     assert (mac.bundle / WORKFLOW).read_text(encoding="utf-8") == mac.entries()[WORKFLOW][""]
 
 

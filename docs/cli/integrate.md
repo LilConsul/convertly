@@ -58,11 +58,15 @@ On macOS, `convertly integrate install` writes one Finder Quick Action for the c
 ```text
 Added "Convert with Convertly…" to Finder's Quick Actions.
 Right-click files, then Quick Actions > Convert with Convertly…
+If it is not listed, turn it on in Quick Actions > Customize…
 ```
 
 The action is at `~/Library/Services/Convert with Convertly.workflow`. It is also available from the
 Services menu. Right-click files (folders are not offered), choose **Quick Actions**, and choose
-**Convert with Convertly…**. A native list asks for the format shared by every selected file:
+**Convert with Convertly…**. macOS may leave a new Quick Action off: if it is only under **Services**,
+choose **Quick Actions > Customize…** and tick it (the same list is in System Settings > General >
+Login Items & Extensions > Finder). The action shows the convertly mark, which macOS tints for light and
+dark menus. A native list asks for the format shared by every selected file:
 
 ```text
 Convert 2 files to:
@@ -95,8 +99,8 @@ log and click files Convertly uses.
 
 ![The Convert with Convertly submenu in Explorer](img/integrate-menu.png)
 
-The submenu lists the formats the file can become on this computer, at most eight: those of the same
-category first, then by name. It goes by the file's extension.
+The entry shows the convertly icon. The submenu lists the formats the file can become on this computer,
+at most eight: those of the same category first, then by name. It goes by the file's extension.
 
 ```text
 Convert with Convertly  >  BMP

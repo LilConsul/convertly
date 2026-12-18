@@ -3,13 +3,14 @@ r"""The menu as registry values below `HKCU\Software\Classes`; nothing needs adm
 Explorer shows a submenu for a key with an empty `SubCommands` value and a nested `shell` key.
 `MultiSelectModel=Player` on the entry and on every target makes one click on several files run
 every target once per file. (Microsoft's documented form, a list in `SubCommands`, does not work.)
+The entry's `Icon` is the package's `convertly.ico`, by its path in this environment.
 """
 
 import sys
 from typing import TYPE_CHECKING, Protocol
 
 from convertly_cli.common.notify import APP_ID, APP_ID_KEY
-from convertly_cli.integrate.menu import build_menu
+from convertly_cli.integrate.menu import ICONS, build_menu
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,7 +64,12 @@ class WindowsMenu:
         for extension, entries in menu.items():
             base = rf"{_ASSOCIATIONS}\{extension}\shell\Convertly"
             shell = base + r"\shell"
-            values[base] = {"MUIVerb": TITLE, "MultiSelectModel": "Player", "SubCommands": ""}
+            values[base] = {
+                "Icon": str(ICONS / "convertly.ico"),
+                "MUIVerb": TITLE,
+                "MultiSelectModel": "Player",
+                "SubCommands": "",
+            }
             for position, entry in enumerate(entries, start=1):
                 key = rf"{shell}\{position:02d}{entry.target}"
                 values[key] = {"MUIVerb": entry.label, "MultiSelectModel": "Player"}

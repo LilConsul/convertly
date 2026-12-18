@@ -11,6 +11,7 @@ kick kicks the same attempt again next time, and the worker's `START` skips the 
 """
 
 import asyncio
+import contextlib
 import logging
 from typing import TYPE_CHECKING, Final
 
@@ -23,6 +24,7 @@ from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys, queues
 from convertly_core.infra.functions.conversions import FINISH, SET_POSITION, set_position_args
 from convertly_core.infra.functions.loader import call_many
+from convertly_core.infra.logs import conversion_id, request_id
 from convertly_core.infra.metrics import MetricName
 from convertly_core.infra.queues import estimate_wait_ms
 from convertly_core.infra.reads import load_conversion
@@ -35,7 +37,7 @@ from convertly_core.infra.records import (
 from convertly_scheduler.functions import ADVANCE
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
     from redis.asyncio import Redis
     from taskiq import AsyncBroker
@@ -129,6 +131,24 @@ async def _dispatch_one(
     is a failed send (taskiq wraps any error from the broker in `SendTaskError`): they
     propagate, the head stays in place and the next tick tries again.
     """
+    with logged_as(conv):
+        return await _dispatch_logged(redis, storage, broker, conv)
+
+
+@contextlib.contextmanager
+def logged_as(conv: ConversionRecord) -> Generator[None]:
+    """Log as the request that submitted `conv`, so its dispatch joins that request's lines."""
+    tokens = request_id.set(conv.request_id), conversion_id.set(conv.id)
+    try:
+        yield
+    finally:
+        conversion_id.reset(tokens[1])
+        request_id.reset(tokens[0])
+
+
+async def _dispatch_logged(
+    redis: Redis, storage: Storage, broker: AsyncBroker, conv: ConversionRecord
+) -> bool:
     try:
         job = await _job(redis, storage, conv)
         if job is None:

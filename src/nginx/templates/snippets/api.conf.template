@@ -2,12 +2,13 @@
 # /etc/nginx/conf.d/snippets/api.conf: a subdirectory, so the stock `include conf.d/*.conf` does
 # not load it at http level.
 
-# Rejected requests get the API's error envelope (see ErrorCode in the OpenAPI schema).
+# Rejected requests get the API's error envelope; more_info links to the code's section of
+# docs/error-codes.md (ERROR_DOCS_URL, like the API).
 location @rate_limited {
     default_type application/json;
     add_header Retry-After 1 always;
     add_header X-Request-ID $request_id always;
-    return 429 '{"trace": "$request_id", "status_code": 429, "errors": [{"code": "rate_limited", "message": "Too many requests; slow down.", "more_info": "/api/openapi.json#/components/schemas/ErrorCode", "target": null}]}';
+    return 429 '{"trace": "$request_id", "status_code": 429, "errors": [{"code": "rate_limited", "message": "Too many requests; slow down.", "more_info": "${ERROR_DOCS_URL}#rate_limited", "target": null}]}';
 }
 
 # Health probes are never limited.

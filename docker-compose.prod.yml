@@ -20,6 +20,8 @@ services:
       NGINX_API_RATE: ${NGINX_API_RATE:-50r/s}
       NGINX_API_BURST: ${NGINX_API_BURST:-100}
       NGINX_API_CONN: ${NGINX_API_CONN:-50}
+      # The link in nginx's 429 body, like the API's more_info (empty: the default page).
+      ERROR_DOCS_URL: ${ERROR_DOCS_URL:-}
     ports:
       - "80:80"
       - "443:443"
@@ -44,6 +46,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       # The API is not published, so only containers on the compose network (in practice nginx)
       # can reach it. Trust X-Forwarded-* from any of them.
@@ -76,6 +79,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_TOOL_MEMORY_LIMIT:-1GB}
@@ -111,6 +115,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
@@ -145,6 +150,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
     volumes:
       - storage:/data

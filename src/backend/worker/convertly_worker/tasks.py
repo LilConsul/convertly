@@ -47,7 +47,7 @@ from convertly_core.infra.functions.conversions import (
     SUCCEED,
     StartOutcome,
 )
-from convertly_core.infra.logs import request_id
+from convertly_core.infra.logs import conversion_id, request_id
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -101,9 +101,11 @@ async def process(
         await _reject(payload, broker)
         return
     token = request_id.set(job.request_id)
+    conv_token = conversion_id.set(job.conversion_id)
     try:
         await _process(job, redis, storage, worker_id)
     finally:
+        conversion_id.reset(conv_token)
         request_id.reset(token)
 
 

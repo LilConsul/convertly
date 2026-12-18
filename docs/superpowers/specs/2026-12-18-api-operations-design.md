@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-18 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Done | 2026-12-18 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Refs #48, #47, #45, #44. This is the Operations half of stream E in the
 [API epic overview](2026-12-09-api-epic-remaining-overview.md#e-discovery-and-operations). The

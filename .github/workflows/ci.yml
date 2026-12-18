@@ -61,6 +61,7 @@ jobs:
               - src/backend/**
               - src/frontend/**
               - docs/openapi.json
+              - docs/error-codes.md
             docs:
               - *ci
               - docs/**
@@ -240,8 +241,8 @@ jobs:
           (cd src/frontend && bun run api:types)
       - name: Compare with the committed files
         run: |
-          if ! git diff --exit-code -- docs/openapi.json src/frontend/src/lib/api/schema.d.ts; then
-            echo "::error::docs/openapi.json or src/frontend/src/lib/api/schema.d.ts is out of date. Run \`make api-types\` and commit the result."
+          if ! git diff --exit-code -- docs/openapi.json docs/error-codes.md src/frontend/src/lib/api/schema.d.ts; then
+            echo "::error::docs/openapi.json, docs/error-codes.md or src/frontend/src/lib/api/schema.d.ts is out of date. Run \`make api-types\` and commit the result."
             exit 1
           fi
 

@@ -17,7 +17,7 @@ from taskiq_redis import RedisStreamBroker
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
 from convertly_core.infra.functions.loader import load_at_startup
-from convertly_core.infra.logs import configure_logging
+from convertly_core.infra.logs import Service, configure_logging
 from convertly_core.infra.records import now_ms
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
@@ -160,6 +160,6 @@ async def _main() -> None:
 
 def run() -> None:
     """Start the scheduler and run until SIGTERM or SIGINT."""
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, fmt=settings.log_format, service=Service.SCHEDULER)
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(_main())

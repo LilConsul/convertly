@@ -1,4 +1,7 @@
+import logging
+
 from convertly_api import main
+from convertly_core.infra.logs import JsonFormatter
 from convertly_core.settings import Settings
 
 
@@ -11,6 +14,21 @@ def test_run_passes_reload_and_log_level_from_settings(monkeypatch):
 
     assert calls[0]["reload"] is True
     assert calls[0]["log_level"] == "debug"
+    assert calls[0]["log_config"] is None  # uvicorn keeps the root logger and its format
+
+
+def test_run_logs_json_when_asked(monkeypatch):
+    monkeypatch.setattr("uvicorn.run", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main, "settings", Settings(_env_file=None, log_format="json"))
+    root = logging.getLogger()
+    saved = root.handlers[:]
+    try:
+        main.run()
+        formatter = root.handlers[0].formatter
+        assert isinstance(formatter, JsonFormatter)
+        assert formatter.service == "api"
+    finally:
+        root.handlers[:] = saved
 
 
 def test_dev_session_secret_logs_a_warning(caplog):

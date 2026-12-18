@@ -4,31 +4,31 @@
 -- streams. The count is recorded as `counted_at` (now) and `counted_at_event`: the newest session
 -- event the count saw (`seen`), or this script's own `batch` event when nothing else arrived
 -- after `seen`, so the scheduler's own event never makes it count again.
--- KEYS: batch:{id}, batch:{id}:events, session:{owner}:events
--- ARGV: the summary as JSON, batch id, status, session TTL (ms), seen ("" for an empty stream),
---       now
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): batch {id, key, events}, session_events, summary (as
+--       JSON), status, ttl (session TTL, ms), seen ("" for an empty stream) and now
 -- Returns: 1 when counts were published, 0 when unchanged.
 redis.register_function({
   function_name = "publish_batch",
   callback = function(KEYS, ARGV)
-    local batch_key, batch_events, session_events = KEYS[1], KEYS[2], KEYS[3]
-    local summary, batch_id, status, ttl, seen, now = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6]
-    local counted = seen
+    local a = args(KEYS, ARGV)
+    local batch = a.batch
+    local counted = a.seen
     local published = 0
-    if redis.call("HGET", batch_key, "summary") ~= summary then
-      redis.call("HSET", batch_key, "summary", summary)
-      local fields = { "event", "batch", "batch_id", batch_id, "status", status, "summary", summary }
-      append_event(batch_events, fields)
-      local own = append_event(session_events, fields)
-      redis.call("PEXPIRE", session_events, ttl)
-      local newest = redis.call("XREVRANGE", session_events, "+", "-", "COUNT", 2)
+    if redis.call("HGET", batch.key, "summary") ~= a.summary then
+      redis.call("HSET", batch.key, "summary", a.summary)
+      local fields = { "event", "batch", "batch_id", batch.id, "status", a.status, "summary", a.summary }
+      append_event(batch.events, fields)
+      local own = append_event(a.session_events, fields)
+      redis.call("PEXPIRE", a.session_events, a.ttl)
+      local newest = redis.call("XREVRANGE", a.session_events, "+", "-", "COUNT", 2)
       local before = newest[2] and newest[2][1] or ""
-      if before == seen then
+      if before == a.seen then
         counted = own
       end
       published = 1
     end
-    redis.call("HSET", batch_key, "counted_at_event", counted, "counted_at", now)
+    redis.call("HSET", batch.key, "counted_at_event", counted, "counted_at", a.now)
     return published
   end,
 })

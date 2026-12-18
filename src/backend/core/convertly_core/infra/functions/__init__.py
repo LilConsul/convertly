@@ -9,8 +9,10 @@ are named in `convertly_api.functions`, the scheduler's (``lua/scheduler/``) in
 `convertly_scheduler.functions`: they live in this one library too, so every service loads the
 same text, once.
 
-Every key a function touches is passed in ``KEYS``; each function's file documents its
-``KEYS``, ``ARGV`` and reply. What the keys hold is in ``docs/info/redis-keys.md``.
+Every key a function touches is passed in ``KEYS``, and its names and data in one JSON tree in
+``ARGV[1]`` (`common.pack` builds both, the Lua reads them with ``args(KEYS, ARGV)``), so a
+function reads ``a.conv.key``, never ``KEYS[n]``; each function's file documents its tree and
+reply. What the keys hold is in ``docs/info/redis-keys.md``.
 """
 
 from typing import Final

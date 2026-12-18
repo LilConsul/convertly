@@ -5,7 +5,7 @@
 -- A conversion with a reuse key points reuse:{owner}:{reuse_key} at itself until it expires.
 -- KEYS: the keys of the argument tree, in the order `pack` met them
 -- ARGV: one JSON argument tree (`args`): conv {id, ...`conv_keys`}, file (see
---       `take_file_record`), worker, now, expires_at, ttl, report and the optional reuse key
+--       `take_file_node`, Python), worker, now, expires_at, ttl, report and the optional reuse key
 -- Returns: 1 succeeded, 0 when the worker no longer holds the lease.
 redis.register_function({
   function_name = "succeed",
@@ -15,7 +15,7 @@ redis.register_function({
     if not holds(conv.key, a.worker) then
       return 0
     end
-    take_file_record(a.file)
+    take_file(a.file)
     if a.report ~= "" then
       redis.call("HSET", conv.key, "report", a.report)
     end

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
-from convertly_core.infra.functions.common import flatten
+from convertly_core.infra.functions.common import Key, flatten, pack
 
 if TYPE_CHECKING:
     from convertly_core.infra.functions.loader import Args
@@ -37,35 +37,15 @@ class ReleaseOutcome(IntEnum):
     RELEASED = 1
 
 
-def take_file_keys(record: FileRecord) -> dict[str, str]:
-    """The named KEYS of the functions that take `record` (``take_file``)."""
+def take_file_node(record: FileRecord) -> dict[str, object]:
+    """The named node the functions that take `record` read (``take_file``): keys and data."""
     return {
-        "file": keys.file(record.id),
-        "files_owner": keys.files_owner(record.owner),
-        "blob": keys.blob(record.sha256),
-        "files_expiry": keys.FILES_EXPIRY,
-        "blobs_orphan": keys.BLOBS_ORPHAN,
-        "quota": keys.quota(record.owner),
-    }
-
-
-def take_file_args(record: FileRecord) -> Args:
-    """The file ``(KEYS, ARGV)`` of the functions that take `record` (``take_file``)."""
-    file_keys = list(take_file_keys(record).values())
-    argv = [
-        record.id,
-        str(record.created_at),
-        str(record.expires_at),
-        record.sha256,
-        str(record.size),
-        *flatten(record.to_hash()),
-    ]
-    return file_keys, argv
-
-
-def take_file_data(record: FileRecord) -> dict[str, object]:
-    """The scalar fields and hash of `record` stored by `take_file`."""
-    return {
+        "file": Key(keys.file(record.id)),
+        "files_owner": Key(keys.files_owner(record.owner)),
+        "blob": Key(keys.blob(record.sha256)),
+        "files_expiry": Key(keys.FILES_EXPIRY),
+        "blobs_orphan": Key(keys.BLOBS_ORPHAN),
+        "quota": Key(keys.quota(record.owner)),
         "id": record.id,
         "created_at": str(record.created_at),
         "expires_at": str(record.expires_at),
@@ -77,8 +57,13 @@ def take_file_data(record: FileRecord) -> dict[str, object]:
 
 def create_upload_args(record: FileRecord, *, quota: int) -> Args:
     """``(KEYS, ARGV)`` for `CREATE_UPLOAD`: take `record` within `quota` bytes, or find its twin."""
-    file_keys, argv = take_file_args(record)
-    return [keys.files_hash(record.owner, record.sha256), *file_keys], [str(quota), *argv]
+    return pack(
+        {
+            "limit": str(quota),
+            "hash": Key(keys.files_hash(record.owner, record.sha256)),
+            "file": take_file_node(record),
+        }
+    )
 
 
 def _upload_id(reply: Any) -> str | None:
@@ -111,18 +96,23 @@ def release_file_args(
     index_owner = file_owner if file_owner is not None else owner
     if index_owner is None:
         raise ValueError("release_file_args needs an owner or a file_owner to name the indexes")
-    release_keys = [
-        keys.file(file_id),
-        keys.file_pins(file_id),
-        keys.FILES_EXPIRY,
-        keys.files_owner(index_owner),
-        keys.files_hash(index_owner, sha256),
-        keys.blob(sha256),
-        keys.BLOBS_ORPHAN,
-        keys.quota(index_owner),
-        keys.file_unpacking(file_id),
-    ]
-    return release_keys, [file_id, owner or "", str(now), sha256]
+    return pack(
+        {
+            "id": file_id,
+            "owner": owner or "",
+            "now": str(now),
+            "sha256": sha256,
+            "file": Key(keys.file(file_id)),
+            "pins": Key(keys.file_pins(file_id)),
+            "unpacking": Key(keys.file_unpacking(file_id)),
+            "files_expiry": Key(keys.FILES_EXPIRY),
+            "files_owner": Key(keys.files_owner(index_owner)),
+            "files_hash": Key(keys.files_hash(index_owner, sha256)),
+            "blob": Key(keys.blob(sha256)),
+            "blobs_orphan": Key(keys.BLOBS_ORPHAN),
+            "quota": Key(keys.quota(index_owner)),
+        }
+    )
 
 
 def take_upload_args(record: FileRecord, *, index: int, quota: int) -> Args:
@@ -135,8 +125,14 @@ def take_upload_args(record: FileRecord, *, index: int, quota: int) -> Args:
     """
     if record.batch is None:
         raise ValueError(f"File {record.id} belongs to no batch to record its extraction in")
-    file_keys, argv = take_file_args(record)
-    return [*file_keys, keys.batch(record.batch)], [str(quota), str(index), *argv]
+    return pack(
+        {
+            "limit": str(quota),
+            "index": str(index),
+            "batch": Key(keys.batch(record.batch)),
+            "file": take_file_node(record),
+        }
+    )
 
 
 # The API's upload: the new or the existing file's id, None over the storage quota.

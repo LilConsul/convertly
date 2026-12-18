@@ -21,12 +21,11 @@ from convertly_core.infra.functions import LIBRARY
 from convertly_core.infra.functions.common import (
     Key,
     finished_expiry,
-    flatten,
     pack,
     session_ttl_ms,
 )
-from convertly_core.infra.functions.events import event_keys
-from convertly_core.infra.functions.files import take_file_data, take_file_keys
+from convertly_core.infra.functions.events import emit_keys
+from convertly_core.infra.functions.files import take_file_node
 from convertly_core.infra.records import ConversionStatus
 
 if TYPE_CHECKING:
@@ -67,6 +66,11 @@ class StartOutcome(IntEnum):
     STARTED = 1
 
 
+def _emit_node(conv: ConversionRecord) -> dict[str, object]:
+    """The node of a conversion whose events a function emits: its id and `emit_keys`."""
+    return {"id": conv.id, **emit_keys(conv)}
+
+
 def create_conversion_args(
     record: ConversionRecord, *, members: Sequence[str], now: int, limit: int
 ) -> Args:
@@ -75,44 +79,59 @@ def create_conversion_args(
     `members` are the ids in ``convs:active:{owner}`` as the caller read them; `limit` is the
     active-conversions limit.
     """
-    fixed_keys = [
-        keys.file(record.source_file),
-        keys.file_pins(record.source_file),
-        keys.conv(record.id),
-        keys.convs_owner(record.owner),
-        keys.pending(record.queue, record.owner),
-        keys.pending_sessions(record.queue),
-        keys.conv_events(record.id),
-        keys.session_events(record.owner),
-        keys.convs_active(record.owner),
-    ]
-    argv = [
-        record.owner,
-        str(now),
-        record.id,
-        str(record.created_at),
-        str(record.expires_at),
-        session_ttl_ms(),
-        str(limit),
-        str(len(members)),
-        *members,
-        *flatten(record.to_hash()),
-    ]
-    return [*fixed_keys, *(keys.conv(member) for member in members)], argv
+    return pack(
+        {
+            "owner": record.owner,
+            "now": str(now),
+            "limit": str(limit),
+            "ttl": session_ttl_ms(),
+            "file": {
+                "key": Key(keys.file(record.source_file)),
+                "pins": Key(keys.file_pins(record.source_file)),
+            },
+            "conv": {
+                **_emit_node(record),
+                "hash": record.to_hash(),
+                "created_at": str(record.created_at),
+                "expires_at": str(record.expires_at),
+            },
+            "index": Key(keys.convs_owner(record.owner)),
+            "pending": Key(keys.pending(record.queue, record.owner)),
+            "sessions": Key(keys.pending_sessions(record.queue)),
+            "active": Key(keys.convs_active(record.owner)),
+            "members": [{"id": member, "key": Key(keys.conv(member))} for member in members],
+        }
+    )
 
 
 def start_args(conv: ConversionRecord, *, attempt: int, worker: str, now: int) -> Args:
     """``(KEYS, ARGV)`` for `START`: `worker` starts attempt number `attempt` of `conv` at `now`."""
-    start_keys = [keys.conv(conv.id), keys.CONVS_RUNNING, *event_keys(conv)]
-    return start_keys, [conv.id, str(attempt), worker, str(now), session_ttl_ms()]
+    return pack(
+        {
+            "conv": _emit_node(conv),
+            "running": Key(keys.CONVS_RUNNING),
+            "attempt": str(attempt),
+            "worker": worker,
+            "now": str(now),
+            "ttl": session_ttl_ms(),
+        }
+    )
 
 
 def progress_args(
     conv: ConversionRecord, *, worker: str, stage: ProgressStage, step: str | None, percent: int
 ) -> Args:
     """``(KEYS, ARGV)`` for `PROGRESS`: `worker` reports `stage`, `step` (None for none), `percent`."""
-    argv = [conv.id, worker, stage, step or "", str(percent), session_ttl_ms()]
-    return [keys.conv(conv.id), *event_keys(conv)], argv
+    return pack(
+        {
+            "conv": _emit_node(conv),
+            "worker": worker,
+            "stage": stage,
+            "step": step or "",
+            "percent": str(percent),
+            "ttl": session_ttl_ms(),
+        }
+    )
 
 
 def succeed_args(
@@ -123,11 +142,9 @@ def succeed_args(
     The conversion then expires `finished_expiry` of `now`, its result should too. `report` is
     what the converter reported, stored as JSON on the conversion; None stores nothing.
     """
-    file_tree: dict[str, object] = {name: Key(key) for name, key in take_file_keys(result).items()}
-    file_tree.update(take_file_data(result))
     tree: dict[str, object] = {
         "conv": {"id": conv.id, **conv_keys(conv)},
-        "file": file_tree,
+        "file": take_file_node(result),
         "worker": worker,
         "now": str(now),
         "expires_at": str(finished_expiry(now)),
@@ -142,12 +159,10 @@ def succeed_args(
 def conv_keys(conv: ConversionRecord) -> dict[str, Key]:
     """The named KEYS a finalized conversion needs, in ``finalize``'s field names."""
     return {
-        "key": Key(keys.conv(conv.id)),
+        **emit_keys(conv),
         "pins": Key(keys.file_pins(conv.source_file)),
         "running": Key(keys.CONVS_RUNNING),
         "pending": Key(keys.pending(conv.queue, conv.owner)),
-        "events": Key(keys.conv_events(conv.id)),
-        "session_events": Key(keys.session_events(conv.owner)),
         "index": Key(keys.convs_owner(conv.owner)),
         "active": Key(keys.convs_active(conv.owner)),
     }
@@ -210,33 +225,51 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> Args:
 
 def requeue_args(conv: ConversionRecord, *, worker: str | None) -> Args:
     """``(KEYS, ARGV)`` for `REQUEUE`; `worker` None (the scheduler) skips the worker check."""
-    requeue_keys = [
-        keys.conv(conv.id),
-        keys.CONVS_RUNNING,
-        keys.pending(conv.queue, conv.owner),
-        keys.pending_sessions(conv.queue),
-        *event_keys(conv),
-    ]
-    return requeue_keys, [conv.id, worker or "", conv.owner, session_ttl_ms()]
+    return pack(
+        {
+            "conv": _emit_node(conv),
+            "running": Key(keys.CONVS_RUNNING),
+            "pending": Key(keys.pending(conv.queue, conv.owner)),
+            "sessions": Key(keys.pending_sessions(conv.queue)),
+            "owner": conv.owner,
+            "worker": worker or "",
+            "ttl": session_ttl_ms(),
+        }
+    )
 
 
 def repend_args(
     conv: ConversionRecord, *, stream: str, group: str, message_id: str, attempt: int
 ) -> Args:
     """``(KEYS, ARGV)`` for `REPEND`: release message `message_id` (attempt `attempt` of `conv`)."""
-    repend_keys = [
-        stream,
-        keys.conv(conv.id),
-        keys.pending(conv.queue, conv.owner),
-        keys.pending_sessions(conv.queue),
-    ]
-    return repend_keys, [group, message_id, conv.id, str(attempt), conv.owner]
+    return pack(
+        {
+            "stream": Key(stream),
+            "group": group,
+            "message_id": message_id,
+            "attempt": str(attempt),
+            "owner": conv.owner,
+            "conv": {"id": conv.id, "key": Key(keys.conv(conv.id))},
+            "pending": Key(keys.pending(conv.queue, conv.owner)),
+            "sessions": Key(keys.pending_sessions(conv.queue)),
+        }
+    )
 
 
 def set_position_args(conv_id: str, owner: str, *, position: int) -> Args:
     """``(KEYS, ARGV)`` for `SET_POSITION`: `owner`'s conversion `conv_id` waits at `position`."""
-    position_keys = [keys.conv(conv_id), keys.conv_events(conv_id), keys.session_events(owner)]
-    return position_keys, [str(position), conv_id, session_ttl_ms()]
+    return pack(
+        {
+            "conv": {
+                "id": conv_id,
+                "key": Key(keys.conv(conv_id)),
+                "events": Key(keys.conv_events(conv_id)),
+                "session_events": Key(keys.session_events(owner)),
+            },
+            "position": str(position),
+            "ttl": session_ttl_ms(),
+        }
+    )
 
 
 # The API's submit: pin the source, store the conversion and queue it.

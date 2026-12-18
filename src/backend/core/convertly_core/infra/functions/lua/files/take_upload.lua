@@ -7,42 +7,27 @@
 -- nothing is taken, so nothing outlives it.
 -- `extracted` never goes down: it is one past the highest entry index taken.
 -- A refused file whose blob nothing references puts the blob on blobs:orphan.
--- KEYS: the 6 file KEYS of `take_file_args` (Python; quota:{owner} last), then batch:{id}
--- ARGV: the quota in bytes, the entry's index, then the file ARGV of `take_file_args`
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): limit (the quota in bytes), index (the entry's), batch
+--       (batch:{id}) and file (see `take_file_node`, Python)
 -- Returns: 1 taken, 0 already exists, -1 over quota, -2 when the batch is no longer unpacking.
 redis.register_function({
   function_name = "take_upload",
   callback = function(KEYS, ARGV)
-    local batch_key = KEYS[7]
-    if redis.call("HGET", batch_key, "status") ~= "unpacking" then
-      orphan_unreferenced(KEYS[3], KEYS[5], ARGV[4], ARGV[6])
+    local a = args(KEYS, ARGV)
+    if redis.call("HGET", a.batch, "status") ~= "unpacking" then
+      orphan_unreferenced(a.file)
       return -2
     end
-    if redis.call("EXISTS", KEYS[1]) == 1 then
+    if redis.call("EXISTS", a.file.file) == 1 then
       return 0
     end
-    if
-      not take_file_within_quota(
-        ARGV[1],
-        KEYS[1],
-        KEYS[2],
-        KEYS[3],
-        KEYS[4],
-        KEYS[5],
-        KEYS[6],
-        ARGV[3],
-        ARGV[4],
-        ARGV[5],
-        ARGV[6],
-        ARGV[7],
-        { unpack(ARGV, 8) }
-      )
-    then
+    if not take_file_within_quota(a.file, a.limit) then
       return -1
     end
-    local next_index = tonumber(ARGV[2]) + 1
-    if next_index > (tonumber(redis.call("HGET", batch_key, "extracted")) or 0) then
-      redis.call("HSET", batch_key, "extracted", next_index)
+    local next_index = tonumber(a.index) + 1
+    if next_index > (tonumber(redis.call("HGET", a.batch, "extracted")) or 0) then
+      redis.call("HSET", a.batch, "extracted", next_index)
     end
     return 1
   end,

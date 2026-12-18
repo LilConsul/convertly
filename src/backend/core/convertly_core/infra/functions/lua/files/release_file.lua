@@ -2,37 +2,39 @@
 -- (file:{id}:pins) or by a zip batch still unpacking it (file:{id}:unpacking).
 -- At 0 references the blob waits in blobs:orphan for the cleanup job. The file's size leaves
 -- the owner's storage quota, never below 0: at 0 the key goes (it may already have expired).
--- KEYS: file:{id}, file:{id}:pins, files:expiry, files:owner:{owner}, files:hash:{owner}:{sha},
---       blob:{sha}, blobs:orphan, quota:{owner}, file:{id}:unpacking
--- ARGV: id, owner to check ('' skips the check), now, sha256
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): id, owner (to check; '' skips the check), now, sha256,
+--       file, pins, unpacking, files_expiry, files_owner (index), files_hash, blob, blobs_orphan
+--       and quota (quota:{owner})
 -- Returns: 1 released, 0 gone or not owned, -1 while pinned.
 -- allow-oom: it only deletes, expires or moves keys, so it runs when Redis is out of memory
 -- (maxmemory with noeviction refuses every other function before it starts).
 redis.register_function({
   function_name = "release_file",
   callback = function(KEYS, ARGV)
-    local owner = redis.call("HGET", KEYS[1], "owner")
+    local a = args(KEYS, ARGV)
+    local owner = redis.call("HGET", a.file, "owner")
     if not owner then
       return 0
     end
-    if ARGV[2] ~= "" and owner ~= ARGV[2] then
+    if a.owner ~= "" and owner ~= a.owner then
       return 0
     end
-    if redis.call("SCARD", KEYS[2]) > 0 or redis.call("SCARD", KEYS[9]) > 0 then
+    if redis.call("SCARD", a.pins) > 0 or redis.call("SCARD", a.unpacking) > 0 then
       return -1
     end
-    local size = tonumber(redis.call("HGET", KEYS[1], "size")) or 0
-    redis.call("DEL", KEYS[1])
-    redis.call("ZREM", KEYS[3], ARGV[1])
-    redis.call("ZREM", KEYS[4], ARGV[1])
-    if redis.call("GET", KEYS[5]) == ARGV[1] then
-      redis.call("DEL", KEYS[5])
+    local size = tonumber(redis.call("HGET", a.file, "size")) or 0
+    redis.call("DEL", a.file)
+    redis.call("ZREM", a.files_expiry, a.id)
+    redis.call("ZREM", a.files_owner, a.id)
+    if redis.call("GET", a.files_hash) == a.id then
+      redis.call("DEL", a.files_hash)
     end
-    if redis.call("HINCRBY", KEYS[6], "refs", -1) <= 0 then
-      redis.call("ZADD", KEYS[7], ARGV[3], ARGV[4])
+    if redis.call("HINCRBY", a.blob, "refs", -1) <= 0 then
+      redis.call("ZADD", a.blobs_orphan, a.now, a.sha256)
     end
-    if redis.call("HINCRBY", KEYS[8], "bytes", -size) <= 0 then
-      redis.call("DEL", KEYS[8])
+    if redis.call("HINCRBY", a.quota, "bytes", -size) <= 0 then
+      redis.call("DEL", a.quota)
     end
     return 1
   end,

@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions.common import Key
 
 if TYPE_CHECKING:
     from convertly_core.infra.records import ConversionRecord
@@ -12,6 +13,14 @@ if TYPE_CHECKING:
 EVENTS_MAXLEN: Final = 1000
 
 
-def event_keys(conv: ConversionRecord) -> list[str]:
-    """The two event streams a function emitting for `conv` writes: its own, then its session's."""
-    return [keys.conv_events(conv.id), keys.session_events(conv.owner)]
+def emit_keys(conv: ConversionRecord) -> dict[str, Key]:
+    """The named KEYS a function emitting for `conv` needs, in ``emit``'s field names.
+
+    The conversion's hash (``key``) and the two event streams `emit` appends to: its own
+    (``events``), then its session's (``session_events``).
+    """
+    return {
+        "key": Key(keys.conv(conv.id)),
+        "events": Key(keys.conv_events(conv.id)),
+        "session_events": Key(keys.session_events(conv.owner)),
+    }

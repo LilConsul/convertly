@@ -62,29 +62,24 @@ async def _drop_stale_pins(redis: Redis, file_id: str) -> None:
             await redis.srem(pins_key, conv_id)
 
 
-async def _release_expired(redis: Redis, file_id: str, *, now: int) -> int:
-    """Release one expired file: 1 released, -1 kept (pinned, malformed), 0 its entry dropped."""
+async def _release_expired(redis: Redis, file_id: str, *, now: int) -> ReleaseOutcome:
+    """Release one expired file; a malformed record is kept, like a pinned one (`PINNED`)."""
     fields = await redis.hgetall(keys.file(file_id))
     if not fields:
         await redis.zrem(keys.FILES_EXPIRY, file_id)
-        return 0
+        return ReleaseOutcome.GONE
     try:
         record = FileRecord.from_hash(file_id, {str(k): str(v) for k, v in fields.items()})
     except RecordError:
         logger.exception(f"File {file_id} has a malformed record; keeping it")
-        return -1
+        return ReleaseOutcome.PINNED
     await _drop_stale_pins(redis, file_id)
     released = await RELEASE_FILE(
         redis, file_id, owner=None, sha256=record.sha256, now=now, file_owner=record.owner
     )
-    match released:
-        case ReleaseOutcome.RELEASED:
-            return 1
-        case ReleaseOutcome.GONE:  # deleted meanwhile (the API's DELETE)
-            await redis.zrem(keys.FILES_EXPIRY, file_id)
-            return 0
-        case ReleaseOutcome.PINNED:
-            return -1
+    if released is ReleaseOutcome.GONE:  # deleted meanwhile (the API's DELETE)
+        await redis.zrem(keys.FILES_EXPIRY, file_id)
+    return released
 
 
 async def sweep_expired_files(redis: Redis, *, now: int, batch: int = 500) -> int:
@@ -101,11 +96,11 @@ async def sweep_expired_files(redis: Redis, *, now: int, batch: int = 500) -> in
             break
         for member in page:
             match await _release_expired(redis, str(member), now=now):
-                case 1:
+                case ReleaseOutcome.RELEASED:
                     released += 1
-                case -1:
+                case ReleaseOutcome.PINNED:
                     kept += 1
-                case _:
+                case ReleaseOutcome.GONE:
                     pass
     if released:
         logger.info(f"Cleanup released {released} expired files")

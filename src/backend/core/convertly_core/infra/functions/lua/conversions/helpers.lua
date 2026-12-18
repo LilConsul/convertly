@@ -74,21 +74,21 @@ local function conv_at(KEYS, key_base, conv_id)
           index = KEYS[k + 7], active = KEYS[k + 8]}
 end
 
--- For cancel and cancel_batch: cancel a conversion for its owner. Queued or held
--- (`not_started`): finalized at once as `cancelled` (`finalize`, no errors); returns
--- 'cancelled'. Running: `cancel` is set for its worker to stop it (the worker reports it, and
--- takes it out of the active set, when it stops); returns 'requested'. Finished: nothing
--- changes; returns its status ('' when the conversion is gone).
+-- For cancel and cancel_batch: cancel a conversion for its owner (codes of `CancelOutcome`,
+-- Python). Queued or held (`not_started`): finalized at once as `cancelled` (`finalize`, no
+-- errors); returns 1. Running: `cancel` is set for its worker to stop it (the worker reports
+-- it, and takes it out of the active set, when it stops); returns 2. Finished: nothing
+-- changes; returns -1. Gone: returns 0.
 -- conv: as `finalize` takes it, from `conv_at`
 local function cancel(conv, now, expires_at, session_ttl_ms)
   local status = redis.call('HGET', conv.key, 'status')
-  if not status then return '' end
+  if not status then return 0 end
   if status == 'in_progress' then
     redis.call('HSET', conv.key, 'cancel', 1)
-    return 'requested'
+    return 2
   end
-  if status ~= 'not_started' then return status end
+  if status ~= 'not_started' then return -1 end
   finalize(conv, 'cancelled', expires_at, session_ttl_ms,
            {'errors', '[]', 'finished_at', now}, {'errors', '[]'})
-  return 'cancelled'
+  return 1
 end

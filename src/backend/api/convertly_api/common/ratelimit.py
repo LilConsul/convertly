@@ -32,7 +32,6 @@ type Bucket = Literal["session", "upload", "write", "read"]
 type LimitScope = Literal["ip", "session"]
 
 WINDOW_MS: Final = 60_000
-
 _UNLIMITED_PATHS: Final = frozenset({f"{API_V1}/health", f"{API_V1}/ready"})
 _READ_METHODS: Final = frozenset({"GET", "HEAD"})
 # (method, path) -> bucket, before the default by method; `POST /conversions` is an upload only

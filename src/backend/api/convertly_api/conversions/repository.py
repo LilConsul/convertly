@@ -13,6 +13,7 @@ from convertly_core.infra import keys, reads
 from convertly_core.infra.functions.conversions import (
     CANCEL,
     CREATE_CONVERSION,
+    CancelOutcome,
     CreateConversionOutcome,
 )
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
@@ -86,6 +87,6 @@ async def load_conversions(redis: Redis, conv_ids: list[str]) -> list[Conversion
     return await reads.load_conversions(redis, conv_ids)
 
 
-async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> str:
-    """Run `CANCEL` on `record`: ``cancelled``, ``requested``, or the finished status it has."""
+async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> CancelOutcome:
+    """Run `CANCEL` on `record`."""
     return await CANCEL(redis, record, now=now)

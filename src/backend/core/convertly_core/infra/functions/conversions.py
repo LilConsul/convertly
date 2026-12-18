@@ -44,6 +44,15 @@ class CreateConversionOutcome(IntEnum):
     CREATED = 1
 
 
+class CancelOutcome(IntEnum):
+    """What `CANCEL` did; the values are the codes ``cancel`` returns."""
+
+    FINISHED = -1  # it had finished already and is left as it is
+    GONE = 0  # it expired or never existed
+    CANCELLED = 1  # it was queued or held and is cancelled now
+    REQUESTED = 2  # it is running: its worker stops it on the cancel request
+
+
 class StartOutcome(IntEnum):
     """What `START` did; the values are the codes ``start`` returns."""
 
@@ -244,8 +253,8 @@ SUCCEED: Final = LIBRARY.function("succeed", args=succeed_args, result=bool)
 # Fail or cancel a conversion: True, or False when it may not.
 FINISH: Final = LIBRARY.function("finish", args=finish_args, result=bool)
 
-# Cancel a conversion for its owner: 'cancelled', 'requested', or its finished status ('' gone).
-CANCEL: Final = LIBRARY.function("cancel", args=cancel_args, result=str)
+# Cancel a conversion for its owner.
+CANCEL: Final = LIBRARY.function("cancel", args=cancel_args, result=CancelOutcome)
 
 # Put a running conversion back at the front of its session's pending list: True, or False
 # without the lease.

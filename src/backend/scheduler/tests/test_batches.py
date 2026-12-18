@@ -12,7 +12,7 @@ from taskiq import InMemoryBroker
 
 from convertly_core.engine.jobs import UNPACK_TASK
 from convertly_core.infra import keys
-from convertly_core.infra.functions.conversions import CANCEL
+from convertly_core.infra.functions.conversions import CANCEL, CancelOutcome
 from convertly_core.infra.functions.files import TAKE_UPLOAD
 from convertly_core.infra.items import entry_file_id
 from convertly_core.infra.records import (
@@ -152,7 +152,7 @@ async def test_cancelled_held_item_is_skipped_and_counted(redis):
     await redis.sadd(keys.convs_active("o"), "x1", "x2")
     await store(redis, conv("x1", stage=ProgressStage.QUEUED, batch=None))
     await store(redis, conv("x2", stage=ProgressStage.QUEUED, batch=None))
-    assert await CANCEL(redis, conv("a"), now=NOW) == "cancelled"
+    assert await CANCEL(redis, conv("a"), now=NOW) is CancelOutcome.CANCELLED
 
     await finish(redis, "x1")
     await tick_batches(redis, IDLE, now=NOW)

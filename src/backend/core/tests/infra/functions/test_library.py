@@ -25,6 +25,7 @@ from convertly_core.infra.functions.conversions import (
     SET_POSITION,
     START,
     SUCCEED,
+    CancelOutcome,
     cancel_args,
     finish_args,
     progress_args,
@@ -536,9 +537,9 @@ def test_finish_sets_only_failed_or_cancelled() -> None:
         finish_args(make_conv(), ConversionStatus.SUCCEEDED, worker=None, errors=[], now=1)
 
 
-def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, now: int = NOW) -> str:
+def cancel(redis: fakeredis.FakeRedis, conv: ConversionRecord, *, now: int = NOW) -> CancelOutcome:
     script_keys, argv = cancel_args(conv, now=now)
-    return str(redis.fcall(CANCEL.name, len(script_keys), *script_keys, *argv))
+    return CancelOutcome(redis.fcall(CANCEL.name, len(script_keys), *script_keys, *argv))
 
 
 def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None:
@@ -546,7 +547,7 @@ def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None
     store(redis, conv)
     redis.rpush(keys.pending("fast", "o"), "c0", "c1")
 
-    assert cancel(redis, conv) == "cancelled"
+    assert cancel(redis, conv) is CancelOutcome.CANCELLED
 
     done = load(redis)
     assert done.status is ConversionStatus.CANCELLED
@@ -559,7 +560,7 @@ def test_cancel_finishes_a_queued_conversion(redis: fakeredis.FakeRedis) -> None
 def test_cancel_asks_a_running_conversion_to_stop(redis: fakeredis.FakeRedis) -> None:
     conv = running(redis)
 
-    assert cancel(redis, conv) == "requested"
+    assert cancel(redis, conv) is CancelOutcome.REQUESTED
 
     still = load(redis)
     assert (still.status, still.cancel) == (ConversionStatus.IN_PROGRESS, True)
@@ -576,13 +577,13 @@ def test_cancel_leaves_a_finished_conversion(
     conv = make_conv(status=status)
     store(redis, conv)
 
-    assert cancel(redis, conv) == status
+    assert cancel(redis, conv) is CancelOutcome.FINISHED
 
     assert load(redis) == conv
 
 
-def test_cancel_of_a_missing_conversion_is_empty(redis: fakeredis.FakeRedis) -> None:
-    assert cancel(redis, make_conv()) == ""
+def test_cancel_of_a_missing_conversion_is_gone(redis: fakeredis.FakeRedis) -> None:
+    assert cancel(redis, make_conv()) is CancelOutcome.GONE
 
 
 CONV_EVENTS = keys.conv_events("c1")
@@ -757,7 +758,7 @@ def test_cancel_queued_emits_done_running_does_not(redis: fakeredis.FakeRedis) -
     store(redis, queued)
     redis.rpush(keys.pending("fast", "o"), "c1")
 
-    assert cancel(redis, queued) == "cancelled"
+    assert cancel(redis, queued) is CancelOutcome.CANCELLED
 
     expected = {"event": "done", "conversion_id": "c1", "status": "cancelled", "errors": "[]"}
     assert entries(redis, CONV_EVENTS) == [expected]
@@ -766,7 +767,7 @@ def test_cancel_queued_emits_done_running_does_not(redis: fakeredis.FakeRedis) -
     redis.flushall()
     conv = running(redis)
 
-    assert cancel(redis, conv) == "requested"
+    assert cancel(redis, conv) is CancelOutcome.REQUESTED
 
     assert (redis.xlen(CONV_EVENTS), redis.xlen(SESSION_EVENTS)) == (0, 0)
 
@@ -817,7 +818,7 @@ def test_finish_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
 def test_cancel_of_a_queued_conversion_expires_from_finish(redis: fakeredis.FakeRedis) -> None:
     conv = late(redis, make_conv(created_at=CREATED, expires_at=CREATED + TTL))
 
-    assert cancel(redis, conv) == "cancelled"
+    assert cancel(redis, conv) is CancelOutcome.CANCELLED
 
     assert_expires_from_finish(redis)
 
@@ -825,7 +826,7 @@ def test_cancel_of_a_queued_conversion_expires_from_finish(redis: fakeredis.Fake
 def test_cancel_of_a_running_conversion_keeps_its_expiry(redis: fakeredis.FakeRedis) -> None:
     conv = late(redis, running(redis, created_at=CREATED, expires_at=NOW + 5 * TTL))
 
-    assert cancel(redis, conv) == "requested"
+    assert cancel(redis, conv) is CancelOutcome.REQUESTED
 
     assert redis.hget(keys.conv("c1"), "expires_at") == str(NOW + 5 * TTL)
     assert redis.pexpiretime(keys.conv("c1")) == -1
@@ -866,7 +867,7 @@ def _finish_late(redis: fakeredis.FakeRedis) -> None:
 def _cancel_late(redis: fakeredis.FakeRedis) -> None:
     conv = make_conv(created_at=CREATED, expires_at=CREATED + TTL)
     store(redis, conv)
-    assert cancel(redis, conv) == "cancelled"
+    assert cancel(redis, conv) is CancelOutcome.CANCELLED
 
 
 @pytest.mark.parametrize("finish_late", [_succeed_late, _finish_late, _cancel_late])
@@ -886,7 +887,7 @@ def test_cancel_of_a_running_conversion_leaves_an_expired_index_alone(
 ) -> None:
     conv = running(redis, created_at=CREATED, expires_at=CREATED + TTL)
 
-    assert cancel(redis, conv) == "requested"
+    assert cancel(redis, conv) is CancelOutcome.REQUESTED
 
     assert not redis.exists(OWNER_INDEX)
 
@@ -932,7 +933,7 @@ def test_cancel_of_a_queued_conversion_frees_the_active_slot(redis: fakeredis.Fa
     store(redis, conv)
     active(redis, conv)
 
-    assert cancel(redis, conv) == "cancelled"
+    assert cancel(redis, conv) is CancelOutcome.CANCELLED
 
     assert redis.smembers(ACTIVE) == {"other"}
 
@@ -940,7 +941,7 @@ def test_cancel_of_a_queued_conversion_frees_the_active_slot(redis: fakeredis.Fa
 def test_cancel_of_a_running_conversion_keeps_the_active_slot(redis: fakeredis.FakeRedis) -> None:
     conv = active(redis, running(redis))
 
-    assert cancel(redis, conv) == "requested"
+    assert cancel(redis, conv) is CancelOutcome.REQUESTED
 
     assert redis.smembers(ACTIVE) == {"c1", "other"}
 

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-18 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Done | 2026-12-18 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Refs #45, #44. This is the Discovery half of stream E in the
 [API epic overview](2026-12-09-api-epic-remaining-overview.md#e-discovery-and-operations). The
@@ -70,7 +70,7 @@ what this deployment can do and whether it can take work, without uploading anyt
 - `catalog_schemas.py` models are the public catalog shape shared with `convertly formats --json`:
   they do not change here.
 - Public reads never need or set a session.
-- No new Redis keys, so `docs/info/redis-keys.md` does not change.
+- No new Redis keys; `docs/info/redis-keys.md` only gains the new readers of `worker:{id}`.
 
 ## 3. Approaches
 
@@ -282,4 +282,6 @@ they can be checked:
 - **`workers` ZSET** (#44, item 2): the worker's heartbeat `ZADD`s `workers` (score = beat time), the
   readers take `ZRANGEBYSCORE` over the last three heartbeats and prune older members, replacing the
   four SCANs of `worker:*`. Worth it once the keyspace is large; today SCAN is a few round trips.
+  `/ready` now also does one `HGET queue` per live worker after the SCAN, which the ZSET (or a
+  pipeline) would remove.
 - `/limits` gains max pages and max media duration with the PDF and ffmpeg converters (#26, #33, #34).

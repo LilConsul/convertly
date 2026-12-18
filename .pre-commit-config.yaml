@@ -48,17 +48,15 @@ repos:
         language: unsupported
         files: ^docs/(info|howto|cli|superpowers/(specs|plans))/.*\.md$
 
-  # ---------------------------------------------------------------- Backend: Lua
-  - repo: https://github.com/JohnnyMorganz/StyLua
-    rev: v2.7.0
-    hooks:
-      - id: stylua-github
-        name: "[BE] Format (StyLua)"
-        files: ^src/backend/core/convertly_core/infra/functions/lua/.*\.lua$
-
   # ---------------------------------------------------------------- Backend
   - repo: local
     hooks:
+      - id: be-stylua
+        name: "[BE] Format (StyLua)"
+        entry: uv run --project src/backend --frozen stylua
+        language: unsupported
+        files: ^src/backend/core/convertly_core/infra/functions/lua/.*\.lua$
+
       - id: be-selene
         name: "[BE] Lint (Selene)"
         entry: uv run --project src/backend --frozen python .github/scripts/lint_lua.py

@@ -168,10 +168,8 @@ lint-be: check-uv lint-lua
 	uv --directory $(BACKEND) run ruff check .
 	uv --directory $(BACKEND) run ruff format --check .
 
-lint-lua:
-	$(call require,stylua,https://github.com/JohnnyMorganz/StyLua)
-	$(call require,selene,https://github.com/Kampfkarren/selene)
-	stylua --check $(BACKEND)/core/convertly_core/infra/functions/lua
+lint-lua: check-uv
+	uv run --project $(BACKEND) stylua --check $(BACKEND)/core/convertly_core/infra/functions/lua
 	uv run --project $(BACKEND) --frozen python .github/scripts/lint_lua.py
 
 lint-fe: check-bun
@@ -183,9 +181,8 @@ format-be: check-uv format-lua
 	uv --directory $(BACKEND) run ruff check --fix .
 	uv --directory $(BACKEND) run ruff format .
 
-format-lua:
-	$(call require,stylua,https://github.com/JohnnyMorganz/StyLua)
-	stylua $(BACKEND)/core/convertly_core/infra/functions/lua
+format-lua: check-uv
+	uv run --project $(BACKEND) stylua $(BACKEND)/core/convertly_core/infra/functions/lua
 
 format-fe: check-bun
 	bun run --cwd $(FRONTEND) format

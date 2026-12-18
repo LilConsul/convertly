@@ -29,6 +29,7 @@ dev = [
   "ty==1.4.0",
   "pre-commit==4.7.0",
   "fakeredis[lua]==2.41.0",
+  "convertly-lua-tools",  # StyLua and Selene, see tools/lua/pyproject.toml
 ]
 
 [tool.uv]
@@ -44,6 +45,7 @@ convertly-cli = { workspace = true }
 convertly-api = { workspace = true }
 convertly-worker = { workspace = true }
 convertly-scheduler = { workspace = true }
+convertly-lua-tools = { path = "tools/lua" }
 
 [tool.ruff]
 target-version = "py314"
@@ -146,6 +148,9 @@ max-complexity = 10
 "conftest.py" = [
     "SLF001",  # the isolation fixture resets the registry's private state
     "F811",    # fixtures imported from integration_tests/conftest.py are then taken as parameters
+]
+"tools/lua/backend.py" = [
+    "INP001",  # a PEP 517 build backend loaded by path (backend-path), not an importable package
 ]
 "worker/sandbox_check.py" = [
     "INP001",  # a script run by path inside the image, not an importable package

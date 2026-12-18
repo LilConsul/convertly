@@ -87,22 +87,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: src/backend/uv.lock
       - run: uv sync --locked --all-extras
-      - name: Install StyLua and Selene
-        run: |
-          mkdir -p "$RUNNER_TEMP/lua-tools/stylua" "$RUNNER_TEMP/lua-tools/selene"
-          curl --fail --location --silent --show-error \
-            https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-linux-x86_64.zip \
-            --output "$RUNNER_TEMP/stylua.zip"
-          unzip -q "$RUNNER_TEMP/stylua.zip" -d "$RUNNER_TEMP/lua-tools/stylua"
-          curl --fail --location --silent --show-error \
-            https://github.com/Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-linux.zip \
-            --output "$RUNNER_TEMP/selene.zip"
-          unzip -q "$RUNNER_TEMP/selene.zip" -d "$RUNNER_TEMP/lua-tools/selene"
-          chmod +x "$RUNNER_TEMP/lua-tools/stylua/stylua" "$RUNNER_TEMP/lua-tools/selene/selene"
-          echo "$RUNNER_TEMP/lua-tools/stylua" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/lua-tools/selene" >> "$GITHUB_PATH"
       - name: StyLua
-        run: stylua --check core/convertly_core/infra/functions/lua
+        run: uv run stylua --check core/convertly_core/infra/functions/lua
       - name: Selene
         run: uv run python ../../.github/scripts/lint_lua.py
       - name: ruff check

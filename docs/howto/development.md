@@ -64,10 +64,13 @@ The CLI has its own guide: [`docs/cli`](../cli/README.md).
 ### Lua functions
 
 The Redis Functions library is formatted with StyLua and linted with Selene as one joined
-program, so shared helpers resolve in the same scope as Redis loads them. Install the pinned
-tools with `cargo install stylua --version 2.7.0 --locked` and
-`cargo install selene --version 0.33.0 --locked`. `make lint-be` checks formatting and lint;
-`make format-be` applies StyLua formatting. The pre-commit hook also formats Lua files.
+program, so shared helpers resolve in the same scope as Redis loads them. Both tools are a dev
+dependency of the backend: `uv sync` installs the pinned binaries for your platform (Windows,
+Linux or macOS) from `src/backend/tools/lua`, and `uv run stylua` / `uv run selene` runs them.
+Neither is on PyPI, so that package downloads their GitHub releases and checks each SHA-256; to
+update one, change its URL, file names and hashes in `src/backend/tools/lua/pyproject.toml` and
+bump its `version`. `make lint-be` checks formatting and lint; `make format-be` applies StyLua
+formatting. The pre-commit hooks also format and lint Lua files.
 
 ## Frontend
 

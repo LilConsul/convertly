@@ -246,6 +246,8 @@ export interface paths {
         /**
          * List Converters
          * @description Every converter in registration order, `available` when a live worker can run it.
+         *
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
          */
         get: operations["list_converters"];
         put?: never;
@@ -266,6 +268,8 @@ export interface paths {
         /**
          * Get Converter
          * @description One converter, with the JSON schema of its options.
+         *
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
          */
         get: operations["get_converter"];
         put?: never;
@@ -388,6 +392,7 @@ export interface paths {
          *
          *     A target's `available` says whether a live worker can run it now; `reason` says why not.
          *     The filters combine with AND; a combination that matches nothing gives an empty `formats`.
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
          */
         get: operations["formats"];
         put?: never;
@@ -428,6 +433,8 @@ export interface paths {
         /**
          * Limits
          * @description Limits clients can check before uploading.
+         *
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
          */
         get: operations["limits"];
         put?: never;
@@ -3459,7 +3466,10 @@ export interface operations {
     list_converters: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3473,6 +3483,17 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConvertersOut"];
                 };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description `invalid_request`: The request is not valid. */
             400: {
@@ -3523,7 +3544,10 @@ export interface operations {
     get_converter: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
             path: {
                 name: string;
             };
@@ -3539,6 +3563,17 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConverterDetailOut"];
                 };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
             400: {
@@ -4131,7 +4166,10 @@ export interface operations {
                 /** @description Keep only the targets this converter makes. */
                 converter?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4145,6 +4183,17 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FormatsOut"];
                 };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description `invalid_field`: A filter names something unknown.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
@@ -4233,7 +4282,10 @@ export interface operations {
     limits: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4247,6 +4299,17 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LimitsOut"];
                 };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description `invalid_request`: The request is not valid. */
             400: {

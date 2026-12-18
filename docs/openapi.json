@@ -7022,8 +7022,19 @@
     },
     "/api/v1/converters": {
       "get": {
-        "description": "Every converter in registration order, `available` when a live worker can run it.",
+        "description": "Every converter in registration order, `available` when a live worker can run it.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "list_converters",
+        "parameters": [
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7034,6 +7045,23 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -7171,7 +7199,7 @@
     },
     "/api/v1/converters/{name}": {
       "get": {
-        "description": "One converter, with the JSON schema of its options.",
+        "description": "One converter, with the JSON schema of its options.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "get_converter",
         "parameters": [
           {
@@ -7180,6 +7208,15 @@
             "required": true,
             "schema": {
               "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -7194,6 +7231,23 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -9027,7 +9081,7 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.\nThe filters combine with AND; a combination that matches nothing gives an empty `formats`.",
+        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.\nThe filters combine with AND; a combination that matches nothing gives an empty `formats`.\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "formats",
         "parameters": [
           {
@@ -9113,6 +9167,15 @@
               ],
               "title": "Converter"
             }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9125,6 +9188,23 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -9366,8 +9446,19 @@
     },
     "/api/v1/limits": {
       "get": {
-        "description": "Limits clients can check before uploading.",
+        "description": "Limits clients can check before uploading.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "limits",
+        "parameters": [
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -9378,6 +9469,23 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {

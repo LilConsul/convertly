@@ -3,6 +3,7 @@
 Also the small pieces the domains' ``openapi.py`` modules build their hand-written parts from.
 """
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from fastapi.openapi.utils import get_openapi
@@ -33,6 +34,30 @@ def header(description: str) -> dict[str, object]:
     """A documented string response header."""
     return {"description": description, "schema": {"type": "string"}}
 
+
+# The `304` of a read that revalidates with `ETag` (`common.http.revalidated`).
+NOT_MODIFIED: Final[dict[int | str, dict[str, Any]]] = {
+    HTTPStatus.NOT_MODIFIED: {
+        "description": "`If-None-Match` matches the current `ETag`; no body",
+        "headers": {
+            "ETag": header('A hash of the body, quoted: `"<hex>"`. It changes with the content.'),
+            "Cache-Control": header("Always `no-cache`: cache it, but revalidate each time."),
+        },
+    }
+}
+
+# `revalidated` reads the header itself, so it is no parameter of the route.
+IF_NONE_MATCH_PARAMETER: Final = {
+    "parameters": [
+        {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": False,
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "schema": {"type": "string"},
+        }
+    ]
+}
 
 _MUTATING: Final = ("post", "put", "patch", "delete")
 _UNLIMITED: Final = frozenset({"health", "ready"})

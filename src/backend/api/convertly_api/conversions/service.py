@@ -23,6 +23,7 @@ from convertly_api.files import repository as files
 from convertly_core import UnsupportedConversionError, validate_conversion
 from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
+from convertly_core.infra.functions.conversions import CancelOutcome, CreateConversionOutcome
 from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.records import (
@@ -182,9 +183,9 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
     match await repository.create_conversion(
         redis, record, now=now, limit=settings.max_active_conversions
     ):
-        case repository.CreateOutcome.CREATED:
+        case CreateConversionOutcome.CREATED:
             return record
-        case repository.CreateOutcome.TOO_MANY_ACTIVE:
+        case CreateConversionOutcome.TOO_MANY_ACTIVE:
             raise ActiveConversionsLimitHttpError
         case _:
             raise NotFoundHttpError("File")
@@ -234,7 +235,7 @@ async def cancel(
     """
     record = await owned_conversion(redis, conversion_id, session)
     outcome = await repository.cancel_conversion(redis, record, now=now_ms())
-    if outcome == "":
+    if outcome is CancelOutcome.GONE:
         raise NotFoundHttpError("Conversion")  # it expired in the meantime
     current = await owned_conversion(redis, conversion_id, session)
-    return current, outcome == "requested"
+    return current, outcome is CancelOutcome.REQUESTED

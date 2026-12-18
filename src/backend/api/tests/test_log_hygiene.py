@@ -10,8 +10,8 @@ from convertly_api.common.cookies import COOKIE_NAME
 from convertly_api.common.logfilter import MaskSharedTokens
 from convertly_api.main import app
 from convertly_core.infra import keys
+from convertly_core.infra.functions.conversions import START, SUCCEED
 from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
-from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
 
 ACCESS_FORMAT = '%s - "%s %s HTTP/%s" %d'
 SECRET_NAME = "secret-name"
@@ -59,8 +59,7 @@ def _succeed(redis, conv_id: str, sha256: str) -> None:
     """Finish a conversion the way the worker does; the result reuses the upload's blob."""
     now = now_ms()
     conv = ConversionRecord.from_hash(conv_id, asyncio.run(redis.hgetall(keys.conv(conv_id))))
-    script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
-    asyncio.run(redis.eval(START, len(script_keys), *script_keys, *argv))
+    asyncio.run(START(redis, conv, attempt=1, worker="w1", now=now))
     result = FileRecord(
         id=f"r{conv_id}",
         owner=conv.owner,
@@ -72,8 +71,7 @@ def _succeed(redis, conv_id: str, sha256: str) -> None:
         expires_at=conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=None)
-    assert asyncio.run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
+    assert asyncio.run(SUCCEED(redis, conv, result, worker="w1", now=now, report=None)) == 1
 
 
 def test_no_secrets_or_names_in_logs(client, redis, make_png, caplog):

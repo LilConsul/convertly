@@ -344,3 +344,13 @@ def test_a_failed_kick_leaves_the_conversion_waiting(redis, storage):
         )
 
     assert asyncio.run(scenario()) == ("not_started", ["a1"])
+
+
+def test_write_positions_reloads_a_lost_library(redis):
+    async def scenario():
+        await queue_conv(redis, "a1", "a")
+        await redis.function_flush()  # Redis lost its functions (an empty volume, FUNCTION FLUSH)
+        await write_positions(redis, queue="fast")
+        return await redis.hget(keys.conv("a1"), "queue_position")
+
+    assert asyncio.run(scenario()) == "1"

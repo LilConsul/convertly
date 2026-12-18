@@ -282,7 +282,7 @@ def test_redis_failure_on_submit_leaves_nothing_pinned(client, uploaded, redis, 
     async def fail(*_args, **_kwargs):
         raise redis_errors.ConnectionError("down")
 
-    monkeypatch.setattr(fakeredis.FakeAsyncRedis, "eval", fail)
+    monkeypatch.setattr(fakeredis.FakeAsyncRedis, "fcall", fail)
 
     assert convert(client, uploaded["id"]).status_code == 503
 
@@ -481,16 +481,15 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
 
 
 def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None, report=None):
-    """Finish a conversion the way the worker does: its START then SUCCEED scripts."""
+    """Finish a conversion the way the worker does: its START then SUCCEED functions."""
     from convertly_core.infra import keys
+    from convertly_core.infra.functions.conversions import START, SUCCEED
     from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
-    from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
 
     now = now_ms()
     fields = run(redis.hgetall(keys.conv(conv_id)))
     conv = ConversionRecord.from_hash(conv_id, fields)
-    script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
-    run(redis.eval(START, len(script_keys), *script_keys, *argv))
+    run(START(redis, conv, attempt=1, worker="w1", now=now))
     result = FileRecord(
         id=result_id,
         owner=conv.owner,
@@ -502,8 +501,7 @@ def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None, report=N
         expires_at=result_expires_at or conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=report)
-    assert run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
+    assert run(SUCCEED(redis, conv, result, worker="w1", now=now, report=report)) == 1
 
 
 def test_repeat_request_returns_the_earlier_result(client, uploaded, redis):

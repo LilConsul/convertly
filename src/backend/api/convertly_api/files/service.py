@@ -17,6 +17,7 @@ from convertly_api.common.pagination import Cursor, PageStart, Window, walk_inde
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.infra import keys
+from convertly_core.infra.functions.files import ReleaseOutcome
 from convertly_core.infra.names import sanitize_filename
 from convertly_core.infra.records import FileRecord, now_ms
 from convertly_core.settings import settings
@@ -73,10 +74,10 @@ async def store_upload(
 ) -> tuple[FileRecord, bool]:
     """Detect the format, keep the blob and record the file.
 
-    When the blob is already stored, the staged copy stays until the upload script has taken
+    When the blob is already stored, the staged copy stays until the upload function has taken
     its reference: the scheduler may delete an orphan blob up to that moment, and
     `Storage.finish_save` then puts the copy back in place.
-    When the upload script raised, it may have taken the reference all the same, so the copy
+    When the upload function raised, it may have taken the reference all the same, so the copy
     is put in place then too (reconciliation removes a blob nothing references).
 
     Returns:
@@ -231,9 +232,9 @@ async def download(storage: Storage, record: FileRecord) -> Download:
 async def delete(redis: Redis, record: FileRecord) -> None:
     """Delete a file; ``409`` while a conversion still uses it."""
     match await repository.delete_file(redis, record, now=now_ms()):
-        case -1:
+        case ReleaseOutcome.PINNED:
             raise FileInUseHttpError
-        case 0:
+        case ReleaseOutcome.GONE:
             raise NotFoundHttpError("File")
-        case _:
+        case ReleaseOutcome.RELEASED:
             return

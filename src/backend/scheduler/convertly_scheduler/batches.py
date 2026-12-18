@@ -7,8 +7,8 @@ extracted. For a batch in progress:
 release as many held items as the owner has free active slots (`RELEASE_HELD`), then count the
 items again when the session's event stream has a new event since the last count (every item
 change emits one there) or the last count is `RECOUNT_EVERY_MS` old, publish the counts as a
-``batch`` event when they changed (``publish_batch.lua``), and once nothing is left unfinished
-set the final status (``finish_batch.lua``). Counts are never kept as counters: a change that
+``batch`` event when they changed (`PUBLISH_BATCH`), and once nothing is left unfinished
+set the final status (`FINISH_BATCH`). Counts are never kept as counters: a change that
 emitted no event (a held item's hash expiring) is counted by the next periodic count, at most a
 minute late.
 """
@@ -24,18 +24,16 @@ from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.errors import BatchErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize_batch
+from convertly_core.infra.functions.batches import (
+    FINISH_BATCH,
+    PUBLISH_BATCH,
+    RELEASE_HELD,
+)
 from convertly_core.infra.reads import load_batch, load_conversions
 from convertly_core.infra.records import BatchError, BatchRecord, BatchStatus, RecordError
-from convertly_core.infra.scripts import (
-    EMIT_FN,
-    END_BATCH_FN,
-    RELEASE_HELD,
-    load_lua,
-    release_held_args,
-    session_ttl_ms,
-)
 from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
+from convertly_scheduler.functions import MARK_KICKED
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -49,9 +47,6 @@ logger = logging.getLogger(__name__)
 # item whose hash expired, for one, emits nothing.
 RECOUNT_EVERY_MS: Final = 60_000
 
-_PUBLISH_BATCH: Final = EMIT_FN + load_lua("convertly_scheduler", "publish_batch.lua")
-_FINISH_BATCH: Final = END_BATCH_FN + load_lua("convertly_scheduler", "finish_batch.lua")
-_MARK_KICKED: Final = load_lua("convertly_scheduler", "mark_kicked.lua")
 UNPACK_TIMED_OUT: Final = BatchError(
     code=BatchErrorCode.TIMEOUT, message="The zip was not unpacked in time."
 )
@@ -67,10 +62,9 @@ async def release(redis: Redis, batch: BatchRecord, *, now: int) -> int:
     records = {
         record.id: record for record in await load_conversions(redis, head) if record is not None
     }
-    script_keys, argv = release_held_args(
-        batch.owner, batch.id, head, records, members, limit=limit, now=now
+    return await RELEASE_HELD(
+        redis, batch.owner, batch.id, head, records, members, limit=limit, now=now
     )
-    return int(await redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv))
 
 
 async def newest_event(redis: Redis, owner: str) -> str:
@@ -84,23 +78,10 @@ async def publish(
 ) -> bool:
     """Record the count made after event `seen`, and publish `summary` if it changed.
 
-    Publishing stores it and appends a ``batch`` event (``publish_batch.lua``); True when it
+    Publishing stores it and appends a ``batch`` event (`PUBLISH_BATCH`); True when it
     did.
     """
-    script_keys = [
-        keys.batch(batch.id),
-        keys.batch_events(batch.id),
-        keys.session_events(batch.owner),
-    ]
-    argv = [
-        summary.model_dump_json(),
-        batch.id,
-        str(batch.status),
-        session_ttl_ms(),
-        seen,
-        str(now),
-    ]
-    return bool(await redis.eval(_PUBLISH_BATCH, len(script_keys), *script_keys, *argv))
+    return await PUBLISH_BATCH(redis, batch, summary, seen=seen, now=now)
 
 
 async def finish(  # noqa: PLR0913 - keyword-only: the final state
@@ -113,25 +94,7 @@ async def finish(  # noqa: PLR0913 - keyword-only: the final state
     expires_at: int,
 ) -> bool:
     """Set the batch's final `status`; False when it was already final."""
-    script_keys = [
-        keys.batch(batch.id),
-        keys.batch_items(batch.id),
-        keys.batch_held(batch.id),
-        keys.batch_events(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_open_owner(batch.owner),
-        keys.batches_owner(batch.owner),
-        keys.session_events(batch.owner),
-    ]
-    argv = [
-        batch.id,
-        status,
-        str(now),
-        str(expires_at),
-        session_ttl_ms(),
-        summary.model_dump_json(),
-    ]
-    return bool(await redis.eval(_FINISH_BATCH, len(script_keys), *script_keys, *argv))
+    return await FINISH_BATCH(redis, batch, status, summary, now=now, expires_at=expires_at)
 
 
 def _expires_at(items: list[ConversionRecord | None], *, now: int) -> int:
@@ -174,7 +137,7 @@ async def kick_unpack(redis: Redis, broker: AsyncBroker, batch: BatchRecord, *, 
     except RedisError, OSError, SendTaskError:
         logger.exception(f"Queueing the unpack of batch {batch.id} failed; retrying next tick")
         return False
-    await redis.eval(_MARK_KICKED, 1, keys.batch(batch.id), str(now))
+    await MARK_KICKED(redis, batch.id, now=now)
     return True
 
 

@@ -17,6 +17,8 @@ from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
 from convertly_api.events.reader import StreamReader
 from convertly_api.router import api_router
 from convertly_core import __version__
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.loader import load_at_startup
 from convertly_core.infra.logs import configure_logging
 from convertly_core.settings import Settings, settings
 
@@ -73,6 +75,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Undone in reverse order on shutdown, each step even if an earlier one raised.
     async with AsyncExitStack() as stack:
         app.state.redis = await stack.enter_async_context(redis_client(settings))
+        await load_at_startup(app.state.redis, LIBRARY)
         reader_redis = await stack.enter_async_context(reader_client(settings))
         app.state.reader = StreamReader(reader_redis)
         reading = asyncio.create_task(app.state.reader.run(), name="stream-reader")

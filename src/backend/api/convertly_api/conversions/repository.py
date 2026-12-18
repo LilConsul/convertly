@@ -2,64 +2,38 @@
 
 Key names come from `convertly_core.infra.keys` and the hash encoding from
 `convertly_core.infra.records`, shared with the worker. Creating a conversion pins its source
-file and queues it on its session's pending list in the same Lua script, so Redis applies it
+file and queues it on its session's pending list in the same Redis function, so Redis applies it
 all at once.
 """
 
-from enum import IntEnum
-from typing import TYPE_CHECKING, Final, Literal, cast
+from typing import TYPE_CHECKING
 
+from convertly_api.functions import CLAIM_IDEMPOTENCY, COMPLETE_IDEMPOTENCY, IdempotencyOutcome
 from convertly_core.infra import keys, reads
-from convertly_core.infra.records import ConversionRecord, ConversionStatus
-from convertly_core.infra.scripts import (
+from convertly_core.infra.functions.conversions import (
     CANCEL,
-    EMIT_FN,
-    JOIN_ROTATION_FN,
-    KEEP_LISTED_FN,
-    PRUNE_ACTIVE_FN,
-    cancel_args,
-    flatten,
-    load_lua,
-    session_ttl_ms,
+    CREATE_CONVERSION,
+    CancelOutcome,
+    CreateConversionOutcome,
 )
+from convertly_core.infra.records import ConversionRecord, ConversionStatus
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
-
-# Pin the file, create the conversion and queue it; returns a `CreateOutcome` code.
-_CREATE_CONVERSION: Final = (
-    JOIN_ROTATION_FN
-    + EMIT_FN
-    + PRUNE_ACTIVE_FN
-    + KEEP_LISTED_FN
-    + load_lua("convertly_api.conversions", "create_conversion.lua")
-)
-
-
-# Claim an idempotency key: {outcome, conv_id}.
-_CLAIM_IDEMPOTENCY: Final = load_lua("convertly_api.conversions", "claim_idempotency.lua")
-
-# Mark a claimed idempotency key done with its conversion.
-_COMPLETE_IDEMPOTENCY: Final = load_lua("convertly_api.conversions", "complete_idempotency.lua")
-
-type IdempotencyOutcome = Literal["new", "reused", "in_progress", "done"]
 
 
 async def claim_idempotency(
     redis: Redis, owner: str, key: str, body_hash: str, *, ttl_ms: int
 ) -> tuple[IdempotencyOutcome, str | None]:
     """Claim ``idem:{owner}:{key}``; the outcome says what the caller must do."""
-    outcome, conv_id = await redis.eval(
-        _CLAIM_IDEMPOTENCY, 1, keys.idem(owner, key), body_hash, str(ttl_ms)
-    )
-    return cast("IdempotencyOutcome", str(outcome)), (str(conv_id) or None)
+    return await CLAIM_IDEMPOTENCY(redis, owner, key, body_hash, ttl_ms=ttl_ms)
 
 
 async def complete_idempotency(
     redis: Redis, owner: str, key: str, conv_id: str, *, ttl_ms: int
 ) -> None:
     """Record the conversion a claimed key produced, so a retry returns it for `ttl_ms`."""
-    await redis.eval(_COMPLETE_IDEMPOTENCY, 1, keys.idem(owner, key), conv_id, str(ttl_ms))
+    await COMPLETE_IDEMPOTENCY(redis, owner, key, conv_id, ttl_ms=ttl_ms)
 
 
 async def release_idempotency(redis: Redis, owner: str, key: str) -> None:
@@ -67,53 +41,20 @@ async def release_idempotency(redis: Redis, owner: str, key: str) -> None:
     await redis.delete(keys.idem(owner, key))
 
 
-class CreateOutcome(IntEnum):
-    """What `create_conversion` did; the values are the codes ``create_conversion.lua`` returns."""
-
-    CREATED = 1
-    SOURCE_GONE = 0
-    TOO_MANY_ACTIVE = -2
-
-
 async def create_conversion(
     redis: Redis, record: ConversionRecord, *, now: int, limit: int
-) -> CreateOutcome:
+) -> CreateConversionOutcome:
     """Pin the source file and store `record`.
 
     Returns:
-        `CreateOutcome.CREATED`, `SOURCE_GONE` when the source is gone or expired, or
+        `CreateConversionOutcome.CREATED`, `SOURCE_GONE` when the source is gone or expired, or
         `TOO_MANY_ACTIVE` when the owner already has `limit` conversions queued or running
         (then nothing is stored).
     """
-    members = sorted(await redis.smembers(keys.convs_active(record.owner)))
-    fixed_keys = (
-        keys.file(record.source_file),
-        keys.file_pins(record.source_file),
-        keys.conv(record.id),
-        keys.convs_owner(record.owner),
-        keys.pending(record.queue, record.owner),
-        keys.pending_sessions(record.queue),
-        keys.conv_events(record.id),
-        keys.session_events(record.owner),
-        keys.convs_active(record.owner),
+    members = sorted(
+        str(member) for member in await redis.smembers(keys.convs_active(record.owner))
     )
-    outcome = await redis.eval(
-        _CREATE_CONVERSION,
-        len(fixed_keys) + len(members),
-        *fixed_keys,
-        *(keys.conv(str(member)) for member in members),
-        record.owner,
-        str(now),
-        record.id,
-        str(record.created_at),
-        str(record.expires_at),
-        session_ttl_ms(),
-        str(limit),
-        str(len(members)),
-        *(str(member) for member in members),
-        *flatten(record.to_hash()),
-    )
-    return CreateOutcome(int(outcome))
+    return await CREATE_CONVERSION(redis, record, members=members, now=now, limit=limit)
 
 
 async def active_count(redis: Redis, owner: str) -> int:
@@ -146,7 +87,6 @@ async def load_conversions(redis: Redis, conv_ids: list[str]) -> list[Conversion
     return await reads.load_conversions(redis, conv_ids)
 
 
-async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> str:
-    """Run `CANCEL` on `record`: ``cancelled``, ``requested``, or the finished status it has."""
-    script_keys, argv = cancel_args(record, now=now)
-    return str(await redis.eval(CANCEL, len(script_keys), *script_keys, *argv))
+async def cancel_conversion(redis: Redis, record: ConversionRecord, *, now: int) -> CancelOutcome:
+    """Run `CANCEL` on `record`."""
+    return await CANCEL(redis, record, now=now)

@@ -6,8 +6,8 @@ queue's free worker slots by taking the head of the first session's list, kickin
 into the queue's stream and moving the session to the back, so one session with many jobs
 cannot starve the others.
 
-The order is peek, kick, then advance (`scripts.ADVANCE`): a scheduler that dies after the
-kick kicks the same attempt again next time, and the worker's start script skips the copy.
+The order is peek, kick, then advance (`functions.ADVANCE`): a scheduler that dies after the
+kick kicks the same attempt again next time, and the worker's `START` skips the copy.
 """
 
 import asyncio
@@ -21,6 +21,8 @@ from taskiq.kicker import AsyncKicker
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
+from convertly_core.infra.functions.conversions import FINISH, SET_POSITION, set_position_args
+from convertly_core.infra.functions.loader import call_many
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -28,15 +30,7 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import (
-    ADVANCE,
-    EMIT_FN,
-    FINISH,
-    advance_args,
-    finish_args,
-    load_lua,
-    session_ttl_ms,
-)
+from convertly_scheduler.functions import ADVANCE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -59,9 +53,6 @@ SOURCE_GONE: Final = StoredError(
 NOT_DISPATCHED: Final = StoredError(
     code=ErrorCode.CONVERSION_FAILED, message="This conversion could not be queued."
 )
-
-# Set a waiting conversion's queue position and emit it when it changed.
-_SET_POSITION: Final = EMIT_FN + load_lua("convertly_scheduler", "set_position.lua")
 
 
 async def _capacity(redis: Redis, queue: str) -> int:
@@ -122,7 +113,8 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
 
     False when it is no longer ``not_started`` (a worker started it, or it finished): untouched.
     """
-    script_keys, argv = finish_args(
+    return await FINISH(
+        redis,
         conv,
         ConversionStatus.FAILED,
         worker=None,
@@ -130,12 +122,10 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
         now=now_ms(),
         required_status=ConversionStatus.NOT_STARTED,  # never fail one a worker has started
     )
-    return bool(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
 
 
 async def _advance(redis: Redis, queue: str, owner: str, conv_id: str | None) -> None:
-    script_keys, argv = advance_args(queue, owner, conv_id)
-    await redis.eval(ADVANCE, len(script_keys), *script_keys, *argv)
+    await ADVANCE(redis, queue, owner, conv_id)
 
 
 async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str) -> bool | None:
@@ -212,22 +202,17 @@ async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> Non
     """
     sessions = [str(owner) for owner in await redis.lrange(keys.pending_sessions(queue), 0, -1)]
     n = len(sessions)
-    ttl = session_ttl_ms()
     async with redis.pipeline(transaction=False) as pipe:
         for r, owner in enumerate(sessions[:limit]):
             pipe.lrange(keys.pending(queue, owner), 0, (limit - r - 1) // n)
         heads = await pipe.execute()
-    async with redis.pipeline(transaction=False) as pipe:
-        for r, conv_ids in enumerate(heads):
-            for i, conv_id in enumerate(conv_ids):
-                pipe.eval(
-                    _SET_POSITION,
-                    3,
-                    keys.conv(str(conv_id)),
-                    keys.conv_events(str(conv_id)),
-                    keys.session_events(sessions[r]),
-                    i * n + r + 1,
-                    str(conv_id),
-                    ttl,
-                )
-        await pipe.execute()
+    # Setting a position twice changes nothing, so `call_many` may run them all again.
+    await call_many(
+        redis,
+        SET_POSITION,
+        (
+            set_position_args(str(conv_id), sessions[r], position=i * n + r + 1)
+            for r, conv_ids in enumerate(heads)
+            for i, conv_id in enumerate(conv_ids)
+        ),
+    )

@@ -16,25 +16,34 @@
 -- candidates: list of {id, conv, events, pending, sessions}
 local function release_held(held, members, candidates)
   prune_active(held.active, members)
-  local free = tonumber(held.limit) - redis.call('SCARD', held.active)
+  local free = tonumber(held.limit) - redis.call("SCARD", held.active)
   local released = 0
   for _, candidate in ipairs(candidates) do
-    if free <= 0 or redis.call('LINDEX', held.list, 0) ~= candidate.id then break end
-    redis.call('LPOP', held.list)
-    local conv = redis.call('HMGET', candidate.conv, 'status', 'stage')
-    if conv[1] == 'not_started' and conv[2] == 'held' then
-      redis.call('HSET', candidate.conv, 'stage', 'queued', 'queued_at', held.now)
-      redis.call('SADD', held.active, candidate.id)
-      redis.call('PEXPIRE', held.active, held.ttl)
-      redis.call('RPUSH', candidate.pending, candidate.id)
+    if free <= 0 or redis.call("LINDEX", held.list, 0) ~= candidate.id then
+      break
+    end
+    redis.call("LPOP", held.list)
+    local conv = redis.call("HMGET", candidate.conv, "status", "stage")
+    if conv[1] == "not_started" and conv[2] == "held" then
+      redis.call("HSET", candidate.conv, "stage", "queued", "queued_at", held.now)
+      redis.call("SADD", held.active, candidate.id)
+      redis.call("PEXPIRE", held.active, held.ttl)
+      redis.call("RPUSH", candidate.pending, candidate.id)
       join_rotation(candidate.sessions, held.owner)
-      emit(candidate.conv, candidate.events, held.session_events, held.ttl,
-           {'event', 'progress', 'conversion_id', candidate.id, 'stage', 'queued'})
+      emit(
+        candidate.conv,
+        candidate.events,
+        held.session_events,
+        held.ttl,
+        { "event", "progress", "conversion_id", candidate.id, "stage", "queued" }
+      )
       released = released + 1
       free = free - 1
     end
   end
-  if released > 0 then redis.call('HSET', held.batch, 'released_at', held.now) end
+  if released > 0 then
+    redis.call("HSET", held.batch, "released_at", held.now)
+  end
   return released
 end
 
@@ -47,14 +56,19 @@ end
 --       members, the m member ids, then the candidate ids (in the order of their KEYS)
 local function release_held_at(KEYS, ARGV, key_base, arg_base)
   local held = {
-    owner = ARGV[arg_base + 1], limit = ARGV[arg_base + 2], ttl = ARGV[arg_base + 3],
-    now = ARGV[arg_base + 4], active = KEYS[key_base + 1], list = KEYS[key_base + 2],
-    session_events = KEYS[key_base + 3], batch = KEYS[key_base + 4],
+    owner = ARGV[arg_base + 1],
+    limit = ARGV[arg_base + 2],
+    ttl = ARGV[arg_base + 3],
+    now = ARGV[arg_base + 4],
+    active = KEYS[key_base + 1],
+    list = KEYS[key_base + 2],
+    session_events = KEYS[key_base + 3],
+    batch = KEYS[key_base + 4],
   }
   local member_count = tonumber(ARGV[arg_base + 5])
   local members = {}
   for index = 1, member_count do
-    members[index] = {key = KEYS[key_base + 4 + index], id = ARGV[arg_base + 5 + index]}
+    members[index] = { key = KEYS[key_base + 4 + index], id = ARGV[arg_base + 5 + index] }
   end
   local candidates = {}
   local first_key = key_base + 4 + member_count
@@ -62,8 +76,11 @@ local function release_held_at(KEYS, ARGV, key_base, arg_base)
   for index = 1, #ARGV - first_arg do
     local base = first_key + (index - 1) * 4
     candidates[index] = {
-      id = ARGV[first_arg + index], conv = KEYS[base + 1], events = KEYS[base + 2],
-      pending = KEYS[base + 3], sessions = KEYS[base + 4],
+      id = ARGV[first_arg + index],
+      conv = KEYS[base + 1],
+      events = KEYS[base + 2],
+      pending = KEYS[base + 3],
+      sessions = KEYS[base + 4],
     }
   end
   return release_held(held, members, candidates)
@@ -84,17 +101,19 @@ end
 -- batch: {id, created_at}
 local function open_batch(open, listed, batch, limit)
   for _, other in ipairs(listed) do
-    local status = redis.call('HGET', other.key, 'status')
-    if status ~= 'unpacking' and status ~= 'in_progress' then
-      redis.call('SREM', open.owner, other.id)
+    local status = redis.call("HGET", other.key, "status")
+    if status ~= "unpacking" and status ~= "in_progress" then
+      redis.call("SREM", open.owner, other.id)
     end
   end
-  if redis.call('SCARD', open.owner) >= limit then return false end
-  redis.call('SADD', open.all, batch.id)
-  redis.call('SADD', open.owner, batch.id)
-  redis.call('PEXPIRE', open.owner, open.ttl)
-  redis.call('ZADD', open.index, batch.created_at, batch.id)
-  redis.call('PERSIST', open.index)
+  if redis.call("SCARD", open.owner) >= limit then
+    return false
+  end
+  redis.call("SADD", open.all, batch.id)
+  redis.call("SADD", open.owner, batch.id)
+  redis.call("PEXPIRE", open.owner, open.ttl)
+  redis.call("ZADD", open.index, batch.created_at, batch.id)
+  redis.call("PERSIST", open.index)
   return true
 end
 
@@ -104,9 +123,9 @@ end
 local function open_batch_at(KEYS, ARGV, open, batch, limit, key_base, arg_base, count)
   local listed = {}
   for index = 1, count do
-    listed[index] = {key = KEYS[key_base + index], id = ARGV[arg_base + index]}
+    listed[index] = { key = KEYS[key_base + index], id = ARGV[arg_base + index] }
   end
-  return open_batch(open, listed, {id = batch.id, created_at = batch.hash.created_at}, limit)
+  return open_batch(open, listed, { id = batch.id, created_at = batch.hash.created_at }, limit)
 end
 
 -- For the functions that create a batch's items (create_batch for a file batch,
@@ -125,7 +144,9 @@ end
 --         sources = S, count = N, key_base, arg_base}
 local function sources_live(KEYS, items, now)
   for index = 1, items.sources do
-    if not live_file(KEYS[items.key_base + 2 * index - 1], items.owner, now) then return false end
+    if not live_file(KEYS[items.key_base + 2 * index - 1], items.owner, now) then
+      return false
+    end
   end
   return true
 end
@@ -136,14 +157,23 @@ local function add_items(KEYS, ARGV, items, order)
     local item = cjson.decode(ARGV[items.arg_base + index])
     local conv, events = KEYS[item_keys + 2 * index - 1], KEYS[item_keys + 2 * index]
     set_fields(conv, item.hash)
-    redis.call('SADD', KEYS[items.key_base + 2 * item.source], item.id)
-    redis.call('ZADD', items.index, item.hash.created_at, item.id)
-    redis.call('RPUSH', items.held, item.id)
-    emit(conv, events, items.session_events, items.ttl,
-         {'event', 'progress', 'conversion_id', item.id, 'stage', 'held'})
+    redis.call("SADD", KEYS[items.key_base + 2 * item.source], item.id)
+    redis.call("ZADD", items.index, item.hash.created_at, item.id)
+    redis.call("RPUSH", items.held, item.id)
+    emit(
+      conv,
+      events,
+      items.session_events,
+      items.ttl,
+      { "event", "progress", "conversion_id", item.id, "stage", "held" }
+    )
   end
-  if items.count > 0 then expire_not_before(items.index, items.expires_at) end
-  for _, item_id in ipairs(order) do redis.call('RPUSH', items.list, item_id) end
+  if items.count > 0 then
+    expire_not_before(items.index, items.expires_at)
+  end
+  for _, item_id in ipairs(order) do
+    redis.call("RPUSH", items.list, item_id)
+  end
 end
 
 -- What every batch's end shares once its final status is stored (finish_batch, end_unpack).
@@ -154,13 +184,12 @@ end
 --         open_owner = batches:open:{owner}, index = batches:owner:{owner},
 --         session_events = session:{owner}:events}
 local function end_batch(batch, status, expires_at, session_ttl_ms)
-  redis.call('SREM', batch.open, batch.id)
-  redis.call('SREM', batch.open_owner, batch.id)
-  append_event(batch.events, {'event', 'done', 'batch_id', batch.id, 'status', status})
-  append_event(batch.session_events,
-               {'event', 'batch_done', 'batch_id', batch.id, 'status', status})
-  redis.call('PEXPIRE', batch.session_events, session_ttl_ms)
-  redis.call('PEXPIREAT', batch.key, expires_at)
-  redis.call('PEXPIREAT', batch.events, expires_at)
+  redis.call("SREM", batch.open, batch.id)
+  redis.call("SREM", batch.open_owner, batch.id)
+  append_event(batch.events, { "event", "done", "batch_id", batch.id, "status", status })
+  append_event(batch.session_events, { "event", "batch_done", "batch_id", batch.id, "status", status })
+  redis.call("PEXPIRE", batch.session_events, session_ttl_ms)
+  redis.call("PEXPIREAT", batch.key, expires_at)
+  redis.call("PEXPIREAT", batch.events, expires_at)
   expire_not_before(batch.index, expires_at)
 end

@@ -51,6 +51,19 @@ repos:
   # ---------------------------------------------------------------- Backend
   - repo: local
     hooks:
+      - id: be-stylua
+        name: "[BE] Format (StyLua)"
+        entry: uv run --project src/backend --frozen stylua
+        language: unsupported
+        files: ^src/backend/core/convertly_core/infra/functions/lua/.*\.lua$
+
+      - id: be-selene
+        name: "[BE] Lint (Selene)"
+        entry: uv run --project src/backend --frozen python .github/scripts/lint_lua.py
+        language: unsupported
+        files: ^src/backend/core/convertly_core/infra/functions/lua/.*\.lua$
+        pass_filenames: false
+
       - id: be-ruff-lint
         name: "[BE] Lint (ruff)"
         entry: uv run --project src/backend --frozen ruff check --fix --force-exclude

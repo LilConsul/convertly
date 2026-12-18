@@ -87,6 +87,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: src/backend/uv.lock
       - run: uv sync --locked --all-extras
+      - name: StyLua
+        run: uv run stylua --check core/convertly_core/infra/functions/lua
+      - name: Selene
+        run: uv run python ../../.github/scripts/lint_lua.py
       - name: ruff check
         run: uv run ruff check --output-format=github .
       - name: ruff format --check

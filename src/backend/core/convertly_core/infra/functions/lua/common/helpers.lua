@@ -9,10 +9,10 @@
 -- so it never shortens. For keys that must live at least until a time: an owner's index, a
 -- batch's keys, a storage quota.
 local function expire_not_before(key, at)
-  if redis.call('PTTL', key) < 0 then
-    redis.call('PEXPIREAT', key, at)
+  if redis.call("PTTL", key) < 0 then
+    redis.call("PEXPIREAT", key, at)
   else
-    redis.call('PEXPIREAT', key, at, 'GT')
+    redis.call("PEXPIREAT", key, at, "GT")
   end
 end
 
@@ -24,5 +24,7 @@ local function set_fields(key, fields)
     flat[#flat + 1] = field
     flat[#flat + 1] = value
   end
-  if #flat > 0 then redis.call('HSET', key, unpack(flat)) end
+  if #flat > 0 then
+    redis.call("HSET", key, unpack(flat))
+  end
 end

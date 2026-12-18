@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-18 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 How to set up a clone, run the stack and get a change through the checks. The rules every change
 follows (layout, settings, API contract, commits) are in [`AGENTS.md`](../../AGENTS.md); the
@@ -60,6 +60,17 @@ uv run ruff check . && uv run ruff format .
 ```
 
 The CLI has its own guide: [`docs/cli`](../cli/README.md).
+
+### Lua functions
+
+The Redis Functions library is formatted with StyLua and linted with Selene as one joined
+program, so shared helpers resolve in the same scope as Redis loads them. Both tools are a dev
+dependency of the backend: `uv sync` installs the pinned binaries for your platform (Windows,
+Linux or macOS) from `src/backend/tools/lua`, and `uv run stylua` / `uv run selene` runs them.
+Neither is on PyPI, so that package downloads their GitHub releases and checks each SHA-256; to
+update one, change its URL, file names and hashes in `src/backend/tools/lua/pyproject.toml` and
+bump its `version`. `make lint-be` checks formatting and lint; `make format-be` applies StyLua
+formatting. The pre-commit hooks also format and lint Lua files.
 
 ## Frontend
 

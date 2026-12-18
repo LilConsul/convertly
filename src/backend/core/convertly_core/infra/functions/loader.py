@@ -50,9 +50,11 @@ type Args = tuple[list[str], list[str]]
 # The file of a group folder that holds its helpers.
 _HELPERS: Final = "helpers.lua"
 
-# A function file registers its function at the start of a line, exactly so:
-# ``redis.register_function{function_name = '<name>', ...``. A comment never matches.
-_REGISTERED: Final = re.compile(r"^redis\.register_function\{function_name = '(\w+)'", re.MULTILINE)
+# A function file registers its function at the start of a line. StyLua formats the table
+# constructor on multiple lines; a comment never matches.
+_REGISTERED: Final = re.compile(
+    r"""^redis\.register_function\s*\(?\s*\{\s*function_name = ["'](\w+)["']""", re.MULTILINE
+)
 
 # How many hex digits of the text's SHA-256 a library's and its functions' names carry.
 _DIGEST_LENGTH: Final = 8
@@ -162,7 +164,7 @@ def build_library(base: str, folder: Traversable, groups: Sequence[str]) -> Libr
         raise ValueError(f"Library {base} registers a function name twice: {sorted(names)}")
     body = "\n".join([*helpers, *bodies])
     digest = hashlib.sha256(body.encode()).hexdigest()[:_DIGEST_LENGTH]
-    hashed = _REGISTERED.sub(lambda match: f"{match[0][:-1]}_{digest}'", body)
+    hashed = _REGISTERED.sub(lambda match: f"{match[0][:-1]}_{digest}{match[0][-1]}", body)
     return Library(
         base=base,
         digest=digest,

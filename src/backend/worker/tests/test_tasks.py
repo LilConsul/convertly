@@ -62,6 +62,19 @@ def process(job, redis, storage, broker=None):
     )
 
 
+def succeed_result_sha(args: tuple[object, ...]) -> str:
+    assert args
+    assert isinstance(args[0], int)
+    num_keys = args[0]
+    blob_keys = [
+        key.removeprefix("blob:")
+        for key in args[1 : num_keys + 1]
+        if isinstance(key, str) and key.startswith("blob:")
+    ]
+    assert len(blob_keys) == 1, "SUCCEED must include exactly one result blob key"
+    return blob_keys[0]
+
+
 def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, storage):
     job = seed()
 
@@ -310,8 +323,7 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
 
     async def scheduler_deletes_first(function, *args):
         if function == SUCCEED.name:
-            argv = args[1 + args[0] :]
-            storage.delete(argv[10])  # ARGV[11], the result's sha256: the sweep unlinked it
+            storage.delete(succeed_result_sha(args))
         return await real_fcall(function, *args)
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
@@ -340,10 +352,7 @@ def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monke
     async def taken_then_lost(function, *args):
         result = await real_fcall(function, *args)
         if function == SUCCEED.name:
-            argv = args[1 + args[0] :]
-            storage.delete(
-                argv[10]
-            )  # ARGV[11]: the sweep had unlinked it before SUCCEED took the reference
+            storage.delete(succeed_result_sha(args))
             raise RedisConnectionError("connection reset")  # and the reply never came
         return result
 

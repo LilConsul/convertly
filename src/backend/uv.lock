@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.14.*"
 
 [manifest]
@@ -269,6 +269,7 @@ worker = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "convertly-lua-tools" },
     { name = "fakeredis", extra = ["lua"] },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -291,6 +292,7 @@ provides-extras = ["cli", "api", "worker", "scheduler", "all"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "convertly-lua-tools", directory = "tools/lua" },
     { name = "fakeredis", extras = ["lua"], specifier = "==2.41.0" },
     { name = "pre-commit", specifier = "==4.7.0" },
     { name = "pytest", specifier = "==9.2.0" },
@@ -374,6 +376,11 @@ requires-dist = [
     { name = "pydantic-settings", specifier = "==2.16.4" },
 ]
 provides-extras = ["image", "all"]
+
+[[package]]
+name = "convertly-lua-tools"
+version = "2026.12.18"
+source = { directory = "tools/lua" }
 
 [[package]]
 name = "convertly-scheduler"

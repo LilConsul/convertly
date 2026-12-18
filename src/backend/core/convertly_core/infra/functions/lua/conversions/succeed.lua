@@ -9,19 +9,53 @@
 -- ARGV: conv id, worker, now, expires_at, session TTL (ms), the converter's report as JSON
 --       ('' when it reported nothing: no `report` field is set), '1' with a reuse key or '',
 --       then the file ARGV of `take_file_args` for the result
-redis.register_function{function_name = 'succeed', callback = function(KEYS, ARGV)
-  if not holds(KEYS[1], ARGV[2]) then return 0 end
-  local result = ARGV[8]
-  take_file(KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7],
-            result, ARGV[9], ARGV[10], ARGV[11], ARGV[12], {unpack(ARGV, 13)})
-  if ARGV[6] ~= '' then redis.call('HSET', KEYS[1], 'report', ARGV[6]) end
-  redis.call('HDEL', KEYS[1], 'step')
-  if ARGV[7] == '1' then redis.call('SET', KEYS[14], ARGV[1], 'PXAT', ARGV[4]) end
-  local conv = {id = ARGV[1], key = KEYS[1], pins = KEYS[8], running = KEYS[9],
-                events = KEYS[10], session_events = KEYS[11], active = KEYS[12],
-                index = KEYS[13]}
-  finalize(conv, 'succeeded', ARGV[4], ARGV[5],
-           {'result_file', result, 'finished_at', ARGV[3], 'percent', 100},
-           {'result_file', result})
-  return 1
-end}
+-- Returns: 1 succeeded, 0 when the worker no longer holds the lease.
+redis.register_function({
+  function_name = "succeed",
+  callback = function(KEYS, ARGV)
+    if not holds(KEYS[1], ARGV[2]) then
+      return 0
+    end
+    local result = ARGV[8]
+    take_file(
+      KEYS[2],
+      KEYS[3],
+      KEYS[4],
+      KEYS[5],
+      KEYS[6],
+      KEYS[7],
+      result,
+      ARGV[9],
+      ARGV[10],
+      ARGV[11],
+      ARGV[12],
+      { unpack(ARGV, 13) }
+    )
+    if ARGV[6] ~= "" then
+      redis.call("HSET", KEYS[1], "report", ARGV[6])
+    end
+    redis.call("HDEL", KEYS[1], "step")
+    if ARGV[7] == "1" then
+      redis.call("SET", KEYS[14], ARGV[1], "PXAT", ARGV[4])
+    end
+    local conv = {
+      id = ARGV[1],
+      key = KEYS[1],
+      pins = KEYS[8],
+      running = KEYS[9],
+      events = KEYS[10],
+      session_events = KEYS[11],
+      active = KEYS[12],
+      index = KEYS[13],
+    }
+    finalize(
+      conv,
+      "succeeded",
+      ARGV[4],
+      ARGV[5],
+      { "result_file", result, "finished_at", ARGV[3], "percent", 100 },
+      { "result_file", result }
+    )
+    return 1
+  end,
+})

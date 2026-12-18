@@ -1,0 +1,7 @@
+---
+base: lua51
+globals:
+  redis:
+    any: true
+  cjson:
+    any: true

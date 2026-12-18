@@ -9,6 +9,11 @@ const routes = {
   '/api/v1/health': json({ status: 'ok' }),
   '/api/v1/limits': json({ max_upload_size: 1000, file_ttl_seconds: 60 }),
   '/api/v1/formats': json({ formats: [], categories: [], converters: [] }),
+  '/api/v1/session': json({
+    expires_at: '2026-12-24T00:00:00Z',
+    storage_used: 0,
+    active_conversions: 0,
+  }),
 }
 
 afterEach(() => {
@@ -25,12 +30,14 @@ describe('useAppContext', () => {
       expect(result.current[0].health.isSuccess).toBe(true)
       expect(result.current[1].limits.isSuccess).toBe(true)
       expect(result.current[1].formats.isSuccess).toBe(true)
+      expect(result.current[0].session.isSuccess).toBe(true)
     })
 
     expect(requestedPaths(fetchMock).sort()).toEqual([
       '/api/v1/formats',
       '/api/v1/health',
       '/api/v1/limits',
+      '/api/v1/session',
     ])
   })
 

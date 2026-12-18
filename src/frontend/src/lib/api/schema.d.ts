@@ -1710,6 +1710,12 @@ export interface components {
         /** LimitsOut */
         LimitsOut: {
             /**
+             * Conversion Timeout Seconds
+             * @description Longest one conversion may run, in seconds.
+             * @example 900
+             */
+            conversion_timeout_seconds: number;
+            /**
              * File Ttl Seconds
              * @description How long uploads and results are kept, in seconds.
              * @example 86400
@@ -1734,6 +1740,18 @@ export interface components {
              */
             max_batch_items: number;
             /**
+             * Max Image Pixels
+             * @description Most pixels an image may have.
+             * @example 100000000
+             */
+            max_image_pixels: number;
+            /**
+             * Max Input Size
+             * @description Largest input a converter accepts, in bytes; also covers files unpacked from a zip.
+             * @example 104857600
+             */
+            max_input_size: number;
+            /**
              * Max Open Batches
              * @description Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.
              * @example 5
@@ -1757,6 +1775,22 @@ export interface components {
              * @example 2000000000
              */
             max_zip_uncompressed_size: number;
+            /**
+             * Queue Timeout Seconds
+             * @description Longest a conversion may wait in the queue before it fails with `timeout`, in seconds.
+             * @example 86400
+             */
+            queue_timeout_seconds: number;
+            /**
+             * @description Requests per minute for one session (one IP gets twice that; `session` counts per IP only); null when rate limiting is off.
+             * @example {
+             *       "read": 600,
+             *       "session": 10,
+             *       "upload": 30,
+             *       "write": 60
+             *     }
+             */
+            rate_limits: components["schemas"]["RateLimitsOut"] | null;
             /**
              * Session Storage Quota
              * @description Bytes one session's uploads and results may take together.
@@ -1913,6 +1947,36 @@ export interface components {
              * @example null
              */
             position: number | null;
+        };
+        /**
+         * RateLimitsOut
+         * @description Requests per minute, per bucket. One session gets this many; one IP gets twice that.
+         */
+        RateLimitsOut: {
+            /**
+             * Read
+             * @description Read requests per minute for one session; one IP gets twice that.
+             * @example 600
+             */
+            read: number;
+            /**
+             * Session
+             * @description Sessions one IP may create per minute (counted per IP only, no doubling).
+             * @example 10
+             */
+            session: number;
+            /**
+             * Upload
+             * @description Upload requests per minute for one session; one IP gets twice that.
+             * @example 30
+             */
+            upload: number;
+            /**
+             * Write
+             * @description Other state-changing requests per minute for one session; one IP gets twice that.
+             * @example 60
+             */
+            write: number;
         };
         /** ReadyOut */
         ReadyOut: {

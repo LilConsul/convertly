@@ -2205,6 +2205,14 @@
       "JsonValue": {},
       "LimitsOut": {
         "properties": {
+          "conversion_timeout_seconds": {
+            "description": "Longest one conversion may run, in seconds.",
+            "examples": [
+              900.0
+            ],
+            "title": "Conversion Timeout Seconds",
+            "type": "number"
+          },
           "file_ttl_seconds": {
             "description": "How long uploads and results are kept, in seconds.",
             "examples": [
@@ -2235,6 +2243,22 @@
               500
             ],
             "title": "Max Batch Items",
+            "type": "integer"
+          },
+          "max_image_pixels": {
+            "description": "Most pixels an image may have.",
+            "examples": [
+              100000000
+            ],
+            "title": "Max Image Pixels",
+            "type": "integer"
+          },
+          "max_input_size": {
+            "description": "Largest input a converter accepts, in bytes; also covers files unpacked from a zip.",
+            "examples": [
+              104857600
+            ],
+            "title": "Max Input Size",
             "type": "integer"
           },
           "max_open_batches": {
@@ -2269,6 +2293,33 @@
             "title": "Max Zip Uncompressed Size",
             "type": "integer"
           },
+          "queue_timeout_seconds": {
+            "description": "Longest a conversion may wait in the queue before it fails with `timeout`, in seconds.",
+            "examples": [
+              86400.0
+            ],
+            "title": "Queue Timeout Seconds",
+            "type": "number"
+          },
+          "rate_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests per minute for one session (one IP gets twice that; `session` counts per IP only); null when rate limiting is off.",
+            "examples": [
+              {
+                "read": 600,
+                "session": 10,
+                "upload": 30,
+                "write": 60
+              }
+            ]
+          },
           "session_storage_quota": {
             "description": "Bytes one session's uploads and results may take together.",
             "examples": [
@@ -2287,7 +2338,12 @@
           "max_batch_bytes",
           "max_zip_uncompressed_size",
           "max_zip_ratio",
-          "max_open_batches"
+          "max_open_batches",
+          "max_input_size",
+          "max_image_pixels",
+          "conversion_timeout_seconds",
+          "queue_timeout_seconds",
+          "rate_limits"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -2623,6 +2679,51 @@
           "position"
         ],
         "title": "QueueOut",
+        "type": "object"
+      },
+      "RateLimitsOut": {
+        "description": "Requests per minute, per bucket. One session gets this many; one IP gets twice that.",
+        "properties": {
+          "read": {
+            "description": "Read requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              600
+            ],
+            "title": "Read",
+            "type": "integer"
+          },
+          "session": {
+            "description": "Sessions one IP may create per minute (counted per IP only, no doubling).",
+            "examples": [
+              10
+            ],
+            "title": "Session",
+            "type": "integer"
+          },
+          "upload": {
+            "description": "Upload requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              30
+            ],
+            "title": "Upload",
+            "type": "integer"
+          },
+          "write": {
+            "description": "Other state-changing requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              60
+            ],
+            "title": "Write",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session",
+          "upload",
+          "write",
+          "read"
+        ],
+        "title": "RateLimitsOut",
         "type": "object"
       },
       "ReadyOut": {

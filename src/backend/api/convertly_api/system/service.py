@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import ServiceUnavailableHttpError, UnknownFilterValueHttpError
 from convertly_api.system import repository
-from convertly_api.system.schemas import FormatsOut, LimitsOut, ReadyOut
+from convertly_api.system.schemas import FormatsOut, LimitsOut, RateLimitsOut, ReadyOut
 from convertly_core.framework.catalog import (
     CatalogFilter,
     CatalogFilterError,
@@ -90,6 +90,16 @@ async def supported_formats(redis: Redis, f: CatalogFilter) -> FormatsOut:
 
 
 def limits() -> LimitsOut:
+    rate_limits = (
+        RateLimitsOut(
+            session=settings.rate_limit_session_per_minute,
+            upload=settings.rate_limit_upload_per_minute,
+            write=settings.rate_limit_write_per_minute,
+            read=settings.rate_limit_read_per_minute,
+        )
+        if settings.rate_limits_enabled
+        else None
+    )
     return LimitsOut(
         max_upload_size=settings.max_upload_size,
         max_batch_items=settings.max_batch_items,
@@ -100,4 +110,9 @@ def limits() -> LimitsOut:
         max_active_conversions=settings.max_active_conversions,
         max_zip_uncompressed_size=settings.zip_uncompressed_limit,
         max_zip_ratio=settings.max_zip_ratio,
+        max_input_size=int(settings.core.max_input_size),
+        max_image_pixels=settings.core.max_image_pixels,
+        conversion_timeout_seconds=settings.conversion_timeout_seconds,
+        queue_timeout_seconds=settings.queue_timeout_seconds,
+        rate_limits=rate_limits,
     )

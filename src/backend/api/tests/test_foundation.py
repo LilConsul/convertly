@@ -45,6 +45,21 @@ def test_limits_report_quotas(client, settings):
         "max_zip_uncompressed_size": settings.zip_uncompressed_limit,
         "max_zip_ratio": settings.max_zip_ratio,
         "max_open_batches": settings.max_open_batches,
+        "max_input_size": int(settings.core.max_input_size),
+        "max_image_pixels": settings.core.max_image_pixels,
+        "conversion_timeout_seconds": settings.conversion_timeout_seconds,
+        "queue_timeout_seconds": settings.queue_timeout_seconds,
+        "rate_limits": None,
+    }
+
+
+def test_limits_report_rate_limits_when_on(client, settings, use_settings):
+    use_settings(settings.model_copy(update={"rate_limits_enabled": True}))
+    assert client.get("/api/v1/limits").json()["rate_limits"] == {
+        "session": settings.rate_limit_session_per_minute,
+        "upload": settings.rate_limit_upload_per_minute,
+        "write": settings.rate_limit_write_per_minute,
+        "read": settings.rate_limit_read_per_minute,
     }
 
 

@@ -46,12 +46,13 @@ Tests mirror the layout (`cli/tests/common/`, `cli/tests/convert/`, ...).
 | `completion/fast.py`   | Answers a Tab from the catalog the way Click would, or returns None so Click answers; tests hold the two to the same output. |
 | `completion/command.py` | `completion show|install [SHELL]`: prints or installs the script; detects the shell. |
 | `completion/install.py` | Writes the script and adds one marked line to the shell's start-up file, keeping its encoding and line endings; the line only loads the script if it exists. `uninstall` deletes the script and takes the marked line out again (from both PowerShell profiles). |
-| `integrate/command.py` | `integrate install` and `uninstall`: adds "Convert with Convertly" to Explorer's right-click menu, or removes it; a usage error off Windows. |
+| `integrate/command.py` | `integrate install` and `uninstall`: adds "Convert with Convertly" to Windows Explorer or macOS Finder, or removes it; a usage error on Linux. |
 | `integrate/installed.py` | The installed menu, for any system (`Integration`): `install`, `uninstall`, and `refresh`, which `app.after_run` calls after a run that loaded the converters. It compares the menu with the record `install` left (`right-click.json` in the user data folder: environment and entries) and rewrites it only if this environment made it and it is still there; it reads the record before importing anything else, and never raises. |
-| `integrate/menu.py`    | The menu as plain data, from core's catalog: the targets each file extension offers.                |
+| `integrate/menu.py`    | The menu as plain data, from core's catalog: the targets each file extension offers, plus shared targets for macOS selections. |
+| `integrate/macos.py`   | The macOS Finder Quick Action bundle in `~/Library/Services`, generated as `plist` files and refreshed with `pbs`. |
 | `integrate/windows.py` | The menu as registry values below `HKCU\Software\Classes`, behind a small `Registry` protocol (in memory in tests). |
 | `integrate/gather.py`  | One click starts a process per file: they hand their files over to one of them. Standard library only. |
-| `integrate/windowless.py` | `convertlyw TARGET FILE` (or `--pick FILE`), which the menu starts: no console, so every ending is one notification. Gathers the click's files, moves to the home folder before settings load, then runs `convert --notify` in this process and logs to `right-click.log` in the cache folder. Imports the app only once it has files. |
+| `integrate/windowless.py` | `convertlyw TARGET FILE`, `--pick FILE`, or `--choose FILE...`: no console, so every ending is one notification. Gathers Windows clicks, asks macOS with `osascript`, moves to the home folder before settings load, then runs `convert --notify` and logs to `right-click.log`. Imports the app only once it has files. |
 | `integrate/console.py` | The console window behind "Other...": `convert` without a target, then it waits for Enter.          |
 | `common/detection.py`  | A quick guess at a file's format from its first 4 KB that never raises, for the `convert` pre-scan and tab completion. |
 | `common/output.py`     | The output modes (rich, plain, JSON, quiet), progress, logging setup, and `show` (prints renderables to stdout).                           |

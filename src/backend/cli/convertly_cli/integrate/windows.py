@@ -14,8 +14,8 @@ from convertly_cli.integrate.menu import build_menu
 if TYPE_CHECKING:
     from pathlib import Path
 
-type Values = dict[str, dict[str, str]]
-r"""Registry key below `Software\Classes` -> value name -> text (`""` is the default value)."""
+    from convertly_cli.integrate.installed import Values
+
 
 TITLE = "Convert with Convertly"
 _ASSOCIATIONS = "SystemFileAssociations"

@@ -11,14 +11,18 @@ the top stay light: they run in every process of a click.
 import contextlib
 import io
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from convertly_cli.integrate import gather
+from convertly_cli.integrate.macos import CHOOSE
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from convertly_cli.integrate.menu import Entry
 
 PICK = "--pick"
 LOG_LIMIT = 1_000_000  # bytes after which the log starts again
@@ -27,6 +31,7 @@ PLACE_LOCK = "place.lock"  # in the clicks folder; held while a click converts a
 PLACE_WAIT = 600.0  # seconds a click waits for the one before it at most
 
 _PICK_SPOOL = "pick-format"  # the hyphen keeps it apart from every format name
+HOMEBREW_PATHS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
 
 
 class _RefusedError(Exception):
@@ -38,7 +43,13 @@ def main(argv: list[str] | None = None) -> None:
     files: list[str] = []
     try:
         _replace_missing_streams()
-        match sys.argv[1:] if argv is None else argv:
+        args = sys.argv[1:] if argv is None else argv
+        if args[:1] == [CHOOSE] and len(args) > 1:
+            files = [str(Path(file).absolute()) for file in args[1:]]
+            os.chdir(Path.home())
+            _choose(files)
+            return
+        match args:
             case [target, file]:
                 # Before the working directory changes; it also keeps a leading `-` off the name.
                 files = [str(Path(file).absolute())]
@@ -80,7 +91,104 @@ def _spool_name(target: str) -> str:
     return target
 
 
-def _convert(files: Sequence[str], target: str) -> None:
+def _extend_path() -> None:
+    """Add the usual Homebrew and MacPorts folders on macOS when they exist."""
+    if sys.platform != "darwin":
+        return
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    for folder in HOMEBREW_PATHS:
+        if os.path.isdir(folder) and folder not in parts:  # noqa: PTH112 - test patches this API
+            parts.append(folder)
+    os.environ["PATH"] = os.pathsep.join(part for part in parts if part)
+
+
+def _ask_format(files: Sequence[str], entries: Sequence[Entry]) -> str | None:
+    """Ask macOS for a target and map the returned catalog label back to its format."""
+    count = len(files)
+    prompt = f"Convert {count} files to:" if count != 1 else f"Convert {Path(files[0]).name} to:"
+
+    labels: list[str] = []
+    display_to_target: dict[str, str] = {}
+    for entry in entries:
+        target = entry.target
+        label = entry.label
+        display = label
+        if sum(1 for item in entries if item.label == label) > 1:
+            display = f"{label} ({target})"
+        labels.append(display)
+        display_to_target[display] = target
+
+    script = [
+        "on run argv",
+        "activate",
+        'set picked to choose from list (items 2 thru -1 of argv) with title "Convertly" with prompt (item 1 of argv) OK button name "Convert"',
+        'if picked is false then return ""',
+        "return item 1 of picked",
+        "end run",
+    ]
+    argv = ["osascript"]
+    for line in script:
+        argv.extend(["-e", line])
+    argv.extend([prompt, *labels])
+    try:
+        done = subprocess.run(  # noqa: S603 - argv, never a shell
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=None,
+            check=False,
+        )
+    except OSError as error:
+        raise _RefusedError(f"could not show the list of formats: {error}") from error
+    if done.returncode != 0:
+        detail = (done.stderr or "").strip().splitlines()
+        reason = detail[-1] if detail else f"osascript exited {done.returncode}"
+        raise _RefusedError(f"could not show the list of formats: {reason}")
+    picked = (done.stdout or "").strip()
+    if not picked:
+        return None
+    return display_to_target.get(picked)
+
+
+def _choose(files: list[str]) -> None:
+    """Detect the selection, ask on macOS, and convert every file without undo."""
+    _extend_path()
+    from convertly_cli.integrate.menu import common_entries
+    from convertly_core.formats.detection import detect_format
+    from convertly_core.framework.catalog import catalog
+
+    sources: list[str] = []
+    for file in files:
+        name = Path(file).name
+        try:
+            sources.append(detect_format(Path(file)))
+        except (OSError, ValueError) as error:
+            raise _RefusedError(f"{name}: {error}") from error
+
+    targets = common_entries(sources)
+    if not targets:
+        formats = {item.format: item for item in catalog().formats}
+        for source, file in zip(sources, files, strict=True):
+            row = formats.get(source)
+            available = (
+                []
+                if row is None
+                else [
+                    target.format
+                    for target in row.targets
+                    if target.available and target.format != source
+                ]
+            )
+            if row is None or not available:
+                raise _RefusedError(f"convertly cannot convert {Path(file).name}")
+        raise _RefusedError("these files have no format in common")
+
+    target = _ask_format(files, targets)
+    if target is not None:
+        _convert(files, target, undoable=False)
+
+
+def _convert(files: Sequence[str], target: str, *, undoable: bool = True) -> None:
     """Run `convert` on `files`; it notifies of every ending it knows of, then exits."""
     import logging
 
@@ -92,7 +200,9 @@ def _convert(files: Sequence[str], target: str) -> None:
     os.environ[NO_WINDOW_VAR] = "1"
     from convertly_cli import app
 
-    args = ["convert", "-t", target, "--notify", "--literal", "--undoable", "--quiet"]
+    args = ["convert", "-t", target, "--notify", "--literal", "--quiet"]
+    if undoable:
+        args.append("--undoable")
     if (log := _open_log()) is not None:
         args.append(f"--log-file={log}")
     try:

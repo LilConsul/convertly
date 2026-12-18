@@ -73,7 +73,7 @@ def test_other_systems_are_a_usage_error(monkeypatch, command):
     monkeypatch.setattr(installed, "current", lambda: None)
     r = run("integrate", command)
     assert r.exit_code == 2
-    assert r.stderr == "Error: right-click integration supports only Windows for now\n"
+    assert r.stderr == "Error: right-click integration supports only Windows and macOS for now\n"
     body = json.loads(run("integrate", command, "--json").stdout)
     assert body["error"]["code"] == "usage"
 

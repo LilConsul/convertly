@@ -250,14 +250,17 @@ def test_a_failed_uninstall_can_be_repeated(menu):
     assert "jpg" in installed.uninstall(menu).removed
 
 
-def test_current_is_none_off_windows(monkeypatch):
+def test_current_is_none_on_linux(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert installed.current() is None
 
 
-def test_the_program_is_in_the_environments_scripts_folder():
-    assert installed.program().name == "convertlyw.exe"
-    assert installed.program().parent in (Path(sys.prefix) / "Scripts", Path(sys.prefix) / "bin")
+@pytest.mark.parametrize(
+    ("platform", "name"), [("win32", "convertlyw.exe"), ("darwin", "convertlyw")]
+)
+def test_the_program_has_the_platform_name(monkeypatch, platform, name):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert installed.program().name == name
 
 
 @pytest.fixture

@@ -26,6 +26,7 @@ from convertly_core.infra.functions.common import (
 )
 from convertly_core.infra.functions.events import emit_keys
 from convertly_core.infra.functions.files import take_file_node
+from convertly_core.infra.metrics import metrics_node
 from convertly_core.infra.records import ConversionStatus
 
 if TYPE_CHECKING:
@@ -114,6 +115,7 @@ def start_args(conv: ConversionRecord, *, attempt: int, worker: str, now: int) -
             "worker": worker,
             "now": str(now),
             "ttl": session_ttl_ms(),
+            "metrics": metrics_node(),
         }
     )
 
@@ -156,8 +158,11 @@ def succeed_args(
     return pack(tree)
 
 
-def conv_keys(conv: ConversionRecord) -> dict[str, Key]:
-    """The named KEYS a finalized conversion needs, in ``finalize``'s field names."""
+def conv_keys(conv: ConversionRecord) -> dict[str, object]:
+    """The named KEYS a finalized conversion needs, in ``finalize``'s field names.
+
+    Also the `metrics_node`, so every finish is counted.
+    """
     return {
         **emit_keys(conv),
         "pins": Key(keys.file_pins(conv.source_file)),
@@ -165,6 +170,7 @@ def conv_keys(conv: ConversionRecord) -> dict[str, Key]:
         "pending": Key(keys.pending(conv.queue, conv.owner)),
         "index": Key(keys.convs_owner(conv.owner)),
         "active": Key(keys.convs_active(conv.owner)),
+        "metrics": metrics_node(),
     }
 
 
@@ -234,6 +240,7 @@ def requeue_args(conv: ConversionRecord, *, worker: str | None) -> Args:
             "owner": conv.owner,
             "worker": worker or "",
             "ttl": session_ttl_ms(),
+            "metrics": metrics_node(),
         }
     )
 
@@ -256,8 +263,13 @@ def repend_args(
     )
 
 
-def set_position_args(conv_id: str, owner: str, *, position: int) -> Args:
-    """``(KEYS, ARGV)`` for `SET_POSITION`: `owner`'s conversion `conv_id` waits at `position`."""
+def set_position_args(
+    conv_id: str, owner: str, *, position: int, estimated_start: int | None = None
+) -> Args:
+    """``(KEYS, ARGV)`` for `SET_POSITION`: `owner`'s conversion `conv_id` waits at `position`.
+
+    `estimated_start` (epoch ms) is when it should start; None when unknown.
+    """
     return pack(
         {
             "conv": {
@@ -267,6 +279,7 @@ def set_position_args(conv_id: str, owner: str, *, position: int) -> Args:
                 "session_events": Key(keys.session_events(owner)),
             },
             "position": str(position),
+            "estimated_start": "" if estimated_start is None else str(estimated_start),
             "ttl": session_ttl_ms(),
         }
     )

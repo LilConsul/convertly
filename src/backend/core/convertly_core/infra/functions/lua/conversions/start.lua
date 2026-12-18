@@ -5,7 +5,7 @@
 -- Emits a `progress` / `converting` event.
 -- KEYS: the keys of the argument tree, in the order `pack` met them
 -- ARGV: one JSON argument tree (`args`): conv {id, key, events, session_events}, running
---       (convs:running), attempt, worker, now, ttl (session TTL, ms)
+--       (convs:running), attempt, worker, now, ttl (session TTL, ms), metrics (`metrics_node`)
 -- Returns: 1 started, 0 not due, -1 a queued conversion has a cancel request.
 redis.register_function({
   function_name = "start",
@@ -39,7 +39,16 @@ redis.register_function({
       "percent",
       0
     )
-    redis.call("HDEL", conv.key, "queue_position", "step")
+    redis.call("HDEL", conv.key, "queue_position", "estimated_start", "step")
+    if tonumber(a.attempt) == 1 then
+      -- The wait of a retried attempt would count the earlier run: only the first is observed.
+      local m = a.metrics
+      local info = redis.call("HMGET", conv.key, "converter", "queue", "queued_at", "created_at")
+      local queue = info[2] or ""
+      local ms = tonumber(a.now) - tonumber(info[3] or info[4] or a.now)
+      observe(m.wait, (info[1] or "") .. "|" .. queue, m.wait_buckets, ms)
+      ewma(m.queue, queue .. "|wait_ms", ms, m.weight)
+    end
     redis.call("ZADD", a.running, a.now, conv.id)
     emit(
       conv.key,

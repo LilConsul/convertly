@@ -50,3 +50,37 @@ local function set_fields(key, fields)
     redis.call("HSET", key, unpack(flat))
   end
 end
+
+-- Metrics (`convertly_core.infra.metrics`): hashes `metrics:{name}` whose fields join label
+-- values with "|". `count` adds one to `field`.
+local function count(key, field)
+  redis.call("HINCRBY", key, field, 1)
+end
+
+-- `observe` adds a sample of `ms` milliseconds to the histogram fields starting `prefix` in
+-- `key`: one to the first bucket whose bound (`buckets`, ascending, as strings) is at least
+-- `ms`, else to "inf", and `ms` to the "sum". Buckets are not cumulative; the reader sums them.
+local function observe(key, prefix, buckets, ms)
+  ms = math.max(0, math.floor(tonumber(ms)))
+  local bucket = "inf"
+  for _, bound in ipairs(buckets) do
+    if ms <= tonumber(bound) then
+      bucket = bound
+      break
+    end
+  end
+  redis.call("HINCRBY", key, prefix .. "|" .. bucket, 1)
+  redis.call("HINCRBY", key, prefix .. "|sum", ms)
+end
+
+-- `ewma` moves the moving average in `field` of `key` towards a sample of `ms` by `weight`
+-- (the first sample sets it), kept as whole milliseconds.
+local function ewma(key, field, ms, weight)
+  local sample = math.max(0, tonumber(ms))
+  local previous = tonumber(redis.call("HGET", key, field) or "")
+  local value = sample
+  if previous then
+    value = previous + tonumber(weight) * (sample - previous)
+  end
+  redis.call("HSET", key, field, math.floor(value + 0.5))
+end

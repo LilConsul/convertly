@@ -166,6 +166,9 @@ class ConversionRecord(_Record):
     # Names reuse:{owner}:{reuse_key}, written on success.
     reuse_key: str | None = None
     queue_position: int | None = None
+    # When it should start (epoch ms), written with `queue_position` by the scheduler; None
+    # while unknown (no live worker, no run-time sample yet) or once it started.
+    estimated_start: int | None = None
     # What the converter reported about the result (JSON); set by SUCCEED, absent when none.
     report: Report | None = None
     # The batch this conversion is an item of, if any.

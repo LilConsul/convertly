@@ -24,6 +24,7 @@ from convertly_core.infra.functions.common import (
     session_ttl_ms,
 )
 from convertly_core.infra.functions.conversions import conv_keys
+from convertly_core.infra.metrics import MetricName
 from convertly_core.infra.records import BatchStatus
 
 if TYPE_CHECKING:
@@ -205,6 +206,7 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read and
     """
     return pack(
         {
+            "metrics": Key(keys.metrics(MetricName.BATCHES)),
             "now": str(now),
             "batch": {"id": batch.id, "hash": batch.to_hash()},
             "batch_key": Key(keys.batch(batch.id)),
@@ -238,6 +240,7 @@ def store_unpacking_args(
             "open": _open_layout(batch, open_batches, open_limit),
             "zip": Key(keys.file(batch.source_archive)),
             "zip_unpacking": Key(keys.file_unpacking(batch.source_archive)),
+            "metrics": Key(keys.metrics(MetricName.BATCHES)),
         }
     )
 
@@ -284,6 +287,7 @@ def _end_node(batch: BatchRecord) -> dict[str, object]:
         "open_owner": Key(keys.batches_open_owner(batch.owner)),
         "index": Key(keys.batches_owner(batch.owner)),
         "session_events": Key(keys.session_events(batch.owner)),
+        "metrics": Key(keys.metrics(MetricName.BATCHES)),
     }
 
 

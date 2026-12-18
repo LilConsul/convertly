@@ -42,6 +42,33 @@ local function prune_active(active, members)
   end
 end
 
+-- `record_finish` counts a conversion that finishes as `status` (`convertly_core.infra.metrics`):
+-- one in `conversions`, each error code of a failed one in `failures`, and for one that had
+-- started its run time (`finished_at` of the flat `fields` list minus `started_at`) in `run` and
+-- in its queue's moving average.
+-- conv.metrics: the `metrics_node` (Python)
+local function record_finish(conv, status, fields)
+  local m = conv.metrics
+  local info = redis.call("HMGET", conv.key, "converter", "queue", "started_at")
+  local converter, queue, started_at = info[1] or "", info[2] or "", info[3]
+  count(m.conversions, converter .. "|" .. queue .. "|" .. status)
+  local finished_at
+  for i = 1, #fields - 1, 2 do
+    if fields[i] == "finished_at" then
+      finished_at = tonumber(fields[i + 1])
+    elseif fields[i] == "errors" and status == "failed" then
+      for _, err in ipairs(cjson.decode(fields[i + 1])) do
+        count(m.failures, converter .. "|" .. tostring(err.code))
+      end
+    end
+  end
+  if started_at and finished_at then
+    local ms = finished_at - tonumber(started_at)
+    observe(m.run, converter .. "|" .. queue .. "|" .. status, m.run_buckets, ms)
+    ewma(m.queue, queue .. "|run_ms", ms, m.weight)
+  end
+end
+
 -- `finalize` is what every finish of a conversion shares (succeed, finish, cancel): the hash
 -- gets `status`, `expires_at` and the other `fields` (a flat field/value list, `finished_at`
 -- among them) and loses `queue_position`; the source is unpinned; the conversion leaves
@@ -54,8 +81,9 @@ end
 --        session_events = session:{owner}:events, index = convs:owner:{owner},
 --        active = convs:active:{owner}}
 local function finalize(conv, status, expires_at, session_ttl_ms, fields, done)
+  record_finish(conv, status, fields)
   redis.call("HSET", conv.key, "status", status, "expires_at", expires_at, unpack(fields))
-  redis.call("HDEL", conv.key, "queue_position")
+  redis.call("HDEL", conv.key, "queue_position", "estimated_start")
   redis.call("SREM", conv.pins, conv.id)
   redis.call("ZREM", conv.running, conv.id)
   if conv.pending then

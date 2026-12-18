@@ -195,6 +195,7 @@ async def test_batch_finishes_once_with_done_and_batch_done(redis):
         entry for entry in await entries(redis, keys.batch_events("b1")) if entry["event"] == "done"
     ]
     assert done == [{"event": "done", "batch_id": "b1", "status": "partially_succeeded"}]
+    assert await redis.hgetall(keys.metrics("batches")) == {"finished|partially_succeeded": "1"}
     session = await entries(redis, keys.session_events("o"))
     assert [entry for entry in session if entry["event"] == "batch_done"] == [
         {"event": "batch_done", "batch_id": "b1", "status": "partially_succeeded"}

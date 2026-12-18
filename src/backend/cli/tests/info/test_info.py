@@ -62,8 +62,10 @@ def test_info_empty_file_exit_3(tmp_path):
     assert "empty" in r.stdout
 
 
-def test_info_missing_file_exit_3_and_others_still_shown(png, tmp_path):
-    r = run("info", tmp_path / "nope.png", png, "--no-color")
+def test_info_missing_file_exit_3_and_others_still_shown(png, tmp_path, monkeypatch):
+    # A relative path keeps the error on one line: rich wraps long absolute temp paths.
+    monkeypatch.chdir(tmp_path)
+    r = run("info", "nope.png", png, "--no-color")
 
     assert r.exit_code == 3
     assert "cannot read nope.png" in r.stdout

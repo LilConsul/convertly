@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 
 [manifest]
@@ -327,7 +327,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-cli"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "cli" }
 dependencies = [
     { name = "click" },
@@ -350,7 +350,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-core"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "core" }
 dependencies = [
     { name = "pydantic" },

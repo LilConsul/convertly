@@ -1000,7 +1000,7 @@
       },
       "ConversionIn": {
         "additionalProperties": false,
-        "description": "Convert an uploaded file.",
+        "description": "Convert an uploaded file to one target, or to several as a batch.",
         "properties": {
           "file_id": {
             "description": "Id of a file uploaded in this session.",
@@ -1025,7 +1025,7 @@
             "type": "object"
           },
           "targets": {
-            "description": "Target formats, e.g. [\"webp\"]. One target for now.",
+            "description": "Target formats, e.g. [\"webp\"]. Several make a batch, one item per target: the answer is that batch, as from `POST /batches`.",
             "examples": [
               [
                 "webp"
@@ -1747,7 +1747,6 @@
           "digest_mismatch",
           "invalid_options",
           "unsupported",
-          "batch_not_supported",
           "batch_too_large",
           "invalid_input",
           "input_too_large",
@@ -1760,6 +1759,7 @@
           "csrf_header_missing",
           "not_found",
           "method_not_allowed",
+          "uri_too_long",
           "file_in_use",
           "idempotency_key_reused",
           "request_in_progress",
@@ -5621,7 +5621,7 @@
         ]
       },
       "post": {
-        "description": "Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.",
+        "description": "Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.\n\nWith one target the answer is the conversion. With several it is a batch (one item per\ntarget, the same as ``POST /batches``), and ``Location`` is the batch.",
         "operationId": "create_conversion",
         "parameters": [
           {
@@ -5658,7 +5658,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConversionOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConversionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BatchOut"
+                    }
+                  ],
+                  "title": "Response Create Conversion"
                 }
               }
             },
@@ -5668,17 +5676,13 @@
             "content": {
               "application/json": {
                 "examples": {
-                  "batch_not_supported": {
+                  "batch_too_large": {
                     "value": {
                       "errors": [
                         {
-                          "code": "batch_not_supported",
-                          "message": "Only one target per conversion; for several, use `POST /api/v1/batches`.",
-                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#batch_not_supported",
-                          "target": {
-                            "name": "targets",
-                            "type": "field"
-                          }
+                          "code": "batch_too_large",
+                          "message": "The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#batch_too_large"
                         }
                       ],
                       "status_code": 400,
@@ -5761,7 +5765,7 @@
                 }
               }
             },
-            "description": "`batch_not_supported`: Only one target per conversion; for several, use `POST /api/v1/batches`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
+            "description": "`batch_too_large`: The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "401": {
             "content": {
@@ -5905,6 +5909,19 @@
                       "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
                     }
                   },
+                  "open_batches_limit": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "open_batches_limit",
+                          "message": "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#open_batches_limit"
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "rate_limited": {
                     "value": {
                       "errors": [
@@ -5925,7 +5942,7 @@
                 }
               }
             },
-            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down.",
+            "description": "`active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",

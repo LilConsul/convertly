@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
     cancel_poll_seconds: float = Field(default=1, gt=0)  # how often a job checks its cancel flag
+    # How long taskiq-redis's `autoclaim:*` lock lives, so a worker killed while holding it
+    # cannot stall the others (it is held for one XAUTOCLAIM, milliseconds).
+    autoclaim_lock_seconds: float = Field(default=30, gt=0)
     # Longest a whole conversion may run in the worker; at least core.tool_timeout_seconds (below).
     conversion_timeout_seconds: float = Field(default=900, gt=0)
     # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.

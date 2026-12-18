@@ -49,6 +49,8 @@ def make_broker(config: Settings, *, worker_id: str) -> RedisStreamBroker:
         # One message per read: a batch (taskiq-redis reads 100) would hold jobs this worker
         # cannot start yet while idle workers wait, and count them as in flight meanwhile.
         xread_count=1,
+        # A worker killed while it holds taskiq's `autoclaim:*` lock must not stall the others.
+        unacknowledged_lock_timeout=config.autoclaim_lock_seconds,
     )
 
 

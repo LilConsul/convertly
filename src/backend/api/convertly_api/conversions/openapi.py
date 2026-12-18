@@ -9,7 +9,7 @@ from fastapi import Header
 
 from convertly_api.common.errors import (
     ActiveConversionsLimitHttpError,
-    BatchNotSupportedHttpError,
+    BatchTooLargeHttpError,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
     InvalidOptionsHttpError,
@@ -17,6 +17,7 @@ from convertly_api.common.errors import (
     MissingFieldHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
+    OpenBatchesLimitHttpError,
     RequestInProgressHttpError,
     ServiceUnavailableHttpError,
     SessionExpiredHttpError,
@@ -29,7 +30,7 @@ CONVERSION_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
 LIST_ERRORS: Final = (InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError)
 
 SUBMIT_ERRORS: Final = (
-    BatchNotSupportedHttpError,
+    BatchTooLargeHttpError,
     UnsupportedHttpError,
     InvalidOptionsHttpError,
     MissingFieldHttpError,
@@ -39,6 +40,8 @@ SUBMIT_ERRORS: Final = (
     IdempotencyKeyReusedHttpError,
     RequestInProgressHttpError,
     ActiveConversionsLimitHttpError,
+    # Several targets make a batch: its own limits apply.
+    OpenBatchesLimitHttpError,
     MissingToolHttpError,
     ServiceUnavailableHttpError,
 )

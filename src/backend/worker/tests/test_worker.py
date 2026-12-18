@@ -21,6 +21,17 @@ def test_broker_reads_the_fast_stream_with_acks():
     assert app.broker.find_task(UNPACK_TASK) is not None
 
 
+def test_the_autoclaim_lock_expires_so_a_killed_worker_cannot_stall_the_others():
+    assert app.broker.unacknowledged_lock_timeout == app.settings.autoclaim_lock_seconds
+
+
+def test_the_autoclaim_lock_ttl_is_a_setting():
+    broker = app.make_broker(
+        Settings(_env_file=None, worker_queue="fast", autoclaim_lock_seconds=7), worker_id="w"
+    )
+    assert broker.unacknowledged_lock_timeout == 7
+
+
 def test_consumer_group_starts_at_the_beginning_of_the_stream():
     # The API can queue jobs before any worker has created the group. A group created
     # at "$" (taskiq-redis's default) would skip them forever.

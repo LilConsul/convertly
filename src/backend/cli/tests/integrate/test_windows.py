@@ -195,7 +195,7 @@ if sys.platform == "win32":
         m.write(m.entries())
         assert m.present()
         assert real.has_values(BASE)
-        assert sorted(real.values(BASE)) == ["MUIVerb", "MultiSelectModel", "SubCommands"]
+        assert sorted(real.values(BASE)) == ["Icon", "MUIVerb", "MultiSelectModel", "SubCommands"]
         smaller = {k: v for k, v in m.entries().items() if "03png" not in k}
         m.write(smaller)
         assert not real.exists(BASE + r"\shell\03png")

@@ -357,6 +357,7 @@ def _suggest_any(typed: str, n: int = 3) -> list[str]:
 # --- filtering a catalog (`convertly formats --from ...`, `GET /formats?source=...`) -----------
 
 type FilterField = Literal["source", "target", "group", "converter"]
+type FilterKind = Literal["format", "category", "converter"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,11 +383,13 @@ class FilterProblem:
 
     Attributes:
         field: Which filter it was given to.
+        kind: What that filter names, for messages: "Unknown category ...".
         value: The text as given.
         suggestions: Close names, best first.
     """
 
     field: FilterField
+    kind: FilterKind
     value: str
     suggestions: tuple[str, ...]
 
@@ -396,7 +399,9 @@ class CatalogFilterError(ValueError):
 
     def __init__(self, problems: Sequence[FilterProblem]) -> None:
         self.problems = tuple(problems)
-        super().__init__("; ".join(f"unknown {p.field} '{p.value}'" for p in self.problems))
+        super().__init__(
+            "; ".join(f"unknown {p.kind} '{p.value}' in {p.field}" for p in self.problems)
+        )
 
 
 def _format_filter(field: FilterField, value: str) -> str | FilterProblem:
@@ -404,15 +409,17 @@ def _format_filter(field: FilterField, value: str) -> str | FilterProblem:
     typed = value.strip().lower()
     if not typed.startswith(".") and "/" not in typed and (fmt := _canonical(typed)) is not None:
         return fmt
-    return FilterProblem(field, value, tuple(suggest_format(value)))
+    return FilterProblem(field, "format", value, tuple(suggest_format(value)))
 
 
-def _name_filter(field: FilterField, value: str, names: Sequence[str]) -> str | FilterProblem:
+def _name_filter(
+    field: FilterField, kind: FilterKind, value: str, names: Sequence[str]
+) -> str | FilterProblem:
     typed = value.strip().lower()
     if typed in names:
         return typed
     close = difflib.get_close_matches(typed, list(names), n=3, cutoff=0.6)
-    return FilterProblem(field, value, tuple(close))
+    return FilterProblem(field, kind, value, tuple(close))
 
 
 def filter_catalog(cat: Catalog, f: CatalogFilter) -> Catalog:
@@ -437,12 +444,16 @@ def filter_catalog(cat: Catalog, f: CatalogFilter) -> Catalog:
     source = None if typed["source"] is None else _format_filter("source", typed["source"])
     target = None if typed["target"] is None else _format_filter("target", typed["target"])
     group = (
-        None if typed["group"] is None else _name_filter("group", typed["group"], list(CATEGORIES))
+        None
+        if typed["group"] is None
+        else _name_filter("group", "category", typed["group"], list(CATEGORIES))
     )
     conv = (
         None
         if typed["converter"] is None
-        else _name_filter("converter", typed["converter"], [c.name for c in cat.converters])
+        else _name_filter(
+            "converter", "converter", typed["converter"], [c.name for c in cat.converters]
+        )
     )
     if problems := [v for v in (source, target, group, conv) if isinstance(v, FilterProblem)]:
         raise CatalogFilterError(problems)

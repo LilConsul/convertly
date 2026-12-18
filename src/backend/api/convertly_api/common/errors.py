@@ -153,14 +153,6 @@ class InvalidPageTokenHttpError(InvalidFieldHttpError):
     target = ErrorTargetOut(type="parameter", name="start")
 
 
-_FILTER_NOUNS: Final = {
-    "source": "format",
-    "target": "format",
-    "group": "category",
-    "converter": "converter",
-}
-
-
 class UnknownFilterValueHttpError(InvalidFieldHttpError):
     """``400``: a catalog filter names a format, category or converter that does not exist."""
 
@@ -172,7 +164,7 @@ class UnknownFilterValueHttpError(InvalidFieldHttpError):
         errors = [
             error_out(
                 ErrorCode.INVALID_FIELD,
-                f"Unknown {_FILTER_NOUNS[p.field]} `{p.value}` in `{p.field}`."
+                f"Unknown {p.kind} `{p.value}` in `{p.field}`."
                 + (f" Did you mean: {', '.join(p.suggestions)}?" if p.suggestions else ""),
                 ErrorTargetOut(type="parameter", name=p.field),
             )

@@ -382,6 +382,7 @@ def test_unknown_values_are_all_reported():
         catalog.filter_catalog(catalog.catalog(), f)
     problems = raised.value.problems
     assert [p.field for p in problems] == ["source", "group", "converter"]
+    assert [p.kind for p in problems] == ["format", "category", "converter"]
     assert [p.value for p in problems] == ["pgn", "imgae", "imag"]
     assert "png" in problems[0].suggestions
     assert "image" in problems[1].suggestions

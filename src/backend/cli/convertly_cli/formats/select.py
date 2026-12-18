@@ -155,12 +155,7 @@ def _empty_line(source: str | None, target: str | None, group: str | None, conv:
     return f"No conversions by {conv} yet."
 
 
-_FLAG_MESSAGES = {
-    "source": "--from: unknown format '{}'.",
-    "target": "--to: unknown format '{}'.",
-    "group": "--group: unknown category '{}'.",
-    "converter": "--converter: unknown converter '{}'.",
-}
+_FLAGS = {"source": "--from", "target": "--to", "group": "--group", "converter": "--converter"}
 
 
 def from_flags(cat: Catalog, f: Filters) -> Selection | Failure:
@@ -169,7 +164,8 @@ def from_flags(cat: Catalog, f: Filters) -> Selection | Failure:
         kept = filter_catalog(cat, CatalogFilter(f.source, f.target, f.group, f.converter))
     except CatalogFilterError as err:
         first = err.problems[0]
-        return _usage(_FLAG_MESSAGES[first.field].format(first.value), first.suggestions)
+        message = f"{_FLAGS[first.field]}: unknown {first.kind} '{first.value}'."
+        return _usage(message, first.suggestions)
     conv = None if f.converter is None else f.converter.strip().lower()
     convs = [c for c in cat.converters if c.name == conv]
     if kept.formats:

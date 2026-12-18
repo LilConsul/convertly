@@ -11,8 +11,6 @@ from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from convertly_core.infra.functions.loader import Args
 
 type IdempotencyOutcome = Literal["new", "reused", "in_progress", "done"]
@@ -21,20 +19,6 @@ type IdempotencyOutcome = Literal["new", "reused", "in_progress", "done"]
 def touch_args(owner: str, *, now: int, ttl_ms: int) -> Args:
     """``(KEYS, ARGV)`` for `TOUCH`: renew `owner`'s session at `now` for `ttl_ms`."""
     return [keys.session(owner)], [str(now), str(ttl_ms)]
-
-
-def rate_limit_args(names: Sequence[str], *, ttl_ms: int) -> Args:
-    """``(KEYS, ARGV)`` for `RATE_LIMIT`: count one request in each counter of `names`.
-
-    A new counter lives `ttl_ms`, until its window ends.
-    """
-    return list(names), [str(ttl_ms)]
-
-
-def _counts(reply: Any) -> list[tuple[int, int]]:
-    """`RATE_LIMIT`'s flat reply as ``(count, pttl)`` per counter, in order."""
-    flat = [int(value) for value in reply]
-    return list(zip(flat[::2], flat[1::2], strict=True))
 
 
 def idempotency_args(owner: str, key: str, value: str, *, ttl_ms: int) -> Args:
@@ -54,9 +38,6 @@ def _claim(reply: Any) -> tuple[IdempotencyOutcome, str | None]:
 
 # Renew a session if it exists: True renewed, False gone.
 TOUCH: Final = LIBRARY.function("touch", args=touch_args, result=bool)
-
-# Count one request against every bucket: (count, pttl) per counter.
-RATE_LIMIT: Final = LIBRARY.function("rate_limit", args=rate_limit_args, result=_counts)
 
 # Claim an idempotency key: what the caller must do, and the conversion of a `done` key.
 CLAIM_IDEMPOTENCY: Final = LIBRARY.function(

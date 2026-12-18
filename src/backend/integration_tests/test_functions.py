@@ -20,8 +20,6 @@ MODULES = (files, conversions, batches, api_functions, scheduler_functions)
 # function without `allow-oom` before it runs, and the scheduler needs these to free memory.
 ALLOW_OOM = {
     "release_file",
-    "renew_lock",
-    "release_lock",
     "advance",
     "claim_orphan",
     "drop_stale_running",

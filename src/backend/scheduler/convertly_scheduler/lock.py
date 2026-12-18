@@ -5,8 +5,9 @@ The value is the holder id, so only the holder can renew or release the lock.
 
 from typing import TYPE_CHECKING
 
+from redis.exceptions import WatchError
+
 from convertly_core.infra import keys
-from convertly_scheduler.functions import RELEASE_LOCK, RENEW_LOCK
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -19,9 +20,31 @@ async def acquire(redis: Redis, holder: str, *, ttl_ms: int) -> bool:
 
 async def renew(redis: Redis, holder: str, *, ttl_ms: int) -> bool:
     """Extend the lock's TTL; False when `holder` no longer holds it."""
-    return await RENEW_LOCK(redis, holder, ttl_ms=ttl_ms)
+    async with redis.pipeline() as pipe:
+        while True:
+            try:
+                await pipe.watch(keys.SCHEDULER_LOCK)
+                if await pipe.get(keys.SCHEDULER_LOCK) != holder:
+                    return False
+                pipe.multi()
+                pipe.pexpire(keys.SCHEDULER_LOCK, ttl_ms)
+                return bool((await pipe.execute())[0])
+            except WatchError:
+                continue
 
 
 async def release(redis: Redis, holder: str) -> None:
     """Give the lock up, unless another holder has taken it."""
-    await RELEASE_LOCK(redis, holder)
+    async with redis.pipeline() as pipe:
+        while True:
+            try:
+                await pipe.watch(keys.SCHEDULER_LOCK)
+                if await pipe.get(keys.SCHEDULER_LOCK) != holder:
+                    return
+                pipe.multi()
+                pipe.delete(keys.SCHEDULER_LOCK)
+                await pipe.execute()
+            except WatchError:
+                continue
+            else:
+                return

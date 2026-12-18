@@ -14,16 +14,6 @@ if TYPE_CHECKING:
     from convertly_core.infra.functions.loader import Args
 
 
-def renew_lock_args(holder: str, *, ttl_ms: int) -> Args:
-    """``(KEYS, ARGV)`` for `RENEW_LOCK`: extend `holder`'s lock to `ttl_ms`."""
-    return [keys.SCHEDULER_LOCK], [holder, str(ttl_ms)]
-
-
-def release_lock_args(holder: str) -> Args:
-    """``(KEYS, ARGV)`` for `RELEASE_LOCK`: give up `holder`'s lock."""
-    return [keys.SCHEDULER_LOCK], [holder]
-
-
 def mark_kicked_args(batch_id: str, *, now: int) -> Args:
     """``(KEYS, ARGV)`` for `MARK_KICKED`: the unpack task of `batch_id` was queued at `now`."""
     return [keys.batch(batch_id)], [str(now)]
@@ -50,12 +40,6 @@ def drop_stale_running_args(conv_id: str) -> Args:
     """``(KEYS, ARGV)`` for `DROP_STALE_RUNNING`."""
     return [keys.conv(conv_id), keys.CONVS_RUNNING], [conv_id]
 
-
-# Extend ``scheduler:lock`` only while the caller holds it: True extended.
-RENEW_LOCK: Final = LIBRARY.function("renew_lock", args=renew_lock_args, result=bool)
-
-# Delete ``scheduler:lock`` only while the caller holds it: True deleted.
-RELEASE_LOCK: Final = LIBRARY.function("release_lock", args=release_lock_args, result=bool)
 
 # Record that a zip batch's unpack task was queued: True, or False when it moved on or was marked.
 MARK_KICKED: Final = LIBRARY.function("mark_kicked", args=mark_kicked_args, result=bool)

@@ -2256,7 +2256,7 @@
           "max_input_size": {
             "description": "Largest input a converter accepts, in bytes; also covers files unpacked from a zip.",
             "examples": [
-              104857600
+              200000000
             ],
             "title": "Max Input Size",
             "type": "integer"

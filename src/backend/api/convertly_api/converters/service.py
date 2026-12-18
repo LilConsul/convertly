@@ -41,10 +41,10 @@ async def list_converters(redis: Redis) -> ConvertersOut:
 
 
 async def get_converter(redis: Redis, name: str) -> ConverterDetailOut:
+    cls = next((c for c in registry.classes() if c.name == name), None)
+    if cls is None:
+        raise NotFoundHttpError("Converter")
     available = availability(await worker_converters(redis))
-    for cls in registry.classes():
-        if cls.name == name:
-            return ConverterDetailOut(
-                **_summary(cls, available).model_dump(), options_schema=registry.describe(name)
-            )
-    raise NotFoundHttpError("Converter")
+    return ConverterDetailOut(
+        **_summary(cls, available).model_dump(), options_schema=registry.describe(name)
+    )

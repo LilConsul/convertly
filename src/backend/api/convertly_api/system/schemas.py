@@ -76,7 +76,7 @@ class LimitsOut(BaseModel):
     max_input_size: int = Field(
         description="Largest input a converter accepts, in bytes; also covers files "
         "unpacked from a zip.",
-        examples=[104857600],
+        examples=[200_000_000],
     )
     max_image_pixels: int = Field(
         description="Most pixels an image may have.", examples=[100_000_000]

@@ -1755,7 +1755,7 @@ export interface components {
             /**
              * Max Input Size
              * @description Largest input a converter accepts, in bytes; also covers files unpacked from a zip.
-             * @example 104857600
+             * @example 200000000
              */
             max_input_size: number;
             /**

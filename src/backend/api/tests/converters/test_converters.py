@@ -60,5 +60,10 @@ def test_converters_with_redis_down_is_503(client):
     assert_error(client.get(f"{URL}/image"), 503, "service_unavailable")
 
 
+@pytest.mark.usefixtures("redis_down")
+def test_unknown_converter_is_404_even_with_redis_down(client):
+    assert_error(client.get(f"{URL}/nope"), 404, "not_found")
+
+
 def test_converters_need_no_session(client):
     assert "set-cookie" not in client.get(URL).headers

@@ -195,13 +195,17 @@ def test_batch_pdf_passwords_stay_encrypted(stack, source, caplog, password, err
     body = (
         {"archive_file_id": file_id, "targets": ["pdf"], "options": options}
         if source == "zip"
-        else {"items": [{"file_id": file_id, "targets": ["pdf"], "options": options}]}
+        else {"items": [{"file_id": file_id, "targets": ["pdf"], "options": options}] * 2}
     )
     headers = {"Idempotency-Key": "unlock-batch"}
     created = client.post("/api/v1/batches", json=body, headers=headers)
     assert created.status_code == 202, created.json()
     batch_id = created.json()["id"]
     assert client.post("/api/v1/batches", json=body, headers=headers).json()["id"] == batch_id
+    options["password"] = "changed-test-password"
+    replayed = client.post("/api/v1/batches", json=body, headers=headers)
+    assert replayed.status_code == 202
+    assert replayed.json()["id"] == batch_id
     batch_key = keys.batch(batch_id)
     if source == "zip":
         assert redis.hexists(batch_key, "sealed_secrets")

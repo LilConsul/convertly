@@ -1,5 +1,5 @@
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import MISSING, SecretStr, ValidationError
 
 from convertly_core import errors, validate_conversion
 from convertly_core.engine.jobs import JOB_SCHEMA_VERSION, Job, run_job
@@ -26,7 +26,9 @@ def job_for(src, tmp_path, **kw):
 def echo_options(self, _src, target, work_dir):
     out = work_dir / f"x.{target}"
     options = self.model_dump()
-    options["password"] = self.password.get_secret_value() if self.password is not None else None
+    options["password"] = (
+        self.password.get_secret_value() if isinstance(self.password, SecretStr) else None
+    )
     out.write_text(repr(sorted(options.items())))
     return ConverterOutput(files=[out])
 
@@ -35,8 +37,8 @@ def echo_options(self, _src, target, work_dir):
 def echo(make_converter):
     fields = {
         "level": (int, 1),
-        "password": (SecretStr | None, None),
-        "access_token": (SecretStr | None, None),
+        "password": (SecretStr | MISSING, MISSING),
+        "access_token": (SecretStr | MISSING, MISSING),
     }
     registry.register(make_converter("echo", {"png"}, {"jpg"}, body=echo_options, fields=fields))
 

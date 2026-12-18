@@ -2021,7 +2021,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and public request fields returns the original submission (same `Location`). Use a new key to try a different password. Keys are per session and kept 24 hours. */
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
@@ -2676,7 +2676,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and public request fields returns the original submission (same `Location`). Use a new key to try a different password. Keys are per session and kept 24 hours. */
                 "Idempotency-Key"?: string | null;
             };
             path?: never;

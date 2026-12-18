@@ -135,9 +135,14 @@ def test_password_stays_out_of_dumps_errors_and_logs(tmp_path, caplog):
     assert checked.options == plan.options == {}
 
 
-def test_pdf_password_rejects_null_characters(tmp_path):
+def test_pdf_password_cannot_unlock_via_a_truncated_prefix(tmp_path):
     with pytest.raises(WrongPassword):
-        convert(SAMPLES / "plain.pdf", "pdf", {"password": "test\0value"}, out_dir=tmp_path)
+        convert(
+            SAMPLES / "user-password.pdf",
+            "pdf",
+            {"password": USER_PASSWORD + "\0extra"},
+            out_dir=tmp_path,
+        )
     assert not list(tmp_path.iterdir())
 
 

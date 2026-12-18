@@ -83,11 +83,6 @@ def classes() -> list[type[Converter]]:
     return list(_by_name.values())
 
 
-def secret_input_names() -> set[str]:
-    """Names of options that may contain credentials, before the converter is known."""
-    return {name for cls in classes() for name in cls.secret_input_names()}
-
-
 def find(source: str, target: str) -> type[Converter]:
     """Find the converter for a format pair.
 

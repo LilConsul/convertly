@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated
 
-from pydantic import AfterValidator, ConfigDict, SecretStr
+from pydantic import AfterValidator, ConfigDict, Field, SecretStr
 
 from convertly_core.errors import (
     InvalidInputError,
@@ -39,7 +39,7 @@ class PdfConverter(Converter):
     sources = frozenset({"pdf"})
     requires = (Module("pikepdf", extra="pdf"),)
 
-    password: Password | None = None
+    password: Password | None = Field(default=None, exclude_if=lambda value: value is None)
     """Password for opening an encrypted PDF. Leave blank if the PDF opens without one."""
 
     @contextmanager
@@ -48,6 +48,7 @@ class PdfConverter(Converter):
         from pikepdf import PasswordError, Pdf, PdfError
 
         password = "" if self.password is None else self.password.get_secret_value()
+        # QPDF truncates a supplied password at the first NUL.
         if "\0" in password:
             raise WrongPassword("The password could not open this PDF.")
         try:

@@ -3,7 +3,7 @@
 from typing import override
 
 import pytest
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 from convertly_core.engine.batch import (
     PairPlan,
@@ -36,6 +36,19 @@ def test_pairs_get_their_converter_and_the_options_it_keeps():
 def test_kept_options_are_as_given_not_coerced():
     [png] = plan_pairs([("png", "webp")], {"quality": "70"})
     assert png == PairPlan("webp", "img", "fast", {"quality": "70"})
+
+
+def test_secret_detection_uses_the_converter_for_each_pair(make_converter):
+    registry.register(make_converter("plain", {"bmp"}, {"webp"}, fields={"key": (str, "")}))
+    registry.register(
+        make_converter("private", {"tiff"}, {"webp"}, fields={"key": (SecretStr, "")})
+    )
+
+    [plain] = plan_pairs([("bmp", "webp")], {"key": "public-value"})
+    [private] = plan_pairs([("tiff", "webp")], {"key": "private-value"})
+
+    assert plain == PairPlan("webp", "plain", "fast", {"key": "public-value"})
+    assert private == PairPlan("webp", "private", "fast", {}, {"key": SecretStr("private-value")})
 
 
 def test_same_format_and_unsupported_pairs_are_skipped():

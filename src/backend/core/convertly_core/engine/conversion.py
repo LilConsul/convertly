@@ -191,18 +191,12 @@ def _check_requirements(cls: type[Converter]) -> None:
             raise MissingToolError(f"{cls.name}: {reason}")
 
 
-def _dump_options(converter: Converter) -> dict[str, object]:
-    """Public options as JSON values, with defaults included."""
-    return {**converter.model_dump(mode="json", exclude=converter.secret_fields())}
-
-
-def _secret_options(converter: Converter) -> dict[str, SecretStr]:
-    """Keep live secret values wrapped when passing them to a conversion runner."""
-    return {
-        name: value
-        for name in converter.secret_fields()
-        if isinstance(value := getattr(converter, name), SecretStr)
+def _split_options(converter: Converter) -> tuple[dict[str, object], dict[str, SecretStr]]:
+    """Split validated secrets from public JSON options, including defaults."""
+    secrets: dict[str, SecretStr] = {
+        name: value for name, value in converter if isinstance(value, SecretStr)
     }
+    return {**converter.model_dump(mode="json", exclude=set(secrets))}, secrets
 
 
 def validate_conversion(
@@ -230,12 +224,13 @@ def validate_conversion(
         _check_requirements(cls)
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
     converter = _build(cls, dict(options or {}), request, strings=False)
+    public, secrets = _split_options(converter)
     return CheckedConversion(
         target=request.target,
         converter=cls.name,
         queue=cls.queue,
-        options=_dump_options(converter),
-        secrets=_secret_options(converter),
+        options=public,
+        secrets=secrets,
     )
 
 
@@ -298,11 +293,12 @@ def _plan_validated(  # noqa: PLR0913 - mirrors plan_conversion()
     output = _destination(src, out_dir or src.parent, _output_name(src, target, name=name))
     if output.exists() and not overwrite:
         raise OutputExistsError(f"{output} already exists")
+    public, _ = _split_options(converter)
     return ConversionPlan(
         source_format=request.source,
         target_format=target,
         converter=cls.name,
-        options=_dump_options(converter),
+        options=public,
         output=output,
     )
 

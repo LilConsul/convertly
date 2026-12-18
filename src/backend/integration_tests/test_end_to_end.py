@@ -3,6 +3,7 @@ Redis, with the worker's task called directly on the job the scheduler dispatche
 """
 
 import asyncio
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -207,6 +208,11 @@ def test_queued_pdf_passwords_are_encrypted_and_private(
     assert client.post("/api/v1/conversions", json=body, headers=idem).json()["id"] == conv_id
     key = keys.conv(conv_id)
     fields = asyncio.run(redis().hgetall(key))
+    digest = asyncio.run(
+        redis().hget(keys.idem(fields["owner"], "conversion:pdf-unlock"), "body_hash")
+    )
+    public = json.dumps({**body, "options": {}}, sort_keys=True, separators=(",", ":"))
+    assert digest == hashlib.sha256(public.encode()).hexdigest()
     if password is not None:
         assert fields["sealed_secrets"]
         assert asyncio.run(redis().ttl(key)) == -1  # stays with the conversion while active
@@ -266,9 +272,11 @@ def test_queued_pdf_passwords_are_encrypted_and_private(
         download = client.get(f"{finished.json()['result']['href']}/content")
         with pikepdf.Pdf.open(io.BytesIO(download.content)) as pdf:
             assert not pdf.is_encrypted
-        # A previous authenticated unlock must not satisfy a new request with a wrong password.
+        # An idempotent replay uses the original submission. A new request checks its password.
         bad = {**body, "options": {"password": "other-test-password"}}
-        assert client.post("/api/v1/conversions", json=bad, headers=idem).status_code == 409
+        replayed = client.post("/api/v1/conversions", json=bad, headers=idem)
+        assert replayed.status_code == 202
+        assert replayed.json()["id"] == conv_id
         assert client.post("/api/v1/conversions", json=bad).json()["id"] != conv_id
     if password is not None:
         assert password not in created.text + finished.text + json.dumps(payload) + caplog.text

@@ -18,6 +18,7 @@ class PdfUnlockConverter(PdfConverter):
     name = "pdf_unlock"
     label = "Unlock PDF"
     targets = frozenset({"pdf"})
+    allow_same_format = True
 
     @override
     def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:

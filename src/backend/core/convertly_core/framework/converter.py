@@ -5,9 +5,9 @@ ClassVars. Subclasses implement only `_convert`; `run` adds the shared checks ar
 """
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, Union, get_args, get_origin
+from typing import TYPE_CHECKING, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr, SecretStr, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationInfo, field_validator
 
 from convertly_core.errors import ConversionFailedError, ConvertlyError, MissingToolError
 from convertly_core.framework.cancel import raise_if_cancelled
@@ -62,6 +62,7 @@ class Converter(BaseModel, ABC):
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()
     queue: ClassVar[Literal["fast", "slow"]] = "fast"
+    allow_same_format: ClassVar[bool] = False  # a credential may opt in for an API batch
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
 
@@ -69,21 +70,6 @@ class Converter(BaseModel, ABC):
     def display_label(cls) -> str:
         """The converter's display name: `label`, else the sentence case of `name`."""
         return cls.label or sentence_case(cls.name)
-
-    @classmethod
-    def secret_fields(cls) -> set[str]:
-        """Find options declared as SecretStr or optional SecretStr."""
-        return {name for name, field in cls.model_fields.items() if _is_secret(field.annotation)}
-
-    @classmethod
-    def secret_input_names(cls) -> set[str]:
-        """Secret field names and their accepted string aliases."""
-        names = cls.secret_fields()
-        return names | {
-            alias
-            for name in names
-            if isinstance(alias := cls.model_fields[name].validation_alias, str)
-        }
 
     @classmethod
     def describe_file(cls, path: Path) -> dict[str, str]:
@@ -180,15 +166,6 @@ class Converter(BaseModel, ABC):
         Raise a `ConvertlyError` subclass for expected problems (wrong password, bad
         input). Anything else is wrapped in `ConversionFailedError` by `run`.
         """
-
-
-def _is_secret(annotation: object) -> bool:
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return _is_secret(get_args(annotation)[0])
-    return annotation is SecretStr or (
-        origin is Union and any(_is_secret(arg) for arg in get_args(annotation))
-    )
 
 
 def _targets_of(cls: type[Converter], name: str) -> frozenset[str] | None:

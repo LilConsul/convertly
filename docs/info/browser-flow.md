@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-10 | 2026-12-17 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-10 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 How the frontend talks to the API, from opening the page to downloading a result. Every path is under `/api/v1`. The contract itself is [`docs/openapi.json`](../openapi.json); this page shows the order of the calls and why.
 
@@ -136,6 +136,8 @@ Several files, or several targets, go through `POST /batches` instead (`{file_id
 
 For password-protected PDFs in a batch, set `options.password` on the batch or on an item. PDF to PDF unlocks the file when a password is supplied. For ZIP batches, the password applies to the PDFs inside the archive.
 
+The idempotency key compares only public request fields for both conversions and batches. Send a new key when trying a different password.
+
 ### Download and clean up
 
 - `GET /files/{id}/content` downloads any of the session's files, uploads or results; always an attachment. The `ETag` is the content hash, so a repeat download answers `304`.
@@ -157,4 +159,4 @@ Every error has the standard body (`status_code`, `trace`, and `errors[]` with `
 | Submit | `400 unsupported`, `400 invalid_options` | Target or options not valid for this file |
 | Submit | `501 missing_tool` | No worker can run this converter now |
 | Submit | `404 not_found` | The file expired or was deleted: upload again |
-| Submit | `409 idempotency_key_reused` / `409 request_in_progress` | Same key with another body, or the first request is still running |
+| Submit | `409 idempotency_key_reused` / `409 request_in_progress` | Same key with different public request fields, or the first request is still running |

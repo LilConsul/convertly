@@ -9,9 +9,8 @@ from convertly_core.core_settings import core_settings
 from convertly_core.engine.conversion import (
     _build,
     _check_requirements,
-    _dump_options,
     _Request,
-    _secret_options,
+    _split_options,
 )
 from convertly_core.errors import (
     ErrorCode,
@@ -282,11 +281,11 @@ def _classify(
 
 
 def _find_converter(
-    source: str, target: str, *, in_place: bool = False, options: Mapping[str, object] | None = None
+    source: str, target: str, *, in_place: bool = False, check_same_format: bool = False
 ) -> type[Converter] | Skipped:
     """The converter for `source` -> `target`, or why the pair is skipped."""
     same = source == target and not in_place
-    if same and not bool(options):
+    if same and not check_same_format:
         return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
     try:
         cls = registry.find(source, target)
@@ -294,7 +293,7 @@ def _find_converter(
         if same:
             return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
         return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
-    if same and not any((options or {}).get(name) is not None for name in cls.secret_fields()):
+    if same and not cls.allow_same_format:
         return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
     return cls
 
@@ -346,7 +345,8 @@ def plan_pairs[V](
     for target, indexes in by_target.items():
         classes: dict[str, tuple[type[Converter], str]] = {}
         found = {
-            index: _find_converter(pairs[index][0], target, options=options) for index in indexes
+            index: _find_converter(pairs[index][0], target, check_same_format=bool(options))
+            for index in indexes
         }
         for index, cls in found.items():
             if not isinstance(cls, Skipped):
@@ -354,12 +354,13 @@ def plan_pairs[V](
         known.update(key for cls, _ in classes.values() for key in cls.model_fields)
         fits = _fit_options(classes, target, dict.fromkeys(classes, options))
         for index, cls in found.items():
-            planned[index] = _pair_plan(target, cls, options, fits)
+            planned[index] = _pair_plan(pairs[index][0], target, cls, options, fits)
     _check_known(options, known)
     return [planned[index] for index in range(len(pairs))]
 
 
 def _pair_plan[V](
+    source: str,
     target: str,
     cls: type[Converter] | Skipped,
     options: Mapping[str, V],
@@ -368,7 +369,9 @@ def _pair_plan[V](
     if isinstance(cls, Skipped):
         return SkippedPairPlan(target=target, skipped=cls)
     fit = fits[cls.name]
-    excluded = cls.secret_fields().union(fit.dropped)
+    if source == target and not fit.secrets:
+        return SkippedPairPlan(target, Skipped(SkipCode.SAME_FORMAT, f"already {target}"))
+    excluded = fit.secrets.keys() | set(fit.dropped)
     kept = {key: value for key, value in options.items() if key not in excluded}
     return PairPlan(
         target=target, converter=cls.name, queue=cls.queue, options=kept, secrets=fit.secrets
@@ -426,7 +429,8 @@ def _fit_options(
         for key, err in rejected.items():
             rejections.setdefault(key, []).append(err)
         dropped = tuple(key for key in given if key not in kept or key in rejected)
-        fits[conv_name] = _Fit(_dump_options(converter), _secret_options(converter), dropped)
+        public, secrets = _split_options(converter)
+        fits[conv_name] = _Fit(public, secrets, dropped)
     for key, errs in rejections.items():
         if len(errs) == holders[key]:
             raise errs[0]

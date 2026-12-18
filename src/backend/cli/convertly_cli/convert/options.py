@@ -25,11 +25,10 @@ def converter_options(cls: type[Converter]) -> list[click.Option]:
     """
     schema = cls.model_json_schema(by_alias=False)
     panel = f"{cls.display_label()} options"
-    secrets = cls.secret_fields()
     return [
         _option(name, prop, panel)
         for name, prop in schema.get("properties", {}).items()
-        if name not in secrets
+        if not any(branch.get("format") == "password" for branch in prop.get("anyOf", (prop,)))
     ]
 
 

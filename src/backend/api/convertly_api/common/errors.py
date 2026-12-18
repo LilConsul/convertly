@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from convertly_core import UnsupportedConversionError
+    from convertly_core.framework.catalog import FilterProblem
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,29 @@ class InvalidPageTokenHttpError(InvalidFieldHttpError):
 
     message = "The `start` page token is not valid; use a `next` link from a list response."
     target = ErrorTargetOut(type="parameter", name="start")
+
+
+class UnknownFilterValueHttpError(InvalidFieldHttpError):
+    """``400``: a catalog filter names a format, category or converter that does not exist."""
+
+    message = "A filter names something unknown."
+    target = ErrorTargetOut(type="parameter", name="source")
+
+    def __init__(self, problems: Sequence[FilterProblem]) -> None:
+        """One error per unknown filter value, each naming its query parameter."""
+        errors = [
+            error_out(
+                ErrorCode.INVALID_FIELD,
+                f"Unknown {p.kind} `{p.value}` in `{p.field}`."
+                + (f" Did you mean: {', '.join(p.suggestions)}?" if p.suggestions else ""),
+                ErrorTargetOut(type="parameter", name=p.field),
+            )
+            for p in problems
+        ]
+        super().__init__(
+            errors[0].message if errors else None, target=errors[0].target if errors else None
+        )
+        self.errors = errors
 
 
 class InvalidDigestHttpError(InvalidFieldHttpError):

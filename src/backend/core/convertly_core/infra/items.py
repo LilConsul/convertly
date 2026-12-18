@@ -31,9 +31,12 @@ if TYPE_CHECKING:
     from redis.asyncio import Redis
 
     from convertly_core.engine.batch import PairPlan
+    from convertly_core.framework.catalog import Availability
+    from convertly_core.framework.converter import Converter
     from convertly_core.infra.records import FileRecord
 
 SCAN_COUNT: Final = 1000
+NO_WORKER_REASON: Final = "No running worker can do this conversion."
 
 type Capabilities = dict[str, set[str] | None]
 """Queue -> the converters its live workers can run, or None when that is unknown.
@@ -63,6 +66,21 @@ async def worker_converters(redis: Redis) -> Capabilities:
         else:
             known.update(listed)
     return capable
+
+
+def availability(capable: Capabilities) -> Availability:
+    """Which converters the live workers can run: None when one can, else `NO_WORKER_REASON`.
+
+    A queue whose workers are unknown (an older worker without ``converters``) may run
+    anything, so it makes every converter available.
+    """
+    unknown = any(known is None for known in capable.values())
+    names = set().union(*(known for known in capable.values() if known is not None))
+
+    def by_workers(cls: type[Converter]) -> str | None:
+        return None if unknown or cls.name in names else NO_WORKER_REASON
+
+    return by_workers
 
 
 def _converter_names(raw: str | bytes | None) -> list[str] | None:

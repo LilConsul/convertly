@@ -1344,6 +1344,143 @@
         "title": "ConversionStatus",
         "type": "string"
       },
+      "ConverterDetailOut": {
+        "description": "A converter with the JSON schema of its options.",
+        "properties": {
+          "available": {
+            "description": "Whether a live worker can run it now.",
+            "examples": [
+              true
+            ],
+            "title": "Available",
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "Categories of the formats it reads, in family order.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "href": {
+            "description": "This converter's own URL.",
+            "examples": [
+              "/api/v1/converters/image"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "label": {
+            "description": "A name to show to people.",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The converter's name, its id in the API.",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "options_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "JSON schema of the options a conversion takes (snake_case keys).",
+            "examples": [
+              {
+                "properties": {
+                  "quality": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "title": "Options Schema",
+            "type": "object"
+          },
+          "queue": {
+            "description": "The queue its jobs prefer: `slow` for long or heavy conversions.",
+            "enum": [
+              "fast",
+              "slow"
+            ],
+            "examples": [
+              "fast"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not available, or null when it is.",
+            "examples": [
+              null
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "description": "Formats it reads.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "targets": {
+            "description": "Formats it writes.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "categories",
+          "sources",
+          "targets",
+          "queue",
+          "available",
+          "reason",
+          "href",
+          "options_schema"
+        ],
+        "title": "ConverterDetailOut",
+        "type": "object"
+      },
       "ConverterInfo": {
         "description": "A converter and its options.",
         "properties": {
@@ -1392,6 +1529,145 @@
           "options"
         ],
         "title": "ConverterInfo",
+        "type": "object"
+      },
+      "ConverterOut": {
+        "description": "A converter: what it reads and writes, which queue runs it and whether a worker can.",
+        "properties": {
+          "available": {
+            "description": "Whether a live worker can run it now.",
+            "examples": [
+              true
+            ],
+            "title": "Available",
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "Categories of the formats it reads, in family order.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "href": {
+            "description": "This converter's own URL.",
+            "examples": [
+              "/api/v1/converters/image"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "label": {
+            "description": "A name to show to people.",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The converter's name, its id in the API.",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "queue": {
+            "description": "The queue its jobs prefer: `slow` for long or heavy conversions.",
+            "enum": [
+              "fast",
+              "slow"
+            ],
+            "examples": [
+              "fast"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not available, or null when it is.",
+            "examples": [
+              null
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "description": "Formats it reads.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "targets": {
+            "description": "Formats it writes.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "categories",
+          "sources",
+          "targets",
+          "queue",
+          "available",
+          "reason",
+          "href"
+        ],
+        "title": "ConverterOut",
+        "type": "object"
+      },
+      "ConvertersOut": {
+        "description": "Every converter, in registration order.",
+        "properties": {
+          "converters": {
+            "description": "All converters.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConverterOut"
+            },
+            "title": "Converters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "converters"
+        ],
+        "title": "ConvertersOut",
         "type": "object"
       },
       "DoneEventOut": {
@@ -1929,6 +2205,14 @@
       "JsonValue": {},
       "LimitsOut": {
         "properties": {
+          "conversion_timeout_seconds": {
+            "description": "Longest one conversion may run, in seconds.",
+            "examples": [
+              900.0
+            ],
+            "title": "Conversion Timeout Seconds",
+            "type": "number"
+          },
           "file_ttl_seconds": {
             "description": "How long uploads and results are kept, in seconds.",
             "examples": [
@@ -1959,6 +2243,22 @@
               500
             ],
             "title": "Max Batch Items",
+            "type": "integer"
+          },
+          "max_image_pixels": {
+            "description": "Most pixels an image may have.",
+            "examples": [
+              100000000
+            ],
+            "title": "Max Image Pixels",
+            "type": "integer"
+          },
+          "max_input_size": {
+            "description": "Largest input a converter accepts, in bytes; also covers files unpacked from a zip.",
+            "examples": [
+              200000000
+            ],
+            "title": "Max Input Size",
             "type": "integer"
           },
           "max_open_batches": {
@@ -1993,6 +2293,33 @@
             "title": "Max Zip Uncompressed Size",
             "type": "integer"
           },
+          "queue_timeout_seconds": {
+            "description": "Longest a conversion may wait in the queue before it fails with `timeout`, in seconds.",
+            "examples": [
+              86400.0
+            ],
+            "title": "Queue Timeout Seconds",
+            "type": "number"
+          },
+          "rate_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests per minute for one session (one IP gets twice that; `session` counts per IP only); null when rate limiting is off.",
+            "examples": [
+              {
+                "read": 600,
+                "session": 10,
+                "upload": 30,
+                "write": 60
+              }
+            ]
+          },
           "session_storage_quota": {
             "description": "Bytes one session's uploads and results may take together.",
             "examples": [
@@ -2011,7 +2338,12 @@
           "max_batch_bytes",
           "max_zip_uncompressed_size",
           "max_zip_ratio",
-          "max_open_batches"
+          "max_open_batches",
+          "max_input_size",
+          "max_image_pixels",
+          "conversion_timeout_seconds",
+          "queue_timeout_seconds",
+          "rate_limits"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -2349,8 +2681,75 @@
         "title": "QueueOut",
         "type": "object"
       },
+      "RateLimitsOut": {
+        "description": "Requests per minute, per bucket. One session gets this many; one IP gets twice that.",
+        "properties": {
+          "read": {
+            "description": "Read requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              600
+            ],
+            "title": "Read",
+            "type": "integer"
+          },
+          "session": {
+            "description": "Sessions one IP may create per minute (counted per IP only, no doubling).",
+            "examples": [
+              10
+            ],
+            "title": "Session",
+            "type": "integer"
+          },
+          "upload": {
+            "description": "Upload requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              30
+            ],
+            "title": "Upload",
+            "type": "integer"
+          },
+          "write": {
+            "description": "Other state-changing requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              60
+            ],
+            "title": "Write",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session",
+          "upload",
+          "write",
+          "read"
+        ],
+        "title": "RateLimitsOut",
+        "type": "object"
+      },
       "ReadyOut": {
         "properties": {
+          "disk": {
+            "description": "Free space is at least `MIN_FREE_SPACE`.",
+            "examples": [
+              true
+            ],
+            "title": "Disk",
+            "type": "boolean"
+          },
+          "queues": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Live workers per queue; `fast` and `slow` are always present.",
+            "examples": [
+              {
+                "fast": 1,
+                "slow": 1
+              }
+            ],
+            "title": "Queues",
+            "type": "object"
+          },
           "redis": {
             "description": "Redis answers.",
             "examples": [
@@ -2388,7 +2787,9 @@
           "status",
           "redis",
           "storage",
-          "workers"
+          "disk",
+          "workers",
+          "queues"
         ],
         "title": "ReadyOut",
         "type": "object"
@@ -6619,6 +7020,450 @@
         ]
       }
     },
+    "/api/v1/converters": {
+      "get": {
+        "description": "Every converter in registration order, `available` when a live worker can run it.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
+        "operationId": "list_converters",
+        "parameters": [
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertersOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "List Converters",
+        "tags": [
+          "converters"
+        ]
+      }
+    },
+    "/api/v1/converters/{name}": {
+      "get": {
+        "description": "One converter, with the JSON schema of its options.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
+        "operationId": "get_converter",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConverterDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "Get Converter",
+        "tags": [
+          "converters"
+        ]
+      }
+    },
     "/api/v1/events": {
       "get": {
         "description": "Live progress of every conversion of this session; creates a session when there is none.\n\nThe snapshot holds the same conversions as `GET /conversions` (the newest 100, finished ones\nincluded); each `progress` and `done` names its `conversion_id`. Batches add `batch` (their\ncounts changed) and `batch_done`, each naming its `batch_id`.",
@@ -8264,8 +9109,103 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.",
+        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.\nThe filters combine with AND; a combination that matches nothing gives an empty `formats`.\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "formats",
+        "parameters": [
+          {
+            "description": "Keep only this source format (a name or alias).",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only this source format (a name or alias).",
+              "examples": [
+                "png"
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "description": "Keep only formats that convert to this one.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only formats that convert to this one.",
+              "examples": [
+                "webp"
+              ],
+              "title": "Target"
+            }
+          },
+          {
+            "description": "Keep only source formats of this category.",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only source formats of this category.",
+              "examples": [
+                "image"
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "description": "Keep only the targets this converter makes.",
+            "in": "query",
+            "name": "converter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only the targets this converter makes.",
+              "examples": [
+                "webp"
+              ],
+              "title": "Converter"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8275,19 +9215,82 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
               "application/json": {
                 "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A filter names something unknown.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "source",
+                            "type": "parameter"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "invalid_request": {
                     "value": {
                       "errors": [
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
                         }
                       ],
                       "status_code": 400,
@@ -8300,7 +9303,7 @@
                 }
               }
             },
-            "description": "`invalid_request`: The request is not valid."
+            "description": "`invalid_field`: A filter names something unknown.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "429": {
             "content": {
@@ -8485,8 +9488,19 @@
     },
     "/api/v1/limits": {
       "get": {
-        "description": "Limits clients can check before uploading.",
+        "description": "Limits clients can check before uploading.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "limits",
+        "parameters": [
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8496,7 +9510,38 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -8635,7 +9680,7 @@
     },
     "/api/v1/ready": {
       "get": {
-        "description": "Ready to take work: Redis answers, storage is writable and a worker is live.",
+        "description": "Ready to take work, otherwise `503` listing every failed check.\n\nChecks: Redis answers, storage is writable, free space is at least `MIN_FREE_SPACE`, and a\nworker is live on each of the `fast` and `slow` queues. `queues` counts live workers per queue.",
         "operationId": "ready",
         "responses": {
           "200": {

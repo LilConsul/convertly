@@ -52,4 +52,9 @@ def test_responses_use_named_models():
         "max_zip_uncompressed_size",
         "max_zip_ratio",
         "max_open_batches",
+        "max_input_size",
+        "max_image_pixels",
+        "conversion_timeout_seconds",
+        "queue_timeout_seconds",
+        "rate_limits",
     }

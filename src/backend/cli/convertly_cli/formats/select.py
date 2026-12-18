@@ -4,7 +4,6 @@ A QUERY is guessed at (a file first, then `catalog.resolve`); flags never guess:
 accepts its own kind of name. Problems come back as a `Failure` for the printer to render.
 """
 
-import difflib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,8 +12,13 @@ from convertly_cli.common.errors import cannot_read
 from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure
 from convertly_core.errors import ConvertlyError, ErrorCode
-from convertly_core.formats import CATEGORIES, FORMATS, detect_format
-from convertly_core.framework.catalog import resolve, suggest_format
+from convertly_core.formats import FORMATS, detect_format
+from convertly_core.framework.catalog import (
+    CatalogFilter,
+    CatalogFilterError,
+    filter_catalog,
+    resolve,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -127,30 +131,6 @@ def from_query(cat: Catalog, query: str) -> Selection | Failure:
             return _usage(f"no format, category or converter named '{query}'.", m.suggestions)
 
 
-def _format_flag(flag: str, value: str) -> str | Failure:
-    m = resolve(value)
-    if m.via != "format":
-        return _usage(f"{flag}: unknown format '{value}'.", suggest_format(value))
-    return m.formats[0]
-
-
-def _group_flag(value: str) -> str | Failure:
-    typed = value.strip().lower()
-    if typed in CATEGORIES:
-        return typed
-    close = difflib.get_close_matches(typed, list(CATEGORIES), n=3, cutoff=0.6)
-    return _usage(f"--group: unknown category '{value}'.", close)
-
-
-def _converter_flag(cat: Catalog, value: str) -> str | Failure:
-    names = [c.name for c in cat.converters]
-    typed = value.strip().lower()
-    if typed in names:
-        return typed
-    close = difflib.get_close_matches(typed, names, n=3, cutoff=0.6)
-    return _usage(f"--converter: unknown converter '{value}'.", close)
-
-
 @dataclass(frozen=True, slots=True)
 class Filters:
     """The `formats` flags as typed; None for a flag that was not given."""
@@ -175,29 +155,28 @@ def _empty_line(source: str | None, target: str | None, group: str | None, conv:
     return f"No conversions by {conv} yet."
 
 
+_FLAG_MESSAGES = {
+    "source": "--from: unknown format '{}'.",
+    "target": "--to: unknown format '{}'.",
+    "group": "--group: unknown category '{}'.",
+    "converter": "--converter: unknown converter '{}'.",
+}
+
+
 def from_flags(cat: Catalog, f: Filters) -> Selection | Failure:
     """Rows matching every given flag (AND); `--converter` also shows its options."""
-    source = None if f.source is None else _format_flag("--from", f.source)
-    target = None if f.target is None else _format_flag("--to", f.target)
-    group = None if f.group is None else _group_flag(f.group)
-    conv = None if f.converter is None else _converter_flag(cat, f.converter)
-    for value in (source, target, group, conv):
-        if isinstance(value, Failure):
-            return value
-    rows = list(cat.formats)
-    if source is not None:
-        rows = [r for r in rows if r.format == source]
-    if target is not None:
-        rows = [r for r in rows if any(t.format == target for t in r.targets)]
-    if group is not None:
-        rows = [r for r in rows if r.category == group]
-    convs: list[ConverterInfo] = []
-    if isinstance(conv, str):
-        rows = _by_converter(rows, [conv])
-        convs = [c for c in cat.converters if c.name == conv]
-    trail = [] if rows else [_empty_line(_s(source), _s(target), _s(group), _s(conv))]
-    return Selection(rows, convs, trail=trail)
-
-
-def _s(value: str | Failure | None) -> str | None:
-    return value if isinstance(value, str) else None
+    try:
+        kept = filter_catalog(cat, CatalogFilter(f.source, f.target, f.group, f.converter))
+    except CatalogFilterError as err:
+        first = err.problems[0]
+        return _usage(_FLAG_MESSAGES[first.field].format(first.value), first.suggestions)
+    conv = None if f.converter is None else f.converter.strip().lower()
+    convs = [c for c in cat.converters if c.name == conv]
+    if kept.formats:
+        trail = []
+    else:
+        source = None if f.source is None else resolve(f.source).formats[0]
+        target = None if f.target is None else resolve(f.target).formats[0]
+        group = None if f.group is None else f.group.strip().lower()
+        trail = [_empty_line(source, target, group, conv)]
+    return Selection(kept.formats, convs, trail=trail)

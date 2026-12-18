@@ -104,6 +104,13 @@ def test_flag_unknown_value():
     assert body["error"]["suggestions"][0] == "jpg"
 
 
+def test_flags_report_the_first_bad_flag_only():
+    r = run_main("formats", "--from", "pgn", "--group", "imgae")
+    assert r.exit_code == 2
+    assert "--from: unknown format 'pgn'" in r.stderr
+    assert "--group" not in r.stderr
+
+
 def test_flag_wrong_kind():
     assert run_main("formats", "--group", "jpg").exit_code == 2
 

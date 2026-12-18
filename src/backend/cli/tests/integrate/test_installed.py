@@ -273,7 +273,8 @@ def schemes(monkeypatch, tmp_path):
     monkeypatch.setattr(sysconfig, "get_path", lambda _name, scheme="": str(folders[scheme]))
     monkeypatch.setattr(site, "ENABLE_USER_SITE", True)
     monkeypatch.setattr(sys, "base_prefix", sys.prefix)
-    return folders[""] / "convertlyw.exe", folders["user"] / "convertlyw.exe"
+    name = "convertlyw.exe" if sys.platform == "win32" else "convertlyw"
+    return folders[""] / name, folders["user"] / name
 
 
 def test_a_user_install_has_its_program_in_the_users_scripts_folder(schemes):

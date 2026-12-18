@@ -354,3 +354,39 @@ def test_write_positions_reloads_a_lost_library(redis):
         return await redis.hget(keys.conv("a1"), "queue_position")
 
     assert asyncio.run(scenario()) == "1"
+
+
+def test_positions_carry_an_estimated_start(redis, monkeypatch):
+    monkeypatch.setattr("convertly_scheduler.dispatcher.now_ms", lambda: 50_000)
+
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=2)
+        await redis.hset(keys.metrics("queue"), "fast|run_ms", "1000")
+        for n in range(1, 5):
+            await queue_conv(redis, f"a{n}", "a")
+        await write_positions(redis, queue="fast")
+        return [await redis.hget(keys.conv(f"a{n}"), "estimated_start") for n in range(1, 5)]
+
+    # Two slots, nothing in flight: positions 1 and 2 start now, 3 after one run's half, ...
+    assert asyncio.run(scenario()) == ["50000", "50000", "50500", "51000"]
+
+
+def test_positions_have_no_estimate_without_a_worker(redis):
+    async def scenario():
+        await redis.hset(keys.metrics("queue"), "fast|run_ms", "1000")
+        await queue_conv(redis, "a1", "a")
+        await write_positions(redis, queue="fast")
+        return await redis.hget(keys.conv("a1"), "estimated_start")
+
+    assert asyncio.run(scenario()) is None
+
+
+def test_dispatch_counts_the_jobs_it_kicked(redis, storage, recorder):
+    async def scenario():
+        await add_worker(redis, "w1", concurrency=2)
+        for n in range(1, 4):
+            await queue_conv(redis, f"a{n}", "a")
+        await run_dispatch(redis, storage, recorder)
+        return await redis.hgetall(keys.metrics("dispatched"))
+
+    assert asyncio.run(scenario()) == {"fast": "2"}

@@ -2533,6 +2533,22 @@
             "title": "Conversion Id",
             "type": "string"
           },
+          "estimated_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About when it starts, sent with a new queue position; null when unknown.",
+            "examples": [
+              null
+            ],
+            "title": "Estimated Start"
+          },
           "percent": {
             "anyOf": [
               {
@@ -2649,6 +2665,22 @@
       },
       "QueueOut": {
         "properties": {
+          "estimated_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About when it starts, while waiting; null once started, and while it cannot be told (not placed yet, no worker serves the queue, no job ran yet).",
+            "examples": [
+              null
+            ],
+            "title": "Estimated Start"
+          },
           "name": {
             "description": "Queue the conversion runs on, e.g. \"fast\".",
             "examples": [
@@ -2676,9 +2708,136 @@
         },
         "required": [
           "name",
-          "position"
+          "position",
+          "estimated_start"
         ],
         "title": "QueueOut",
+        "type": "object"
+      },
+      "QueueStateOut": {
+        "description": "One queue as it is now.",
+        "properties": {
+          "average_run_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recent average run time of a job; null before any.",
+            "examples": [
+              1.4
+            ],
+            "title": "Average Run Seconds"
+          },
+          "average_wait_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recent average time a job waited before it started; null before any.",
+            "examples": [
+              3.2
+            ],
+            "title": "Average Wait Seconds"
+          },
+          "estimated_wait_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how long a job submitted now waits before it starts; null when no worker serves the queue or no job ran yet.",
+            "examples": [
+              8.4
+            ],
+            "title": "Estimated Wait Seconds"
+          },
+          "name": {
+            "description": "The queue, \"fast\" or \"slow\".",
+            "examples": [
+              "fast"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "running": {
+            "description": "Jobs the live workers run now.",
+            "examples": [
+              2
+            ],
+            "minimum": 0.0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "slots": {
+            "description": "Jobs the live workers can run at once.",
+            "examples": [
+              2
+            ],
+            "minimum": 0.0,
+            "title": "Slots",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Jobs waiting for a worker.",
+            "examples": [
+              12
+            ],
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "workers": {
+            "description": "Live workers serving this queue.",
+            "examples": [
+              1
+            ],
+            "minimum": 0.0,
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "waiting",
+          "running",
+          "workers",
+          "slots",
+          "average_wait_seconds",
+          "average_run_seconds",
+          "estimated_wait_seconds"
+        ],
+        "title": "QueueStateOut",
+        "type": "object"
+      },
+      "QueuesOut": {
+        "description": "Every queue, `fast` first.",
+        "properties": {
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueStateOut"
+            },
+            "title": "Queues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues"
+        ],
+        "title": "QueuesOut",
         "type": "object"
       },
       "RateLimitsOut": {
@@ -9673,6 +9832,155 @@
           }
         },
         "summary": "Limits",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/queue": {
+      "get": {
+        "description": "How busy each queue is: waiting and running jobs, workers, slots and recent timings.\n\n`estimated_wait_seconds` is a rough guess from the jobs ahead, the slots and the recent\naverage run time; it is null while it cannot be told.",
+        "operationId": "queue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "Queue",
         "tags": [
           "system"
         ]

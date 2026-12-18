@@ -260,9 +260,68 @@ services:
     networks:
       - internal
 
+  # --- Monitoring (profile `monitoring`: COMPOSE_PROFILES=monitoring or --profile monitoring) ------
+  # See docs/howto/monitoring.md. Prometheus scrapes the API's /metrics on the internal network;
+  # Grafana reads Prometheus over the monitoring network. Both bind to 127.0.0.1 only.
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    volumes:
+      - ./src/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./src/monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - api
+      - redis-exporter
+    networks:
+      - internal
+      - monitoring
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.80.0
+    profiles: [monitoring]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # http://localhost:3000/ (Prometheus: http://localhost:9090/).
+  grafana:
+    image: grafana/grafana:12.2.1
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Dev only: open the dashboard without signing in (read-only).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./src/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./src/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring
+
 volumes:
   storage:
   redis-data: # Redis' own /data (append-only file); not the app storage volume
+  prometheus-data: # monitoring profile
+  grafana-data: # monitoring profile
 
 networks:
   # nginx, the api and (in dev) the frontend: the only networks with a route to the outside.
@@ -271,3 +330,5 @@ networks:
   # compromised converter cannot reach the internet or anything but redis and the shared volume.
   internal:
     internal: true
+  # Monitoring profile: Prometheus (also on internal, to scrape) and Grafana, with a published port.
+  monitoring:

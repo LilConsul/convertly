@@ -21,6 +21,7 @@ redis.register_function({
     set_fields(a.batch_key, a.batch.hash)
     add_items(a.items)
     release_held(a.release)
+    count(a.metrics, "created|files")
     return 1
   end,
 })

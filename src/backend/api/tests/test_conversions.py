@@ -40,11 +40,26 @@ def test_create_answers_202_with_the_conversion(client, uploaded, redis):
     assert body["target"] == "jpg"
     assert body["converter"] == "image"
     assert body["options"] == {"quality": 80}
-    assert body["queue"] == {"name": "fast", "position": None}
+    assert body["queue"] == {"name": "fast", "position": None, "estimated_start": None}
     assert body["result"] is None
     assert body["errors"] == []
     assert datetime.fromisoformat(body["expires_at"]) > datetime.fromisoformat(body["created_at"])
     assert run(redis.hget(f"conv:{body['id']}", "request_id")) == "req-42"
+
+
+def test_a_waiting_conversion_shows_the_scheduler_s_estimate(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+    run(
+        redis.hset(
+            f"conv:{conv['id']}",
+            mapping={"queue_position": 2, "estimated_start": 1_800_000_000_000},
+        )
+    )
+
+    queue = client.get(conv["href"]).json()["queue"]
+
+    assert queue["position"] == 2
+    assert datetime.fromisoformat(queue["estimated_start"]).timestamp() == 1_800_000_000
 
 
 def test_create_pins_the_source_and_indexes_the_conversion(client, uploaded, redis):

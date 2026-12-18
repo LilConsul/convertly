@@ -131,6 +131,7 @@ end
 local function end_batch(batch, status, expires_at, session_ttl_ms)
   redis.call("SREM", batch.open, batch.id)
   redis.call("SREM", batch.open_owner, batch.id)
+  count(batch.metrics, "finished|" .. status)
   append_event(batch.events, { "event", "done", "batch_id", batch.id, "status", status })
   append_event(batch.session_events, { "event", "batch_done", "batch_id", batch.id, "status", status })
   redis.call("PEXPIRE", batch.session_events, session_ttl_ms)

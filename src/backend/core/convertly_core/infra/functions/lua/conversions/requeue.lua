@@ -5,7 +5,8 @@
 -- KEYS: the keys of the argument tree, in the order `pack` met them
 -- ARGV: one JSON argument tree (`args`): conv {id, key, events, session_events}, running
 --       (convs:running), pending (pending:{queue}:{owner}), sessions (pending:{queue}:sessions),
---       owner, worker ('' skips the lease check), ttl (session TTL, ms)
+--       owner, worker ('' skips the lease check), ttl (session TTL, ms), metrics
+--       (`metrics_node`)
 -- Returns: 1 requeued, 0 when the worker does not hold the lease.
 redis.register_function({
   function_name = "requeue",
@@ -18,6 +19,8 @@ redis.register_function({
     redis.call("HSET", conv.key, "status", "not_started", "stage", "queued")
     redis.call("HDEL", conv.key, "worker", "percent", "step", "started_at")
     redis.call("ZREM", a.running, conv.id)
+    local info = redis.call("HMGET", conv.key, "converter", "queue")
+    count(a.metrics.retries, (info[1] or "") .. "|" .. (info[2] or ""))
     redis.call("LPUSH", a.pending, conv.id)
     join_rotation(a.sessions, a.owner)
     emit(

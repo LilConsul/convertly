@@ -15,6 +15,7 @@ from convertly_api.common.middleware import RequestIdMiddleware
 from convertly_api.common.ratelimit import RateLimitMiddleware
 from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
 from convertly_api.events.reader import StreamReader
+from convertly_api.metrics.router import router as metrics_router
 from convertly_api.router import api_router
 from convertly_core import __version__
 from convertly_core.infra.functions import LIBRARY
@@ -116,6 +117,8 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)
+    # Outside /api: not part of the contract, and nginx routes only /api/ to the API.
+    application.include_router(metrics_router)
     # Read by hand, so referred to by `$ref` rather than by an annotation.
     openapi.install(application)
     docs.install(application)

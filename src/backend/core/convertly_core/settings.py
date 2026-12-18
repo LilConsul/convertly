@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
     # Restart the API on code changes (the Docker dev stack turns this on). Never in production.
     api_reload: bool = False
+    metrics_enabled: bool = True  # GET /metrics (outside /api/, never routed by nginx)
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost"],
     )

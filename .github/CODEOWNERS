@@ -20,6 +20,7 @@
 # ------------------------------------------------------------------ Repo maintainers
 /.github/                        @yehorkarabanov @LilConsul
 /src/nginx/                      @yehorkarabanov @LilConsul
+/src/monitoring/                 @yehorkarabanov @LilConsul
 # How the edge nginx serves the frontend (dev proxy, static build rules): both sides review.
 /src/nginx/frontend-*.conf       @yehorkarabanov @LilConsul @valmtv @Gilgamesh15
 /docker-compose.yml              @yehorkarabanov @LilConsul

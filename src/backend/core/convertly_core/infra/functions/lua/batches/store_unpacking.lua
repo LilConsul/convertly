@@ -20,6 +20,7 @@ redis.register_function({
     end
     set_fields(a.batch_key, a.batch.hash)
     redis.call("SADD", a.zip_unpacking, a.batch.id)
+    count(a.metrics, "created|zip")
     return 1
   end,
 })

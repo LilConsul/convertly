@@ -1,12 +1,22 @@
-"""Keep share tokens out of the access log: a link's token is as good as the file."""
+"""Keep share tokens out of the access log (a link's token is as good as the file), and probes.
+
+A scrape of ``/metrics`` or a health probe every few seconds would drown the access log, so their
+lines are dropped.
+"""
 
 import logging
 import re
 from typing import Final, override
 
+from convertly_api.common.urls import API_V1
+
 ACCESS_LOGGER: Final = "uvicorn.access"
 
 _SHARED_TOKEN: Final = re.compile(r"(/shared/)[^/?#\s]+")
+# Paths whose access lines are dropped: Prometheus and the container health checks poll them.
+PROBE_PATHS: Final = frozenset({"/metrics", f"{API_V1}/health"})
+# Where the path sits in a uvicorn access record's arguments: (client, method, path, version, status).
+_PATH_ARG: Final = 2
 
 
 def mask_shared(text: str) -> str:
@@ -24,8 +34,21 @@ class MaskSharedTokens(logging.Filter):
         return True
 
 
+class DropProbes(logging.Filter):
+    """Drop the access lines of `PROBE_PATHS` (their query string ignored)."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if not isinstance(args, tuple) or len(args) <= _PATH_ARG:
+            return True
+        path = args[_PATH_ARG]
+        return not isinstance(path, str) or path.split("?", 1)[0] not in PROBE_PATHS
+
+
 def install() -> None:
-    """Put the filter on uvicorn's access logger once (it keeps it across `dictConfig`)."""
+    """Put the filters on uvicorn's access logger once (it keeps them across `dictConfig`)."""
     access = logging.getLogger(ACCESS_LOGGER)
-    if not any(isinstance(f, MaskSharedTokens) for f in access.filters):
-        access.addFilter(MaskSharedTokens())
+    for kind in (DropProbes, MaskSharedTokens):
+        if not any(isinstance(f, kind) for f in access.filters):
+            access.addFilter(kind())

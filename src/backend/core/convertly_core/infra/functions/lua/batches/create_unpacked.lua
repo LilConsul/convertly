@@ -12,33 +12,18 @@
 redis.register_function({
   function_name = "create_unpacked",
   callback = function(KEYS, ARGV)
-    local k = named_keys(KEYS, ARGV[1])
-    local owner, now, ttl = ARGV[2], tonumber(ARGV[3]), ARGV[4]
-    local batch = cjson.decode(ARGV[5])
-    local new_items = cjson.decode(ARGV[7])
-    local order = cjson.decode(ARGV[8])
-    local items = {
-      owner = owner,
-      ttl = ttl,
-      expires_at = ARGV[6],
-      list = k.batch_items,
-      held = k.held,
-      index = k.convs_owner,
-      session_events = k.session_events,
-      sources = k.items.sources,
-      conversions = k.items.conversions,
-    }
-
-    if redis.call("HGET", k.batch, "status") ~= "unpacking" then
+    local a = args(KEYS, ARGV)
+    local now = tonumber(a.now)
+    if redis.call("HGET", a.batch_key, "status") ~= "unpacking" then
       return 2
     end
-    if not sources_live(items, now) then
+    if not sources_live(a.items, now) then
       return 0
     end
-    set_fields(k.batch, batch.hash)
-    add_items(items, new_items, order)
-    redis.call("SREM", k.zip_unpacking, batch.id)
-    release_held_with_keys(k.release, cjson.decode(ARGV[9]))
+    set_fields(a.batch_key, a.batch.hash)
+    add_items(a.items)
+    redis.call("SREM", a.zip_unpacking, a.batch.id)
+    release_held(a.release)
     return 1
   end,
 })

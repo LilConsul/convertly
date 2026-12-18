@@ -38,6 +38,24 @@ local function take_file(
   expire_not_before(quota_key, expires_at)
 end
 
+-- Take a file from the named argument tree used by SUCCEED.
+local function take_file_record(file)
+  take_file(
+    file.file,
+    file.files_owner,
+    file.blob,
+    file.files_expiry,
+    file.blobs_orphan,
+    file.quota,
+    file.id,
+    file.created_at,
+    file.expires_at,
+    file.sha256,
+    file.size,
+    file.fields
+  )
+end
+
 -- `take_file_within_quota` is `take_file` unless the file would take the owner past `quota`
 -- bytes: true taken, false refused (its blob orphaned when nothing else references it).
 local function take_file_within_quota(

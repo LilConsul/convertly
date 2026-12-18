@@ -4,12 +4,15 @@
 -- reads a function's KEYS and ARGV in another function's layout is passed them: they are the
 -- callback's parameters.
 
--- Resolve a nested key-index tree (made alongside KEYS by Python) into the matching tree of
--- actual key names. Numeric leaves are 1-based KEYS indexes; arrays stay arrays.
-local function named_keys(KEYS, encoded)
+-- Resolve one named argument tree packed by Python: every `{"$key": n}` leaf becomes KEYS[n],
+-- and the rest remains data. Python builds keys and data in the same node.
+local function args(KEYS, ARGV)
   local function resolve(node)
-    if type(node) == "number" then
-      return KEYS[node]
+    if type(node) ~= "table" then
+      return node
+    end
+    if node["$key"] then
+      return KEYS[node["$key"]]
     end
     local resolved = {}
     for name, child in pairs(node) do
@@ -17,7 +20,7 @@ local function named_keys(KEYS, encoded)
     end
     return resolved
   end
-  return resolve(cjson.decode(encoded))
+  return resolve(cjson.decode(ARGV[1]))
 end
 
 -- `expire_not_before` sets `key` to expire at `at` (epoch ms) unless it already lives longer:
@@ -37,6 +40,9 @@ end
 local function set_fields(key, fields)
   local flat = {}
   for field, value in pairs(fields) do
+    if type(field) ~= "string" or (type(value) ~= "string" and type(value) ~= "number") then
+      error("bad set_fields argument")
+    end
     flat[#flat + 1] = field
     flat[#flat + 1] = value
   end

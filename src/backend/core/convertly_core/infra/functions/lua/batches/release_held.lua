@@ -6,7 +6,7 @@
 redis.register_function({
   function_name = "release_held",
   callback = function(KEYS, ARGV)
-    local k = named_keys(KEYS, ARGV[1])
-    return release_held_with_keys(k, cjson.decode(ARGV[2]))
+    local a = args(KEYS, ARGV)
+    return release_held(a.release)
   end,
 })

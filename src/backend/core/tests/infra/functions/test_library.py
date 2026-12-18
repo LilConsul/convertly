@@ -16,7 +16,7 @@ from convertly_core.infra.functions.batches import (
     create_unpacked_args,
     end_unpack_args,
 )
-from convertly_core.infra.functions.common import finished_expiry, flatten, named_keys
+from convertly_core.infra.functions.common import Key, finished_expiry, flatten, pack
 from convertly_core.infra.functions.conversions import (
     CANCEL,
     FINISH,
@@ -63,18 +63,24 @@ NOW = now_ms()
 TTL = settings.file_ttl_seconds * 1000
 
 
-def test_named_keys_preserves_nested_maps_and_lists() -> None:
-    flat, encoded = named_keys(
+def test_pack_preserves_nested_data_and_keys() -> None:
+    flat, argv = pack(
         {
-            "conv": {"key": "conv:c1", "active": "convs:active:o"},
-            "items": [{"key": "conv:c2"}, {"key": "conv:c3"}],
+            "conv": {"id": "c1", "key": Key("conv:c1")},
+            "items": [
+                {"id": "c2", "key": Key("conv:c2")},
+                {"id": "c3", "key": Key("conv:c3")},
+            ],
         }
     )
 
-    assert flat == ["conv:c1", "convs:active:o", "conv:c2", "conv:c3"]
-    assert json.loads(encoded) == {
-        "conv": {"key": 1, "active": 2},
-        "items": [{"key": 3}, {"key": 4}],
+    assert flat == ["conv:c1", "conv:c2", "conv:c3"]
+    assert json.loads(argv[0]) == {
+        "conv": {"id": "c1", "key": {"$key": 1}},
+        "items": [
+            {"id": "c2", "key": {"$key": 2}},
+            {"id": "c3", "key": {"$key": 3}},
+        ],
     }
 
 

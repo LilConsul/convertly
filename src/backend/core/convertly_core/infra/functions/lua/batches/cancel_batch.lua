@@ -8,13 +8,11 @@
 redis.register_function({
   function_name = "cancel_batch",
   callback = function(KEYS, ARGV)
-    local k = named_keys(KEYS, ARGV[1])
-    local now, expires_at, ttl = ARGV[2], ARGV[3], ARGV[4]
-    redis.call("DEL", k.held)
+    local a = args(KEYS, ARGV)
+    redis.call("DEL", a.held)
     local running = 0
-    for index, conv in ipairs(k.items) do
-      conv.id = ARGV[4 + index]
-      if cancel(conv, now, expires_at, ttl) == 2 then
+    for _, conv in ipairs(a.items) do
+      if cancel(conv, a.now, a.expires_at, a.ttl) == 2 then
         running = running + 1
       end
     end

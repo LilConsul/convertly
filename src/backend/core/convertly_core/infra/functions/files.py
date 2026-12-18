@@ -63,6 +63,18 @@ def take_file_args(record: FileRecord) -> Args:
     return file_keys, argv
 
 
+def take_file_data(record: FileRecord) -> dict[str, object]:
+    """The scalar fields and hash of `record` stored by `take_file`."""
+    return {
+        "id": record.id,
+        "created_at": str(record.created_at),
+        "expires_at": str(record.expires_at),
+        "sha256": record.sha256,
+        "size": str(record.size),
+        "fields": flatten(record.to_hash()),
+    }
+
+
 def create_upload_args(record: FileRecord, *, quota: int) -> Args:
     """``(KEYS, ARGV)`` for `CREATE_UPLOAD`: take `record` within `quota` bytes, or find its twin."""
     file_keys, argv = take_file_args(record)

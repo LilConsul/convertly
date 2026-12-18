@@ -11,38 +11,25 @@
 redis.register_function({
   function_name = "create_batch",
   callback = function(KEYS, ARGV)
-    local k = named_keys(KEYS, ARGV[1])
-    local owner, now, ttl = ARGV[2], tonumber(ARGV[3]), ARGV[4]
-    local batch = cjson.decode(ARGV[6])
-    local new_items = cjson.decode(ARGV[8])
-    local order = cjson.decode(ARGV[9])
-    local open_ids = cjson.decode(ARGV[10])
-    local items = {
-      owner = owner,
-      ttl = ttl,
-      expires_at = ARGV[7],
-      list = k.batch_items,
-      held = k.held,
-      index = k.convs_owner,
-      session_events = k.session_events,
-      sources = k.items.sources,
-      conversions = k.items.conversions,
-    }
-
-    if not sources_live(items, now) then
+    local a = args(KEYS, ARGV)
+    local now = tonumber(a.now)
+    if not sources_live(a.items, now) then
       return 0
     end
-    local open = { all = k.batches_open, owner = k.batches_open_owner, index = k.batches_owner, ttl = ttl }
-    local listed = {}
-    for index, batch_key in ipairs(k.open_batches) do
-      listed[index] = { key = batch_key.key, id = open_ids[index] }
-    end
-    if not open_batch(open, listed, { id = batch.id, created_at = batch.hash.created_at }, tonumber(ARGV[5])) then
+    local open = { all = a.batches_open, owner = a.batches_open_owner, index = a.batches_owner, ttl = a.ttl }
+    if
+      not open_batch(
+        open,
+        a.open_batches,
+        { id = a.batch.id, created_at = a.batch.hash.created_at },
+        tonumber(a.open_limit)
+      )
+    then
       return -2
     end
-    set_fields(k.batch, batch.hash)
-    add_items(items, new_items, order)
-    release_held_with_keys(k.release, cjson.decode(ARGV[11]))
+    set_fields(a.batch_key, a.batch.hash)
+    add_items(a.items)
+    release_held(a.release)
     return 1
   end,
 })

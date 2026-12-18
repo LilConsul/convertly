@@ -10,24 +10,24 @@
 redis.register_function({
   function_name = "store_unpacking",
   callback = function(KEYS, ARGV)
-    local k = named_keys(KEYS, ARGV[1])
-    local owner, now, ttl = ARGV[2], tonumber(ARGV[3]), ARGV[4]
-    local batch = cjson.decode(ARGV[6])
-    local open_ids = cjson.decode(ARGV[7])
-
-    if not live_file(k.zip, owner, now) then
+    local a = args(KEYS, ARGV)
+    local now = tonumber(a.now)
+    if not live_file(a.zip, a.owner, now) then
       return 0
     end
-    local open = { all = k.batches_open, owner = k.batches_open_owner, index = k.batches_owner, ttl = ttl }
-    local listed = {}
-    for index, batch_key in ipairs(k.open_batches) do
-      listed[index] = { key = batch_key.key, id = open_ids[index] }
-    end
-    if not open_batch(open, listed, { id = batch.id, created_at = batch.hash.created_at }, tonumber(ARGV[5])) then
+    local open = { all = a.batches_open, owner = a.batches_open_owner, index = a.batches_owner, ttl = a.ttl }
+    if
+      not open_batch(
+        open,
+        a.open_batches,
+        { id = a.batch.id, created_at = a.batch.hash.created_at },
+        tonumber(a.open_limit)
+      )
+    then
       return -2
     end
-    set_fields(k.batch, batch.hash)
-    redis.call("SADD", k.zip_unpacking, batch.id)
+    set_fields(a.batch_key, a.batch.hash)
+    redis.call("SADD", a.zip_unpacking, a.batch.id)
     return 1
   end,
 })

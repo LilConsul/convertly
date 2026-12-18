@@ -14,11 +14,11 @@
 --        session_events = session:{owner}:events, batch = batch:{id}, limit, ttl, now}
 -- members: list of {key = conv:{member}, id = member}
 -- candidates: list of {id, conv, events, pending, sessions}
-local function release_held(held, members, candidates)
-  prune_active(held.active, members)
+local function release_held(held)
+  prune_active(held.active, held.members)
   local free = tonumber(held.limit) - redis.call("SCARD", held.active)
   local released = 0
-  for _, candidate in ipairs(candidates) do
+  for _, candidate in ipairs(held.candidates) do
     if free <= 0 or redis.call("LINDEX", held.list, 0) ~= candidate.id then
       break
     end
@@ -45,34 +45,6 @@ local function release_held(held, members, candidates)
     redis.call("HSET", held.batch, "released_at", held.now)
   end
   return released
-end
-
--- Resolve a named release key subtree and its data object before calling `release_held`.
-local function release_held_with_keys(k, data)
-  local members = {}
-  for index, key in ipairs(k.members) do
-    members[index] = { key = key, id = data.members[index] }
-  end
-  local candidates = {}
-  for index, candidate_keys in ipairs(k.candidates) do
-    candidates[index] = {
-      id = data.candidates[index],
-      conv = candidate_keys.conv,
-      events = candidate_keys.events,
-      pending = candidate_keys.pending,
-      sessions = candidate_keys.sessions,
-    }
-  end
-  return release_held({
-    owner = data.owner,
-    limit = data.limit,
-    ttl = data.ttl,
-    now = data.now,
-    active = k.active,
-    list = k.held,
-    session_events = k.session_events,
-    batch = k.batch,
-  }, members, candidates)
 end
 
 -- For the functions that store a new batch (create_batch, store_unpacking): count it among its
@@ -126,26 +98,25 @@ local function sources_live(items, now)
   return true
 end
 
-local function add_items(items, new_items, order)
-  for index, item in ipairs(new_items) do
-    local conv = items.conversions[index]
+local function add_items(items)
+  for _, item in ipairs(items.conversions) do
     local source = items.sources[item.source]
-    set_fields(conv.key, item.hash)
+    set_fields(item.key, item.hash)
     redis.call("SADD", source.pins, item.id)
     redis.call("ZADD", items.index, item.hash.created_at, item.id)
     redis.call("RPUSH", items.held, item.id)
     emit(
-      conv.key,
-      conv.events,
+      item.key,
+      item.events,
       items.session_events,
       items.ttl,
       { "event", "progress", "conversion_id", item.id, "stage", "held" }
     )
   end
-  if #new_items > 0 then
+  if #items.conversions > 0 then
     expire_not_before(items.index, items.expires_at)
   end
-  for _, item_id in ipairs(order) do
+  for _, item_id in ipairs(items.order) do
     redis.call("RPUSH", items.list, item_id)
   end
 end

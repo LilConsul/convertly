@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     max_upload_size: int = Field(default=DEFAULT_MAX_INPUT_SIZE, gt=0)
     file_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)  # how long uploads/results are kept
     log_level: LogLevel = "INFO"
+    log_format: Literal["text", "json"] = "text"  # json: one object per line, for log shippers
     # Restart the API on code changes (the Docker dev stack turns this on). Never in production.
     api_reload: bool = False
     metrics_enabled: bool = True  # GET /metrics (outside /api/, never routed by nginx)

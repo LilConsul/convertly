@@ -160,6 +160,6 @@ async def _main() -> None:
 
 def run() -> None:
     """Start the scheduler and run until SIGTERM or SIGINT."""
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, fmt=settings.log_format, service="scheduler")
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(_main())

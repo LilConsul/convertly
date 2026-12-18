@@ -132,12 +132,15 @@ def run() -> None:
     """Serve the API with uvicorn on port 8000."""
     import uvicorn
 
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, fmt=settings.log_format, service="api")
     uvicorn.run(
         "convertly_api.main:app",
         host="0.0.0.0",  # noqa: S104 - must listen on all interfaces inside the container
         port=8000,
         log_level=settings.log_level.lower(),
+        # Keep the root logger configured above: uvicorn's loggers propagate to it, so its
+        # access and error lines share the format (and the request id).
+        log_config=None,
         reload=settings.api_reload,
         # Behind nginx: take client IP and scheme from X-Forwarded-* sent by trusted proxies.
         proxy_headers=True,

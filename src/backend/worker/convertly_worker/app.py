@@ -20,7 +20,7 @@ from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
 from convertly_core.infra.functions.loader import load_at_startup
-from convertly_core.infra.logs import install_request_id
+from convertly_core.infra.logs import install_request_id, use_format
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
 from convertly_worker import heartbeat, tasks, unpack
@@ -67,6 +67,7 @@ def redis_client(config: Settings) -> Redis:
 
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def _startup(state: TaskiqState) -> None:
+    use_format(settings.log_format, "worker")  # taskiq set logging up in this process
     worker_id = WORKER_ID
     state.worker_id = worker_id  # the heartbeat's id, which holds this worker's leases
     state.redis = redis_client(settings)

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import override
 
 import pytest
@@ -8,6 +9,7 @@ from taskiq.exceptions import SendTaskError
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.infra import keys
+from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
 from convertly_core.infra.storage import LocalStorage
 from convertly_scheduler import dispatcher
@@ -390,3 +392,19 @@ def test_dispatch_counts_the_jobs_it_kicked(redis, storage, recorder):
         return await redis.hgetall(keys.metrics("dispatched"))
 
     assert asyncio.run(scenario()) == {"fast": "2"}
+
+
+def test_a_dispatch_logs_as_the_request_that_submitted_it(redis, storage, recorder, caplog):
+    caplog.set_level(logging.INFO)
+    install_request_id()  # the entry point does it in production
+
+    async def scenario():
+        await add_worker(redis, "w1")
+        await queue_conv(redis, "a1", "a")
+        await run_dispatch(redis, storage, recorder)
+
+    asyncio.run(scenario())
+
+    [line] = [r for r in caplog.records if r.getMessage().startswith("Dispatched a1")]
+    assert line.__dict__["request_id"] == "req-a1"
+    assert line.__dict__["conversion_id"] == "a1"

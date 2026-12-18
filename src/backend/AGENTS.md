@@ -159,7 +159,7 @@ ruff (the very broad rule set in `pyproject.toml`), ty and pytest must pass. The
 - Raise specific exceptions with the message inline: `raise ValueError(f"...")`. Chain with `from err`, or use `from None` when the cause is noise.
 - `core` raises plain exceptions (`ValueError`, or custom ones subclassing a `ConvertlyError`). Mapping them to HTTP codes or CLI exit codes is the job of `api` and `cli`.
 - No blind `except Exception`, except at a process boundary (worker task loop, CLI entry point), and there you log with `logger.exception(...)`.
-- Logging: `logger = logging.getLogger(__name__)` per module. Configure logging only in entry points, from `settings.log_level`. f-strings in log calls are allowed. Never `print`, except in CLI output via `click.echo`.
+- Logging: `logger = logging.getLogger(__name__)` per module. Configure logging only in entry points, with `convertly_core.infra.logs.configure_logging(settings.log_level, fmt=settings.log_format, service=...)` (`LOG_FORMAT=text|json`; the API runs uvicorn with `log_config=None` so its loggers share the root format, and the worker calls `use_format` on `WORKER_STARTUP` because taskiq sets logging up in its process). JSON lines carry a fixed set of fields (`JsonFormatter`), never a record's extra attributes. Set `request_id` / `conversion_id` (context variables in the same module) where work for one conversion happens outside a request: the worker per job, the scheduler per dispatch. f-strings in log calls are allowed. Never `print`, except in CLI output via `click.echo`.
 
 ## Tests
 

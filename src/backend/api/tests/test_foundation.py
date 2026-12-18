@@ -326,3 +326,32 @@ def test_every_error_code_has_its_http_error_class():
     routed = {ErrorCode.METHOD_NOT_ALLOWED}
 
     assert set(ErrorCode) - routed <= raised
+
+
+def test_formats_filter_by_source(client):
+    body = client.get("/api/v1/formats", params={"source": "png"}).json()
+    assert [r["format"] for r in body["formats"]] == ["png"]
+
+
+def test_formats_filter_by_group_and_converter(client):
+    body = client.get("/api/v1/formats", params={"group": "image", "converter": "webp"}).json()
+    assert body["formats"]
+    assert {t["converter"] for t in every_target(body)} == {"webp"}
+    assert [c["name"] for c in body["converters"]] == ["webp"]
+
+
+def test_formats_filter_with_no_match_is_empty(client):
+    response = client.get("/api/v1/formats", params={"group": "audio", "converter": "webp"})
+    assert response.status_code == 200
+    assert response.json()["formats"] == []
+
+
+def test_formats_unknown_filters_are_400_per_parameter(client):
+    response = client.get("/api/v1/formats", params={"source": "pgn", "group": "imgae"})
+    body = assert_error(response, 400, "invalid_field")
+    assert [e["target"] for e in body["errors"]] == [
+        {"type": "parameter", "name": "source"},
+        {"type": "parameter", "name": "group"},
+    ]
+    assert "`pgn`" in body["errors"][0]["message"]
+    assert "png" in body["errors"][0]["message"]

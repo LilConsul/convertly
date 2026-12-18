@@ -347,6 +347,7 @@ export interface paths {
          * @description Every source format with its targets, and every converter's options.
          *
          *     A target's `available` says whether a live worker can run it now; `reason` says why not.
+         *     The filters combine with AND; a combination that matches nothing gives an empty `formats`.
          */
         get: operations["formats"];
         put?: never;
@@ -3692,7 +3693,16 @@ export interface operations {
     };
     formats: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Keep only this source format (a name or alias). */
+                source?: string | null;
+                /** @description Keep only formats that convert to this one. */
+                target?: string | null;
+                /** @description Keep only source formats of this category. */
+                group?: string | null;
+                /** @description Keep only the targets this converter makes. */
+                converter?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3708,7 +3718,7 @@ export interface operations {
                     "application/json": components["schemas"]["FormatsOut"];
                 };
             };
-            /** @description `invalid_request`: The request is not valid. */
+            /** @description `invalid_field`: A filter names something unknown.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;

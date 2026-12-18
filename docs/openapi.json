@@ -8264,8 +8264,94 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.",
+        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.\nThe filters combine with AND; a combination that matches nothing gives an empty `formats`.",
         "operationId": "formats",
+        "parameters": [
+          {
+            "description": "Keep only this source format (a name or alias).",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only this source format (a name or alias).",
+              "examples": [
+                "png"
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "description": "Keep only formats that convert to this one.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only formats that convert to this one.",
+              "examples": [
+                "webp"
+              ],
+              "title": "Target"
+            }
+          },
+          {
+            "description": "Keep only source formats of this category.",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only source formats of this category.",
+              "examples": [
+                "image"
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "description": "Keep only the targets this converter makes.",
+            "in": "query",
+            "name": "converter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only the targets this converter makes.",
+              "examples": [
+                "webp"
+              ],
+              "title": "Converter"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8281,13 +8367,45 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A filter names something unknown.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": {
+                            "name": "source",
+                            "type": "parameter"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "invalid_request": {
                     "value": {
                       "errors": [
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "target": null
                         }
                       ],
                       "status_code": 400,
@@ -8300,7 +8418,7 @@
                 }
               }
             },
-            "description": "`invalid_request`: The request is not valid."
+            "description": "`invalid_field`: A filter names something unknown.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "429": {
             "content": {

@@ -2,24 +2,26 @@
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
-from convertly_api.common.errors import ServiceUnavailableHttpError
+from convertly_api.common.errors import ServiceUnavailableHttpError, UnknownFilterValueHttpError
 from convertly_api.system import repository
 from convertly_api.system.schemas import FormatsOut, LimitsOut, ReadyOut
-from convertly_core.framework.catalog import catalog
-from convertly_core.infra.items import worker_converters
+from convertly_core.framework.catalog import (
+    CatalogFilter,
+    CatalogFilterError,
+    catalog,
+    filter_catalog,
+)
+from convertly_core.infra.items import availability, worker_converters
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
-    from convertly_core.framework.converter import Converter
     from convertly_core.infra.storage import Storage
 
 logger = logging.getLogger(__name__)
-
-NO_WORKER_REASON: Final = "No running worker can do this conversion."
 
 
 def _storage_writable(storage: Storage) -> bool:
@@ -52,20 +54,17 @@ async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
     return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
 
 
-async def supported_formats(redis: Redis) -> FormatsOut:
-    """The core catalog, a converter `available` when some live worker can run it.
+async def supported_formats(redis: Redis, f: CatalogFilter) -> FormatsOut:
+    """The core catalog cut down by `f`, a converter `available` when some live worker can run it.
 
     A queue whose workers are unknown (an older worker without ``converters``) may run
     anything, so it makes every conversion available. The API's own image is not asked.
     """
-    capable = await worker_converters(redis)
-    unknown = any(known is None for known in capable.values())
-    names = set().union(*(known for known in capable.values() if known is not None))
-
-    def by_workers(cls: type[Converter]) -> str | None:
-        return None if unknown or cls.name in names else NO_WORKER_REASON
-
-    found = catalog(by_workers)
+    found = catalog(availability(await worker_converters(redis)))
+    try:
+        found = filter_catalog(found, f)
+    except CatalogFilterError as err:
+        raise UnknownFilterValueHttpError(err.problems) from err
     return FormatsOut(
         categories=found.categories, formats=found.formats, converters=found.converters
     )

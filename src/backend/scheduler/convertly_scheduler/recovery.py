@@ -33,6 +33,7 @@ from convertly_core.infra.functions.conversions import (
     REPEND,
     REQUEUE,
 )
+from convertly_core.infra.queues import WORKERS_GROUP
 from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
     BatchError,
@@ -44,7 +45,6 @@ from convertly_core.infra.records import (
 )
 from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
-from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.functions import DROP_STALE_RUNNING
 
 if TYPE_CHECKING:

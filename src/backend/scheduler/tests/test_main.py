@@ -8,11 +8,11 @@ from taskiq.exceptions import SendTaskError
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.queues import WORKERS_GROUP
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
 from convertly_scheduler import dispatcher, main
-from convertly_scheduler.dispatcher import WORKERS_GROUP
 from convertly_scheduler.main import (
     batches_job,
     cleanup_job,

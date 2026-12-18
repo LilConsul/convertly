@@ -20,9 +20,11 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.errors import ErrorCode
-from convertly_core.infra import keys
+from convertly_core.infra import keys, queues
 from convertly_core.infra.functions.conversions import FINISH, SET_POSITION, set_position_args
 from convertly_core.infra.functions.loader import call_many
+from convertly_core.infra.metrics import MetricName
+from convertly_core.infra.queues import estimate_wait_ms
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -42,8 +44,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The consumer group the workers read the queue streams through.
-WORKERS_GROUP: Final = "workers"
 # Conversions skipped (gone, cancelled) in one dispatch beyond the free slots, so a long run of
 # dead entries is worked off over a few ticks instead of holding one tick forever.
 MAX_SKIPS: Final = 100
@@ -55,34 +55,9 @@ NOT_DISPATCHED: Final = StoredError(
 )
 
 
-async def _capacity(redis: Redis, queue: str) -> int:
-    """The summed ``concurrency`` of the live workers serving `queue`."""
-    total = 0
-    async for key in redis.scan_iter(match=keys.WORKER_PATTERN):
-        served, concurrency = await redis.hmget(key, ["queue", "concurrency"])
-        if served == queue and concurrency is not None:
-            total += int(concurrency)
-    return total
-
-
-async def _in_flight(redis: Redis, queue: str) -> int:
-    """Messages of `queue`'s stream the workers have not finished: ``pending + lag``."""
-    stream = keys.queue_stream(queue)
-    if not await redis.exists(stream):
-        return 0
-    for group in await redis.xinfo_groups(stream):
-        if group["name"] != WORKERS_GROUP:
-            continue
-        lag = group.get("lag")
-        # Redis cannot tell the lag after entries were deleted; count the whole stream then.
-        unread = await redis.xlen(stream) if lag is None else int(lag)
-        return int(group["pending"]) + unread
-    return 0
-
-
 async def free_slots(redis: Redis, queue: str) -> int:
     """How many more jobs `queue`'s live workers can take now (never below 0)."""
-    return max(await _capacity(redis, queue) - await _in_flight(redis, queue), 0)
+    return max(await queues.capacity(redis, queue) - await queues.in_flight(redis, queue), 0)
 
 
 async def _job(redis: Redis, storage: Storage, conv: ConversionRecord) -> Job | None:
@@ -191,15 +166,28 @@ async def dispatch(
                 kicked += 1
             case False:
                 skipped += 1
+    if kicked:
+        await redis.hincrby(keys.metrics(MetricName.DISPATCHED), queue, kicked)
     return kicked
 
 
 async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> None:
-    """Store each waiting conversion's place in `queue` in ``conv:{id}.queue_position``.
+    """Store each waiting conversion's place in `queue` and when it should start.
 
     With `n` sessions in rotation, the `i`-th conversion of the session at index `r` starts
-    at position ``i * n + r + 1``. Only the first `limit` positions are written.
+    at position ``i * n + r + 1`` (``conv:{id}.queue_position``). The one at position `p` has
+    the jobs in flight and ``p - 1`` waiting ones ahead of it (`estimate_wait_ms`; its
+    ``estimated_start`` is None when that cannot be told). Only the first `limit` are written.
     """
+    state = await queues.read_queue(redis, queue)
+    now = now_ms()
+
+    def estimate(position: int) -> int | None:
+        wait = estimate_wait_ms(
+            state.in_flight + position - 1, state.capacity, state.average_run_ms
+        )
+        return None if wait is None else now + round(wait)
+
     sessions = [str(owner) for owner in await redis.lrange(keys.pending_sessions(queue), 0, -1)]
     n = len(sessions)
     async with redis.pipeline(transaction=False) as pipe:
@@ -211,7 +199,12 @@ async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> Non
         redis,
         SET_POSITION,
         (
-            set_position_args(str(conv_id), sessions[r], position=i * n + r + 1)
+            set_position_args(
+                str(conv_id),
+                sessions[r],
+                position=i * n + r + 1,
+                estimated_start=estimate(i * n + r + 1),
+            )
             for r, conv_ids in enumerate(heads)
             for i, conv_id in enumerate(conv_ids)
         ),

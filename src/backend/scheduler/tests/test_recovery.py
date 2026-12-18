@@ -8,7 +8,8 @@ from taskiq.message import TaskiqMessage
 
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.errors import BatchErrorCode
-from convertly_core.infra import keys
+from convertly_core.infra import keys, queues
+from convertly_core.infra.queues import WORKERS_GROUP
 from convertly_core.infra.reads import load_batch
 from convertly_core.infra.records import (
     BatchStatus,
@@ -18,8 +19,7 @@ from convertly_core.infra.records import (
     now_ms,
 )
 from convertly_core.settings import settings
-from convertly_scheduler import dispatcher, recovery
-from convertly_scheduler.dispatcher import WORKERS_GROUP
+from convertly_scheduler import recovery
 from convertly_scheduler.recovery import reap_dead_consumers, recover_lost_jobs
 from core.tests.infra.factories import zip_batch
 
@@ -286,7 +286,7 @@ def test_a_dead_consumer_is_acked_and_removed(redis):
         await run_conv(redis)
         await deliver(redis, "dead", {"conversion_id": "c1", "attempt": 1})
         removed = await reap_dead_consumers(redis)
-        return removed, await consumers(redis), await dispatcher._in_flight(redis, "fast")
+        return removed, await consumers(redis), await queues.in_flight(redis, "fast")
 
     removed, left, in_flight = asyncio.run(scenario())
     assert removed == 1

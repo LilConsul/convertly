@@ -56,8 +56,8 @@ Docker
 
 Quality
   check          Everything CI runs: lint, typecheck, test, docs-check
-  lint           Lint backend and frontend (lint-be: ruff, lint-fe: biome)
-  format         Auto-fix lint issues and format all code (format-be, format-fe)
+  lint           Lint backend and frontend (lint-be: ruff + Lua, lint-fe: biome)
+  format         Auto-fix lint issues and format all code (format-be: ruff + StyLua, format-fe)
   typecheck      Type-check backend and frontend (typecheck-be: ty, typecheck-fe: tsc)
   test           Run backend and frontend tests (test-be: pytest, test-fe: vitest)
   docs-check     Check the header of every docs page (Status, Created, Updated, Owner)
@@ -161,21 +161,31 @@ sandbox-check: check-docker env-file
 
 # --- Quality ----------------------------------------------------------------------------------
 
-.PHONY: lint lint-be lint-fe format format-be format-fe typecheck typecheck-be typecheck-fe test test-be test-fe docs-check check
+.PHONY: lint lint-be lint-fe lint-lua format format-be format-fe format-lua typecheck typecheck-be typecheck-fe test test-be test-fe docs-check check
 lint: lint-be lint-fe
 
-lint-be: check-uv
+lint-be: check-uv lint-lua
 	uv --directory $(BACKEND) run ruff check .
 	uv --directory $(BACKEND) run ruff format --check .
+
+lint-lua:
+	$(call require,stylua,https://github.com/JohnnyMorganz/StyLua)
+	$(call require,selene,https://github.com/Kampfkarren/selene)
+	stylua --check $(BACKEND)/core/convertly_core/infra/functions/lua
+	uv run --project $(BACKEND) --frozen python .github/scripts/lint_lua.py
 
 lint-fe: check-bun
 	bun run --cwd $(FRONTEND) lint
 
 format: format-be format-fe
 
-format-be: check-uv
+format-be: check-uv format-lua
 	uv --directory $(BACKEND) run ruff check --fix .
 	uv --directory $(BACKEND) run ruff format .
+
+format-lua:
+	$(call require,stylua,https://github.com/JohnnyMorganz/StyLua)
+	stylua $(BACKEND)/core/convertly_core/infra/functions/lua
 
 format-fe: check-bun
 	bun run --cwd $(FRONTEND) format

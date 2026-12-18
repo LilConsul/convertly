@@ -14,23 +14,32 @@
 -- event stream's and the active set's), the active-conversions limit, the number n of listed
 -- members, the n member ids (in the order of their KEYS), then the conversion hash's
 -- field/value pairs.
-redis.register_function{function_name = 'create_conversion', callback = function(KEYS, ARGV)
-  local f = redis.call('HMGET', KEYS[1], 'owner', 'expires_at')
-  if f[1] ~= ARGV[1] or not f[2] or tonumber(f[2]) <= tonumber(ARGV[2]) then return 0 end
-  local listed = tonumber(ARGV[8])
-  local members = {}
-  for index = 1, listed do members[index] = {key = KEYS[9 + index], id = ARGV[8 + index]} end
-  prune_active(KEYS[9], members)
-  if redis.call('SCARD', KEYS[9]) >= tonumber(ARGV[7]) then return -2 end
-  redis.call('SADD', KEYS[9], ARGV[3])
-  redis.call('PEXPIRE', KEYS[9], ARGV[6])
-  redis.call('SADD', KEYS[2], ARGV[3])
-  redis.call('HSET', KEYS[3], unpack(ARGV, 9 + listed))
-  redis.call('ZADD', KEYS[4], ARGV[4], ARGV[3])
-  expire_not_before(KEYS[4], ARGV[5])
-  redis.call('RPUSH', KEYS[5], ARGV[3])
-  join_rotation(KEYS[6], ARGV[1])
-  emit(KEYS[3], KEYS[7], KEYS[8], ARGV[6],
-       {'event', 'progress', 'conversion_id', ARGV[3], 'stage', 'queued'})
-  return 1
-end}
+-- Returns: 1 created, 0 when the file is unavailable, -2 at the active-conversion limit.
+redis.register_function({
+  function_name = "create_conversion",
+  callback = function(KEYS, ARGV)
+    local f = redis.call("HMGET", KEYS[1], "owner", "expires_at")
+    if f[1] ~= ARGV[1] or not f[2] or tonumber(f[2]) <= tonumber(ARGV[2]) then
+      return 0
+    end
+    local listed = tonumber(ARGV[8])
+    local members = {}
+    for index = 1, listed do
+      members[index] = { key = KEYS[9 + index], id = ARGV[8 + index] }
+    end
+    prune_active(KEYS[9], members)
+    if redis.call("SCARD", KEYS[9]) >= tonumber(ARGV[7]) then
+      return -2
+    end
+    redis.call("SADD", KEYS[9], ARGV[3])
+    redis.call("PEXPIRE", KEYS[9], ARGV[6])
+    redis.call("SADD", KEYS[2], ARGV[3])
+    redis.call("HSET", KEYS[3], unpack(ARGV, 9 + listed))
+    redis.call("ZADD", KEYS[4], ARGV[4], ARGV[3])
+    expire_not_before(KEYS[4], ARGV[5])
+    redis.call("RPUSH", KEYS[5], ARGV[3])
+    join_rotation(KEYS[6], ARGV[1])
+    emit(KEYS[3], KEYS[7], KEYS[8], ARGV[6], { "event", "progress", "conversion_id", ARGV[3], "stage", "queued" })
+    return 1
+  end,
+})

@@ -48,9 +48,24 @@ repos:
         language: unsupported
         files: ^docs/(info|howto|cli|superpowers/(specs|plans))/.*\.md$
 
+  # ---------------------------------------------------------------- Backend: Lua
+  - repo: https://github.com/JohnnyMorganz/StyLua
+    rev: v2.7.0
+    hooks:
+      - id: stylua-github
+        name: "[BE] Format (StyLua)"
+        files: ^src/backend/core/convertly_core/infra/functions/lua/.*\.lua$
+
   # ---------------------------------------------------------------- Backend
   - repo: local
     hooks:
+      - id: be-selene
+        name: "[BE] Lint (Selene)"
+        entry: uv run --project src/backend --frozen python .github/scripts/lint_lua.py
+        language: unsupported
+        files: ^src/backend/core/convertly_core/infra/functions/lua/.*\.lua$
+        pass_filenames: false
+
       - id: be-ruff-lint
         name: "[BE] Lint (ruff)"
         entry: uv run --project src/backend --frozen ruff check --fix --force-exclude

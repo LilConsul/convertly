@@ -85,6 +85,24 @@ def redis() -> fakeredis.FakeRedis:
     return client
 
 
+def test_function_headers_document_keys_argv_and_returns() -> None:
+    missing = []
+    for source in LIBRARY.text.split("-- file: ")[1:]:
+        filename, _, text = source.partition("\n")
+        if filename.endswith("/helpers.lua"):
+            continue
+        header = text.partition("redis.register_function")[0]
+        missing.extend(
+            f"{filename}: {label}"
+            for label in ("KEYS:", "ARGV:", "Returns:")
+            if label not in header
+        )
+
+    assert not missing, "Lua function headers missing required documentation:\n" + "\n".join(
+        missing
+    )
+
+
 def take(redis: fakeredis.FakeRedis, record: FileRecord) -> None:
     """Take `record` as ``take_file`` does: an upload whose dedupe entry is dropped again."""
     file_keys, argv = create_upload_args(record, quota=10**12)

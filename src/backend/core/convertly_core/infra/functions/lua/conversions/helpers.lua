@@ -2,26 +2,30 @@
 
 -- `is_active` is true for a conversion that is not finished yet: queued, held or running.
 local function is_active(status)
-  return status == 'not_started' or status == 'in_progress'
+  return status == "not_started" or status == "in_progress"
 end
 
 -- Whether `worker` holds the lease ('' skips the worker check, for the API and the scheduler).
 local function holds(conv_key, worker)
-  if redis.call('HGET', conv_key, 'status') ~= 'in_progress' then return false end
-  return worker == '' or redis.call('HGET', conv_key, 'worker') == worker
+  if redis.call("HGET", conv_key, "status") ~= "in_progress" then
+    return false
+  end
+  return worker == "" or redis.call("HGET", conv_key, "worker") == worker
 end
 
 -- For the functions that queue a conversion (create_conversion, requeue, ...): put the session
 -- on the round-robin list unless it is already there (each session once).
 local function join_rotation(sessions_key, owner)
-  if not redis.call('LPOS', sessions_key, owner) then redis.call('RPUSH', sessions_key, owner) end
+  if not redis.call("LPOS", sessions_key, owner) then
+    redis.call("RPUSH", sessions_key, owner)
+  end
 end
 
 -- `keep_listed` keeps a finished conversion in its owner's index as long as it lives. The id is
 -- added back with its `created_at` (the index may have expired while the conversion queued or
 -- ran), then the index lives at least until the conversion's new `expires_at`.
 local function keep_listed(conv_key, index_key, conv_id, expires_at)
-  redis.call('ZADD', index_key, redis.call('HGET', conv_key, 'created_at'), conv_id)
+  redis.call("ZADD", index_key, redis.call("HGET", conv_key, "created_at"), conv_id)
   expire_not_before(index_key, expires_at)
 end
 
@@ -32,8 +36,8 @@ end
 -- members: list of {key = conv:{member}, id = member}
 local function prune_active(active, members)
   for _, member in ipairs(members) do
-    if not is_active(redis.call('HGET', member.key, 'status')) then
-      redis.call('SREM', active, member.id)
+    if not is_active(redis.call("HGET", member.key, "status")) then
+      redis.call("SREM", active, member.id)
     end
   end
 end
@@ -50,16 +54,20 @@ end
 --        session_events = session:{owner}:events, index = convs:owner:{owner},
 --        active = convs:active:{owner}}
 local function finalize(conv, status, expires_at, session_ttl_ms, fields, done)
-  redis.call('HSET', conv.key, 'status', status, 'expires_at', expires_at, unpack(fields))
-  redis.call('HDEL', conv.key, 'queue_position')
-  redis.call('SREM', conv.pins, conv.id)
-  redis.call('ZREM', conv.running, conv.id)
-  if conv.pending then redis.call('LREM', conv.pending, 0, conv.id) end
-  redis.call('SREM', conv.active, conv.id)
-  redis.call('PEXPIREAT', conv.key, expires_at)
+  redis.call("HSET", conv.key, "status", status, "expires_at", expires_at, unpack(fields))
+  redis.call("HDEL", conv.key, "queue_position")
+  redis.call("SREM", conv.pins, conv.id)
+  redis.call("ZREM", conv.running, conv.id)
+  if conv.pending then
+    redis.call("LREM", conv.pending, 0, conv.id)
+  end
+  redis.call("SREM", conv.active, conv.id)
+  redis.call("PEXPIREAT", conv.key, expires_at)
   keep_listed(conv.key, conv.index, conv.id, expires_at)
-  local event = {'event', 'done', 'conversion_id', conv.id, 'status', status}
-  for _, value in ipairs(done) do event[#event + 1] = value end
+  local event = { "event", "done", "conversion_id", conv.id, "status", status }
+  for _, value in ipairs(done) do
+    event[#event + 1] = value
+  end
   emit(conv.key, conv.events, conv.session_events, session_ttl_ms, event)
 end
 
@@ -68,16 +76,19 @@ end
 -- errors); returns 1. Running: `cancel` is set for its worker to stop it (the worker reports
 -- it, and takes it out of the active set, when it stops); returns 2. Finished: nothing
 -- changes; returns -1. Gone: returns 0.
--- conv: as `finalize` takes it, from `conv_at`
+-- conv: the named keys and id of a conversion, as `finalize` takes it
 local function cancel(conv, now, expires_at, session_ttl_ms)
-  local status = redis.call('HGET', conv.key, 'status')
-  if not status then return 0 end
-  if status == 'in_progress' then
-    redis.call('HSET', conv.key, 'cancel', 1)
+  local status = redis.call("HGET", conv.key, "status")
+  if not status then
+    return 0
+  end
+  if status == "in_progress" then
+    redis.call("HSET", conv.key, "cancel", 1)
     return 2
   end
-  if status ~= 'not_started' then return -1 end
-  finalize(conv, 'cancelled', expires_at, session_ttl_ms,
-           {'errors', '[]', 'finished_at', now}, {'errors', '[]'})
+  if status ~= "not_started" then
+    return -1
+  end
+  finalize(conv, "cancelled", expires_at, session_ttl_ms, { "errors", "[]", "finished_at", now }, { "errors", "[]" })
   return 1
 end

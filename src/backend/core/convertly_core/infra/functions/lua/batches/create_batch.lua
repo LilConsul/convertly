@@ -3,50 +3,46 @@
 -- when the owner already has the limit of open (unfinished) batches. Nothing is written unless it
 -- returns 1. The batch is counted among the owner's open batches and listed (`open_batch`), its
 -- items stored held (`add_items`).
--- KEYS: batch:{id}, batch:{id}:items, batch:{id}:held, batches:open, batches:owner:{owner},
---       convs:owner:{owner}, session:{owner}:events, batches:open:{owner},
---       then the items' KEYS (`add_items`: S sources, N new items),
---       then batch:{id} per listed open batch of the owner (M),
---       then the KEYS of `release_held_args` (Python) for the first new items
--- ARGV: owner, now, session TTL (ms), the open-batches limit, the batch as a JSON object
---       {id, hash = {...}}, the items' latest expires_at, S, N, M, the batch's ordered item ids as
---       a JSON array, then the N items (`add_items`), the M open batch ids, then the ARGV of
---       `release_held_args`
--- Returns: 1 created, 0 when a source is unavailable, -2 at the open-batch limit.
+-- KEYS: named key tree in ARGV[1], including items, open batches and the release subtree
+-- ARGV: named KEYS tree, owner, now, session TTL (ms), open-batches limit, batch JSON
+--       {id, hash = {...}}, items' latest expires_at, new items JSON, ordered item ids JSON,
+--       open batch ids JSON, release data JSON
+-- Returns: 1 created, 0 for a gone source, -2 at the open-batches limit.
 redis.register_function({
   function_name = "create_batch",
   callback = function(KEYS, ARGV)
-    local owner, now, ttl = ARGV[1], tonumber(ARGV[2]), ARGV[3]
-    local batch = cjson.decode(ARGV[5])
+    local k = named_keys(KEYS, ARGV[1])
+    local owner, now, ttl = ARGV[2], tonumber(ARGV[3]), ARGV[4]
+    local batch = cjson.decode(ARGV[6])
+    local new_items = cjson.decode(ARGV[8])
+    local order = cjson.decode(ARGV[9])
+    local open_ids = cjson.decode(ARGV[10])
     local items = {
       owner = owner,
       ttl = ttl,
-      expires_at = ARGV[6],
-      list = KEYS[2],
-      held = KEYS[3],
-      index = KEYS[6],
-      session_events = KEYS[7],
-      sources = tonumber(ARGV[7]),
-      count = tonumber(ARGV[8]),
-      key_base = 8,
-      arg_base = 10,
+      expires_at = ARGV[7],
+      list = k.batch_items,
+      held = k.held,
+      index = k.convs_owner,
+      session_events = k.session_events,
+      sources = k.items.sources,
+      conversions = k.items.conversions,
     }
-    -- KEYS before the open batches
-    local open_keys = items.key_base + 2 * (items.sources + items.count)
-    local open_count = tonumber(ARGV[9])
 
-    if not sources_live(KEYS, items, now) then
+    if not sources_live(items, now) then
       return 0
     end
-    local open = { all = KEYS[4], owner = KEYS[8], index = KEYS[5], ttl = ttl }
-    if
-      not open_batch_at(KEYS, ARGV, open, batch, tonumber(ARGV[4]), open_keys, items.arg_base + items.count, open_count)
-    then
+    local open = { all = k.batches_open, owner = k.batches_open_owner, index = k.batches_owner, ttl = ttl }
+    local listed = {}
+    for index, batch_key in ipairs(k.open_batches) do
+      listed[index] = { key = batch_key.key, id = open_ids[index] }
+    end
+    if not open_batch(open, listed, { id = batch.id, created_at = batch.hash.created_at }, tonumber(ARGV[5])) then
       return -2
     end
-    set_fields(KEYS[1], batch.hash)
-    add_items(KEYS, ARGV, items, cjson.decode(ARGV[10]))
-    release_held_at(KEYS, ARGV, open_keys + open_count, items.arg_base + items.count + open_count)
+    set_fields(k.batch, batch.hash)
+    add_items(items, new_items, order)
+    release_held_with_keys(k.release, cjson.decode(ARGV[11]))
     return 1
   end,
 })

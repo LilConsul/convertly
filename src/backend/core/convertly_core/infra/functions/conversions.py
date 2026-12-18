@@ -18,9 +18,15 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
-from convertly_core.infra.functions.common import finished_expiry, flatten, key_map, session_ttl_ms
+from convertly_core.infra.functions.common import (
+    KeyTree,
+    finished_expiry,
+    flatten,
+    named_keys,
+    session_ttl_ms,
+)
 from convertly_core.infra.functions.events import event_keys
-from convertly_core.infra.functions.files import take_file_args
+from convertly_core.infra.functions.files import take_file_args, take_file_keys
 from convertly_core.infra.records import ConversionStatus
 
 if TYPE_CHECKING:
@@ -117,47 +123,36 @@ def succeed_args(
     The conversion then expires `finished_expiry` of `now`, its result should too. `report` is
     what the converter reported, stored as JSON on the conversion; None stores nothing.
     """
-    file_keys, file_argv = take_file_args(result)
-    succeed_keys = [
-        keys.conv(conv.id),
-        *file_keys,
-        keys.file_pins(conv.source_file),
-        keys.CONVS_RUNNING,
-        *event_keys(conv),
-        keys.convs_active(conv.owner),
-        keys.convs_owner(conv.owner),
-    ]
+    _file_keys, file_argv = take_file_args(result)
+    key_tree: dict[str, KeyTree] = {"conv": conv_keys(conv), "file": take_file_keys(result)}
     if conv.reuse_key is not None:
-        succeed_keys.append(keys.reuse(conv.owner, conv.reuse_key))
-    success_map = {
-        "conv": 1,
-        "file": 2,
-        "files_owner": 3,
-        "blob": 4,
-        "files_expiry": 5,
-        "blobs_orphan": 6,
-        "quota": 7,
-        "pins": 8,
-        "running": 9,
-        "conv_events": 10,
-        "session_events": 11,
-        "active": 12,
-        "conv_index": 13,
-    }
-    if conv.reuse_key is not None:
-        success_map["reuse"] = 14
+        key_tree["reuse"] = keys.reuse(conv.owner, conv.reuse_key)
+    succeed_keys, key_index = named_keys(key_tree)
     argv = [
-        key_map(success_map),
+        key_index,
         conv.id,
         worker,
         str(now),
         str(finished_expiry(now)),
         session_ttl_ms(),
         "" if report is None else report.model_dump_json(),
-        "" if conv.reuse_key is None else "1",
         *file_argv,
     ]
     return succeed_keys, argv
+
+
+def conv_keys(conv: ConversionRecord) -> dict[str, str]:
+    """The named KEYS a finalized conversion needs, in ``finalize``'s field names."""
+    return {
+        "key": keys.conv(conv.id),
+        "pins": keys.file_pins(conv.source_file),
+        "running": keys.CONVS_RUNNING,
+        "pending": keys.pending(conv.queue, conv.owner),
+        "events": keys.conv_events(conv.id),
+        "session_events": keys.session_events(conv.owner),
+        "index": keys.convs_owner(conv.owner),
+        "active": keys.convs_active(conv.owner),
+    }
 
 
 def finish_keys(conv: ConversionRecord) -> list[str]:
@@ -165,15 +160,7 @@ def finish_keys(conv: ConversionRecord) -> list[str]:
 
     `CANCEL_BATCH` is `convertly_core.infra.functions.batches.CANCEL_BATCH`.
     """
-    return [
-        keys.conv(conv.id),
-        keys.file_pins(conv.source_file),
-        keys.CONVS_RUNNING,
-        keys.pending(conv.queue, conv.owner),
-        *event_keys(conv),
-        keys.convs_owner(conv.owner),
-        keys.convs_active(conv.owner),
-    ]
+    return named_keys(conv_keys(conv))[0]
 
 
 def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
@@ -202,19 +189,9 @@ def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
     """
     if status not in {ConversionStatus.FAILED, ConversionStatus.CANCELLED}:
         raise ValueError(f"FINISH sets failed or cancelled, not {status}")
+    finish_key_list, key_index = named_keys(conv_keys(conv))
     argv = [
-        key_map(
-            {
-                "conv": 1,
-                "pins": 2,
-                "running": 3,
-                "pending": 4,
-                "conv_events": 5,
-                "session_events": 6,
-                "conv_index": 7,
-                "active": 8,
-            }
-        ),
+        key_index,
         conv.id,
         status,
         worker or "",
@@ -224,7 +201,7 @@ def finish_args(  # noqa: PLR0913 - keyword-only: the finish and its guards
         session_ttl_ms(),
         required_status or "",
     ]
-    return finish_keys(conv), argv
+    return finish_key_list, argv
 
 
 def cancel_args(conv: ConversionRecord, *, now: int) -> Args:
@@ -232,19 +209,9 @@ def cancel_args(conv: ConversionRecord, *, now: int) -> Args:
 
     A queued conversion is cancelled then and expires `finished_expiry` of `now`.
     """
-    return finish_keys(conv), [
-        key_map(
-            {
-                "conv": 1,
-                "pins": 2,
-                "running": 3,
-                "pending": 4,
-                "conv_events": 5,
-                "session_events": 6,
-                "conv_index": 7,
-                "active": 8,
-            }
-        ),
+    finish_key_list, key_index = named_keys(conv_keys(conv))
+    return finish_key_list, [
+        key_index,
         conv.id,
         str(now),
         str(finished_expiry(now)),

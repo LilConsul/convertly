@@ -17,8 +17,13 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
 from convertly_core.infra.functions import LIBRARY
-from convertly_core.infra.functions.common import finished_expiry, key_map, session_ttl_ms
-from convertly_core.infra.functions.conversions import finish_keys
+from convertly_core.infra.functions.common import (
+    KeyTree,
+    finished_expiry,
+    named_keys,
+    session_ttl_ms,
+)
+from convertly_core.infra.functions.conversions import conv_keys
 from convertly_core.infra.records import BatchStatus
 
 if TYPE_CHECKING:
@@ -51,90 +56,80 @@ def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
     *,
     limit: int,
     now: int,
-    include_key_map: bool = True,
 ) -> Args:
     """``(KEYS, ARGV)`` for `RELEASE_HELD`.
 
     `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
     conversions of those ids that still exist, `active_members` the ids in
-    ``convs:active:{owner}``. A gone id is passed too, so the function pops it; its queue keys are
-    never written, so any queue's will do. A function that releases after its own work (the
-    API's create_batch) appends these after its own KEYS and ARGV; `include_key_map` is false
-    there because the calling function builds its own nested layout.
+    ``convs:active:{owner}``. A gone id is passed too, so the function pops it; its queue keys are never written, so any
+    queue's will do.
     """
-    batch_keys: list[str] = [
-        keys.convs_active(owner),
-        keys.batch_held(batch_id),
-        keys.session_events(owner),
-        keys.batch(batch_id),
-        *(keys.conv(member) for member in active_members),
-    ]
-    for conv_id in head:
-        conv = records.get(conv_id)
-        queue = "fast" if conv is None else conv.queue
-        batch_keys.extend(
-            [
-                keys.conv(conv_id),
-                keys.conv_events(conv_id),
-                keys.pending(queue, owner),
-                keys.pending_sessions(queue),
-            ]
-        )
-    argv = [
-        *(
-            [
-                key_map(
-                    {
-                        "active": 1,
-                        "held": 2,
-                        "session_events": 3,
-                        "batch": 4,
-                        **{
-                            f"active_{index}": index + 4
-                            for index, _member in enumerate(active_members, start=1)
-                        },
-                        **{
-                            name: 4 + len(active_members) + (head_index - 1) * 4 + offset
-                            for head_index, _conv_id in enumerate(head, start=1)
-                            for name, offset in (
-                                (f"conv_{head_index}", 1),
-                                (f"conv_events_{head_index}", 2),
-                                (f"pending_{head_index}", 3),
-                                (f"pending_sessions_{head_index}", 4),
-                            )
-                        },
-                    }
-                )
-            ]
-            if include_key_map
-            else []
-        ),
-        owner,
-        str(limit),
-        session_ttl_ms(),
-        str(now),
-        str(len(active_members)),
-        *active_members,
-        *head,
-    ]
-    return batch_keys, argv
+    tree = _release_keys(owner, batch_id, head, records, active_members)
+    batch_keys, key_index = named_keys(tree)
+    return batch_keys, [key_index, _release_data(owner, head, active_members, limit, now)]
 
 
 def _items_layout(
     items: Sequence[ConversionRecord],
-) -> tuple[list[str], list[str], list[str]]:
-    """The sources, KEYS and ARGV of `items` as ``add_items`` (``batches/helpers.lua``) lays them out."""
+) -> tuple[list[KeyTree], list[KeyTree], list[dict[str, object]]]:
+    """Named source and conversion KEYS, plus the item data for `add_items`."""
     sources = list(dict.fromkeys(item.source_file for item in items))
     source_index = {source: position for position, source in enumerate(sources, start=1)}
-    item_keys = [key for source in sources for key in (keys.file(source), keys.file_pins(source))]
-    item_keys += [key for item in items for key in (keys.conv(item.id), keys.conv_events(item.id))]
-    item_argv = [
-        json.dumps(
-            {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}
-        )
+    source_keys: list[KeyTree] = [
+        {"file": keys.file(source), "pins": keys.file_pins(source)} for source in sources
+    ]
+    item_keys: list[KeyTree] = [
+        {"key": keys.conv(item.id), "events": keys.conv_events(item.id)} for item in items
+    ]
+    item_data: list[dict[str, object]] = [
+        {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}
         for item in items
     ]
-    return sources, item_keys, item_argv
+    return source_keys, item_keys, item_data
+
+
+def _release_keys(
+    owner: str,
+    batch_id: str,
+    head: Sequence[str],
+    records: Mapping[str, ConversionRecord],
+    active_members: Sequence[str],
+) -> KeyTree:
+    candidates: list[KeyTree] = []
+    for conv_id in head:
+        conv = records.get(conv_id)
+        queue = "fast" if conv is None else conv.queue
+        candidates.append(
+            {
+                "conv": keys.conv(conv_id),
+                "events": keys.conv_events(conv_id),
+                "pending": keys.pending(queue, owner),
+                "sessions": keys.pending_sessions(queue),
+            }
+        )
+    return {
+        "active": keys.convs_active(owner),
+        "held": keys.batch_held(batch_id),
+        "session_events": keys.session_events(owner),
+        "batch": keys.batch(batch_id),
+        "members": [keys.conv(member) for member in active_members],
+        "candidates": candidates,
+    }
+
+
+def _release_data(
+    owner: str, candidates: Sequence[str], members: Sequence[str], limit: int, now: int
+) -> str:
+    return json.dumps(
+        {
+            "owner": owner,
+            "limit": str(limit),
+            "ttl": session_ttl_ms(),
+            "now": str(now),
+            "members": list(members),
+            "candidates": list(candidates),
+        }
+    )
 
 
 def _batch_json(batch: BatchRecord) -> str:
@@ -170,35 +165,34 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read and
         open_limit: The open-batches limit.
     """
     owner = batch.owner
-    sources, item_keys, item_argv = _items_layout(items)
-    release_keys, release_argv = _release_new(batch, items, active_members, active_limit, now)
-    batch_keys = [
-        keys.batch(batch.id),
-        keys.batch_items(batch.id),
-        keys.batch_held(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_owner(owner),
-        keys.convs_owner(owner),
-        keys.session_events(owner),
-        keys.batches_open_owner(owner),
-        *item_keys,
-        *(keys.batch(open_id) for open_id in open_batches),
-        *release_keys,
-    ]
+    source_keys, item_keys, item_data = _items_layout(items)
+    release_keys, release_data = _release_new(batch, items, active_members, active_limit, now)
+    key_tree: dict[str, KeyTree] = {
+        "batch": keys.batch(batch.id),
+        "batch_items": keys.batch_items(batch.id),
+        "held": keys.batch_held(batch.id),
+        "batches_open": keys.BATCHES_OPEN,
+        "batches_owner": keys.batches_owner(owner),
+        "convs_owner": keys.convs_owner(owner),
+        "session_events": keys.session_events(owner),
+        "batches_open_owner": keys.batches_open_owner(owner),
+        "items": {"sources": source_keys, "conversions": item_keys},
+        "open_batches": [{"key": keys.batch(open_id)} for open_id in open_batches],
+        "release": release_keys,
+    }
+    batch_keys, key_index = named_keys(key_tree)
     argv = [
+        key_index,
         owner,
         str(now),
         session_ttl_ms(),
         str(open_limit),
         _batch_json(batch),
         _latest_expiry(items, now),
-        str(len(sources)),
-        str(len(items)),
-        str(len(open_batches)),
+        json.dumps(item_data),
         json.dumps(list(order)),
-        *item_argv,
-        *open_batches,
-        *release_argv,
+        json.dumps(list(open_batches)),
+        release_data,
     ]
     return batch_keys, argv
 
@@ -216,23 +210,24 @@ def store_unpacking_args(
     if batch.source_archive is None:
         raise ValueError(f"Batch {batch.id} has no zip to unpack")
     owner = batch.owner
-    batch_keys = [
-        keys.batch(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_owner(owner),
-        keys.batches_open_owner(owner),
-        keys.file(batch.source_archive),
-        keys.file_unpacking(batch.source_archive),
-        *(keys.batch(open_id) for open_id in open_batches),
-    ]
+    key_tree: dict[str, KeyTree] = {
+        "batch": keys.batch(batch.id),
+        "batches_open": keys.BATCHES_OPEN,
+        "batches_owner": keys.batches_owner(owner),
+        "batches_open_owner": keys.batches_open_owner(owner),
+        "zip": keys.file(batch.source_archive),
+        "zip_unpacking": keys.file_unpacking(batch.source_archive),
+        "open_batches": [{"key": keys.batch(open_id)} for open_id in open_batches],
+    }
+    batch_keys, key_index = named_keys(key_tree)
     argv = [
+        key_index,
         owner,
         str(now),
         session_ttl_ms(),
         str(open_limit),
         _batch_json(batch),
-        str(len(open_batches)),
-        *open_batches,
+        json.dumps(list(open_batches)),
     ]
     return batch_keys, argv
 
@@ -256,29 +251,29 @@ def create_unpacked_args(  # noqa: PLR0913 - keyword-only: what the caller read 
     if batch.source_archive is None:
         raise ValueError(f"Batch {batch.id} has no zip it was unpacked from")
     owner = batch.owner
-    sources, item_keys, item_argv = _items_layout(items)
-    release_keys, release_argv = _release_new(batch, items, active_members, active_limit, now)
-    batch_keys = [
-        keys.batch(batch.id),
-        keys.batch_items(batch.id),
-        keys.batch_held(batch.id),
-        keys.convs_owner(owner),
-        keys.session_events(owner),
-        keys.file_unpacking(batch.source_archive),
-        *item_keys,
-        *release_keys,
-    ]
+    source_keys, item_keys, item_data = _items_layout(items)
+    release_keys, release_data = _release_new(batch, items, active_members, active_limit, now)
+    key_tree: dict[str, KeyTree] = {
+        "batch": keys.batch(batch.id),
+        "batch_items": keys.batch_items(batch.id),
+        "held": keys.batch_held(batch.id),
+        "convs_owner": keys.convs_owner(owner),
+        "session_events": keys.session_events(owner),
+        "zip_unpacking": keys.file_unpacking(batch.source_archive),
+        "items": {"sources": source_keys, "conversions": item_keys},
+        "release": release_keys,
+    }
+    batch_keys, key_index = named_keys(key_tree)
     argv = [
+        key_index,
         owner,
         str(now),
         session_ttl_ms(),
         _batch_json(batch),
         _latest_expiry(items, now),
-        str(len(sources)),
-        str(len(items)),
+        json.dumps(item_data),
         json.dumps(list(order)),
-        *item_argv,
-        *release_argv,
+        release_data,
     ]
     return batch_keys, argv
 
@@ -289,17 +284,13 @@ def _release_new(
     active_members: Sequence[str],
     active_limit: int,
     now: int,
-) -> Args:
-    """`release_held_args` for the first `active_limit` of a batch's new `items`."""
-    return release_held_args(
-        batch.owner,
-        batch.id,
-        [item.id for item in items[:active_limit]],
-        {item.id: item for item in items},
-        active_members,
-        limit=active_limit,
-        now=now,
-        include_key_map=False,
+) -> tuple[KeyTree, str]:
+    """The named KEYS and data for releasing the first eligible items of a new batch."""
+    candidates = [item.id for item in items[:active_limit]]
+    records = {item.id: item for item in items}
+    return (
+        _release_keys(batch.owner, batch.id, candidates, records, active_members),
+        _release_data(batch.owner, candidates, active_members, active_limit, now),
     )
 
 
@@ -339,24 +330,11 @@ def end_unpack_args(
 
 def cancel_batch_args(batch: BatchRecord, items: Sequence[ConversionRecord], *, now: int) -> Args:
     """``(KEYS, ARGV)`` for `CANCEL_BATCH`: cancel the unfinished `items` of `batch` at `now`."""
-    batch_keys = [keys.batch_held(batch.id), *(key for item in items for key in finish_keys(item))]
-    named = {"held": 1}
-    for index, _item in enumerate(items, start=1):
-        base = 1 + (index - 1) * 8
-        named.update(
-            {
-                f"conv_{index}": base + 1,
-                f"pins_{index}": base + 2,
-                f"running_{index}": base + 3,
-                f"pending_{index}": base + 4,
-                f"conv_events_{index}": base + 5,
-                f"session_events_{index}": base + 6,
-                f"conv_index_{index}": base + 7,
-                f"active_{index}": base + 8,
-            }
-        )
+    batch_keys, key_index = named_keys(
+        {"held": keys.batch_held(batch.id), "items": [conv_keys(item) for item in items]}
+    )
     argv = [
-        key_map(named),
+        key_index,
         str(now),
         str(finished_expiry(now)),
         session_ttl_ms(),

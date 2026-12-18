@@ -16,7 +16,7 @@ from convertly_core.infra.functions.batches import (
     create_unpacked_args,
     end_unpack_args,
 )
-from convertly_core.infra.functions.common import finished_expiry, flatten
+from convertly_core.infra.functions.common import finished_expiry, flatten, named_keys
 from convertly_core.infra.functions.conversions import (
     CANCEL,
     FINISH,
@@ -61,6 +61,21 @@ SHA = "a" * 64
 # A real time: a finishing function expires the conversion FILE_TTL after it, so it must be ahead.
 NOW = now_ms()
 TTL = settings.file_ttl_seconds * 1000
+
+
+def test_named_keys_preserves_nested_maps_and_lists() -> None:
+    flat, encoded = named_keys(
+        {
+            "conv": {"key": "conv:c1", "active": "convs:active:o"},
+            "items": [{"key": "conv:c2"}, {"key": "conv:c3"}],
+        }
+    )
+
+    assert flat == ["conv:c1", "convs:active:o", "conv:c2", "conv:c3"]
+    assert json.loads(encoded) == {
+        "conv": {"key": 1, "active": 2},
+        "items": [{"key": 3}, {"key": 4}],
+    }
 
 
 def make_file(file_id: str = "f1", owner: str = "o") -> FileRecord:

@@ -37,16 +37,21 @@ class ReleaseOutcome(IntEnum):
     RELEASED = 1
 
 
+def take_file_keys(record: FileRecord) -> dict[str, str]:
+    """The named KEYS of the functions that take `record` (``take_file``)."""
+    return {
+        "file": keys.file(record.id),
+        "files_owner": keys.files_owner(record.owner),
+        "blob": keys.blob(record.sha256),
+        "files_expiry": keys.FILES_EXPIRY,
+        "blobs_orphan": keys.BLOBS_ORPHAN,
+        "quota": keys.quota(record.owner),
+    }
+
+
 def take_file_args(record: FileRecord) -> Args:
     """The file ``(KEYS, ARGV)`` of the functions that take `record` (``take_file``)."""
-    file_keys = [
-        keys.file(record.id),
-        keys.files_owner(record.owner),
-        keys.blob(record.sha256),
-        keys.FILES_EXPIRY,
-        keys.BLOBS_ORPHAN,
-        keys.quota(record.owner),
-    ]
+    file_keys = list(take_file_keys(record).values())
     argv = [
         record.id,
         str(record.created_at),

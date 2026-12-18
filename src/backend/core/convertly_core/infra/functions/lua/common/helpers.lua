@@ -4,6 +4,22 @@
 -- reads a function's KEYS and ARGV in another function's layout is passed them: they are the
 -- callback's parameters.
 
+-- Resolve a nested key-index tree (made alongside KEYS by Python) into the matching tree of
+-- actual key names. Numeric leaves are 1-based KEYS indexes; arrays stay arrays.
+local function named_keys(KEYS, encoded)
+  local function resolve(node)
+    if type(node) == "number" then
+      return KEYS[node]
+    end
+    local resolved = {}
+    for name, child in pairs(node) do
+      resolved[name] = resolve(child)
+    end
+    return resolved
+  end
+  return resolve(cjson.decode(encoded))
+end
+
 -- `expire_not_before` sets `key` to expire at `at` (epoch ms) unless it already lives longer:
 -- plainly when it has no expiry (GT never sets a TTL on a key without one), with GT otherwise,
 -- so it never shortens. For keys that must live at least until a time: an owner's index, a

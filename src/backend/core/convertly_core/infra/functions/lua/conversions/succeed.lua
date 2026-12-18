@@ -3,28 +3,50 @@
 -- changes, the result is not stored). The result counts against the owner's storage quota but
 -- is never refused for it: the conversion is done, so it may take the session past the quota.
 -- A conversion with a reuse key points reuse:{owner}:{reuse_key} at itself until it expires.
--- KEYS: conv:{id}, the 6 file KEYS of `take_file_args` (Python), file:{source}:pins,
---       convs:running, conv:{id}:events, session:{owner}:events, convs:active:{owner},
---       convs:owner:{owner}, then reuse:{owner}:{reuse_key} when ARGV[7] is '1'
--- ARGV: conv id, worker, now, expires_at, session TTL (ms), the converter's report as JSON
---       ('' when it reported nothing: no `report` field is set), '1' with a reuse key or '',
---       then the file ARGV of `take_file_args` for the result
-redis.register_function{function_name = 'succeed', callback = function(KEYS, ARGV)
-  local k = cjson.decode(ARGV[1])
-  if not holds(KEYS[k.conv], ARGV[3]) then return 0 end
-  local result = ARGV[9]
-  take_file(KEYS[k.file], KEYS[k.files_owner], KEYS[k.blob], KEYS[k.files_expiry],
-            KEYS[k.blobs_orphan], KEYS[k.quota],
-            result, ARGV[10], ARGV[11], ARGV[12], ARGV[13],
-            {unpack(ARGV, 14)})
-  if ARGV[7] ~= '' then redis.call('HSET', KEYS[k.conv], 'report', ARGV[7]) end
-  redis.call('HDEL', KEYS[k.conv], 'step')
-  if ARGV[8] == '1' then redis.call('SET', KEYS[k.reuse], ARGV[2], 'PXAT', ARGV[5]) end
-  local conv = {id = ARGV[2], key = KEYS[k.conv], pins = KEYS[k.pins], running = KEYS[k.running],
-                events = KEYS[k.conv_events], session_events = KEYS[k.session_events],
-                active = KEYS[k.active], index = KEYS[k.conv_index]}
-  finalize(conv, 'succeeded', ARGV[5], ARGV[6],
-           {'result_file', result, 'finished_at', ARGV[4], 'percent', 100},
-           {'result_file', result})
-  return 1
-end}
+-- KEYS: the named key tree in ARGV[1]: `conv` (`conv_keys`), `file` (`take_file_keys`), and
+--       `reuse` when present
+-- ARGV: named KEYS tree, conv id, worker, now, expires_at, session TTL (ms), the converter's
+--       report as JSON ('' when it reported nothing), then the file ARGV of `take_file_args`
+-- Returns: 1 succeeded, 0 when the worker no longer holds the lease.
+redis.register_function({
+  function_name = "succeed",
+  callback = function(KEYS, ARGV)
+    local k = named_keys(KEYS, ARGV[1])
+    local conv = k.conv
+    conv.id = ARGV[2]
+    if not holds(conv.key, ARGV[3]) then
+      return 0
+    end
+    local result = ARGV[8]
+    take_file(
+      k.file.file,
+      k.file.files_owner,
+      k.file.blob,
+      k.file.files_expiry,
+      k.file.blobs_orphan,
+      k.file.quota,
+      result,
+      ARGV[9],
+      ARGV[10],
+      ARGV[11],
+      ARGV[12],
+      { unpack(ARGV, 13) }
+    )
+    if ARGV[7] ~= "" then
+      redis.call("HSET", conv.key, "report", ARGV[7])
+    end
+    redis.call("HDEL", conv.key, "step")
+    if k.reuse then
+      redis.call("SET", k.reuse, ARGV[2], "PXAT", ARGV[5])
+    end
+    finalize(
+      conv,
+      "succeeded",
+      ARGV[5],
+      ARGV[6],
+      { "result_file", result, "finished_at", ARGV[4], "percent", 100 },
+      { "result_file", result }
+    )
+    return 1
+  end,
+})

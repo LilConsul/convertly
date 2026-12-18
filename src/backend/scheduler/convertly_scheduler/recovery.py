@@ -28,7 +28,11 @@ from taskiq.message import TaskiqMessage
 from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
 from convertly_core.errors import BatchErrorCode, ErrorCode
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.conversions import (
+    FINISH,
+    REPEND,
+    REQUEUE,
+)
 from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
     BatchError,
@@ -38,18 +42,10 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import (
-    FINISH,
-    REPEND,
-    REQUEUE,
-    finish_args,
-    repend_args,
-    requeue_args,
-)
 from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
 from convertly_scheduler.dispatcher import WORKERS_GROUP
-from convertly_scheduler.functions import DROP_STALE_RUNNING, drop_stale_running_args
+from convertly_scheduler.functions import DROP_STALE_RUNNING
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -70,9 +66,8 @@ class _Delivery(BaseModel):
 
 async def _finish(
     redis: Redis, conv: ConversionRecord, status: ConversionStatus, errors: list[StoredError]
-) -> int:
-    script_keys, argv = finish_args(conv, status, worker=conv.worker, errors=errors, now=now_ms())
-    return int(await call(redis, FINISH, script_keys, argv))
+) -> bool:
+    return await FINISH(redis, conv, status, worker=conv.worker, errors=errors, now=now_ms())
 
 
 async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
@@ -83,17 +78,16 @@ async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
     """
     if conv.cancel:
         logger.info(f"Conversion {conv.id} lost its worker with a cancel pending; cancelling")
-        return bool(await _finish(redis, conv, ConversionStatus.CANCELLED, []))
+        return await _finish(redis, conv, ConversionStatus.CANCELLED, [])
     if conv.attempts >= settings.job_max_attempts:
         logger.warning(f"Conversion {conv.id} lost its worker {conv.attempts} times; failing")
         error = StoredError(
             code=STOPPED,
             message=f"The worker running this conversion stopped {conv.attempts} times.",
         )
-        return bool(await _finish(redis, conv, ConversionStatus.FAILED, [error]))
+        return await _finish(redis, conv, ConversionStatus.FAILED, [error])
     logger.info(f"Conversion {conv.id} lost its worker {conv.worker}; requeueing")
-    script_keys, argv = requeue_args(conv, worker=conv.worker)
-    return bool(await call(redis, REQUEUE, script_keys, argv))
+    return await REQUEUE(redis, conv, worker=conv.worker)
 
 
 async def _still_running(redis: Redis, conv: ConversionRecord, *, now: int) -> bool:
@@ -126,8 +120,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
         conv_id = str(member)
         conv = await load_conversion(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
-            script_keys, argv = drop_stale_running_args(conv_id)
-            await call(redis, DROP_STALE_RUNNING, script_keys, argv)
+            await DROP_STALE_RUNNING(redis, conv_id)
             continue
         if await _still_running(redis, conv, now=now_ms()):
             continue
@@ -204,10 +197,14 @@ async def _release(redis: Redis, stream: str, message_id: str) -> None:
         logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")
         await redis.xack(stream, WORKERS_GROUP, message_id)
         return
-    script_keys, argv = repend_args(
-        conv, stream=stream, group=WORKERS_GROUP, message_id=message_id, attempt=delivery.attempt
-    )
-    if await call(redis, REPEND, script_keys, argv):
+    if await REPEND(
+        redis,
+        conv,
+        stream=stream,
+        group=WORKERS_GROUP,
+        message_id=message_id,
+        attempt=delivery.attempt,
+    ):
         logger.info(f"Conversion {conv.id} never started on a dead worker; queued again")
 
 

@@ -7,7 +7,7 @@
 -- ARGV: conv id, attempt, worker, now, session TTL (ms)
 redis.register_function{function_name = 'start', callback = function(KEYS, ARGV)
   local status = redis.call('HGET', KEYS[1], 'status')
-  if status ~= 'not_started' and status ~= 'in_progress' then return 0 end
+  if not is_active(status) then return 0 end
   if status == 'not_started' and redis.call('HGET', KEYS[1], 'cancel') == '1' then return -1 end
   local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or '0')
   if attempts ~= tonumber(ARGV[2]) - 1 then return 0 end

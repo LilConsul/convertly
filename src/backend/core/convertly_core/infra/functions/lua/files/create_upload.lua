@@ -2,8 +2,8 @@
 -- the existing file's id, or -1 when the upload would take the session past its storage quota
 -- (`take_file_within_quota`). files:hash expires with the file it points to, so a hit is always
 -- an unexpired file; a hit adds nothing, so it passes whatever the quota.
--- KEYS: files:hash, then the TAKE_FILE keys (quota:{owner} last).
--- ARGV: the quota in bytes, then the TAKE_FILE arguments.
+-- KEYS: files:hash, then the 6 file KEYS of `take_file_args` (Python; quota:{owner} last).
+-- ARGV: the quota in bytes, then the file ARGV of `take_file_args`.
 redis.register_function{function_name = 'create_upload', callback = function(KEYS, ARGV)
   local existing = redis.call('GET', KEYS[1])
   if existing then return existing end

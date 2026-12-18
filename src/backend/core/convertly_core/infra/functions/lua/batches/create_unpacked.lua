@@ -23,7 +23,7 @@ redis.register_function{function_name = 'create_unpacked', callback = function(K
 
   if redis.call('HGET', KEYS[1], 'status') ~= 'unpacking' then return 2 end
   if not sources_live(KEYS, items, now) then return 0 end
-  for field, value in pairs(batch.hash) do redis.call('HSET', KEYS[1], field, value) end
+  set_fields(KEYS[1], batch.hash)
   add_items(KEYS, ARGV, items, cjson.decode(ARGV[8]))
   redis.call('SREM', KEYS[6], batch.id)
   release_held_at(KEYS, ARGV, items.key_base + 2 * (items.sources + items.count),

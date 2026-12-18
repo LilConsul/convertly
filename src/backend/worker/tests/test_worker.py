@@ -8,6 +8,7 @@ from taskiq_redis import RedisStreamBroker
 
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.framework import Module, registry
+from convertly_core.infra.functions import LIBRARY
 from convertly_core.infra.records import now_ms
 from convertly_core.settings import Settings
 from convertly_worker import app, heartbeat, main
@@ -38,6 +39,7 @@ def test_heartbeat_registers_the_worker_with_a_short_ttl(redis, settings):
         "current_jobs": "[]",
         "started_at": "123",
         "converters": json.dumps(registry.available_names()),
+        "functions": LIBRARY.name,
     }
     assert before <= beat_at <= now_ms()
     ttl = asyncio.run(redis.ttl("worker:w1"))
@@ -152,7 +154,7 @@ def test_worker_queue_must_be_fast_or_slow():
         Settings.model_validate({"worker_queue": "medium"})
 
 
-def test_startup_loads_the_state_library(monkeypatch, redis):
+def test_startup_loads_the_library(monkeypatch, redis):
     async def no_heartbeat(*_args, **_kwargs):
         return None
 
@@ -167,4 +169,4 @@ def test_startup_loads_the_state_library(monkeypatch, redis):
         return await redis.function_list()
 
     [library] = asyncio.run(scenario())
-    assert dict(zip(library[::2], library[1::2], strict=True))["library_name"] == "convertly_state"
+    assert dict(zip(library[::2], library[1::2], strict=True))["library_name"] == LIBRARY.name

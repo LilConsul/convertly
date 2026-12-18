@@ -11,13 +11,7 @@ Counts are never stored as counters: they are computed from the items
 from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys, reads
-from convertly_core.infra.functions import call
-from convertly_core.infra.scripts import (
-    CANCEL_BATCH,
-    cancel_args,
-    finished_expiry,
-    session_ttl_ms,
-)
+from convertly_core.infra.functions.batches import CANCEL_BATCH
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -29,11 +23,7 @@ async def cancel_batch(
     redis: Redis, batch: BatchRecord, items: list[ConversionRecord], *, now: int
 ) -> int:
     """Cancel the batch's unfinished `items` and drop its held list at once; how many still run."""
-    script_keys = [keys.batch_held(batch.id)]
-    for item in items:
-        script_keys += cancel_args(item, now=now)[0]
-    argv = [str(now), str(finished_expiry(now)), session_ttl_ms(), *(item.id for item in items)]
-    return int(await call(redis, CANCEL_BATCH, script_keys, argv))
+    return await CANCEL_BATCH(redis, batch, items, now=now)
 
 
 async def get_batch(redis: Redis, batch_id: str, *, owner: str) -> BatchRecord | None:

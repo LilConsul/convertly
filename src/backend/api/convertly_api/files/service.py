@@ -17,6 +17,7 @@ from convertly_api.common.pagination import Cursor, PageStart, Window, walk_inde
 from convertly_api.files import repository
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.infra import keys
+from convertly_core.infra.functions.files import ReleaseOutcome
 from convertly_core.infra.names import sanitize_filename
 from convertly_core.infra.records import FileRecord, now_ms
 from convertly_core.settings import settings
@@ -231,9 +232,9 @@ async def download(storage: Storage, record: FileRecord) -> Download:
 async def delete(redis: Redis, record: FileRecord) -> None:
     """Delete a file; ``409`` while a conversion still uses it."""
     match await repository.delete_file(redis, record, now=now_ms()):
-        case -1:
+        case ReleaseOutcome.PINNED:
             raise FileInUseHttpError
-        case 0:
+        case ReleaseOutcome.GONE:
             raise NotFoundHttpError("File")
-        case _:
+        case ReleaseOutcome.RELEASED:
             return

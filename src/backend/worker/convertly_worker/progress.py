@@ -11,9 +11,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.conversions import PROGRESS
 from convertly_core.infra.records import ProgressStage
-from convertly_core.infra.scripts import PROGRESS, progress_args
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -101,9 +100,13 @@ class ProgressReporter:
 
     async def _write(self, stage: ProgressStage, step: str | None, percent: int) -> None:
         try:
-            script_keys, argv = progress_args(
-                self._conv, worker=self._worker_id, stage=stage, step=step, percent=percent
+            await PROGRESS(
+                self._redis,
+                self._conv,
+                worker=self._worker_id,
+                stage=stage,
+                step=step,
+                percent=percent,
             )
-            await call(self._redis, PROGRESS, script_keys, argv)
         except Exception:  # progress is advisory: nothing in a write may fail the conversion
             logger.warning(f"Could not write progress of {self._conv.id}", exc_info=True)

@@ -44,6 +44,7 @@ from convertly_core.formats.archive import Zip
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
+from convertly_core.infra.functions.batches import CreateBatchOutcome
 from convertly_core.infra.items import options_key, plan_batch_items, worker_converters
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.reads import load_conversions
@@ -56,7 +57,6 @@ from convertly_core.infra.records import (
     SkippedPair,
     now_ms,
 )
-from convertly_core.infra.scripts import CreateBatchOutcome
 from convertly_core.infra.store import (
     end_unpacking,
     release_extracted,

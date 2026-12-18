@@ -7,13 +7,12 @@ import time
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.files import CREATE_UPLOAD
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
     FileRecord,
 )
-from convertly_core.infra.scripts import TAKE_FILE, take_file_args
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
 from convertly_scheduler.cleanup import (
@@ -61,8 +60,9 @@ async def take(redis, file_id="f1", *, owner="o", sha=SHA, expires_at=NOW - 1):
         expires_at=expires_at,
         kind="upload",
     )
-    file_keys, argv = take_file_args(record)
-    await call(redis, TAKE_FILE, file_keys, argv)
+    # Taken as ``take_file`` takes it: an upload whose dedupe entry is dropped again.
+    assert await CREATE_UPLOAD(redis, record, quota=10**12) == record.id
+    await redis.delete(keys.files_hash(owner, sha))
     return record
 
 

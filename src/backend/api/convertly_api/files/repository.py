@@ -7,14 +7,8 @@ shared with the worker. Multi-key changes are Redis functions, so Redis applies 
 from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys, reads
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.files import CREATE_UPLOAD, RELEASE_FILE, ReleaseOutcome
 from convertly_core.infra.records import FileRecord, RecordError
-from convertly_core.infra.scripts import (
-    CREATE_UPLOAD,
-    RELEASE_FILE,
-    release_file_args,
-    take_file_args,
-)
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -31,18 +25,12 @@ async def create_upload(redis: Redis, record: FileRecord) -> tuple[FileRecord, b
         would take the session past `settings.session_storage_quota`: nothing is stored then,
         and a blob no file references is put on ``blobs:orphan`` for the cleanup.
     """
-    file_keys, argv = take_file_args(record)
-    file_id = await call(
-        redis,
-        CREATE_UPLOAD,
-        [keys.files_hash(record.owner, record.sha256), *file_keys],
-        [str(settings.session_storage_quota), *argv],
-    )
-    if file_id == -1:
+    file_id = await CREATE_UPLOAD(redis, record, quota=settings.session_storage_quota)
+    if file_id is None:
         return None
     if file_id == record.id:
         return record, True
-    existing = await get_file(redis, str(file_id), owner=record.owner, now=record.created_at)
+    existing = await get_file(redis, file_id, owner=record.owner, now=record.created_at)
     if existing is None:  # expired between the two calls: store this one instead
         raise RecordError(f"File {file_id} vanished during upload")
     return existing, False
@@ -69,9 +57,6 @@ async def load_files(redis: Redis, file_ids: list[str]) -> list[FileRecord | Non
     return await reads.load_files(redis, file_ids)
 
 
-async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> int:
-    """Delete `record`: 1 deleted, 0 already gone, -1 pinned by a conversion."""
-    release_keys, argv = release_file_args(
-        record.id, owner=record.owner, sha256=record.sha256, now=now
-    )
-    return int(await call(redis, RELEASE_FILE, release_keys, argv))
+async def delete_file(redis: Redis, record: FileRecord, *, now: int) -> ReleaseOutcome:
+    """Delete `record` (`RELEASE_FILE`): released, gone, or pinned by a conversion."""
+    return await RELEASE_FILE(redis, record.id, owner=record.owner, sha256=record.sha256, now=now)

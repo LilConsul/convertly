@@ -16,7 +16,7 @@ redis.register_function{function_name = 'store_unpacking', callback = function(K
   if not open_batch_at(KEYS, ARGV, open, batch, tonumber(ARGV[4]), 6, 6, tonumber(ARGV[6])) then
     return -2
   end
-  for field, value in pairs(batch.hash) do redis.call('HSET', KEYS[1], field, value) end
+  set_fields(KEYS[1], batch.hash)
   redis.call('SADD', KEYS[6], batch.id)
   return 1
 end}

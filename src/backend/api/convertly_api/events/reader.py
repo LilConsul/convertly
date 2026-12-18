@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Self, cast
 
 from redis.exceptions import RedisError
 
-from convertly_core.infra.scripts import EVENTS_MAXLEN
+from convertly_core.infra.functions.events import EVENTS_MAXLEN
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis

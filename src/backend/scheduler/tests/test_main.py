@@ -7,6 +7,7 @@ from taskiq.exceptions import SendTaskError
 
 from convertly_core.engine.jobs import CONVERT_TASK
 from convertly_core.infra import keys
+from convertly_core.infra.functions import LIBRARY
 from convertly_core.infra.records import ConversionRecord, ConversionStatus
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
@@ -134,7 +135,7 @@ def test_batches_job_runs_every_tick(redis):
     assert asyncio.run(job.run()) is None
 
 
-def test_main_loads_the_state_and_scheduler_libraries_first(monkeypatch, redis):
+def test_main_loads_the_library_first(monkeypatch, redis):
     loaded = []
 
     class LoadedError(Exception):  # stops the scheduler right after loading
@@ -150,4 +151,4 @@ def test_main_loads_the_state_and_scheduler_libraries_first(monkeypatch, redis):
     with pytest.raises(LoadedError):
         asyncio.run(main._main())
 
-    assert loaded == ["convertly_state", "convertly_scheduler"]
+    assert loaded == [LIBRARY.name]

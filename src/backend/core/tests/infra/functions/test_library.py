@@ -6,6 +6,42 @@ import pytest
 from convertly_core.errors import BatchErrorCode
 from convertly_core.framework import WebpReport
 from convertly_core.infra import keys
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.batches import (
+    CREATE_BATCH,
+    CREATE_UNPACKED,
+    END_UNPACK,
+    CreateBatchOutcome,
+    create_batch_args,
+    create_unpacked_args,
+    end_unpack_args,
+)
+from convertly_core.infra.functions.common import finished_expiry, flatten
+from convertly_core.infra.functions.conversions import (
+    CANCEL,
+    FINISH,
+    PROGRESS,
+    REQUEUE,
+    SET_POSITION,
+    START,
+    SUCCEED,
+    cancel_args,
+    finish_args,
+    progress_args,
+    requeue_args,
+    start_args,
+    succeed_args,
+)
+from convertly_core.infra.functions.events import EVENTS_MAXLEN
+from convertly_core.infra.functions.files import (
+    CREATE_UPLOAD,
+    RELEASE_FILE,
+    TAKE_UPLOAD,
+    TakeUploadOutcome,
+    create_upload_args,
+    release_file_args,
+    take_upload_args,
+)
 from convertly_core.infra.records import (
     BatchError,
     BatchRecord,
@@ -16,39 +52,6 @@ from convertly_core.infra.records import (
     ProgressStage,
     StoredError,
     now_ms,
-)
-from convertly_core.infra.scripts import (
-    CANCEL,
-    CREATE_BATCH,
-    CREATE_UNPACKED,
-    END_UNPACK,
-    EVENTS_MAXLEN,
-    FINISH,
-    PROGRESS,
-    RELEASE_FILE,
-    REQUEUE,
-    SET_POSITION,
-    START,
-    STATE,
-    SUCCEED,
-    TAKE_FILE,
-    TAKE_UPLOAD,
-    CreateBatchOutcome,
-    TakeUploadOutcome,
-    cancel_args,
-    create_batch_args,
-    create_unpacked_args,
-    end_unpack_args,
-    finish_args,
-    finished_expiry,
-    flatten,
-    progress_args,
-    release_file_args,
-    requeue_args,
-    start_args,
-    succeed_args,
-    take_file_args,
-    take_upload_args,
 )
 from convertly_core.settings import settings
 from core.tests.infra.factories import zip_batch
@@ -77,13 +80,15 @@ def make_file(file_id: str = "f1", owner: str = "o") -> FileRecord:
 def redis() -> fakeredis.FakeRedis:
     """A fresh Redis with the shared library loaded."""
     client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    client.function_load(STATE.text)
+    client.function_load(LIBRARY.text)
     return client
 
 
 def take(redis: fakeredis.FakeRedis, record: FileRecord) -> None:
-    file_keys, argv = take_file_args(record)
-    redis.fcall(TAKE_FILE.name, len(file_keys), *file_keys, *argv)
+    """Take `record` as ``take_file`` does: an upload whose dedupe entry is dropped again."""
+    file_keys, argv = create_upload_args(record, quota=10**12)
+    assert redis.fcall(CREATE_UPLOAD.name, len(file_keys), *file_keys, *argv) == record.id
+    redis.delete(keys.files_hash(record.owner, record.sha256))
 
 
 def release(

@@ -7,14 +7,12 @@
 -- nothing is taken, so nothing outlives it.
 -- `extracted` never goes down: it is one past the highest entry index taken.
 -- A refused file whose blob nothing references puts the blob on blobs:orphan.
--- KEYS: the TAKE_FILE keys (quota:{owner} last), then batch:{id}
--- ARGV: the quota in bytes, the entry's index, then the TAKE_FILE arguments
+-- KEYS: the 6 file KEYS of `take_file_args` (Python; quota:{owner} last), then batch:{id}
+-- ARGV: the quota in bytes, the entry's index, then the file ARGV of `take_file_args`
 redis.register_function{function_name = 'take_upload', callback = function(KEYS, ARGV)
   local batch_key = KEYS[7]
   if redis.call('HGET', batch_key, 'status') ~= 'unpacking' then
-    if redis.call('EXISTS', KEYS[3]) == 0 then
-      redis.call('ZADD', KEYS[5], ARGV[4], ARGV[6])
-    end
+    orphan_unreferenced(KEYS[3], KEYS[5], ARGV[4], ARGV[6])
     return -2
   end
   if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end

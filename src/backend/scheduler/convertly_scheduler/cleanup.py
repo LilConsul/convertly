@@ -20,11 +20,10 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.files import RELEASE_FILE, ReleaseOutcome
 from convertly_core.infra.records import ConversionStatus, FileRecord, RecordError
-from convertly_core.infra.scripts import RELEASE_FILE, release_file_args
 from convertly_core.settings import settings
-from convertly_scheduler.functions import CLAIM_ORPHAN, claim_orphan_args
+from convertly_scheduler.functions import CLAIM_ORPHAN
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -75,16 +74,16 @@ async def _release_expired(redis: Redis, file_id: str, *, now: int) -> int:
         logger.exception(f"File {file_id} has a malformed record; keeping it")
         return -1
     await _drop_stale_pins(redis, file_id)
-    script_keys, argv = release_file_args(
-        file_id, owner=None, sha256=record.sha256, now=now, file_owner=record.owner
+    released = await RELEASE_FILE(
+        redis, file_id, owner=None, sha256=record.sha256, now=now, file_owner=record.owner
     )
-    match int(await call(redis, RELEASE_FILE, script_keys, argv)):
-        case 1:
+    match released:
+        case ReleaseOutcome.RELEASED:
             return 1
-        case 0:  # deleted meanwhile (the API's DELETE)
+        case ReleaseOutcome.GONE:  # deleted meanwhile (the API's DELETE)
             await redis.zrem(keys.FILES_EXPIRY, file_id)
             return 0
-        case _:
+        case ReleaseOutcome.PINNED:
             return -1
 
 
@@ -124,8 +123,7 @@ async def _claim_and_delete(
     checked: if it exists again, the bytes go back. Whichever side runs last finds the blob
     missing and restores it, so a taken blob is never left deleted.
     """
-    script_keys, argv = claim_orphan_args(sha256, older_than=older_than)
-    if not int(await call(redis, CLAIM_ORPHAN, script_keys, argv)):
+    if not await CLAIM_ORPHAN(redis, sha256, older_than=older_than):
         return False
     try:
         detached = await asyncio.to_thread(storage.detach, sha256)

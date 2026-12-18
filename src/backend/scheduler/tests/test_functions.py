@@ -2,12 +2,12 @@ import fakeredis
 import pytest
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.files import CREATE_UPLOAD, create_upload_args
 from convertly_core.infra.records import FileRecord
-from convertly_core.infra.scripts import STATE, TAKE_FILE, take_file_args
 from convertly_scheduler.functions import (
     ADVANCE,
     CLAIM_ORPHAN,
-    SCHEDULER,
     advance_args,
     claim_orphan_args,
 )
@@ -17,10 +17,9 @@ SHA = "a" * 64
 
 @pytest.fixture
 def redis() -> fakeredis.FakeRedis:
-    """A fresh Redis with the shared and the scheduler's library loaded."""
+    """A fresh Redis with the library loaded."""
     client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    client.function_load(STATE.text)
-    client.function_load(SCHEDULER.text)
+    client.function_load(LIBRARY.text)
     return client
 
 
@@ -39,8 +38,8 @@ def make_file() -> FileRecord:
 
 
 def take(redis: fakeredis.FakeRedis, record: FileRecord) -> None:
-    file_keys, argv = take_file_args(record)
-    redis.fcall(TAKE_FILE.name, len(file_keys), *file_keys, *argv)
+    file_keys, argv = create_upload_args(record, quota=10**12)
+    redis.fcall(CREATE_UPLOAD.name, len(file_keys), *file_keys, *argv)
 
 
 def advance(redis: fakeredis.FakeRedis, owner: str, conv_id: str | None) -> int:

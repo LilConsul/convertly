@@ -2,8 +2,8 @@
 -- caller deletes the bytes next), 0 still in use or not due. With a cutoff (the orphan sweep) the
 -- blob must have refs <= 0 and have been orphaned at or before the cutoff; a blob back in use is
 -- taken off blobs:orphan. Without one ('', reconciliation of a file Redis does not know) it is
--- claimed only while no blob:{sha} exists. An upload of the same content (TAKE_FILE) in between
--- raises refs and removes the orphan entry, so it rescues the blob.
+-- claimed only while no blob:{sha} exists. Taking a file of the same content (`take_file`) in
+-- between raises refs and removes the orphan entry, so it rescues the blob.
 -- KEYS: blob:{sha}, blobs:orphan   ARGV: sha256, cutoff (epoch ms) or ''
 -- allow-oom: it only deletes, expires or moves keys, so it runs when Redis is out of memory
 -- (maxmemory with noeviction refuses every other function before it starts).

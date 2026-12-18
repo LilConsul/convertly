@@ -9,7 +9,8 @@ from convertly_core import __version__
 from convertly_core.engine.batch import PairPlan
 from convertly_core.infra import keys
 from convertly_core.infra import store as store_module
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.batches import CreateBatchOutcome
+from convertly_core.infra.functions.files import TAKE_UPLOAD
 from convertly_core.infra.items import Capabilities, entry_file_id, plan_item
 from convertly_core.infra.reads import load_batch, load_file, load_files
 from convertly_core.infra.records import (
@@ -21,7 +22,6 @@ from convertly_core.infra.records import (
     now_ms,
     reuse_key,
 )
-from convertly_core.infra.scripts import TAKE_UPLOAD, CreateBatchOutcome, take_upload_args
 from convertly_core.infra.store import end_unpacking, release_files, store_unpacking
 from convertly_core.settings import Settings, settings
 from core.tests.infra.factories import zip_batch
@@ -174,8 +174,7 @@ def take_entries(redis, batch: BatchRecord, indexes: list[int]) -> None:
             entry = file(entry_file_id(batch.id, index), expires_at=LATER).model_copy(
                 update={"batch": batch.id}
             )
-            script_keys, argv = take_upload_args(entry, index=index, quota=10_000)
-            await call(redis, TAKE_UPLOAD, script_keys, argv)
+            await TAKE_UPLOAD(redis, entry, index=index, quota=10_000)
 
     run(write())
 

@@ -3,6 +3,9 @@ import pytest
 
 from convertly_core.infra import keys
 from convertly_core.infra.batches import final_status, summarize, summarize_batch
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.batches import RELEASE_HELD, release_held_args
+from convertly_core.infra.functions.common import flatten
 from convertly_core.infra.records import (
     BatchRecord,
     BatchStatus,
@@ -11,7 +14,6 @@ from convertly_core.infra.records import (
     ConversionStatus,
     ProgressStage,
 )
-from convertly_core.infra.scripts import RELEASE_HELD, STATE, flatten, release_held_args
 
 
 def make_conv(conv_id: str = "c1", **changes: object) -> ConversionRecord:
@@ -90,7 +92,7 @@ def test_final_status(counts: dict[str, int], status: BatchStatus | None) -> Non
 def redis() -> fakeredis.FakeRedis:
     """A fresh Redis with the shared library loaded."""
     client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    client.function_load(STATE.text)
+    client.function_load(LIBRARY.text)
     return client
 
 

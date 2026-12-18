@@ -19,7 +19,6 @@ from convertly_api.common.urls import API_ROOT, API_V1
 from convertly_api.functions import RATE_LIMIT
 from convertly_api.sessions.service import owner_of, verify
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call
 from convertly_core.infra.records import now_ms
 from convertly_core.settings import settings
 
@@ -113,10 +112,9 @@ class Verdict:
 async def hit(redis: Redis, buckets: Sequence[tuple[str, int]], *, now_ms: int) -> Verdict:
     """Count one request against each `(key, limit)` of the window that holds `now_ms`."""
     ttl_ms = (now_ms // WINDOW_MS + 1) * WINDOW_MS - now_ms
-    names = [key for key, _ in buckets]
-    flat = await call(redis, RATE_LIMIT, names, [str(ttl_ms)])
+    counts = await RATE_LIMIT(redis, [key for key, _ in buckets], ttl_ms=ttl_ms)
     counted = [
-        (limit, int(flat[2 * i]), int(flat[2 * i + 1])) for i, (_, limit) in enumerate(buckets)
+        (limit, count, pttl) for (_, limit), (count, pttl) in zip(buckets, counts, strict=True)
     ]
     limit, count, pttl = min(counted, key=lambda c: (c[0] - c[1], c[0]))
     return Verdict(

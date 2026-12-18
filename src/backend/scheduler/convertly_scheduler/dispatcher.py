@@ -14,14 +14,15 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Final
 
-from redis.exceptions import RedisError, ResponseError
+from redis.exceptions import RedisError
 from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call, is_missing_function, load
+from convertly_core.infra.functions.conversions import FINISH, SET_POSITION, set_position_args
+from convertly_core.infra.functions.loader import call_many
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -29,13 +30,7 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import (
-    FINISH,
-    SET_POSITION,
-    finish_args,
-    session_ttl_ms,
-)
-from convertly_scheduler.functions import ADVANCE, advance_args
+from convertly_scheduler.functions import ADVANCE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -58,8 +53,6 @@ SOURCE_GONE: Final = StoredError(
 NOT_DISPATCHED: Final = StoredError(
     code=ErrorCode.CONVERSION_FAILED, message="This conversion could not be queued."
 )
-
-# Set a waiting conversion's queue position and emit it when it changed.
 
 
 async def _capacity(redis: Redis, queue: str) -> int:
@@ -120,7 +113,8 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
 
     False when it is no longer ``not_started`` (a worker started it, or it finished): untouched.
     """
-    script_keys, argv = finish_args(
+    return await FINISH(
+        redis,
         conv,
         ConversionStatus.FAILED,
         worker=None,
@@ -128,12 +122,10 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
         now=now_ms(),
         required_status=ConversionStatus.NOT_STARTED,  # never fail one a worker has started
     )
-    return bool(await call(redis, FINISH, script_keys, argv))
 
 
 async def _advance(redis: Redis, queue: str, owner: str, conv_id: str | None) -> None:
-    script_keys, argv = advance_args(queue, owner, conv_id)
-    await call(redis, ADVANCE, script_keys, argv)
+    await ADVANCE(redis, queue, owner, conv_id)
 
 
 async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str) -> bool | None:
@@ -210,38 +202,17 @@ async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> Non
     """
     sessions = [str(owner) for owner in await redis.lrange(keys.pending_sessions(queue), 0, -1)]
     n = len(sessions)
-    ttl = session_ttl_ms()
     async with redis.pipeline(transaction=False) as pipe:
         for r, owner in enumerate(sessions[:limit]):
             pipe.lrange(keys.pending(queue, owner), 0, (limit - r - 1) // n)
         heads = await pipe.execute()
-    try:
-        await _set_positions(redis, sessions, heads, ttl)
-    except ResponseError as exc:
-        # A pipeline cannot go through `call`: when Redis lost the library, load it and set
-        # every position again (setting one twice changes nothing).
-        if not is_missing_function(exc):
-            raise
-        await load(redis, SET_POSITION.library)
-        await _set_positions(redis, sessions, heads, ttl)
-
-
-async def _set_positions(
-    redis: Redis, sessions: list[str], heads: list[list[str]], ttl: str
-) -> None:
-    """Set the position of each conversion of `heads` (one list per session) in one pipeline."""
-    n = len(sessions)
-    async with redis.pipeline(transaction=False) as pipe:
-        for r, conv_ids in enumerate(heads):
-            for i, conv_id in enumerate(conv_ids):
-                pipe.fcall(
-                    SET_POSITION.name,
-                    3,
-                    keys.conv(str(conv_id)),
-                    keys.conv_events(str(conv_id)),
-                    keys.session_events(sessions[r]),
-                    i * n + r + 1,
-                    str(conv_id),
-                    ttl,
-                )
-        await pipe.execute()
+    # Setting a position twice changes nothing, so `call_many` may run them all again.
+    await call_many(
+        redis,
+        SET_POSITION,
+        (
+            set_position_args(str(conv_id), sessions[r], position=i * n + r + 1)
+            for r, conv_ids in enumerate(heads)
+            for i, conv_id in enumerate(conv_ids)
+        ),
+    )

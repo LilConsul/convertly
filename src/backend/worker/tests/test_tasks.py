@@ -18,9 +18,9 @@ from convertly_core.errors import ConversionCancelledError
 from convertly_core.framework import WebpReport
 from convertly_core.framework.cancel import cancel_scope, raise_if_cancelled
 from convertly_core.infra import keys
+from convertly_core.infra.functions.conversions import SUCCEED
 from convertly_core.infra.logs import install_request_id
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
-from convertly_core.infra.scripts import SUCCEED
 from convertly_core.settings import Settings, settings
 from convertly_worker import heartbeat, tasks
 
@@ -311,7 +311,7 @@ def test_result_restores_a_blob_deleted_before_its_reference(seed, redis, storag
     async def scheduler_deletes_first(function, *args):
         if function == SUCCEED.name:
             argv = args[1 + args[0] :]
-            storage.delete(argv[9])  # ARGV[10], the result's sha256: the sweep unlinked it
+            storage.delete(argv[10])  # ARGV[11], the result's sha256: the sweep unlinked it
         return await real_fcall(function, *args)
 
     monkeypatch.setattr(storage, "save_file", blob_already_stored)
@@ -341,7 +341,9 @@ def test_a_lost_succeed_reply_keeps_the_result_bytes(seed, redis, storage, monke
         result = await real_fcall(function, *args)
         if function == SUCCEED.name:
             argv = args[1 + args[0] :]
-            storage.delete(argv[9])  # the sweep had unlinked it before SUCCEED took the reference
+            storage.delete(
+                argv[10]
+            )  # ARGV[11]: the sweep had unlinked it before SUCCEED took the reference
             raise RedisConnectionError("connection reset")  # and the reply never came
         return result
 

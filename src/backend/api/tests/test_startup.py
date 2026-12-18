@@ -4,6 +4,7 @@ import fakeredis
 from fastapi import FastAPI
 
 from convertly_api import main
+from convertly_core.infra.functions import LIBRARY
 
 
 def library_names(server: fakeredis.FakeServer) -> set[str]:
@@ -26,12 +27,12 @@ def start_and_stop(monkeypatch, server: fakeredis.FakeServer) -> None:
     asyncio.run(scenario())
 
 
-def test_lifespan_loads_the_state_and_api_libraries(monkeypatch) -> None:
+def test_lifespan_loads_the_library(monkeypatch) -> None:
     server = fakeredis.FakeServer()
 
     start_and_stop(monkeypatch, server)
 
-    assert library_names(server) == {"convertly_state", "convertly_api"}
+    assert library_names(server) == {LIBRARY.name}
 
 
 def test_lifespan_with_redis_down_still_starts(monkeypatch, caplog) -> None:
@@ -40,4 +41,4 @@ def test_lifespan_with_redis_down_still_starts(monkeypatch, caplog) -> None:
 
     start_and_stop(monkeypatch, server)
 
-    assert "could not load the redis functions" in caplog.text.lower()
+    assert "could not reach redis to load the functions library" in caplog.text.lower()

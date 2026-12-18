@@ -5,23 +5,18 @@ import asyncio
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.conversions import (
+    FINISH,
+    REQUEUE,
+    START,
+    SUCCEED,
+)
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
     FileRecord,
     StoredError,
     now_ms,
-)
-from convertly_core.infra.scripts import (
-    FINISH,
-    REQUEUE,
-    START,
-    SUCCEED,
-    finish_args,
-    requeue_args,
-    start_args,
-    succeed_args,
 )
 from convertly_core.settings import Settings
 
@@ -79,8 +74,7 @@ def load(redis, conv_id):
 
 def start(redis, conv_id):
     conv = load(redis, conv_id)
-    script_keys, argv = start_args(conv, attempt=conv.attempts + 1, worker="w1", now=now_ms())
-    assert run(call(redis, START, script_keys, argv)) == 1
+    assert run(START(redis, conv, attempt=conv.attempts + 1, worker="w1", now=now_ms())) == 1
     return load(redis, conv_id)
 
 
@@ -98,17 +92,16 @@ def succeed(redis, conv_id):
         expires_at=conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=None)
-    assert run(call(redis, SUCCEED, script_keys, argv)) == 1
+    assert run(SUCCEED(redis, conv, result, worker="w1", now=now, report=None)) == 1
 
 
 def fail(redis, conv_id):
     conv = start(redis, conv_id)
     error = StoredError(code="conversion_failed", message="Boom.")
-    script_keys, argv = finish_args(
-        conv, ConversionStatus.FAILED, worker="w1", errors=[error], now=now_ms()
+    assert (
+        run(FINISH(redis, conv, ConversionStatus.FAILED, worker="w1", errors=[error], now=now_ms()))
+        == 1
     )
-    assert run(call(redis, FINISH, script_keys, argv)) == 1
 
 
 def assert_limited(response):
@@ -164,8 +157,7 @@ def test_cancelling_a_running_conversion_keeps_its_slot(client, uploaded, redis)
 def test_requeue_keeps_slot(client, uploaded, redis, owner):
     first, _second = fill(client, uploaded)
     conv = start(redis, first)
-    script_keys, argv = requeue_args(conv, worker="w1")
-    assert run(call(redis, REQUEUE, script_keys, argv)) == 1
+    assert run(REQUEUE(redis, conv, worker="w1")) == 1
 
     assert first in run(redis.smembers(keys.convs_active(owner)))
     assert_limited(convert(client, uploaded["id"], quality=90))

@@ -33,7 +33,8 @@ from convertly_core.engine.jobs import UnpackJob
 from convertly_core.engine.zip_input import extract_entry, list_entries, open_zip
 from convertly_core.errors import BatchErrorCode, UnpackErrorCode
 from convertly_core.formats.detection import detect_format
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.batches import CreateBatchOutcome
+from convertly_core.infra.functions.files import TAKE_UPLOAD, TakeUploadOutcome
 from convertly_core.infra.items import (
     BatchItems,
     entry_file_id,
@@ -50,12 +51,6 @@ from convertly_core.infra.records import (
     FileRecord,
     UnpackError,
     now_ms,
-)
-from convertly_core.infra.scripts import (
-    TAKE_UPLOAD,
-    CreateBatchOutcome,
-    TakeUploadOutcome,
-    take_upload_args,
 )
 from convertly_core.infra.storage import sha256_file
 from convertly_core.infra.store import end_unpacking, release_extracted, store_unpacked
@@ -283,11 +278,9 @@ async def _store(
     Raises:
         _Stopped: The batch no longer unpacks, so the file was not taken.
     """
-    script_keys, argv = take_upload_args(record, index=index, quota=settings.session_storage_quota)
 
     async def take() -> TakeUploadOutcome:
-        outcome = await call(redis, TAKE_UPLOAD, script_keys, argv)
-        return TakeUploadOutcome(int(outcome))
+        return await TAKE_UPLOAD(redis, record, index=index, quota=settings.session_storage_quota)
 
     outcome = await keep_blob(
         storage, staged, record.sha256, take, taken=lambda o: o is TakeUploadOutcome.TAKEN

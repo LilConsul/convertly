@@ -18,9 +18,9 @@ from taskiq_redis import RedisStreamBroker
 
 from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
-from convertly_core.infra.functions import load_at_startup
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.loader import load_at_startup
 from convertly_core.infra.logs import install_request_id
-from convertly_core.infra.scripts import STATE
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
 from convertly_worker import heartbeat, tasks, unpack
@@ -70,7 +70,7 @@ async def _startup(state: TaskiqState) -> None:
     worker_id = WORKER_ID
     state.worker_id = worker_id  # the heartbeat's id, which holds this worker's leases
     state.redis = redis_client(settings)
-    await load_at_startup(state.redis, STATE)  # the functions every task calls
+    await load_at_startup(state.redis, LIBRARY)  # the functions every task calls
     state.storage = LocalStorage(settings.storage_dir)
     state.heartbeat = asyncio.create_task(heartbeat.run(state.redis, worker_id, settings=settings))
     logger.info(f"Worker {worker_id} started on {keys.queue_stream(settings.served_queue)}")

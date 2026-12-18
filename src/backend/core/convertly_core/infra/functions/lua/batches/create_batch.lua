@@ -30,7 +30,7 @@ redis.register_function{function_name = 'create_batch', callback = function(KEYS
                        items.arg_base + items.count, open_count) then
     return -2
   end
-  for field, value in pairs(batch.hash) do redis.call('HSET', KEYS[1], field, value) end
+  set_fields(KEYS[1], batch.hash)
   add_items(KEYS, ARGV, items, cjson.decode(ARGV[10]))
   release_held_at(KEYS, ARGV, open_keys + open_count, items.arg_base + items.count + open_count)
   return 1

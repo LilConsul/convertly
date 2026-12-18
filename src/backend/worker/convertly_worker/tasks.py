@@ -1,7 +1,7 @@
 """Run one queued conversion: start it, convert with the core, store the result, finish it.
 
 Delivery is at least once, so every status change is a compare-and-set Redis function from
-`convertly_core.infra.scripts`. A job runs only as the conversion's next attempt
+`convertly_core.infra.functions.conversions`. A job runs only as the conversion's next attempt
 (``attempts == job.attempt - 1``), so a redelivered copy of an attempt that already started is
 skipped. While it runs, this worker holds the lease (``status = in_progress``, ``worker`` = this
 worker), and only the lease holder can store a result or finish the conversion. A crash is
@@ -39,7 +39,14 @@ from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, ru
 from convertly_core.errors import ErrorCode
 from convertly_core.formats.archive import Zip
 from convertly_core.infra import keys
-from convertly_core.infra.functions import call
+from convertly_core.infra.functions.common import finished_expiry
+from convertly_core.infra.functions.conversions import (
+    FINISH,
+    REQUEUE,
+    START,
+    SUCCEED,
+    StartOutcome,
+)
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
@@ -48,17 +55,6 @@ from convertly_core.infra.records import (
     FileRecord,
     StoredError,
     now_ms,
-)
-from convertly_core.infra.scripts import (
-    FINISH,
-    REQUEUE,
-    START,
-    SUCCEED,
-    finish_args,
-    finished_expiry,
-    requeue_args,
-    start_args,
-    succeed_args,
 )
 from convertly_core.infra.storage import sha256_file
 from convertly_core.settings import settings
@@ -150,14 +146,13 @@ async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> 
     if conv is None:
         logger.warning(f"Skipping job for unknown conversion {job.conversion_id}")
         return
-    script_keys, argv = start_args(conv, attempt=job.attempt, worker=worker_id, now=now_ms())
-    started = await call(redis, START, script_keys, argv)
-    if started not in {1, -1}:
+    started = await START(redis, conv, attempt=job.attempt, worker=worker_id, now=now_ms())
+    if started is StartOutcome.NOT_DUE:
         # Another delivery runs or ran this attempt: its work dir is not ours to remove.
         logger.info(f"Conversion {conv.id} attempt {job.attempt} is not due; skipping")
         return
     try:
-        if started == -1:
+        if started is StartOutcome.CANCEL_REQUESTED:
             logger.info(f"Conversion {conv.id} was cancelled before it started")
             await _finish(redis, conv, ConversionStatus.CANCELLED, worker=None, errors=[])
             return
@@ -267,8 +262,7 @@ async def _watch_cancel(redis: Redis, conv_id: str, cancelled: threading.Event) 
 async def _crashed(redis: Redis, conv: ConversionRecord, worker_id: str) -> None:
     """Retry the conversion while it has starts left, else fail it."""
     if conv.attempts < settings.job_max_attempts:
-        script_keys, argv = requeue_args(conv, worker=worker_id)
-        if await call(redis, REQUEUE, script_keys, argv):
+        if await REQUEUE(redis, conv, worker=worker_id):
             logger.info(f"Conversion {conv.id} requeued for another attempt")
         return
     await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[UNEXPECTED])
@@ -282,8 +276,7 @@ async def _finish(
     worker: str | None,
     errors: list[StoredError],
 ) -> None:
-    script_keys, argv = finish_args(conv, status, worker=worker, errors=errors, now=now_ms())
-    await call(redis, FINISH, script_keys, argv)
+    await FINISH(redis, conv, status, worker=worker, errors=errors, now=now_ms())
 
 
 async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -> str:
@@ -317,10 +310,9 @@ async def _succeed(
         expires_at=finished_expiry(now),  # what SUCCEED sets on the conversion
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now, report=result.report)
 
     async def succeed() -> bool:
-        return bool(await call(redis, SUCCEED, script_keys, argv))
+        return await SUCCEED(redis, conv, record, worker=worker_id, now=now, report=result.report)
 
     done = await keep_blob(storage, output, sha, succeed, taken=bool)
     if done:

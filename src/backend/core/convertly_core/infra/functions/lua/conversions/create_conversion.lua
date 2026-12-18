@@ -4,7 +4,7 @@
 -- has the limit of active (queued or running) conversions. The active set first drops the
 -- members the caller listed whose conversion is gone or finished (`prune_active`); a created
 -- conversion joins it and the set lives a session TTL from this create. The owner's index keeps
--- living until the newest conversion expires (`expire_not_before`); finishing scripts extend it
+-- living until the newest conversion expires (`expire_not_before`); finishing functions extend it
 -- further. Old entries stay: the list walk drops those whose conversion is gone.
 -- Emits a ``progress`` / ``queued`` event.
 -- KEYS: file:{id}, file:{id}:pins, conv:{id}, convs:owner, pending:{queue}:{owner},

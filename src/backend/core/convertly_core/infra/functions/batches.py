@@ -274,6 +274,19 @@ def create_unpacked_args(  # noqa: PLR0913 - keyword-only: what the caller read 
     )
 
 
+def _end_node(batch: BatchRecord) -> dict[str, object]:
+    """What `end_batch` reads: the batch's id and the keys every batch end touches."""
+    return {
+        "id": batch.id,
+        "key": Key(keys.batch(batch.id)),
+        "events": Key(keys.batch_events(batch.id)),
+        "open": Key(keys.BATCHES_OPEN),
+        "open_owner": Key(keys.batches_open_owner(batch.owner)),
+        "index": Key(keys.batches_owner(batch.owner)),
+        "session_events": Key(keys.session_events(batch.owner)),
+    }
+
+
 def end_unpack_args(
     batch: BatchRecord, status: BatchStatus, error: BatchError | None, *, now: int
 ) -> Args:
@@ -288,24 +301,17 @@ def end_unpack_args(
         raise ValueError(f"END_UNPACK sets failed or cancelled, not {status}")
     if batch.source_archive is None:
         raise ValueError(f"Batch {batch.id} has no zip to release")
-    batch_keys = [
-        keys.batch(batch.id),
-        keys.batch_events(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_open_owner(batch.owner),
-        keys.batches_owner(batch.owner),
-        keys.session_events(batch.owner),
-        keys.file_unpacking(batch.source_archive),
-    ]
-    argv = [
-        batch.id,
-        status,
-        "" if error is None else json.dumps(error),
-        str(now),
-        str(finished_expiry(now)),
-        session_ttl_ms(),
-    ]
-    return batch_keys, argv
+    return pack(
+        {
+            "batch": _end_node(batch),
+            "unpacking": Key(keys.file_unpacking(batch.source_archive)),
+            "status": status,
+            "error": "" if error is None else json.dumps(error),
+            "now": str(now),
+            "expires_at": str(finished_expiry(now)),
+            "ttl": session_ttl_ms(),
+        }
+    )
 
 
 def cancel_batch_args(batch: BatchRecord, items: Sequence[ConversionRecord], *, now: int) -> Args:
@@ -323,45 +329,39 @@ def cancel_batch_args(batch: BatchRecord, items: Sequence[ConversionRecord], *, 
 
 def publish_batch_args(batch: BatchRecord, summary: BatchSummary, *, seen: str, now: int) -> Args:
     """``(KEYS, ARGV)`` for `PUBLISH_BATCH`: the count of `batch` made after event `seen`."""
-    batch_keys = [
-        keys.batch(batch.id),
-        keys.batch_events(batch.id),
-        keys.session_events(batch.owner),
-    ]
-    argv = [
-        summary.model_dump_json(),
-        batch.id,
-        str(batch.status),
-        session_ttl_ms(),
-        seen,
-        str(now),
-    ]
-    return batch_keys, argv
+    return pack(
+        {
+            "batch": {
+                "id": batch.id,
+                "key": Key(keys.batch(batch.id)),
+                "events": Key(keys.batch_events(batch.id)),
+            },
+            "session_events": Key(keys.session_events(batch.owner)),
+            "summary": summary.model_dump_json(),
+            "status": str(batch.status),
+            "ttl": session_ttl_ms(),
+            "seen": seen,
+            "now": str(now),
+        }
+    )
 
 
 def finish_batch_args(
     batch: BatchRecord, status: BatchStatus, summary: BatchSummary, *, now: int, expires_at: int
 ) -> Args:
     """``(KEYS, ARGV)`` for `FINISH_BATCH`: end `batch` as `status` at `now`, until `expires_at`."""
-    batch_keys = [
-        keys.batch(batch.id),
-        keys.batch_items(batch.id),
-        keys.batch_held(batch.id),
-        keys.batch_events(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_open_owner(batch.owner),
-        keys.batches_owner(batch.owner),
-        keys.session_events(batch.owner),
-    ]
-    argv = [
-        batch.id,
-        status,
-        str(now),
-        str(expires_at),
-        session_ttl_ms(),
-        summary.model_dump_json(),
-    ]
-    return batch_keys, argv
+    return pack(
+        {
+            "batch": _end_node(batch),
+            "items": Key(keys.batch_items(batch.id)),
+            "held": Key(keys.batch_held(batch.id)),
+            "status": status,
+            "now": str(now),
+            "expires_at": str(expires_at),
+            "ttl": session_ttl_ms(),
+            "summary": summary.model_dump_json(),
+        }
+    )
 
 
 # Release held items of one batch: the number released.

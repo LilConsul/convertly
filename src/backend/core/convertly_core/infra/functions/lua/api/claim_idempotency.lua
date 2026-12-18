@@ -2,17 +2,19 @@
 -- killed before it completes blocks retries only briefly.
 -- Returns: {outcome, conv_id}: ``new``, ``reused`` (same key, another body), ``in_progress`` or
 -- ``done`` (with the conversion id).
--- KEYS: idem:{owner}:{key}   ARGV: body hash, ttl in ms
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): idem (idem:{owner}:{key}), body_hash, ttl (ms)
 redis.register_function({
   function_name = "claim_idempotency",
   callback = function(KEYS, ARGV)
-    local f = redis.call("HMGET", KEYS[1], "body_hash", "state", "conv_id")
+    local a = args(KEYS, ARGV)
+    local f = redis.call("HMGET", a.idem, "body_hash", "state", "conv_id")
     if not f[2] then
-      redis.call("HSET", KEYS[1], "state", "processing", "body_hash", ARGV[1])
-      redis.call("PEXPIRE", KEYS[1], ARGV[2])
+      redis.call("HSET", a.idem, "state", "processing", "body_hash", a.body_hash)
+      redis.call("PEXPIRE", a.idem, a.ttl)
       return { "new", "" }
     end
-    if f[1] ~= ARGV[1] then
+    if f[1] ~= a.body_hash then
       return { "reused", "" }
     end
     if f[2] == "processing" then

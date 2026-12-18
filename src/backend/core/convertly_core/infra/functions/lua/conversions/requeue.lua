@@ -2,22 +2,31 @@
 -- its progress cleared (`worker`, `percent`, `step`, `started_at`; the stage is `queued`) and
 -- the session on the round-robin list if it is not there: 1, or 0 without the lease.
 -- Emits a `progress` / `queued` event.
--- KEYS: conv:{id}, convs:running, pending:{queue}:{owner}, pending:{queue}:sessions,
---       conv:{id}:events, session:{owner}:events
--- ARGV: conv id, worker or '', owner, session TTL (ms)
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): conv {id, key, events, session_events}, running
+--       (convs:running), pending (pending:{queue}:{owner}), sessions (pending:{queue}:sessions),
+--       owner, worker ('' skips the lease check), ttl (session TTL, ms)
 -- Returns: 1 requeued, 0 when the worker does not hold the lease.
 redis.register_function({
   function_name = "requeue",
   callback = function(KEYS, ARGV)
-    if not holds(KEYS[1], ARGV[2]) then
+    local a = args(KEYS, ARGV)
+    local conv = a.conv
+    if not holds(conv.key, a.worker) then
       return 0
     end
-    redis.call("HSET", KEYS[1], "status", "not_started", "stage", "queued")
-    redis.call("HDEL", KEYS[1], "worker", "percent", "step", "started_at")
-    redis.call("ZREM", KEYS[2], ARGV[1])
-    redis.call("LPUSH", KEYS[3], ARGV[1])
-    join_rotation(KEYS[4], ARGV[3])
-    emit(KEYS[1], KEYS[5], KEYS[6], ARGV[4], { "event", "progress", "conversion_id", ARGV[1], "stage", "queued" })
+    redis.call("HSET", conv.key, "status", "not_started", "stage", "queued")
+    redis.call("HDEL", conv.key, "worker", "percent", "step", "started_at")
+    redis.call("ZREM", a.running, conv.id)
+    redis.call("LPUSH", a.pending, conv.id)
+    join_rotation(a.sessions, a.owner)
+    emit(
+      conv.key,
+      conv.events,
+      conv.session_events,
+      a.ttl,
+      { "event", "progress", "conversion_id", conv.id, "stage", "queued" }
+    )
     return 1
   end,
 })

@@ -1,4 +1,5 @@
 import json
+import re
 
 import fakeredis
 import pytest
@@ -30,6 +31,7 @@ from convertly_core.infra.functions.conversions import (
     finish_args,
     progress_args,
     requeue_args,
+    set_position_args,
     start_args,
     succeed_args,
 )
@@ -104,6 +106,17 @@ def redis() -> fakeredis.FakeRedis:
     client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     client.function_load(LIBRARY.text)
     return client
+
+
+def test_functions_read_their_arguments_as_one_named_tree() -> None:
+    positional = [
+        filename
+        for source in LIBRARY.text.split("-- file: ")[1:]
+        for filename, _, text in [source.partition("\n")]
+        if filename != "common/helpers.lua" and re.search(r"\b(KEYS|ARGV)\[", text)
+    ]
+
+    assert not positional, f"Lua files that read KEYS or ARGV by position: {positional}"
 
 
 def test_function_headers_document_keys_argv_and_returns() -> None:
@@ -999,8 +1012,8 @@ def test_emit_tags_events_of_a_batch_item(
 ) -> None:
     # Through set_position, the simplest function that emits.
     store(redis, make_conv(batch=batch))
-    event_keys = [keys.conv("c1"), keys.conv_events("c1"), keys.session_events("o")]
-    redis.fcall(SET_POSITION.name, 3, *event_keys, "1", "c1", "1000")
+    script_keys, argv = set_position_args("c1", "o", position=1)
+    redis.fcall(SET_POSITION.name, len(script_keys), *script_keys, *argv)
     for stream in (keys.conv_events("c1"), keys.session_events("o")):
         [fields] = entries(redis, stream)
         assert fields.get("batch_id") == expected

@@ -3,10 +3,9 @@
 -- when the owner already has the limit of open (unfinished) batches. Nothing is written unless it
 -- returns 1. The batch is counted among the owner's open batches and listed (`open_batch`), its
 -- items stored held (`add_items`).
--- KEYS: named key tree in ARGV[1], including items, open batches and the release subtree
--- ARGV: named KEYS tree, owner, now, session TTL (ms), open-batches limit, batch JSON
---       {id, hash = {...}}, items' latest expires_at, new items JSON, ordered item ids JSON,
---       open batch ids JSON, release data JSON
+-- KEYS: the keys of the argument tree, in the order pack met them\n-- ARGV: one JSON argument tree (`args`): now, ttl (session TTL, ms), open_limit, batch
+--       {id, hash}, batch_key, batches_open, batches_owner, batches_open_owner, open_batches
+--       [{id, key}], items (see `add_items`) and release (see `release_held`)
 -- Returns: 1 created, 0 for a gone source, -2 at the open-batches limit.
 redis.register_function({
   function_name = "create_batch",

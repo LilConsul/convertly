@@ -3,8 +3,8 @@
 -- changes, the result is not stored). The result counts against the owner's storage quota but
 -- is never refused for it: the conversion is done, so it may take the session past the quota.
 -- A conversion with a reuse key points reuse:{owner}:{reuse_key} at itself until it expires.
--- KEYS: the named argument tree in ARGV[1] marks conversion and file keys with `$key`
--- ARGV: one packed argument tree containing the conversion, file record, worker, clock and report
+-- KEYS: the keys of the argument tree, in the order pack met them\n-- ARGV: one JSON argument tree (`args`): conv {id, ...`conv_keys`}, file (see
+--       `take_file_record`), worker, now, expires_at, ttl, report and the optional reuse key
 -- Returns: 1 succeeded, 0 when the worker no longer holds the lease.
 redis.register_function({
   function_name = "succeed",

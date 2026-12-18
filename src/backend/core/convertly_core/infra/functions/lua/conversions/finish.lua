@@ -2,8 +2,8 @@
 -- it may not. A worker needs the lease; without a worker ('', the API and the scheduler) any
 -- conversion that is not finished yet may be finished, a queued one is also taken off its
 -- pending list.
--- KEYS: the named argument tree in ARGV[1] marks conversion keys with `$key`
--- ARGV: one packed argument tree containing status, worker, errors and the finish clock
+-- KEYS: the keys of the argument tree, in the order pack met them\n-- ARGV: one JSON argument tree (`args`): conv {id, ...`conv_keys`}, status, worker,
+--       required_status, errors, now, expires_at, ttl
 -- Returns: 1 finished, 0 when it may not be finished.
 redis.register_function({
   function_name = "finish",

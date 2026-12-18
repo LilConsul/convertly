@@ -2,8 +2,8 @@
 -- middle: its held list is deleted first, then each item is cancelled as `DELETE
 -- /conversions/{id}` cancels it (`cancel`): held and queued ones at once, running ones get a
 -- cancel request. Returns how many are still running (requested).
--- KEYS: named key tree in ARGV[1]: batch:{id}:held and each item's `conv_keys` map
--- ARGV: named KEYS tree, now, expires_at (FILE_TTL after now), session TTL (ms), then item ids
+-- KEYS: the keys of the argument tree, in the order pack met them\n-- ARGV: one JSON argument tree (`args`): held (batch:{id}:held), now, expires_at (FILE_TTL
+--       after now), ttl (session TTL, ms) and items [{id, ...`conv_keys`}]
 -- Returns: the number of items still running and asked to cancel.
 redis.register_function({
   function_name = "cancel_batch",

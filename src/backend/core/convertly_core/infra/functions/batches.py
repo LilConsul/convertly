@@ -61,16 +61,20 @@ def release_held_args(  # noqa: PLR0913 - keyword-only: the limit and the clock
 
     `head` is the head of ``batch:{id}:held`` as read (up to `limit` ids), `records` the
     conversions of those ids that still exist, `active_members` the ids in
-    ``convs:active:{owner}``. A gone id is passed too, so the function pops it; its queue keys are never written, so any
-    queue's will do.
+    ``convs:active:{owner}``. A gone id is passed too, so the function pops it; its queue keys
+    are never written, so any queue's will do.
     """
-    return pack(
-        {"release": _release_layout(owner, batch_id, head, records, active_members, limit, now)}
-    )
+    nodes = _release_nodes(owner, head, records, active_members)
+    return pack({"release": _release_layout(owner, batch_id, nodes, limit=limit, now=now)})
 
 
-def _items_layout(items: Sequence[ConversionRecord]) -> dict[str, object]:
-    """One named node per source and conversion, carrying both keys and data."""
+def _items_layout(
+    batch: BatchRecord, items: Sequence[ConversionRecord], order: Sequence[str], now: int
+) -> dict[str, object]:
+    """What `add_items` reads: one node per source and conversion, with both keys and data.
+
+    `order` is every item id in submit order, reused conversions included.
+    """
     sources = list(dict.fromkeys(item.source_file for item in items))
     source_index = {source: position for position, source in enumerate(sources, start=1)}
     source_nodes: list[dict[str, object]] = [
@@ -86,18 +90,27 @@ def _items_layout(items: Sequence[ConversionRecord]) -> dict[str, object]:
         }
         for item in items
     ]
-    return {"sources": source_nodes, "conversions": conversion_nodes}
+    return {
+        "owner": batch.owner,
+        "ttl": session_ttl_ms(),
+        "expires_at": _latest_expiry(items, now),
+        "list": Key(keys.batch_items(batch.id)),
+        "held": Key(keys.batch_held(batch.id)),
+        "index": Key(keys.convs_owner(batch.owner)),
+        "session_events": Key(keys.session_events(batch.owner)),
+        "order": list(order),
+        "sources": source_nodes,
+        "conversions": conversion_nodes,
+    }
 
 
-def _release_layout(  # noqa: PLR0913, PLR0917 - the layout joins several existing inputs
+def _release_nodes(
     owner: str,
-    batch_id: str,
     head: Sequence[str],
     records: Mapping[str, ConversionRecord],
     active_members: Sequence[str],
-    limit: int,
-    now: int,
 ) -> dict[str, object]:
+    """The members and release candidates `release_held` reads: each id next to its keys."""
     candidates: list[dict[str, object]] = []
     for conv_id in head:
         conv = records.get(conv_id)
@@ -112,6 +125,16 @@ def _release_layout(  # noqa: PLR0913, PLR0917 - the layout joins several existi
             }
         )
     return {
+        "members": [{"id": member, "key": Key(keys.conv(member))} for member in active_members],
+        "candidates": candidates,
+    }
+
+
+def _release_layout(
+    owner: str, batch_id: str, nodes: dict[str, object], *, limit: int, now: int
+) -> dict[str, object]:
+    """What `release_held` reads: the owner's slots and batch keys, and the `nodes`."""
+    return {
         "owner": owner,
         "limit": str(limit),
         "ttl": session_ttl_ms(),
@@ -120,9 +143,22 @@ def _release_layout(  # noqa: PLR0913, PLR0917 - the layout joins several existi
         "list": Key(keys.batch_held(batch_id)),
         "session_events": Key(keys.session_events(owner)),
         "batch": Key(keys.batch(batch_id)),
-        "members": [{"id": member, "key": Key(keys.conv(member))} for member in active_members],
-        "candidates": candidates,
+        **nodes,
     }
+
+
+def _release_after_create(
+    batch: BatchRecord,
+    items: Sequence[ConversionRecord],
+    active_members: Sequence[str],
+    *,
+    active_limit: int,
+    now: int,
+) -> dict[str, object]:
+    """The `release` subtree of a create: the first `active_limit` new items are candidates."""
+    head = [item.id for item in items[:active_limit]]
+    nodes = _release_nodes(batch.owner, head, {item.id: item for item in items}, active_members)
+    return _release_layout(batch.owner, batch.id, nodes, limit=active_limit, now=now)
 
 
 def _latest_expiry(items: Sequence[ConversionRecord], now: int) -> str:
@@ -154,46 +190,22 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read and
         open_limit: The open-batches limit.
     """
     owner = batch.owner
-    layout = _items_layout(items)
-    layout.update(
-        {
-            "owner": owner,
-            "ttl": session_ttl_ms(),
-            "expires_at": _latest_expiry(items, now),
-            "list": Key(keys.batch_items(batch.id)),
-            "held": Key(keys.batch_held(batch.id)),
-            "index": Key(keys.convs_owner(owner)),
-            "session_events": Key(keys.session_events(owner)),
-            "order": list(order),
-        }
-    )
     return pack(
         {
-            "owner": owner,
             "now": str(now),
             "ttl": session_ttl_ms(),
             "open_limit": str(open_limit),
             "batch": {"id": batch.id, "hash": batch.to_hash()},
             "batch_key": Key(keys.batch(batch.id)),
-            "batch_items": Key(keys.batch_items(batch.id)),
-            "held": Key(keys.batch_held(batch.id)),
             "batches_open": Key(keys.BATCHES_OPEN),
             "batches_owner": Key(keys.batches_owner(owner)),
-            "convs_owner": Key(keys.convs_owner(owner)),
-            "session_events": Key(keys.session_events(owner)),
             "batches_open_owner": Key(keys.batches_open_owner(owner)),
-            "items": layout,
             "open_batches": [
                 {"id": open_id, "key": Key(keys.batch(open_id))} for open_id in open_batches
             ],
-            "release": _release_layout(
-                owner,
-                batch.id,
-                [item.id for item in items[:active_limit]],
-                {item.id: item for item in items},
-                active_members,
-                active_limit,
-                now,
+            "items": _items_layout(batch, items, order, now),
+            "release": _release_after_create(
+                batch, items, active_members, active_limit=active_limit, now=now
             ),
         }
     )
@@ -250,41 +262,15 @@ def create_unpacked_args(  # noqa: PLR0913 - keyword-only: what the caller read 
     """
     if batch.source_archive is None:
         raise ValueError(f"Batch {batch.id} has no zip it was unpacked from")
-    owner = batch.owner
-    layout = _items_layout(items)
-    layout.update(
-        {
-            "owner": owner,
-            "ttl": session_ttl_ms(),
-            "expires_at": _latest_expiry(items, now),
-            "list": Key(keys.batch_items(batch.id)),
-            "held": Key(keys.batch_held(batch.id)),
-            "index": Key(keys.convs_owner(owner)),
-            "session_events": Key(keys.session_events(owner)),
-            "order": list(order),
-        }
-    )
     return pack(
         {
-            "owner": owner,
             "now": str(now),
-            "ttl": session_ttl_ms(),
             "batch": {"id": batch.id, "hash": batch.to_hash()},
             "batch_key": Key(keys.batch(batch.id)),
-            "batch_items": Key(keys.batch_items(batch.id)),
-            "held": Key(keys.batch_held(batch.id)),
-            "convs_owner": Key(keys.convs_owner(owner)),
-            "session_events": Key(keys.session_events(owner)),
             "zip_unpacking": Key(keys.file_unpacking(batch.source_archive)),
-            "items": layout,
-            "release": _release_layout(
-                owner,
-                batch.id,
-                [item.id for item in items[:active_limit]],
-                {item.id: item for item in items},
-                active_members,
-                active_limit,
-                now,
+            "items": _items_layout(batch, items, order, now),
+            "release": _release_after_create(
+                batch, items, active_members, active_limit=active_limit, now=now
             ),
         }
     )

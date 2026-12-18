@@ -87,15 +87,19 @@ class _ShownNotifier:
 
 
 @pytest.fixture(autouse=True)
-def _no_real_start_notice(monkeypatch):
-    """No CLI test may show a real notification: a start notice's program is never started.
+def _no_real_notice(monkeypatch):
+    """No CLI test may show a real notification, a toast or a message box.
 
-    Tests that check notices replace `notify.start` and `notify.show` themselves.
+    A start notice's program is never started, and an end notice's never runs: `show` reports
+    success without showing anything. Tests that check notices replace `notify.start` and
+    `notify.show` themselves; `common/test_notify.py` puts the real ones back.
     """
     from convertly_cli.common import notify
 
     monkeypatch.setattr(notify, "_launch", lambda _argv, _env: _ShownNotifier())
     monkeypatch.setattr(notify, "_starting", [])
+    monkeypatch.setattr(notify, "_run", lambda _notice: True)
+    monkeypatch.setattr(notify, "_message_box", lambda _notice: None)
 
 
 @pytest.fixture(autouse=True)

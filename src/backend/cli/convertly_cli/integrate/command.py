@@ -66,6 +66,10 @@ def install(*, as_json: bool) -> None:
         click.echo('Added "Convert with Convertly…" to Finder\'s Quick Actions.')
         click.echo("Right-click files, then Quick Actions > Convert with Convertly…")
         click.echo("If it is not listed, turn it on in Quick Actions > Customize…")
+        # Finder reads a workflow's images once per launch, so a new or changed icon needs a relaunch.
+        click.echo(
+            "If it shows a blank icon, relaunch Finder: Option-right-click Finder in the Dock > Relaunch"
+        )
         return
 
     # Imported here: only an install needs the menu's contents.

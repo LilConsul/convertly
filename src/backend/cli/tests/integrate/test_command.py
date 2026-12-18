@@ -88,6 +88,7 @@ def test_install_on_macos_says_where_the_action_is(finder):
         'Added "Convert with Convertly…" to Finder\'s Quick Actions.',
         "Right-click files, then Quick Actions > Convert with Convertly…",
         "If it is not listed, turn it on in Quick Actions > Customize…",
+        "If it shows a blank icon, relaunch Finder: Option-right-click Finder in the Dock > Relaunch",
     ]
     assert finder.present()
     assert installed.record_path().is_file()

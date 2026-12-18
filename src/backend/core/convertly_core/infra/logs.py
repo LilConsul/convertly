@@ -7,13 +7,16 @@ Entry points call `configure_logging`; every record then has ``request_id`` and
 ``conversion_id`` attributes (``-`` outside one) that `LOG_FORMAT` and `JsonFormatter` print.
 
 `JsonFormatter` writes one object per line with a fixed set of fields, never a record's other
-attributes, so a value passed as ``extra`` cannot leak into the logs by accident.
+attributes, so a value passed as ``extra`` cannot leak into the logs by accident. The one
+structured field a service may add is ``http`` (`HTTP_ATTRIBUTE`): the API's access-log filter
+sets it from uvicorn's records, so core knows nothing about uvicorn.
 """
 
 import json
 import logging
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Final, Literal, override
 
 type LogFormat = Literal["text", "json"]
@@ -23,9 +26,17 @@ conversion_id: ContextVar[str | None] = ContextVar("conversion_id", default=None
 
 LOG_FORMAT: Final = "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s"
 
-# uvicorn's access records carry (client, method, path, HTTP version, status) as their arguments.
-ACCESS_LOGGER: Final = "uvicorn.access"
-_ACCESS_FIELDS: Final = ("client", "method", "path", "version", "status")
+# A record attribute holding a dict of request fields, written as the line's ``http`` object.
+HTTP_ATTRIBUTE: Final = "http"
+
+
+class Service(StrEnum):
+    """Which process wrote a line: the ``service`` field of a JSON line."""
+
+    API = "api"
+    WORKER = "worker"
+    SCHEDULER = "scheduler"
+
 
 _MARKER: Final = "_convertly_request_id"
 _NONE: Final = "-"
@@ -55,7 +66,7 @@ def _context(record: logging.LogRecord, name: str) -> str | None:
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: time, level, logger, message, service, ids, traceback, http."""
 
-    def __init__(self, service: str) -> None:
+    def __init__(self, service: Service) -> None:
         super().__init__()
         self.service = service
 
@@ -74,27 +85,18 @@ class JsonFormatter(logging.Formatter):
         }
         if isinstance(record.exc_info, tuple) and record.exc_info[0] is not None:
             line["exc_info"] = self.formatException(record.exc_info)
-        if record.name == ACCESS_LOGGER:
-            access = _access(record)
-            if access is not None:
-                line["http"] = access
+        http = getattr(record, HTTP_ATTRIBUTE, None)
+        if isinstance(http, dict):
+            line[HTTP_ATTRIBUTE] = http
         return json.dumps(line, ensure_ascii=False, default=str)
 
 
-def _access(record: logging.LogRecord) -> dict[str, object] | None:
-    """The fields of a uvicorn access record (after the logger's filters masked them)."""
-    args = record.args
-    if not isinstance(args, tuple) or len(args) != len(_ACCESS_FIELDS):
-        return None
-    return dict(zip(_ACCESS_FIELDS, args, strict=True))
-
-
-def formatter(fmt: LogFormat, service: str) -> logging.Formatter:
+def formatter(fmt: LogFormat, service: Service) -> logging.Formatter:
     """The formatter for `fmt`: `JsonFormatter`, or `LOG_FORMAT` as text."""
     return JsonFormatter(service) if fmt == "json" else logging.Formatter(LOG_FORMAT)
 
 
-def configure_logging(level: str, *, fmt: LogFormat = "text", service: str = "convertly") -> None:
+def configure_logging(level: str, *, service: Service, fmt: LogFormat = "text") -> None:
     """Configure the root logger of an entry point: `level`, text or JSON lines, request ids.
 
     Replaces the root's handlers with one on stderr; other loggers (uvicorn's included) keep no
@@ -106,7 +108,7 @@ def configure_logging(level: str, *, fmt: LogFormat = "text", service: str = "co
     logging.basicConfig(level=level, handlers=[handler], force=True)
 
 
-def use_format(fmt: LogFormat, service: str) -> None:
+def use_format(fmt: LogFormat, service: Service) -> None:
     """Switch the root's stderr handlers to `fmt`, for a process whose logging a library set up.
 
     taskiq configures logging in each worker process with a %-format string; the worker calls

@@ -20,7 +20,7 @@ from convertly_api.router import api_router
 from convertly_core import __version__
 from convertly_core.infra.functions import LIBRARY
 from convertly_core.infra.functions.loader import load_at_startup
-from convertly_core.infra.logs import configure_logging
+from convertly_core.infra.logs import Service, configure_logging
 from convertly_core.settings import Settings, settings
 
 if TYPE_CHECKING:
@@ -132,7 +132,7 @@ def run() -> None:
     """Serve the API with uvicorn on port 8000."""
     import uvicorn
 
-    configure_logging(settings.log_level, fmt=settings.log_format, service="api")
+    configure_logging(settings.log_level, fmt=settings.log_format, service=Service.API)
     uvicorn.run(
         "convertly_api.main:app",
         host="0.0.0.0",  # noqa: S104 - must listen on all interfaces inside the container

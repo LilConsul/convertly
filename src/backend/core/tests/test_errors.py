@@ -38,9 +38,18 @@ def test_unsupported_defaults_are_empty():
     assert (err.source, err.target, err.possible, err.suggestions) == (None, None, (), ())
 
 
-def test_every_error_code_is_explained():
-    from convertly_core.errors import ERROR_DOCS, BatchErrorCode, ErrorCode, UnpackErrorCode
+def test_shared_codes_keep_the_value_and_explanation_of_their_error_code():
+    from convertly_core.errors import BatchErrorCode, ErrorCode, UnpackErrorCode
 
-    codes = {c.value for enum in (ErrorCode, BatchErrorCode, UnpackErrorCode) for c in enum}
-    assert codes == set(ERROR_DOCS)
-    assert all(text.endswith(".") for text in ERROR_DOCS.values())
+    assert BatchErrorCode.TIMEOUT == "timeout"
+    assert BatchErrorCode.TIMEOUT.doc == ErrorCode.TIMEOUT.doc
+    assert UnpackErrorCode.STORAGE_QUOTA_EXCEEDED.doc == ErrorCode.STORAGE_QUOTA_EXCEEDED.doc
+    assert ErrorCode("not_found") is ErrorCode.NOT_FOUND
+
+
+def test_a_code_without_an_explanation_cannot_be_declared():
+    from convertly_core.errors import DocumentedCode
+
+    # ty refuses such a member statically too; the functional form gets past it to Python.
+    with pytest.raises(TypeError):
+        DocumentedCode("Broken", [("NOPE", "nope")])

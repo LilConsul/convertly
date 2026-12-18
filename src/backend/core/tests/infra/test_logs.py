@@ -52,7 +52,7 @@ def test_json_lines_have_exactly_the_documented_fields():
         logs.request_id.reset(rid)
         logs.conversion_id.reset(cid)
 
-    line = json.loads(logs.JsonFormatter("worker").format(record))
+    line = json.loads(logs.JsonFormatter(logs.Service.WORKER).format(record))
 
     assert set(line) == {
         "time",
@@ -72,7 +72,7 @@ def test_json_lines_have_exactly_the_documented_fields():
 
 
 def test_json_lines_outside_a_request_have_null_ids():
-    line = json.loads(logs.JsonFormatter("api").format(record_of()))
+    line = json.loads(logs.JsonFormatter(logs.Service.API).format(record_of()))
     assert line["request_id"] is None
     assert line["conversion_id"] is None
 
@@ -86,38 +86,35 @@ def test_json_lines_carry_the_traceback_on_one_line():
         boom()
     record = record_of(exc_info=(caught.type, caught.value, caught.tb))
 
-    text = logs.JsonFormatter("api").format(record)
+    text = logs.JsonFormatter(logs.Service.API).format(record)
 
     assert "\n" not in text
     assert "ValueError: boom" in json.loads(text)["exc_info"]
 
 
-def test_access_lines_carry_http_fields_from_the_record_arguments():
-    # The API's logger filters (share-token mask) have already rewritten the arguments.
-    record = record_of(
-        logs.ACCESS_LOGGER,
-        '%s - "%s %s HTTP/%s" %d',
-        ("1.2.3.4:5", "GET", "/api/v1/shared/***", "1.1", 200),
-    )
+def test_json_lines_carry_the_http_fields_a_service_put_on_the_record():
+    record = record_of()
+    record.http = {"method": "GET", "status": 200}
 
-    line = json.loads(logs.JsonFormatter("api").format(record))
+    line = json.loads(logs.JsonFormatter(logs.Service.API).format(record))
 
-    assert line["http"] == {
-        "client": "1.2.3.4:5",
-        "method": "GET",
-        "path": "/api/v1/shared/***",
-        "version": "1.1",
-        "status": 200,
-    }
+    assert line["http"] == {"method": "GET", "status": 200}
+
+
+def test_json_lines_ignore_an_http_attribute_that_is_not_a_dict():
+    record = record_of()
+    record.http = "GET /"
+
+    assert "http" not in json.loads(logs.JsonFormatter(logs.Service.API).format(record))
 
 
 def test_configure_logging_picks_the_format():
     root = logging.getLogger()
     saved = root.handlers[:], root.level
     try:
-        logs.configure_logging("INFO", fmt="json", service="scheduler")
+        logs.configure_logging("INFO", fmt="json", service=logs.Service.SCHEDULER)
         assert isinstance(root.handlers[0].formatter, logs.JsonFormatter)
-        logs.configure_logging("INFO")
+        logs.configure_logging("INFO", service=logs.Service.SCHEDULER)
         assert root.handlers[0].formatter._fmt == logs.LOG_FORMAT
     finally:
         root.handlers[:], _ = saved
@@ -130,7 +127,7 @@ def test_use_format_switches_plain_stream_handlers_only():
     root.addHandler(plain)
     root.addHandler(capture)
     try:
-        logs.use_format("json", "worker")
+        logs.use_format("json", logs.Service.WORKER)
         assert isinstance(plain.formatter, logs.JsonFormatter)
         assert capture.formatter is None
     finally:

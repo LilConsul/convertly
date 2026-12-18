@@ -8,11 +8,11 @@ import logging
 from fastapi.testclient import TestClient
 
 from convertly_api.common.cookies import COOKIE_NAME
-from convertly_api.common.logfilter import MaskSharedTokens
+from convertly_api.common.logfilter import AccessFields, MaskSharedTokens
 from convertly_api.main import app
 from convertly_core.infra import keys
 from convertly_core.infra.functions.conversions import START, SUCCEED
-from convertly_core.infra.logs import JsonFormatter
+from convertly_core.infra.logs import JsonFormatter, Service
 from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
 
 ACCESS_FORMAT = '%s - "%s %s HTTP/%s" %d'
@@ -94,7 +94,7 @@ def test_no_secrets_or_names_in_logs(client, redis, make_png, caplog):
     secrets = (credential, credential.split(".")[0], token, SECRET_NAME)
     server_records = [r for r in caplog.records if not r.name.startswith(CLIENT_LOGGERS)]
     assert server_records, "nothing was logged: the capture proves nothing"
-    as_json = JsonFormatter("api")
+    as_json = JsonFormatter(Service.API)
     for record in server_records:
         # Both formats: the text message and the whole JSON line (its http fields included).
         for line in (record.getMessage(), as_json.format(record)):
@@ -104,8 +104,20 @@ def test_no_secrets_or_names_in_logs(client, redis, make_png, caplog):
 
 def test_json_access_lines_mask_the_share_token():
     record = access_record("/api/v1/shared/tok.sig")
-    MaskSharedTokens().filter(record)
+    for kind in (MaskSharedTokens, AccessFields):  # the order `logfilter.install` adds them in
+        kind().filter(record)
 
-    line = json.loads(JsonFormatter("api").format(record))
+    line = json.loads(JsonFormatter(Service.API).format(record))
 
-    assert line["http"]["path"] == "/api/v1/shared/***"
+    assert line["http"] == {
+        "client": "203.0.113.7:51000",
+        "method": "GET",
+        "path": "/api/v1/shared/***",
+        "version": "1.1",
+        "status": 200,
+    }
+
+
+def test_access_fields_run_after_the_mask():
+    names = [type(f).__name__ for f in logging.getLogger("uvicorn.access").filters]
+    assert names.index("MaskSharedTokens") < names.index("AccessFields")

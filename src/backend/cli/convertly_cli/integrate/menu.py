@@ -1,12 +1,20 @@
-"""The right-click menu as plain data: which targets each file extension offers.
+"""The right-click menu as plain data: the targets a file extension or a selection offers.
+
+Windows shows a submenu per file extension; macOS lists the targets every selected file shares.
 
 Everything comes from core's catalog, so a new converter shows up with no change here.
 """
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from convertly_core.formats import FORMATS
 from convertly_core.framework.catalog import catalog
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from convertly_core.framework.catalog_schemas import FormatRow
 
 MAX_TARGETS = 8
 
@@ -45,3 +53,26 @@ def build_menu() -> Menu:
         for extension in row.extensions:
             menu.setdefault(extension.lower(), entries)
     return menu
+
+
+def common_entries(
+    sources: Sequence[str], rows: Sequence[FormatRow] | None = None
+) -> tuple[Entry, ...]:
+    """The targets every one of `sources` can become here, ranked for the first; not cut.
+
+    A source's own format is never offered: the result would replace nothing and only fail.
+    `rows` is the catalog's formats, when the caller has them already.
+    """
+    by_format = {row.format: row for row in (catalog().formats if rows is None else rows)}
+    labels: dict[str, str] = {}
+    shared: set[str] | None = None
+    for source in sources:
+        row = by_format.get(source)
+        available = {} if row is None else {t.format: t.label for t in row.targets if t.available}
+        labels |= available
+        shared = set(available) if shared is None else shared & set(available)
+    if shared is None or not shared:
+        return ()
+    shared -= set(sources)
+    ranked = sorted(shared, key=lambda target: _rank(sources[0], target))
+    return tuple(Entry(target, labels[target]) for target in ranked)

@@ -24,9 +24,10 @@ from convertly_cli.completion.install import data_dir, remove_data_dir
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from convertly_cli.integrate.windows import Values
-
 logger = logging.getLogger(__name__)
+
+type Values = dict[str, dict[str, str]]
+"""Each integration defines the keys and values it writes."""
 
 # Bump on any change to the record's shape; an older record is then ignored until `install` runs.
 SCHEMA = 1
@@ -70,21 +71,26 @@ def program() -> Path:
     virtual environment: the program there runs the base Python, so from inside one the menu would
     belong to another environment than the record says.
     """
-    own = Path(sysconfig.get_path("scripts")) / "convertlyw.exe"
+    name = "convertlyw.exe" if sys.platform == "win32" else "convertlyw"
+    own = Path(sysconfig.get_path("scripts")) / name
     if own.is_file() or sys.prefix != sys.base_prefix or site.ENABLE_USER_SITE is not True:
         return own
     scheme = sysconfig.get_preferred_scheme("user")
-    users = Path(sysconfig.get_path("scripts", scheme)) / "convertlyw.exe"
+    users = Path(sysconfig.get_path("scripts", scheme)) / name
     return users if users.is_file() else own
 
 
 def current() -> Integration | None:
     """This system's menu, or None where convertly has none."""
-    if sys.platform != "win32":
-        return None
-    from convertly_cli.integrate.windows import WindowsMenu, WinRegistry
+    if sys.platform == "darwin":
+        from convertly_cli.integrate.macos import MacMenu
 
-    return WindowsMenu(WinRegistry(), program())
+        return MacMenu(Path.home() / "Library" / "Services", program())
+    if sys.platform == "win32":
+        from convertly_cli.integrate.windows import WindowsMenu, WinRegistry
+
+        return WindowsMenu(WinRegistry(), program())
+    return None
 
 
 def record_path() -> Path:

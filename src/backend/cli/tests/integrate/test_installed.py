@@ -250,14 +250,17 @@ def test_a_failed_uninstall_can_be_repeated(menu):
     assert "jpg" in installed.uninstall(menu).removed
 
 
-def test_current_is_none_off_windows(monkeypatch):
+def test_current_is_none_on_linux(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert installed.current() is None
 
 
-def test_the_program_is_in_the_environments_scripts_folder():
-    assert installed.program().name == "convertlyw.exe"
-    assert installed.program().parent in (Path(sys.prefix) / "Scripts", Path(sys.prefix) / "bin")
+@pytest.mark.parametrize(
+    ("platform", "name"), [("win32", "convertlyw.exe"), ("darwin", "convertlyw")]
+)
+def test_the_program_has_the_platform_name(monkeypatch, platform, name):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert installed.program().name == name
 
 
 @pytest.fixture
@@ -270,7 +273,8 @@ def schemes(monkeypatch, tmp_path):
     monkeypatch.setattr(sysconfig, "get_path", lambda _name, scheme="": str(folders[scheme]))
     monkeypatch.setattr(site, "ENABLE_USER_SITE", True)
     monkeypatch.setattr(sys, "base_prefix", sys.prefix)
-    return folders[""] / "convertlyw.exe", folders["user"] / "convertlyw.exe"
+    name = "convertlyw.exe" if sys.platform == "win32" else "convertlyw"
+    return folders[""] / name, folders["user"] / name
 
 
 def test_a_user_install_has_its_program_in_the_users_scripts_folder(schemes):

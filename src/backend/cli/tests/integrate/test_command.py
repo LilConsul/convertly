@@ -9,6 +9,7 @@ import pytest
 from cli.tests.conftest import run, run_main
 from convertly_cli import app
 from convertly_cli.integrate import installed
+from convertly_cli.integrate.macos import WORKFLOW, MacMenu
 from convertly_cli.integrate.menu import build_menu
 from convertly_core import install_hint
 
@@ -68,12 +69,60 @@ def test_uninstall_prints_json():
     assert json.loads(run("integrate", "uninstall", "--json").stdout) == {"removed": []}
 
 
+@pytest.fixture
+def finder(monkeypatch, tmp_path):
+    """macOS, with the Services folder and `convertlyw` in the test's folder."""
+    program = tmp_path / "bin" / "convertlyw"
+    program.parent.mkdir()
+    program.touch()
+    mac = MacMenu(tmp_path / "Services", program, pbs=lambda: None)
+    monkeypatch.setattr(installed, "program", lambda: program)
+    monkeypatch.setattr(installed, "current", lambda: mac)
+    return mac
+
+
+def test_install_on_macos_says_where_the_action_is(finder):
+    r = run("integrate", "install")
+    assert r.exit_code == 0, r.output
+    assert r.stdout.splitlines() == [
+        'Added "Convert with Convertly…" to Finder\'s Quick Actions.',
+        "Right-click files, then Quick Actions > Convert with Convertly…",
+    ]
+    assert finder.present()
+    assert installed.record_path().is_file()
+
+
+def test_install_json_on_macos(finder):
+    r = run("integrate", "install", "--json")
+    assert r.exit_code == 0, r.output
+    command = str(installed.program())
+    assert json.loads(r.stdout) == {"workflow": str(finder.bundle), "command": command}
+
+
+def test_uninstall_on_macos_removes_the_action_and_the_record(finder):
+    run("integrate", "install")
+    r = run("integrate", "uninstall", "--json")
+    assert json.loads(r.stdout) == {"removed": [str(finder.bundle), str(installed.record_path())]}
+    assert not finder.present()
+    assert not installed.record_path().exists()
+    again = run("integrate", "uninstall")
+    assert (again.exit_code, again.stdout) == (0, "Nothing to remove.\n")
+
+
+def test_a_moved_program_gets_a_new_action_on_the_next_run(finder, tmp_path):
+    run("integrate", "install")
+    moved = MacMenu(finder.bundle.parent, tmp_path / "new" / "convertlyw", pbs=lambda: None)
+    assert installed.refresh(lambda: moved)
+    script = (finder.bundle / WORKFLOW).read_text(encoding="utf-8")
+    assert str(tmp_path / "new" / "convertlyw") in script
+
+
 @pytest.mark.parametrize("command", ["install", "uninstall"])
 def test_other_systems_are_a_usage_error(monkeypatch, command):
     monkeypatch.setattr(installed, "current", lambda: None)
     r = run("integrate", command)
     assert r.exit_code == 2
-    assert r.stderr == "Error: right-click integration supports only Windows for now\n"
+    assert r.stderr == "Error: right-click integration supports only Windows and macOS for now\n"
     body = json.loads(run("integrate", command, "--json").stdout)
     assert body["error"]["code"] == "usage"
 

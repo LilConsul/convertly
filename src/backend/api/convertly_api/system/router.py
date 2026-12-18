@@ -11,7 +11,7 @@ from convertly_api.common.errors import (
     error_responses,
 )
 from convertly_api.common.http import revalidated
-from convertly_api.common.openapi import IF_NONE_MATCH_PARAMETER, NOT_MODIFIED
+from convertly_api.common.openapi import IF_NONE_MATCH_PARAMETER, NOT_MODIFIED, REVALIDATED
 from convertly_api.system import service
 from convertly_api.system.schemas import FormatsOut, HealthOut, LimitsOut, ReadyOut
 from convertly_core.framework.catalog import CatalogFilter
@@ -43,6 +43,7 @@ async def ready(redis: RedisDep, storage: StorageDep) -> ReadyOut:
     response_model=FormatsOut,
     responses={
         **error_responses(UnknownFilterValueHttpError, ServiceUnavailableHttpError),
+        **REVALIDATED,
         **NOT_MODIFIED,
     },
     openapi_extra=IF_NONE_MATCH_PARAMETER,
@@ -81,7 +82,7 @@ async def formats(  # noqa: PLR0913 - one parameter per filter
 @router.get(
     "/limits",
     response_model=LimitsOut,
-    responses=NOT_MODIFIED,
+    responses={**REVALIDATED, **NOT_MODIFIED},
     openapi_extra=IF_NONE_MATCH_PARAMETER,
 )
 async def limits(request: Request) -> Response:

@@ -35,13 +35,22 @@ def header(description: str) -> dict[str, object]:
     return {"description": description, "schema": {"type": "string"}}
 
 
+_ETAG: Final = header('A hash of the body, quoted: `"<hex>"`. It changes with the content.')
+_NO_CACHE: Final = header("Always `no-cache`: cache it, but revalidate each time.")
+
+# The `200` headers of a read that revalidates; merged into a route's `responses`, FastAPI keeps
+# the `$ref` of its response model.
+REVALIDATED: Final[dict[int | str, dict[str, Any]]] = {
+    HTTPStatus.OK: {"headers": {"ETag": _ETAG, "Cache-Control": _NO_CACHE}}
+}
+
 # The `304` of a read that revalidates with `ETag` (`common.http.revalidated`).
 NOT_MODIFIED: Final[dict[int | str, dict[str, Any]]] = {
     HTTPStatus.NOT_MODIFIED: {
         "description": "`If-None-Match` matches the current `ETag`; no body",
         "headers": {
-            "ETag": header('A hash of the body, quoted: `"<hex>"`. It changes with the content.'),
-            "Cache-Control": header("Always `no-cache`: cache it, but revalidate each time."),
+            "ETag": _ETAG,
+            "Cache-Control": _NO_CACHE,
         },
     }
 }

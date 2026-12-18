@@ -3478,6 +3478,10 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3558,6 +3562,10 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4178,6 +4186,10 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4294,6 +4306,10 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {

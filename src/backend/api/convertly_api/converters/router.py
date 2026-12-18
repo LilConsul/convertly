@@ -9,7 +9,7 @@ from convertly_api.common.errors import (
     error_responses,
 )
 from convertly_api.common.http import revalidated
-from convertly_api.common.openapi import IF_NONE_MATCH_PARAMETER, NOT_MODIFIED
+from convertly_api.common.openapi import IF_NONE_MATCH_PARAMETER, NOT_MODIFIED, REVALIDATED
 from convertly_api.converters import service
 from convertly_api.converters.schemas import (
     ConverterDetailOut,
@@ -22,7 +22,7 @@ router = APIRouter(tags=["converters"])
 @router.get(
     "/converters",
     response_model=ConvertersOut,
-    responses={**error_responses(ServiceUnavailableHttpError), **NOT_MODIFIED},
+    responses={**error_responses(ServiceUnavailableHttpError), **REVALIDATED, **NOT_MODIFIED},
     openapi_extra=IF_NONE_MATCH_PARAMETER,
 )
 async def list_converters(request: Request, redis: RedisDep) -> Response:
@@ -38,6 +38,7 @@ async def list_converters(request: Request, redis: RedisDep) -> Response:
     response_model=ConverterDetailOut,
     responses={
         **error_responses(NotFoundHttpError, ServiceUnavailableHttpError),
+        **REVALIDATED,
         **NOT_MODIFIED,
     },
     openapi_extra=IF_NONE_MATCH_PARAMETER,

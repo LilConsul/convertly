@@ -7044,7 +7044,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "304": {
             "description": "`If-None-Match` matches the current `ETag`; no body",
@@ -7230,7 +7244,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "304": {
             "description": "`If-None-Match` matches the current `ETag`; no body",
@@ -9187,7 +9215,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "304": {
             "description": "`If-None-Match` matches the current `ETag`; no body",
@@ -9468,7 +9510,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "304": {
             "description": "`If-None-Match` matches the current `ETag`; no body",

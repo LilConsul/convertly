@@ -8,6 +8,7 @@ PUBLIC = {
     "ready",
     "limits",
     "formats",
+    "queue",
     "list_converters",
     "get_converter",
     "create_token_session",

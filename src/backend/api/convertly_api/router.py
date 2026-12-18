@@ -14,6 +14,7 @@ from convertly_api.conversions.router import router as conversions
 from convertly_api.converters.router import router as converters
 from convertly_api.events.router import router as events
 from convertly_api.files.router import router as files
+from convertly_api.queue.router import router as queue
 from convertly_api.sessions.router import router as sessions
 from convertly_api.shares.router import router as shares
 from convertly_api.system.router import router as system
@@ -21,6 +22,7 @@ from convertly_api.system.router import router as system
 api_router = APIRouter(prefix=API_V1, responses=error_responses(ApiError, BadRequestHttpError))
 api_router.include_router(system)
 api_router.include_router(converters)
+api_router.include_router(queue)
 api_router.include_router(sessions)
 api_router.include_router(files)
 api_router.include_router(conversions)

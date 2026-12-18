@@ -11,6 +11,7 @@ OPERATION_IDS = {
     "ready",
     "limits",
     "formats",
+    "queue",
     "list_converters",
     "get_converter",
     "get_session",

@@ -445,6 +445,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Queue
+         * @description How busy each queue is: waiting and running jobs, workers, slots and recent timings.
+         *
+         *     `estimated_wait_seconds` is a rough guess from the jobs ahead, the slots and the recent
+         *     average run time; it is null while it cannot be told.
+         */
+        get: operations["queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ready": {
         parameters: {
             query?: never;
@@ -1902,6 +1925,12 @@ export interface components {
              */
             conversion_id: string;
             /**
+             * Estimated Start
+             * @description About when it starts, sent with a new queue position; null when unknown.
+             * @example null
+             */
+            estimated_start?: string | null;
+            /**
              * Percent
              * @example 40
              */
@@ -1943,6 +1972,12 @@ export interface components {
         /** QueueOut */
         QueueOut: {
             /**
+             * Estimated Start
+             * @description About when it starts, while waiting; null once started, and while it cannot be told (not placed yet, no worker serves the queue, no job ran yet).
+             * @example null
+             */
+            estimated_start: string | null;
+            /**
              * Name
              * @description Queue the conversion runs on, e.g. "fast".
              * @example fast
@@ -1954,6 +1989,68 @@ export interface components {
              * @example null
              */
             position: number | null;
+        };
+        /**
+         * QueueStateOut
+         * @description One queue as it is now.
+         */
+        QueueStateOut: {
+            /**
+             * Average Run Seconds
+             * @description Recent average run time of a job; null before any.
+             * @example 1.4
+             */
+            average_run_seconds: number | null;
+            /**
+             * Average Wait Seconds
+             * @description Recent average time a job waited before it started; null before any.
+             * @example 3.2
+             */
+            average_wait_seconds: number | null;
+            /**
+             * Estimated Wait Seconds
+             * @description About how long a job submitted now waits before it starts; null when no worker serves the queue or no job ran yet.
+             * @example 8.4
+             */
+            estimated_wait_seconds: number | null;
+            /**
+             * Name
+             * @description The queue, "fast" or "slow".
+             * @example fast
+             */
+            name: string;
+            /**
+             * Running
+             * @description Jobs the live workers run now.
+             * @example 2
+             */
+            running: number;
+            /**
+             * Slots
+             * @description Jobs the live workers can run at once.
+             * @example 2
+             */
+            slots: number;
+            /**
+             * Waiting
+             * @description Jobs waiting for a worker.
+             * @example 12
+             */
+            waiting: number;
+            /**
+             * Workers
+             * @description Live workers serving this queue.
+             * @example 1
+             */
+            workers: number;
+        };
+        /**
+         * QueuesOut
+         * @description Every queue, `fast` first.
+         */
+        QueuesOut: {
+            /** Queues */
+            queues: components["schemas"]["QueueStateOut"][];
         };
         /**
          * RateLimitsOut
@@ -4326,6 +4423,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuesOut"];
+                };
             };
             /** @description `invalid_request`: The request is not valid. */
             400: {

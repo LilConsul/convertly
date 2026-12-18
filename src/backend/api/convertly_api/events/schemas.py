@@ -1,12 +1,14 @@
 """Live progress events: what the SSE streams carry, built from stream entries or records."""
 
 import json
+from datetime import datetime
 from typing import TYPE_CHECKING, Self, cast
 
 from pydantic import BaseModel, Field, RootModel
 
 from convertly_api.batches.schemas import BatchCountsOut
 from convertly_api.common.errors import ErrorOut
+from convertly_api.common.ids import from_ms
 from convertly_api.conversions.schemas import (
     ConversionOut,
     ResultOut,
@@ -41,6 +43,11 @@ class ProgressEventOut(BaseModel):
     queue_position: int | None = Field(
         description="Place in the queue (1 starts next) while waiting; null otherwise.",
         ge=1,
+        examples=[None],
+    )
+    estimated_start: datetime | None = Field(
+        None,
+        description="About when it starts, sent with a new queue position; null when unknown.",
         examples=[None],
     )
     batch_id: str | None = Field(
@@ -120,6 +127,11 @@ class EventOut(
     """
 
 
+def _time(value: str | None) -> datetime | None:
+    ms = _int(value)
+    return None if ms is None else from_ms(ms)
+
+
 def _int(value: str | None) -> int | None:
     return int(value) if bool(value) else None
 
@@ -157,6 +169,7 @@ def _progress_of(fields: Mapping[str, str]) -> ProgressEventOut:
         step=fields.get("step") or None,
         percent=_int(fields.get("percent")),
         queue_position=_int(fields.get("queue_position")),
+        estimated_start=_time(fields.get("estimated_start")),
         batch_id=fields.get("batch_id") or None,
     )
 

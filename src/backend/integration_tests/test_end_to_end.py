@@ -74,10 +74,14 @@ def test_upload_convert_poll_download(stack):
     location = created.headers["location"]
     queued = client.get(location).json()
     assert queued["status"] == "not_started"
-    assert queued["queue"] == {"name": "fast", "position": None}
+    assert queued["queue"] == {"name": "fast", "position": None, "estimated_start": None}
 
     asyncio.run(dispatcher.write_positions(redis(), queue="fast"))
-    assert client.get(location).json()["queue"] == {"name": "fast", "position": 1}
+    assert client.get(location).json()["queue"] == {
+        "name": "fast",
+        "position": 1,
+        "estimated_start": None,
+    }
 
     # The scheduler kicks the pending job; the worker runs what was kicked.
     payloads: list[dict[str, JsonValue]] = []

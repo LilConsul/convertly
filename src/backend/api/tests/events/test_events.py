@@ -203,6 +203,7 @@ def test_conversion_stream_snapshot_progress_done(client, submit, redis):
         "step": None,
         "percent": 0,
         "queue_position": None,
+        "estimated_start": None,
         "batch_id": None,
     }
     assert data(forty)["percent"] == 40

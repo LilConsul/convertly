@@ -7,7 +7,9 @@ import fakeredis
 from convertly_core import __version__
 from convertly_core.engine.batch import PairPlan
 from convertly_core.infra.items import (
+    NO_WORKER_REASON,
     Capabilities,
+    availability,
     build_item,
     choose_queue,
     entry_file_id,
@@ -139,3 +141,18 @@ def test_entry_file_id_is_stable_and_distinct() -> None:
     assert entry_file_id("b1", 0) == first
     assert entry_file_id("b1", 1) != first
     assert entry_file_id("b2", 0) != first
+
+
+def test_availability_follows_live_workers():
+    from convertly_core.converters.image import ImageConverter
+    from convertly_core.converters.webp import WebpConverter
+
+    some = availability({"fast": {"image"}})
+    assert some(ImageConverter) is None
+    assert some(WebpConverter) == NO_WORKER_REASON
+    unknown = availability({"fast": None})
+    assert unknown(ImageConverter) is None
+    assert unknown(WebpConverter) is None
+    none = availability({})
+    assert none(ImageConverter) == NO_WORKER_REASON
+    assert none(WebpConverter) == NO_WORKER_REASON

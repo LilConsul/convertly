@@ -323,3 +323,66 @@ def test_choice_labels_inside_an_optional_reject_unknown_values(make_converter):
     registry.register(make_converter("opt", {"png"}, {"jpg"}, fields=fields))
     with pytest.raises(ValueError, match="nope"):
         catalog.converter_options("opt")
+
+
+def test_filter_catalog_without_filters_keeps_everything():
+    cat = catalog.catalog()
+    assert catalog.filter_catalog(cat, catalog.CatalogFilter()) == cat
+
+
+def test_filter_by_source_takes_aliases_and_case():
+    out = catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(source=" JPEG "))
+    assert [r.format for r in out.formats] == ["jpg"]
+
+
+def test_filter_by_target_keeps_the_rows_other_targets():
+    out = catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(target="webp"))
+    assert out.formats
+    assert all(any(t.format == "webp" for t in r.targets) for r in out.formats)
+    png = next(r for r in out.formats if r.format == "png")
+    assert any(t.format == "jpg" for t in png.targets)
+
+
+def test_filter_by_group():
+    out = catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(group=" Image "))
+    assert out.formats
+    assert {r.category for r in out.formats} == {"image"}
+
+
+def test_filter_by_converter_trims_targets_and_converters():
+    out = catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(converter="webp"))
+    assert out.formats
+    assert {t.converter for r in out.formats for t in r.targets} == {"webp"}
+    assert [c.name for c in out.converters] == ["webp"]
+
+
+def test_filters_combine_and_may_leave_nothing():
+    cat = catalog.catalog()
+    png = next(r for r in cat.formats if r.format == "png")
+    without_webp = png.model_copy(
+        update={"targets": [t for t in png.targets if t.format != "webp"]}
+    )
+    cat = cat.model_copy(
+        update={"formats": [without_webp if r.format == "png" else r for r in cat.formats]}
+    )
+    out = catalog.filter_catalog(cat, catalog.CatalogFilter(source="png", converter="webp"))
+    assert out.formats == []
+    assert out.categories == cat.categories
+
+
+def test_unknown_values_are_all_reported():
+    f = catalog.CatalogFilter(source="pgn", group="imgae", converter="imag")
+    with pytest.raises(catalog.CatalogFilterError) as raised:
+        catalog.filter_catalog(catalog.catalog(), f)
+    problems = raised.value.problems
+    assert [p.field for p in problems] == ["source", "group", "converter"]
+    assert [p.value for p in problems] == ["pgn", "imgae", "imag"]
+    assert "png" in problems[0].suggestions
+    assert "image" in problems[1].suggestions
+    assert "image" in problems[2].suggestions
+
+
+@pytest.mark.parametrize("value", [".png", "image/png"])
+def test_extensions_and_mime_types_are_not_formats_in_filters(value):
+    with pytest.raises(catalog.CatalogFilterError):
+        catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(source=value))

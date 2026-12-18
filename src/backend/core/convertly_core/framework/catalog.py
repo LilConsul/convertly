@@ -348,3 +348,103 @@ def _suggest_any(typed: str, n: int = 3) -> list[str]:
         if (canonical := names[name]) not in out:
             out.append(canonical)
     return out[:n]
+
+
+# --- filtering a catalog (`convertly formats --from ...`, `GET /formats?source=...`) -----------
+
+type FilterField = Literal["source", "target", "group", "converter"]
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogFilter:
+    """What to keep of a catalog, as typed; None for a filter not given.
+
+    Attributes:
+        source: A format name or alias: only that row.
+        target: A format name or alias: rows that convert to it.
+        group: A category key: rows of that category.
+        converter: A converter name: each row's targets cut to that converter's.
+    """
+
+    source: str | None = None
+    target: str | None = None
+    group: str | None = None
+    converter: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FilterProblem:
+    """A filter value nothing has.
+
+    Attributes:
+        field: Which filter it was given to.
+        value: The text as given.
+        suggestions: Close names, best first.
+    """
+
+    field: FilterField
+    value: str
+    suggestions: tuple[str, ...]
+
+
+class CatalogFilterError(ValueError):
+    """One or more filter values are unknown; `problems` has every one of them."""
+
+    def __init__(self, problems: Sequence[FilterProblem]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("; ".join(f"unknown {p.field} '{p.value}'" for p in self.problems))
+
+
+def _format_filter(field: FilterField, value: str) -> str | FilterProblem:
+    """The canonical format a name or alias stands for; extensions and MIME types are refused."""
+    typed = value.strip().lower()
+    if not typed.startswith(".") and "/" not in typed and (fmt := _canonical(typed)) is not None:
+        return fmt
+    return FilterProblem(field, value, tuple(suggest_format(value)))
+
+
+def _name_filter(field: FilterField, value: str, names: Sequence[str]) -> str | FilterProblem:
+    typed = value.strip().lower()
+    if typed in names:
+        return typed
+    close = difflib.get_close_matches(typed, list(names), n=3, cutoff=0.6)
+    return FilterProblem(field, value, tuple(close))
+
+
+def filter_catalog(cat: Catalog, f: CatalogFilter) -> Catalog:
+    """`cat` cut down to what every given filter keeps (AND); an empty result is no error.
+
+    Every category stays; `converters` are those of the remaining targets.
+
+    Raises:
+        CatalogFilterError: Some values are unknown (all of them are reported at once).
+    """
+    source = None if f.source is None else _format_filter("source", f.source)
+    target = None if f.target is None else _format_filter("target", f.target)
+    group = None if f.group is None else _name_filter("group", f.group, list(CATEGORIES))
+    conv = (
+        None
+        if f.converter is None
+        else _name_filter("converter", f.converter, [c.name for c in cat.converters])
+    )
+    if problems := [v for v in (source, target, group, conv) if isinstance(v, FilterProblem)]:
+        raise CatalogFilterError(problems)
+    rows = list(cat.formats)
+    if isinstance(source, str):
+        rows = [r for r in rows if r.format == source]
+    if isinstance(target, str):
+        rows = [r for r in rows if any(t.format == target for t in r.targets)]
+    if isinstance(group, str):
+        rows = [r for r in rows if r.category == group]
+    if isinstance(conv, str):
+        rows = [
+            r.model_copy(update={"targets": kept})
+            for r in rows
+            if (kept := [t for t in r.targets if t.converter == conv])
+        ]
+    used = {t.converter for r in rows for t in r.targets}
+    return Catalog(
+        categories=cat.categories,
+        formats=rows,
+        converters=[c for c in cat.converters if c.name in used],
+    )

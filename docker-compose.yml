@@ -319,6 +319,34 @@ services:
     networks:
       - monitoring
 
+  # --- Load test (profile `loadtest`, dev only: docs/howto/load-testing.md) --------------------
+  # Locust simulates visitors through the API (upload, convert, poll, download, batches, cancels,
+  # broken files) so the monitoring dashboard has something to show. Web UI: http://localhost:8089/.
+  # It talks to api:8000 on the internal network, each visitor with its own session and client IP.
+  loadtest:
+    image: locustio/locust:2.42.6
+    profiles: [loadtest]
+    command:
+      - -f
+      - /mnt/locust/locustfile.py
+      - --host
+      - http://api:8000
+      - --autostart
+      - --users
+      - "${LOADTEST_USERS:-30}"
+      - --spawn-rate
+      - "${LOADTEST_SPAWN_RATE:-3}"
+    volumes:
+      - ./src/loadtest:/mnt/locust:ro
+    ports:
+      - "127.0.0.1:8089:8089"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - internal
+      - monitoring
+
 volumes:
   storage:
   redis-data: # Redis' own /data (append-only file); not the app storage volume

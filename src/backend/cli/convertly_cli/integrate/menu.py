@@ -6,6 +6,7 @@ Everything comes from core's catalog, so a new converter shows up with no change
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from convertly_core.formats import FORMATS
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
     from convertly_core.framework.catalog_schemas import FormatRow
 
 MAX_TARGETS = 8
+ICONS = Path(__file__).parent / "icons"
+"""The menu's icons, made from the favicon: `convertly.ico` (Windows) and a template PNG (macOS)."""
 
 
 @dataclass(frozen=True, slots=True)

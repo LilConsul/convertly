@@ -65,6 +65,7 @@ def install(*, as_json: bool) -> None:
             return
         click.echo('Added "Convert with Convertly…" to Finder\'s Quick Actions.')
         click.echo("Right-click files, then Quick Actions > Convert with Convertly…")
+        click.echo("If it is not listed, turn it on in Quick Actions > Customize…")
         return
 
     # Imported here: only an install needs the menu's contents.

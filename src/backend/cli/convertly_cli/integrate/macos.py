@@ -1,14 +1,17 @@
 """The menu as one Finder Quick Action in `~/Library/Services`; nothing needs admin rights.
 
-The bundle holds two plists: `Info.plist` tells macOS which files the action is for, and
-`document.wflow` is an Automator workflow with one "Run Shell Script" action. Its script only
-starts `convertlyw --choose` with the selected files as arguments, so the logic stays in Python.
+The bundle holds two plists and an image: `Info.plist` tells macOS which files the action is for
+and names the image, and `document.wflow` is an Automator workflow with one "Run Shell Script"
+action. Its script only starts `convertlyw --choose` with the selected files as arguments, so the
+logic stays in Python. The image goes where Automator puts a custom one, `Contents/Resources`;
+its name ends in "Template", so macOS tints it for light and dark menus.
 
 The workflow follows what Automator saves for a Quick Action that receives "files or folders" in
 Finder and runs a shell script with input "as arguments". The UUIDs are fixed, so the same program
 always gives the same bundle and a refresh has nothing to rewrite.
 """
 
+import base64
 import logging
 import plistlib
 import shlex
@@ -16,6 +19,7 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
+from convertly_cli.integrate.menu import ICONS
 from convertly_cli.integrate.windowless import CHOOSE
 
 if TYPE_CHECKING:
@@ -30,6 +34,9 @@ TITLE = "Convert with Convertly…"
 BUNDLE = "Convert with Convertly.workflow"
 INFO = "Contents/Info.plist"
 WORKFLOW = "Contents/document.wflow"
+IMAGE = "workflowCustomImageTemplate"
+RESOURCE = f"Contents/Resources/{IMAGE}.png"
+_IMAGE_FILE = ICONS / "convertly-template.png"
 
 _FINDER = "com.apple.finder"
 _FINDER_PATH = "/System/Library/CoreServices/Finder.app"
@@ -54,6 +61,7 @@ def script(program: Path) -> str:
 
 def _info() -> dict[str, object]:
     service = {
+        "NSIconName": IMAGE,
         "NSMenuItem": {"default": TITLE},
         "NSMessage": "runWorkflowAsService",
         "NSRequiredContext": {"NSApplicationIdentifier": _FINDER},
@@ -141,12 +149,21 @@ class MacMenu:
         return self._services / BUNDLE
 
     def entries(self) -> Values:
-        """The bundle's files, relative path -> {"": text}; none when nothing can be converted."""
+        """The bundle's files, relative path -> {"": text} or {"base64": image}; may be none.
+
+        None when nothing can be converted. The image is base64 so the record compares it like the
+        plists.
+        """
         from convertly_cli.integrate.menu import build_menu
 
         if not build_menu():
             return {}
-        return {INFO: {"": _xml(_info())}, WORKFLOW: {"": _xml(_workflow(self._command))}}
+        image = base64.b64encode(_IMAGE_FILE.read_bytes()).decode("ascii")
+        return {
+            INFO: {"": _xml(_info())},
+            WORKFLOW: {"": _xml(_workflow(self._command))},
+            RESOURCE: {"base64": image},
+        }
 
     def write(self, values: Values) -> None:
         """Replace the whole bundle with `values`, then tell Finder."""
@@ -154,7 +171,10 @@ class MacMenu:
         for relative, named in values.items():
             path = self.bundle / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(named[""], encoding="utf-8", newline="\n")
+            if "base64" in named:
+                path.write_bytes(base64.b64decode(named["base64"]))
+            else:
+                path.write_text(named[""], encoding="utf-8", newline="\n")
         self._refresh()
 
     def remove(self) -> list[str]:

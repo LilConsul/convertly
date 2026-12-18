@@ -178,7 +178,9 @@ class UnknownFilterValueHttpError(InvalidFieldHttpError):
             )
             for p in problems
         ]
-        super().__init__(errors[0].message if errors else None)
+        super().__init__(
+            errors[0].message if errors else None, target=errors[0].target if errors else None
+        )
         self.errors = errors
 
 

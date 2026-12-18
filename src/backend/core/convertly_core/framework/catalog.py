@@ -418,18 +418,31 @@ def _name_filter(field: FilterField, value: str, names: Sequence[str]) -> str | 
 def filter_catalog(cat: Catalog, f: CatalogFilter) -> Catalog:
     """`cat` cut down to what every given filter keeps (AND); an empty result is no error.
 
+    A filter that is blank once stripped counts as not given.
+
     Every category stays; `converters` are those of the remaining targets.
 
     Raises:
         CatalogFilterError: Some values are unknown (all of them are reported at once).
     """
-    source = None if f.source is None else _format_filter("source", f.source)
-    target = None if f.target is None else _format_filter("target", f.target)
-    group = None if f.group is None else _name_filter("group", f.group, list(CATEGORIES))
+    typed = {
+        field: value if value is not None and value.strip() else None
+        for field, value in (
+            ("source", f.source),
+            ("target", f.target),
+            ("group", f.group),
+            ("converter", f.converter),
+        )
+    }
+    source = None if typed["source"] is None else _format_filter("source", typed["source"])
+    target = None if typed["target"] is None else _format_filter("target", typed["target"])
+    group = (
+        None if typed["group"] is None else _name_filter("group", typed["group"], list(CATEGORIES))
+    )
     conv = (
         None
-        if f.converter is None
-        else _name_filter("converter", f.converter, [c.name for c in cat.converters])
+        if typed["converter"] is None
+        else _name_filter("converter", typed["converter"], [c.name for c in cat.converters])
     )
     if problems := [v for v in (source, target, group, conv) if isinstance(v, FilterProblem)]:
         raise CatalogFilterError(problems)

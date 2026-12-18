@@ -411,6 +411,32 @@ def test_formats_filter_with_no_match_is_empty(client):
     assert response.json()["formats"] == []
 
 
+def test_formats_blank_filter_means_no_filter(client):
+    everything = client.get("/api/v1/formats").json()["formats"]
+    response = client.get("/api/v1/formats", params={"group": "", "source": "  "})
+    assert response.status_code == 200
+    assert response.json()["formats"] == everything
+
+
+@pytest.mark.parametrize(
+    ("param", "noun"),
+    [("source", "format"), ("target", "format"), ("group", "category"), ("converter", "converter")],
+)
+def test_formats_unknown_filter_names_what_it_was_looking_for(client, param, noun):
+    body = assert_error(
+        client.get("/api/v1/formats", params={param: "imgae"}), 400, "invalid_field"
+    )
+    [error] = body["errors"]
+    assert error["message"].startswith(f"Unknown {noun} `imgae` in `{param}`.")
+    assert error["target"] == {"type": "parameter", "name": param}
+
+
+def test_formats_unknown_filter_without_suggestions_has_no_hint(client):
+    response = client.get("/api/v1/formats", params={"group": "zzzzzzzz"})
+    body = assert_error(response, 400, "invalid_field")
+    assert body["errors"][0]["message"] == "Unknown category `zzzzzzzz` in `group`."
+
+
 def test_formats_unknown_filters_are_400_per_parameter(client):
     response = client.get("/api/v1/formats", params={"source": "pgn", "group": "imgae"})
     body = assert_error(response, 400, "invalid_field")

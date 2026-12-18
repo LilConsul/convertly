@@ -325,6 +325,12 @@ def test_choice_labels_inside_an_optional_reject_unknown_values(make_converter):
         catalog.converter_options("opt")
 
 
+def test_filter_catalog_treats_blank_filters_as_not_given():
+    cat = catalog.catalog()
+    blank = catalog.CatalogFilter(source="", target=" ", group="", converter="\t")
+    assert catalog.filter_catalog(cat, blank) == cat
+
+
 def test_filter_catalog_without_filters_keeps_everything():
     cat = catalog.catalog()
     assert catalog.filter_catalog(cat, catalog.CatalogFilter()) == cat

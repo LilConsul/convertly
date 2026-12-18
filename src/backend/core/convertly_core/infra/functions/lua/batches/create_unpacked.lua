@@ -5,7 +5,8 @@
 -- (another delivery won it, or it was cancelled or failed meanwhile). Nothing is written unless
 -- it returns 1. The batch counts among the open batches since the API stored it, so no limit is
 -- checked; it leaves file:{zip}:unpacking, since its items pin their own files.
--- KEYS: the keys of the argument tree, in the order pack met them\n-- ARGV: one JSON argument tree (`args`): now, batch {id, hash}, batch_key, zip_unpacking, items
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): now, batch {id, hash}, batch_key, zip_unpacking, items
 --       (see `add_items`) and release (see `release_held`)
 -- Returns: 1 created, 0 for a gone source, 2 when the batch is no longer unpacking.
 redis.register_function({

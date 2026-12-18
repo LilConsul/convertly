@@ -57,23 +57,23 @@ end
 -- index is removed (the scheduler keeps it removed while any batch of the owner is open, and
 -- sets it again at the end).
 -- open: {all = batches:open, owner = batches:open:{owner}, index = batches:owner:{owner},
---        ttl = session TTL (ms)}
--- listed: list of {key = batch:{id}, id} per open batch of the owner, as the caller read them
--- batch: {id, created_at}
-local function open_batch(open, listed, batch, limit)
-  for _, other in ipairs(listed) do
+--        ttl = session TTL (ms), limit, listed = list of {id, key = batch:{id}} per open batch
+--        of the owner, as the caller read them}
+-- batch: {id, hash = {created_at, ...}}
+local function open_batch(open, batch)
+  for _, other in ipairs(open.listed) do
     local status = redis.call("HGET", other.key, "status")
     if status ~= "unpacking" and status ~= "in_progress" then
       redis.call("SREM", open.owner, other.id)
     end
   end
-  if redis.call("SCARD", open.owner) >= limit then
+  if redis.call("SCARD", open.owner) >= tonumber(open.limit) then
     return false
   end
   redis.call("SADD", open.all, batch.id)
   redis.call("SADD", open.owner, batch.id)
   redis.call("PEXPIRE", open.owner, open.ttl)
-  redis.call("ZADD", open.index, batch.created_at, batch.id)
+  redis.call("ZADD", open.index, batch.hash.created_at, batch.id)
   redis.call("PERSIST", open.index)
   return true
 end

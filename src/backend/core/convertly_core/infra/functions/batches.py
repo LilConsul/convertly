@@ -161,6 +161,20 @@ def _release_after_create(
     return _release_layout(batch.owner, batch.id, nodes, limit=active_limit, now=now)
 
 
+def _open_layout(
+    batch: BatchRecord, open_batches: Sequence[str], open_limit: int
+) -> dict[str, object]:
+    """What `open_batch` reads: the owner's open-batch keys, limit and listed open batches."""
+    return {
+        "all": Key(keys.BATCHES_OPEN),
+        "owner": Key(keys.batches_open_owner(batch.owner)),
+        "index": Key(keys.batches_owner(batch.owner)),
+        "ttl": session_ttl_ms(),
+        "limit": str(open_limit),
+        "listed": [{"id": open_id, "key": Key(keys.batch(open_id))} for open_id in open_batches],
+    }
+
+
 def _latest_expiry(items: Sequence[ConversionRecord], now: int) -> str:
     return str(max((item.expires_at for item in items), default=now))
 
@@ -189,20 +203,12 @@ def create_batch_args(  # noqa: PLR0913 - keyword-only: what the caller read and
             candidates.
         open_limit: The open-batches limit.
     """
-    owner = batch.owner
     return pack(
         {
             "now": str(now),
-            "ttl": session_ttl_ms(),
-            "open_limit": str(open_limit),
             "batch": {"id": batch.id, "hash": batch.to_hash()},
             "batch_key": Key(keys.batch(batch.id)),
-            "batches_open": Key(keys.BATCHES_OPEN),
-            "batches_owner": Key(keys.batches_owner(owner)),
-            "batches_open_owner": Key(keys.batches_open_owner(owner)),
-            "open_batches": [
-                {"id": open_id, "key": Key(keys.batch(open_id))} for open_id in open_batches
-            ],
+            "open": _open_layout(batch, open_batches, open_limit),
             "items": _items_layout(batch, items, order, now),
             "release": _release_after_create(
                 batch, items, active_members, active_limit=active_limit, now=now
@@ -223,23 +229,15 @@ def store_unpacking_args(
     """
     if batch.source_archive is None:
         raise ValueError(f"Batch {batch.id} has no zip to unpack")
-    owner = batch.owner
     return pack(
         {
-            "owner": owner,
+            "owner": batch.owner,
             "now": str(now),
-            "ttl": session_ttl_ms(),
-            "open_limit": str(open_limit),
             "batch": {"id": batch.id, "hash": batch.to_hash()},
             "batch_key": Key(keys.batch(batch.id)),
-            "batches_open": Key(keys.BATCHES_OPEN),
-            "batches_owner": Key(keys.batches_owner(owner)),
-            "batches_open_owner": Key(keys.batches_open_owner(owner)),
+            "open": _open_layout(batch, open_batches, open_limit),
             "zip": Key(keys.file(batch.source_archive)),
             "zip_unpacking": Key(keys.file_unpacking(batch.source_archive)),
-            "open_batches": [
-                {"id": open_id, "key": Key(keys.batch(open_id))} for open_id in open_batches
-            ],
         }
     )
 

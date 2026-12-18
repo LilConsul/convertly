@@ -2,32 +2,27 @@
 -- it may not. A worker needs the lease; without a worker ('', the API and the scheduler) any
 -- conversion that is not finished yet may be finished, a queued one is also taken off its
 -- pending list.
--- KEYS: the 8 KEYS of `finish_keys` (Python, see `conv_at`)
--- ARGV: conv id, status, worker or '', errors (JSON), now, expires_at, session TTL (ms),
---       required status or '' (finish only a conversion that is still in that status)
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): conv {id, ...`conv_keys`}, status, worker,
+--       required_status, errors, now, expires_at, ttl
 -- Returns: 1 finished, 0 when it may not be finished.
 redis.register_function({
   function_name = "finish",
   callback = function(KEYS, ARGV)
-    local status = redis.call("HGET", KEYS[1], "status")
-    if ARGV[8] ~= "" and status ~= ARGV[8] then
+    local a = args(KEYS, ARGV)
+    local conv = a.conv
+    local status = redis.call("HGET", conv.key, "status")
+    if a.required_status ~= "" and status ~= a.required_status then
       return 0
     end
-    if ARGV[3] == "" then
+    if a.worker == "" then
       if not is_active(status) then
         return 0
       end
-    elseif not holds(KEYS[1], ARGV[3]) then
+    elseif not holds(conv.key, a.worker) then
       return 0
     end
-    finalize(
-      conv_at(KEYS, 0, ARGV[1]),
-      ARGV[2],
-      ARGV[6],
-      ARGV[7],
-      { "errors", ARGV[4], "finished_at", ARGV[5] },
-      { "errors", ARGV[4] }
-    )
+    finalize(conv, a.status, a.expires_at, a.ttl, { "errors", a.errors, "finished_at", a.now }, { "errors", a.errors })
     return 1
   end,
 })

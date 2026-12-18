@@ -71,31 +71,12 @@ local function finalize(conv, status, expires_at, session_ttl_ms, fields, done)
   emit(conv.key, conv.events, conv.session_events, session_ttl_ms, event)
 end
 
--- `conv_at` is the `finalize` conversion of `conv_id` from the 8 KEYS after KEYS[key_base], as
--- `finish_keys` (Python) lays them out: conv:{id}, file:{source}:pins, convs:running,
--- pending:{queue}:{owner}, conv:{id}:events, session:{owner}:events, convs:owner:{owner},
--- convs:active:{owner}.
-local function conv_at(KEYS, key_base, conv_id)
-  local k = key_base
-  return {
-    id = conv_id,
-    key = KEYS[k + 1],
-    pins = KEYS[k + 2],
-    running = KEYS[k + 3],
-    pending = KEYS[k + 4],
-    events = KEYS[k + 5],
-    session_events = KEYS[k + 6],
-    index = KEYS[k + 7],
-    active = KEYS[k + 8],
-  }
-end
-
 -- For cancel and cancel_batch: cancel a conversion for its owner (codes of `CancelOutcome`,
 -- Python). Queued or held (`not_started`): finalized at once as `cancelled` (`finalize`, no
 -- errors); returns 1. Running: `cancel` is set for its worker to stop it (the worker reports
 -- it, and takes it out of the active set, when it stops); returns 2. Finished: nothing
 -- changes; returns -1. Gone: returns 0.
--- conv: as `finalize` takes it, from `conv_at`
+-- conv: the named keys and id of a conversion, as `finalize` takes it
 local function cancel(conv, now, expires_at, session_ttl_ms)
   local status = redis.call("HGET", conv.key, "status")
   if not status then

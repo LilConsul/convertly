@@ -16,7 +16,7 @@ from convertly_core.infra.functions.batches import (
     create_unpacked_args,
     end_unpack_args,
 )
-from convertly_core.infra.functions.common import finished_expiry, flatten
+from convertly_core.infra.functions.common import Key, finished_expiry, flatten, pack
 from convertly_core.infra.functions.conversions import (
     CANCEL,
     FINISH,
@@ -61,6 +61,27 @@ SHA = "a" * 64
 # A real time: a finishing function expires the conversion FILE_TTL after it, so it must be ahead.
 NOW = now_ms()
 TTL = settings.file_ttl_seconds * 1000
+
+
+def test_pack_preserves_nested_data_and_keys() -> None:
+    flat, argv = pack(
+        {
+            "conv": {"id": "c1", "key": Key("conv:c1")},
+            "items": [
+                {"id": "c2", "key": Key("conv:c2")},
+                {"id": "c3", "key": Key("conv:c3")},
+            ],
+        }
+    )
+
+    assert flat == ["conv:c1", "conv:c2", "conv:c3"]
+    assert json.loads(argv[0]) == {
+        "conv": {"id": "c1", "key": {"$key": 1}},
+        "items": [
+            {"id": "c2", "key": {"$key": 2}},
+            {"id": "c3", "key": {"$key": 3}},
+        ],
+    }
 
 
 def make_file(file_id: str = "f1", owner: str = "o") -> FileRecord:

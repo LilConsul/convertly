@@ -3,26 +3,23 @@
 -- already has the limit of open (unfinished) batches. Nothing is written unless it returns 1.
 -- The batch counts among the owner's open batches from now (`open_batch`), and lists itself in
 -- file:{zip}:unpacking, which keeps the zip (RELEASE_FILE refuses while it has a member).
--- KEYS: batch:{id}, batches:open, batches:owner:{owner}, batches:open:{owner}, file:{zip},
---       file:{zip}:unpacking, then batch:{id} per listed open batch of the owner (M)
--- ARGV: owner, now, session TTL (ms), the open-batches limit, the batch as a JSON object
---       {id, hash = {...}}, M, then the M open batch ids
--- Returns: 1 stored, 0 when the zip is unavailable, -2 at the open-batch limit.
+-- KEYS: the keys of the argument tree, in the order `pack` met them
+-- ARGV: one JSON argument tree (`args`): owner, now, batch {id, hash}, batch_key, open (see
+--       `open_batch`), zip, zip_unpacking
+-- Returns: 1 stored, 0 for a gone zip, -2 at the open-batches limit.
 redis.register_function({
   function_name = "store_unpacking",
   callback = function(KEYS, ARGV)
-    local owner, now, ttl = ARGV[1], tonumber(ARGV[2]), ARGV[3]
-    local batch = cjson.decode(ARGV[5])
-
-    if not live_file(KEYS[5], owner, now) then
+    local a = args(KEYS, ARGV)
+    local now = tonumber(a.now)
+    if not live_file(a.zip, a.owner, now) then
       return 0
     end
-    local open = { all = KEYS[2], owner = KEYS[4], index = KEYS[3], ttl = ttl }
-    if not open_batch_at(KEYS, ARGV, open, batch, tonumber(ARGV[4]), 6, 6, tonumber(ARGV[6])) then
+    if not open_batch(a.open, a.batch) then
       return -2
     end
-    set_fields(KEYS[1], batch.hash)
-    redis.call("SADD", KEYS[6], batch.id)
+    set_fields(a.batch_key, a.batch.hash)
+    redis.call("SADD", a.zip_unpacking, a.batch.id)
     return 1
   end,
 })

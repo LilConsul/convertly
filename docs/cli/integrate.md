@@ -59,6 +59,7 @@ On macOS, `convertly integrate install` writes one Finder Quick Action for the c
 Added "Convert with Convertly…" to Finder's Quick Actions.
 Right-click files, then Quick Actions > Convert with Convertly…
 If it is not listed, turn it on in Quick Actions > Customize…
+If it shows a blank icon, relaunch Finder: Option-right-click Finder in the Dock > Relaunch
 ```
 
 The action is at `~/Library/Services/Convert with Convertly.workflow`. It is also available from the
@@ -66,7 +67,9 @@ Services menu. Right-click files (folders are not offered), choose **Quick Actio
 **Convert with Convertly…**. macOS may leave a new Quick Action off: if it is only under **Services**,
 choose **Quick Actions > Customize…** and tick it (the same list is in System Settings > General >
 Login Items & Extensions > Finder). The action shows the convertly mark, which macOS tints for light and
-dark menus. A native list asks for the format shared by every selected file:
+dark menus. Finder reads the images of a Quick Action once per launch, so after an install or an update
+that changes the icon it shows a blank document until Finder is relaunched (Option-right-click Finder in
+the Dock, then **Relaunch**). A native list asks for the format shared by every selected file:
 
 ```text
 Convert 2 files to:

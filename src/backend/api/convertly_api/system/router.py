@@ -28,7 +28,11 @@ async def health() -> HealthOut:
     responses=error_responses(ServiceUnavailableHttpError),
 )
 async def ready(redis: RedisDep, storage: StorageDep) -> ReadyOut:
-    """Ready to take work: Redis answers, storage is writable and a worker is live."""
+    """Ready to take work, otherwise `503` listing every failed check.
+
+    Checks: Redis answers, storage is writable, free space is at least `MIN_FREE_SPACE`, and a
+    worker is live on each of the `fast` and `slow` queues. `queues` counts live workers per queue.
+    """
     return await service.readiness(redis, storage)
 
 

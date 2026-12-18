@@ -292,20 +292,70 @@ def test_openapi_has_no_422_and_lists_error_codes(client):
     assert '"422"' not in json.dumps(schema)
 
 
-def test_ready_needs_redis_storage_and_a_worker(client, redis):
-    asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast"}))
+def set_workers(redis, **queues):
+    for worker, queue in queues.items():
+        asyncio.run(redis.hset(f"worker:{worker}", mapping={"queue": queue}))
+
+
+def test_ready_needs_a_worker_per_queue_and_free_disk(
+    client, redis, storage, settings, monkeypatch
+):
+    set_workers(redis, w1="fast", w2="slow")
+    monkeypatch.setattr(storage, "free_space", lambda: settings.min_free_space)
 
     response = client.get("/api/v1/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "redis": True, "storage": True, "workers": 1}
+    assert response.json() == {
+        "status": "ready",
+        "redis": True,
+        "storage": True,
+        "disk": True,
+        "workers": 2,
+        "queues": {"fast": 1, "slow": 1},
+    }
 
 
-def test_ready_without_a_worker_is_503(client):
+def test_ready_without_a_slow_worker_is_503(client, redis, storage, settings, monkeypatch):
+    set_workers(redis, w1="fast")
+    monkeypatch.setattr(storage, "free_space", lambda: settings.min_free_space)
+
     response = client.get("/api/v1/ready")
+
     body = assert_error(response, 503, "service_unavailable")
-    assert "worker" in body["errors"][0]["message"]
+    assert [e["message"] for e in body["errors"]] == ["No worker is live on the slow queue."]
     assert int(response.headers["retry-after"]) > 0
+
+
+def test_ready_with_low_disk_is_503(client, redis, storage, settings, monkeypatch):
+    set_workers(redis, w1="fast", w2="slow")
+    monkeypatch.setattr(storage, "free_space", lambda: settings.min_free_space - 1)
+
+    body = assert_error(client.get("/api/v1/ready"), 503, "service_unavailable")
+
+    assert [e["message"] for e in body["errors"]] == ["Storage is almost full."]
+
+
+def test_ready_when_free_space_fails_is_503(client, redis, storage, monkeypatch):
+    set_workers(redis, w1="fast", w2="slow")
+
+    def broken():
+        raise OSError("gone")
+
+    monkeypatch.setattr(storage, "free_space", broken)
+
+    body = assert_error(client.get("/api/v1/ready"), 503, "service_unavailable")
+
+    assert [e["message"] for e in body["errors"]] == ["Storage is almost full."]
+
+
+def test_ready_without_a_worker_names_both_queues(client):
+    body = assert_error(client.get("/api/v1/ready"), 503, "service_unavailable")
+
+    assert [e["message"] for e in body["errors"]] == [
+        "No worker is live on the fast queue.",
+        "No worker is live on the slow queue.",
+    ]
 
 
 @pytest.mark.usefixtures("redis_down")

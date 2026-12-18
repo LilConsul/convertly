@@ -447,7 +447,10 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Ready to take work: Redis answers, storage is writable and a worker is live.
+         * @description Ready to take work, otherwise `503` listing every failed check.
+         *
+         *     Checks: Redis answers, storage is writable, free space is at least `MIN_FREE_SPACE`, and a
+         *     worker is live on each of the `fast` and `slow` queues. `queues` counts live workers per queue.
          */
         get: operations["ready"];
         put?: never;
@@ -1913,6 +1916,23 @@ export interface components {
         };
         /** ReadyOut */
         ReadyOut: {
+            /**
+             * Disk
+             * @description Free space is at least `MIN_FREE_SPACE`.
+             * @example true
+             */
+            disk: boolean;
+            /**
+             * Queues
+             * @description Live workers per queue; `fast` and `slow` are always present.
+             * @example {
+             *       "fast": 1,
+             *       "slow": 1
+             *     }
+             */
+            queues: {
+                [key: string]: number;
+            };
             /**
              * Redis
              * @description Redis answers.

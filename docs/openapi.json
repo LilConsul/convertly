@@ -2627,6 +2627,28 @@
       },
       "ReadyOut": {
         "properties": {
+          "disk": {
+            "description": "Free space is at least `MIN_FREE_SPACE`.",
+            "examples": [
+              true
+            ],
+            "title": "Disk",
+            "type": "boolean"
+          },
+          "queues": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Live workers per queue; `fast` and `slow` are always present.",
+            "examples": [
+              {
+                "fast": 1,
+                "slow": 1
+              }
+            ],
+            "title": "Queues",
+            "type": "object"
+          },
           "redis": {
             "description": "Redis answers.",
             "examples": [
@@ -2664,7 +2686,9 @@
           "status",
           "redis",
           "storage",
-          "workers"
+          "disk",
+          "workers",
+          "queues"
         ],
         "title": "ReadyOut",
         "type": "object"
@@ -9391,7 +9415,7 @@
     },
     "/api/v1/ready": {
       "get": {
-        "description": "Ready to take work: Redis answers, storage is writable and a worker is live.",
+        "description": "Ready to take work, otherwise `503` listing every failed check.\n\nChecks: Redis answers, storage is writable, free space is at least `MIN_FREE_SPACE`, and a\nworker is live on each of the `fast` and `slow` queues. `queues` counts live workers per queue.",
         "operationId": "ready",
         "responses": {
           "200": {

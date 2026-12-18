@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import ServiceUnavailableHttpError, UnknownFilterValueHttpError
 from convertly_api.system import repository
@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The worker's `WORKER_QUEUE` values.
+QUEUES: Final = ("fast", "slow")
+
 
 def _storage_writable(storage: Storage) -> bool:
     try:
@@ -34,24 +37,40 @@ def _storage_writable(storage: Storage) -> bool:
     return True
 
 
+def _disk_has_room(storage: Storage) -> bool:
+    try:
+        return storage.free_space() >= settings.min_free_space
+    except OSError:
+        return False
+
+
 async def readiness(redis: Redis, storage: Storage) -> ReadyOut:
-    """Redis answers, storage is writable and a worker is live; otherwise ``503``."""
+    """Redis answers, storage is writable with room, a worker is live per queue; else ``503``."""
     redis_ok = await repository.redis_answers(redis)
-    workers = await repository.live_workers(redis) if redis_ok else 0
+    counts = await repository.live_workers_by_queue(redis) if redis_ok else {}
     storage_ok = await asyncio.to_thread(_storage_writable, storage)
+    disk_ok = await asyncio.to_thread(_disk_has_room, storage)
     problems = [
         message
         for ok, message in (
             (redis_ok, "Redis is not reachable."),
             (storage_ok, "Storage is not writable."),
-            (workers > 0, "No worker is live."),
+            (disk_ok, "Storage is almost full."),
+            *((counts.get(q, 0) > 0, f"No worker is live on the {q} queue.") for q in QUEUES),
         )
         if not ok
     ]
     if problems:
         logger.warning(f"Not ready: {' '.join(problems)}")
         raise ServiceUnavailableHttpError(*problems)
-    return ReadyOut(status="ready", redis=redis_ok, storage=storage_ok, workers=workers)
+    return ReadyOut(
+        status="ready",
+        redis=redis_ok,
+        storage=storage_ok,
+        disk=disk_ok,
+        workers=sum(counts.values()),
+        queues={q: counts.get(q, 0) for q in QUEUES},
+    )
 
 
 async def supported_formats(redis: Redis, f: CatalogFilter) -> FormatsOut:

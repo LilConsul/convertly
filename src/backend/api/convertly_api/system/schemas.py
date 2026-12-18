@@ -57,4 +57,9 @@ class ReadyOut(BaseModel):
     status: str = Field(description='"ready" when the API can take work.', examples=["ready"])
     redis: bool = Field(description="Redis answers.", examples=[True])
     storage: bool = Field(description="Storage is writable.", examples=[True])
+    disk: bool = Field(description="Free space is at least `MIN_FREE_SPACE`.", examples=[True])
     workers: int = Field(description="Live workers in the worker registry.", examples=[2])
+    queues: dict[str, int] = Field(
+        description="Live workers per queue; `fast` and `slow` are always present.",
+        examples=[{"fast": 1, "slow": 1}],
+    )

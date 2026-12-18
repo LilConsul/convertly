@@ -21,6 +21,8 @@ services:
       NGINX_API_RATE: ${NGINX_API_RATE:-50r/s}
       NGINX_API_BURST: ${NGINX_API_BURST:-100}
       NGINX_API_CONN: ${NGINX_API_CONN:-50}
+      # The link in nginx's 429 body, like the API's more_info (empty: the default page).
+      ERROR_DOCS_URL: ${ERROR_DOCS_URL:-}
     ports:
       - "80:80"
     depends_on:

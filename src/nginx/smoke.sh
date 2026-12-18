@@ -25,6 +25,7 @@ done
 [ -n "$hit" ] || { echo "FAIL: no 429 in $n parallel requests" >&2; exit 1; }
 grep -q '"code": "rate_limited"' "$hit" || { echo "FAIL: 429 body lacks rate_limited" >&2; exit 1; }
 grep -qi '^x-request-id:' "$hit" || { echo "FAIL: 429 lacks X-Request-ID" >&2; exit 1; }
+grep -q 'error-codes.md#rate_limited' "$hit" || { echo "FAIL: 429 body lacks the error-codes link" >&2; exit 1; }
 grep -qi '^retry-after: 1' "$hit" || { echo "FAIL: 429 lacks Retry-After" >&2; exit 1; }
 echo "ok: 429 with rate_limited body and X-Request-ID"
 

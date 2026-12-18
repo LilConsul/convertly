@@ -234,3 +234,81 @@ class TargetSizeError(InvalidOptionsError):
         )
         self.target = target
         self.smallest = smallest
+
+
+# What each code means and what to do about it: `docs/error-codes.md` is generated from this
+# (`python -m convertly_api.export_openapi`), and the API's `more_info` links to its anchors.
+# A code of any enum above needs an entry; a test checks it.
+ERROR_DOCS: dict[str, str] = {
+    "invalid_request": "The request could not be read: a malformed body, a wrong content type or a "
+    "parameter of the wrong shape. Fix the request; repeating it unchanged fails the same way.",
+    "missing_field": "A required field or parameter is missing. `target` names it.",
+    "invalid_field": "A field or parameter has a value that is not allowed. `target` names it and "
+    "the message says what is accepted.",
+    "digest_mismatch": "The upload's content does not match its `Content-Digest` header: the "
+    "file changed or was cut off on the way. Upload it again.",
+    "invalid_options": "The converter options are not valid for this converter. `target` names "
+    "the option (`options.quality`); `GET /v1/converters/{name}` lists the options.",
+    "unsupported": "No converter turns this source format into the requested target. "
+    "`GET /v1/formats?source=...` lists the targets a format has.",
+    "batch_not_supported": "A single conversion takes one target. For several targets or files, "
+    "submit a batch (`POST /v1/batches`).",
+    "batch_too_large": "The batch has more items or more bytes than `GET /v1/limits` allows "
+    "(`max_batch_items`, `max_batch_bytes`). Split it.",
+    "invalid_input": "The file is not what its format says, or it is damaged, so it cannot be "
+    "read. Check the file; another target will not help.",
+    "input_too_large": "The file, or the image inside it, is larger than this deployment accepts "
+    "(`max_upload_size`, `max_input_size`, `max_image_pixels` in `GET /v1/limits`).",
+    "storage_quota_exceeded": "The session's files would take more than its storage quota "
+    "(`session_storage_quota` in `GET /v1/limits`; `GET /v1/session` shows what is used). "
+    "Delete files you no longer need, or wait for them to expire.",
+    "missing_tool": "The program this conversion needs is not installed on any live worker, or "
+    "no live worker can run the converter. `GET /v1/converters` shows which are available.",
+    "timeout": "The conversion took longer than `conversion_timeout_seconds`, or waited in the "
+    "queue longer than `queue_timeout_seconds` (`GET /v1/limits`). A smaller input or simpler "
+    "options may finish in time.",
+    "output_exists": "The output already exists and may not be replaced (the CLI without "
+    "`--overwrite`).",
+    "conversion_failed": "The converter failed on this input. The message says why; retrying "
+    "the same input usually fails again.",
+    "session_expired": "The session credential is forged, expired or unknown. The cookie is "
+    "cleared; the next request starts a new session. Files of the old session are not reachable.",
+    "csrf_header_missing": "A state-changing request authenticated by the session cookie needs "
+    "a non-empty `X-Requested-With` header. Send it (any value), or use a bearer token.",
+    "not_found": "Nothing with this id exists for this session: it never existed, expired, or "
+    "belongs to another session.",
+    "method_not_allowed": "The path exists but not with this HTTP method.",
+    "file_in_use": "A queued or running conversion still reads this file, so it cannot be "
+    "deleted now. Cancel the conversion or wait for it to finish.",
+    "idempotency_key_reused": "This `Idempotency-Key` was used before with a different request "
+    "body. Use a new key for a new request.",
+    "request_in_progress": "A request with this `Idempotency-Key` is still being handled. Retry "
+    "after `Retry-After` seconds to get its answer.",
+    "result_not_ready": "The conversion has not finished, so there is no result to download yet. "
+    "Follow its events or poll it.",
+    "batch_not_finished": "The batch still has items queued or running, so its archive is not "
+    "ready. Wait for the batch's `done` event.",
+    "rate_limited": "Too many requests in a short time. Wait `Retry-After` seconds; the "
+    "`X-RateLimit-*` headers show the limit and when it resets.",
+    "active_conversions_limit": "The session already has as many queued or running conversions "
+    "as `max_active_conversions` allows. Wait for one to finish, or submit a batch (its extra "
+    "items wait instead of failing).",
+    "open_batches_limit": "The session already has as many unfinished batches as "
+    "`max_open_batches` allows. Wait for one to finish or cancel one.",
+    "service_unavailable": "A service this request needs (Redis, a worker) does not answer. "
+    "Retry after `Retry-After` seconds; `GET /v1/ready` lists what is wrong.",
+    "storage_full": "The storage volume is almost full, so new files are refused for now. "
+    "Retry later.",
+    "storage_unavailable": "The storage volume could not be read or written. Retry later.",
+    "internal_error": "Something went wrong on the server. The `trace` (the request id) "
+    "identifies the request in the server's logs; report it with the time.",
+    "zip_unsafe": "The zip has an entry that escapes its folder, a link, or another trick "
+    "that makes it unsafe to unpack. Nothing from it was used.",
+    "zip_too_large": "The zip unpacks to more than `max_zip_uncompressed_size`, or compresses "
+    "more than `max_zip_ratio` (`GET /v1/limits`): it looks like a zip bomb.",
+    "unpack_lost": "The worker unpacking this zip stopped before it finished, too many times. "
+    "Submit the batch again.",
+    "skipped": "This zip entry was left out: it has no file name, is a symbolic link, or is "
+    "encrypted. The message says which.",
+    "unknown_format": "This zip entry's format could not be told, so it was left out.",
+}

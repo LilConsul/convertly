@@ -1506,8 +1506,8 @@ export interface components {
             message: string;
             /**
              * More Info
-             * @description Link to the `ErrorCode` schema, which lists every `code`.
-             * @example /api/openapi.json#/components/schemas/ErrorCode
+             * @description Link to the section of the error-codes page that explains this `code`.
+             * @example https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field
              */
             more_info: string;
             /**

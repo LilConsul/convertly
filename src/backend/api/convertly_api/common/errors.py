@@ -21,10 +21,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
-from convertly_api.common.urls import API_V1, OPENAPI_URL
+from convertly_api.common.urls import API_V1
 from convertly_core.errors import ErrorCode
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
+from convertly_core.settings import DEFAULT_ERROR_DOCS_URL, settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -38,8 +39,9 @@ RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
 
 
-ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"
-"""Where every `ErrorCode` is documented: its schema in the OpenAPI document."""
+def more_info(code: ErrorCode) -> str:
+    """The section of `ERROR_DOCS_URL` (``docs/error-codes.md``) that explains `code`."""
+    return f"{settings.error_docs_url}#{code.value}"
 
 
 class ErrorTargetOut(BaseModel):
@@ -60,8 +62,8 @@ class ErrorOut(BaseModel):
         examples=["`options.quality`: Input should be less than or equal to 100."],
     )
     more_info: str = Field(
-        description="Link to the `ErrorCode` schema, which lists every `code`.",
-        examples=[ERROR_CODE_SCHEMA_URL],
+        description="Link to the section of the error-codes page that explains this `code`.",
+        examples=[f"{DEFAULT_ERROR_DOCS_URL}#invalid_field"],
     )
     target: ErrorTargetOut | None = Field(
         None, examples=[{"type": "field", "name": "options.quality"}]
@@ -83,7 +85,7 @@ ERROR_RESPONSE_REF: Final = {"$ref": f"#/components/schemas/{ErrorResponseOut.__
 
 def error_out(code: ErrorCode, message: str, target: ErrorTargetOut | None = None) -> ErrorOut:
     """An `ErrorOut` with its documentation link."""
-    return ErrorOut(code=code, message=message, more_info=ERROR_CODE_SCHEMA_URL, target=target)
+    return ErrorOut(code=code, message=message, more_info=more_info(code), target=target)
 
 
 class ApiError(HTTPException):

@@ -36,3 +36,11 @@ def test_invalid_options_carries_errors():
 def test_unsupported_defaults_are_empty():
     err = e.UnsupportedConversionError("x")
     assert (err.source, err.target, err.possible, err.suggestions) == (None, None, (), ())
+
+
+def test_every_error_code_is_explained():
+    from convertly_core.errors import ERROR_DOCS, BatchErrorCode, ErrorCode, UnpackErrorCode
+
+    codes = {c.value for enum in (ErrorCode, BatchErrorCode, UnpackErrorCode) for c in enum}
+    assert codes == set(ERROR_DOCS)
+    assert all(text.endswith(".") for text in ERROR_DOCS.values())

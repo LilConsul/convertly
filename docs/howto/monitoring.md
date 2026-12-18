@@ -22,7 +22,7 @@ make up        # dev: Grafana on http://localhost:3000/, Prometheus on http://lo
 make up-prod   # prod: Grafana on 127.0.0.1:3000 only
 ```
 
-`docker compose --profile monitoring up` does the same for one run. Without the profile, none of
+To have something to look at, add simulated visitors with the `loadtest` profile ([Load-test the dev stack](load-testing.md)). `docker compose --profile monitoring up` does the same for one run. Without the profile, none of
 the three services start.
 
 - **Dev:** Grafana opens without signing in (read-only); the admin password is `admin` unless

@@ -71,16 +71,18 @@ def test_dimensions_dump_and_schema():
     assert re.fullmatch(schema["pattern"], "800 * 600")
 
 
-@pytest.mark.parametrize(("raw", "serialized"), [("1-3,5", "1-3,5"), ([2, 4], "2,4"), ("2", "2")])
+@pytest.mark.parametrize(
+    ("raw", "serialized"), [("1-3,5", "1-3,5"), (" 2 , 4-6 ", "2,4-6"), ("2", "2")]
+)
 def test_page_range_round_trip(raw, serialized):
     adapter = TypeAdapter(PageRange)
     pages = adapter.validate_python(raw)
     assert adapter.dump_python(pages, mode="json") == serialized
     assert adapter.validate_strings(serialized) == pages
-    assert re.fullmatch(adapter.json_schema()["pattern"], serialized)
+    assert re.fullmatch(adapter.json_schema()["pattern"], raw)
 
 
-@pytest.mark.parametrize("raw", ["", "0", "2-1", "1,,3", [], [0], [True], [1, "2"]])
+@pytest.mark.parametrize("raw", ["", "0", "2-1", "1,,3", "1 3", [1], [1, 2], 1])
 def test_page_range_rejects_invalid_selections(raw):
     bad(PageRange, raw)
 

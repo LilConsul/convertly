@@ -43,7 +43,7 @@ def test_png_pages(document):
 
 @pytest.mark.parametrize("target", ["jpg", "webp"])
 def test_single_page(document, target):
-    with Image.open(convert(document, target, {"pages": [1]}).output) as image:
+    with Image.open(convert(document, target, {"pages": "1"}).output) as image:
         assert image.format == {"jpg": "JPEG", "webp": "WEBP"}[target]
 
 

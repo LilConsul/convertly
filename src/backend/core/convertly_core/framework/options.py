@@ -134,20 +134,16 @@ Dimensions = Annotated[
 ]
 
 _PAGE_SPAN = r"[1-9][0-9]*(?:-[1-9][0-9]*)?"
-_PAGES_PATTERN = rf"^{_PAGE_SPAN}(?:,{_PAGE_SPAN})*$"
+_PAGES_PATTERN = rf"^\s*{_PAGE_SPAN}(?:\s*,\s*{_PAGE_SPAN})*\s*$"
 
 
 def parse_pages(value: object) -> list[tuple[int, int]]:
     """Keep spans compact until the document's page count is known."""
-    if isinstance(value, list):
-        if not value or not all(type(n) is int and n > 0 for n in value):
-            raise ValueError("Expected a non-empty list of positive page numbers")
-        return [(n, n) for n in value]
     if not isinstance(value, str) or not re.fullmatch(_PAGES_PATTERN, value):
         raise ValueError("Expected page numbers or ranges such as 1-3,5")
     spans = []
     for part in value.split(","):
-        first, _, last = part.partition("-")
+        first, _, last = part.strip().partition("-")
         start, end = int(first), int(last or first)
         if start > end:
             raise ValueError("Page ranges must be ascending")

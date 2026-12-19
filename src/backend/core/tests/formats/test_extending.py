@@ -68,22 +68,21 @@ def test_custom_sniff_overrides_magic(tmp_path):
 
 
 def test_new_text_format_uses_extension_and_check(tmp_path):
-    class Toml(TextFormat):
-        extensions = (".toml",)
-        mime = "application/toml"
+    class Ini(TextFormat):
+        extensions = (".ini",)
+        mime = "text/x-ini"
 
         @classmethod
         @override
         def check_text(cls, text):
-            import tomllib
+            if not text.startswith("["):
+                raise ValueError("no section")
 
-            tomllib.loads(text)
-
-    good = tmp_path / "a.toml"
-    good.write_text("a = 1\n")
-    assert detect_format(good) == "toml"
-    bad = tmp_path / "b.toml"
-    bad.write_text("a = = 1\n")
+    good = tmp_path / "a.ini"
+    good.write_text("[s]\na = 1\n")
+    assert detect_format(good) == "ini"
+    bad = tmp_path / "b.ini"
+    bad.write_text("a = 1\n")
     from convertly_core.errors import InvalidInputError
 
     with pytest.raises(InvalidInputError):

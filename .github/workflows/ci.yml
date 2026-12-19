@@ -62,6 +62,8 @@ jobs:
               - src/frontend/**
               - docs/openapi.json
               - docs/error-codes.md
+              - docs/formats.md
+              - .github/scripts/formats_docs.py
             docs:
               - *ci
               - docs/**
@@ -245,6 +247,8 @@ jobs:
             echo "::error::docs/openapi.json, docs/error-codes.md or src/frontend/src/lib/api/schema.d.ts is out of date. Run \`make api-types\` and commit the result."
             exit 1
           fi
+      - name: Check the formats docs
+        run: uv run --project src/backend --frozen python .github/scripts/formats_docs.py --check
 
   # Safety net for the docs-headers hook: every docs page has a valid header. Dates are not
   # compared with git (squash merges move them); the hook writes them, this checks their shape.

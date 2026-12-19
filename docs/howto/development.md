@@ -115,6 +115,7 @@ uv run --project src/backend pre-commit run --all-files    # run every hook on d
 | `[BE] Lint (ruff)`, `[BE] Format (ruff)`, `[BE] Type check (ty)` | `src/backend/` only           |
 | `[FE] Lint & format (biome)`, `[FE] Type check (tsc)`    | `src/frontend/` only                 |
 | `[BE] Generate OpenAPI schema`, `[FE] Generate API types` | `src/backend/{api,core}/`, the schema, the types |
+| `[Shared] Generate formats docs`                         | `src/backend/{core,cli}/`, `docs/formats.md` |
 
 Hooks that fix files (whitespace, CRLF → LF, ruff, Biome) fail the commit after fixing. Review the changes, `git add` them and commit again.
 

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Recipes for growing `convertly_core`. Read [Core architecture](../info/core-architecture.md)
 first for how the parts fit together.
@@ -333,5 +333,6 @@ uv run ruff check . ; uv run ruff format .
 - [ ] Library imported inside `_convert`; extra added to `pyproject.toml` and to `all`.
 - [ ] Converter module imported in `converters/__init__.py`.
 - [ ] `uv run convertly formats NAME` shows the options.
+- [ ] `docs/formats.md` and the CLI README regenerated (the pre-commit hook or `make formats-docs`).
 - [ ] `uv run pytest` and `uv run ruff check .` pass.
 - [ ] [Core architecture](../info/core-architecture.md) updated if a module or dependency was added.

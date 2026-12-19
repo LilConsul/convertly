@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, override
 
@@ -32,6 +33,7 @@ from convertly_cli.convert.command import (
     converter_for,
     no_strays,
     prescan,
+    render_file_name,
     typed_options,
 )
 from convertly_cli.convert.options import join_dimensions
@@ -42,7 +44,21 @@ if TYPE_CHECKING:
 
 _SOURCE: Final = "png"  # `read_image` saves whatever was copied as a PNG
 
-EXAMPLES = "Examples:\n\nconvertly clip -t png\n\nconvertly clip -t jpg --quality 80"
+EXAMPLES = (
+    "Examples:\n\n"
+    "convertly clip -t png\n\n"
+    "convertly clip -t jpg --quality 80\n\n"
+    "convertly clip -t webp --name screenshot"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Save:
+    """Where the result is written, and under what name."""
+
+    folder: Path
+    name: str | None
+    overwrite: bool
 
 
 class ClipCommand(ConvertCommand):
@@ -71,6 +87,19 @@ class ClipCommand(ConvertCommand):
     shell_complete=values.targets,
     help="Target format, e.g. png.",
 )
+@click.option(
+    "-o",
+    "--output-dir",
+    type=click.Path(path_type=Path),
+    help="Also save the result in this folder.",
+)
+@click.option(
+    "--name",
+    "name_template",
+    metavar="TEMPLATE",
+    help="Also save the result, under this name; in the current folder without -o.",
+)
+@click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
 @click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
 @output_options
 @click.pass_context
@@ -78,6 +107,9 @@ def clip(  # noqa: PLR0913 - one parameter per flag
     ctx: click.Context,
     *,
     target: str | None,
+    output_dir: Path | None,
+    name_template: str | None,
+    overwrite: bool,
     open_: bool,
     quiet: bool,
     verbose: bool,
@@ -89,6 +121,7 @@ def clip(  # noqa: PLR0913 - one parameter per flag
     """Convert the copied image and put the result back on the clipboard (Windows and macOS).
 
     A PNG comes back as an image to paste, any other format as a copied file.
+    With -o or --name the result is saved as a file too.
     Converter options are listed under their own heading.
     """
     mode = choose_mode(
@@ -109,28 +142,44 @@ def clip(  # noqa: PLR0913 - one parameter per flag
     kept = cache_dir() / "clip"
     kept.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=kept))
+    saved = output_dir is not None or name_template is not None
+    save = _Save((output_dir or Path()) if saved else folder, name_template, overwrite)
     copied = False
     try:
         can_prompt = prompts.is_interactive() and not json
-        outcome = _convert(ctx, folder, target, printer, can_prompt=can_prompt)
+        outcome = _convert(ctx, folder, target, printer, save=save, can_prompt=can_prompt)
         as_image = outcome.result.target_format == "png" and not outcome.result.files
-        _copy(outcome.result.output, printer, as_image=as_image)
+        _copy(outcome.result.output.absolute(), printer, as_image=as_image, saved=saved)
         copied = True
     finally:
-        # A copied file is read when it is pasted, so the last result stays until the next one.
-        for old in kept.iterdir():
-            if (old != folder) is copied:
-                shutil.rmtree(old, ignore_errors=True)
+        _clean(kept, folder, copied=copied, saved=saved)
     printer.success(outcome, verbose=verbose)
     printer.note(f"The result is on the clipboard, as {'an image' if as_image else 'a file'}.")
     if open_:
-        click.launch(str(outcome.result.output))
+        click.launch(str(outcome.result.output.absolute()))
 
 
-def _convert(
-    ctx: click.Context, folder: Path, target: str | None, printer: Printer, *, can_prompt: bool
+def _clean(kept: Path, folder: Path, *, copied: bool, saved: bool) -> None:
+    """Delete the results in `kept` that nobody can paste any more.
+
+    A copied file is read when it is pasted, so the last result stays until the next one. A failed
+    run leaves the one before it, and a saved result needs no copy here.
+    """
+    for old in kept.iterdir():
+        if (copied and saved) or (old != folder) is copied:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def _convert(  # noqa: PLR0913 - everything after `printer` is keyword-only
+    ctx: click.Context,
+    folder: Path,
+    target: str | None,
+    printer: Printer,
+    *,
+    save: _Save,
+    can_prompt: bool,
 ) -> Outcome:
-    """Convert the copied image into `folder`."""
+    """Convert the copied image as `save` says; `folder` holds the image meanwhile."""
     with tempfile.TemporaryDirectory(dir=folder, ignore_cleanup_errors=True) as source:
         try:
             image = clipboard.read_image(Path(source))
@@ -143,15 +192,16 @@ def _convert(
             target,
             options,
             printer,
-            out_dir=folder,
-            overwrite=False,
-            name=None,
+            out_dir=save.folder,
+            overwrite=save.overwrite,
+            name=render_file_name(save.name, image, target, printer),
             can_prompt=can_prompt,
         )
 
 
-def _copy(path: Path, printer: Printer, *, as_image: bool) -> None:
+def _copy(path: Path, printer: Printer, *, as_image: bool, saved: bool) -> None:
     try:
         clipboard.write(path, as_image=as_image)
     except clipboard.ClipboardError as err:
-        printer.fail(Failure(CliCode.ERROR, str(err), [], [], err.hint))
+        hint = f"It is saved as {path}" if saved else err.hint
+        printer.fail(Failure(CliCode.ERROR, str(err), [], [], hint))

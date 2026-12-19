@@ -29,10 +29,7 @@ on white.
 
 A copied file must exist until you paste it, so convertly keeps the last result in the `clip` folder of its
 cache (`%LOCALAPPDATA%\convertly` on Windows, `~/Library/Caches/convertly` on macOS). The next successful
-`clip` deletes it.
-
-`--open` also shows the result in its default program. It opens that same cached file, so save a copy from
-the program if you want to keep it.
+`clip` deletes it. A [saved](#save-the-result-as-a-file) result is not kept there.
 
 The clipboard is changed only once the conversion worked. `clip` converts an image, not a file copied in
 Explorer or Finder; convert that one by its name:
@@ -42,6 +39,22 @@ Error: the clipboard holds a copied file, not an image
 Convert the file itself: convertly FILE -t FORMAT
 ```
 
+## Save the result as a file
+
+`--name` or `-o` saves the result too, next to putting it on the clipboard:
+
+```sh
+convertly clip -t webp --name screenshot    # screenshot.webp in the current folder
+convertly clip -t webp -o shots             # shots/clipboard.webp
+convertly clip -t webp --name screenshot -o shots --overwrite
+```
+
+A file that exists is kept unless you pass `--overwrite`. `--name` takes the same
+[templates](convert.md#name-the-results) as `convert`.
+
+`--open` shows the result in its default program. Without `--name` or `-o` that is the cached file, which the
+next `clip` deletes.
+
 ## Flags
 
 The options of the converter for the target work as they do in [`convert`](convert.md#converter-options);
@@ -50,6 +63,9 @@ The options of the converter for the target work as they do in [`convert`](conve
 | Flag              | What it does                          |
 | ----------------- | ------------------------------------- |
 | `-t`, `--to`      | Target format, e.g. png.              |
+| `-o`, `--output-dir PATH` | Also save the result in this folder. |
+| `--name TEMPLATE` | Also save the result, under this name; in the current folder without -o. |
+| `--overwrite`     | Replace an existing output file.      |
 | `--open`          | Open the result when the conversion is done. |
 | `-q`, `--quiet`   | Print nothing on success.             |
 | `-v`, `--verbose` | Show how long each stage took.        |
@@ -65,5 +81,5 @@ The options of the converter for the target work as they do in [`convert`](conve
 | 0    | converted, and the result is on the clipboard                                       |
 | 1    | the result could not be put on the clipboard                                        |
 | 2    | a bad format or option, or a system other than Windows and macOS                    |
-| 3    | no image on the clipboard, or it cannot be read or is too large                     |
+| 3    | no image on the clipboard, it cannot be read or is too large, or the output exists                  |
 | 5, 6 | a required tool is missing; the conversion failed, as in [`convert`](convert.md)    |

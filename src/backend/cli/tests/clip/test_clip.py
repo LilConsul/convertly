@@ -93,6 +93,66 @@ def test_open_shows_the_result(board, monkeypatch, target):
     assert len(opened) == 1
 
 
+@pytest.fixture
+def here(tmp_path, monkeypatch):
+    folder = tmp_path / "here"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("args", "name"),
+    [
+        (["-o", "out"], "out/clipboard.jpg"),
+        (["-o", "."], "clipboard.jpg"),
+        (["--name", "shot"], "shot.jpg"),
+        (["--name", "shot", "-o", "out"], "out/shot.jpg"),
+    ],
+)
+def test_the_result_is_saved_and_copied(board, kept, here, args, name):
+    assert run("clip", "-t", "png").exit_code == 0
+    r = run("clip", "-t", "jpg", *args)
+    assert r.exit_code == 0, r.output
+    path, data, as_image = board.written[-1]
+    assert (path, as_image) == (here / name, False)
+    assert path.read_bytes() == data
+    assert files(kept) == []
+
+
+def test_a_saved_png_still_goes_back_as_an_image(board, here):
+    assert run("clip", "-t", "png", "--name", "shot").exit_code == 0
+    assert board.written[0][2]
+    assert files(here) == ["shot.png"]
+
+
+def test_an_existing_file_needs_overwrite(board, kept, here):
+    assert run("clip", "-t", "jpg").exit_code == 0
+    (here / "shot.jpg").write_bytes(b"mine")
+    r = run("clip", "-t", "jpg", "--name", "shot")
+    assert r.exit_code == 3
+    assert "--overwrite" in r.stderr
+    assert (here / "shot.jpg").read_bytes() == b"mine"
+    assert len(board.written) == 1
+    assert files(kept) == ["clipboard.jpg"]
+    assert run("clip", "-t", "jpg", "--name", "shot", "--overwrite").exit_code == 0
+    assert (here / "shot.jpg").read_bytes() != b"mine"
+
+
+def test_a_name_is_not_a_path(board, here):
+    assert run("clip", "-t", "jpg", "--name", "../shot").exit_code == 2
+    assert board.written == []
+    assert files(here) == []
+
+
+def test_a_saved_result_survives_a_failed_copy(board, here):
+    board.error = clipboard.ClipboardError("cannot put the result on the clipboard")
+    r = run("clip", "-t", "jpg", "--name", "shot")
+    assert r.exit_code == 1
+    assert "It is saved as" in r.stderr
+    assert files(here) == ["shot.jpg"]
+
+
 def test_a_failed_copy_is_one_error(board, kept):
     board.error = clipboard.ClipboardError("cannot put the result on the clipboard")
     r = run("clip", "-t", "jpg")

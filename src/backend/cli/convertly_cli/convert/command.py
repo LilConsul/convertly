@@ -678,7 +678,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     no_strays(ctx, printer)
     target, cls = converter_for(path, target, printer, can_prompt=can_prompt, args=ctx.args)
     options = typed_options(ctx, cls, printer)
-    file_name = _file_name(name_template, path, target, printer)
+    file_name = render_file_name(name_template, path, target, printer)
     overwrite_output = _replace_output(
         path,
         target,
@@ -834,7 +834,7 @@ def _report_typo(ctx: click.Context, files: Sequence[Path], printer: Printer) ->
             printer.fail(suggest.unknown_option(None, _flag_of(word), _outer_flags(ctx)))
 
 
-def _file_name(template: str | None, path: Path, target: str, printer: Printer) -> str | None:
+def render_file_name(template: str | None, path: Path, target: str, printer: Printer) -> str | None:
     """`--name` for one file: the template filled in, or None for the default name."""
     if template is None:
         return None

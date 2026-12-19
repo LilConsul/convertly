@@ -10,6 +10,7 @@ from convertly_core import (
     convert,
 )
 from convertly_core.converters.image import ImageConverter
+from convertly_core.converters.pdf import pdf_to_image
 
 pikepdf = pytest.importorskip("pikepdf")
 Image = pytest.importorskip("PIL.Image")
@@ -109,6 +110,23 @@ def test_first_frame_only(tmp_path):
 def test_pixel_limit_before_render(document):
     with pytest.raises(InputTooLargeError):
         convert(document, "png", {"dpi": 20000})
+
+
+def test_pages_are_encoded_outside_the_pdfium_lock(document, monkeypatch):
+    held = []
+    encode = pdf_to_image._encode
+
+    def watched(frames, *args):
+        def watch():
+            for frame in frames:
+                held.append(pdf_to_image._PDFIUM.locked())
+                yield frame
+
+        return encode(watch(), *args)
+
+    monkeypatch.setattr(pdf_to_image, "_encode", watched)
+    convert(document, "png")
+    assert held == [False, False, False]
 
 
 def test_margins_must_leave_space(tmp_path):

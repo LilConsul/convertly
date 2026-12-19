@@ -2,7 +2,7 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from math import ceil
 from threading import Lock
 from typing import TYPE_CHECKING, cast, override
@@ -24,14 +24,15 @@ from convertly_core.framework.options import PageRange  # noqa: TC001 - Pydantic
 from convertly_core.framework.requirements import NUMPY, PILLOW
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Generator, Iterable, Iterator, Sequence
     from pathlib import Path
     from typing import BinaryIO
 
     from PIL.Image import Image
     from pypdfium2 import PdfDocument
 
-# PDFium forbids concurrent calls even on separate documents.
+# PDFium forbids concurrent calls even on separate documents. Hold it only around PDFium
+# calls, so encoding runs in parallel and a job waiting for it can still be cancelled.
 _PDFIUM = Lock()
 
 
@@ -51,11 +52,13 @@ class PdfToImageConverter(PdfConverter):
 
     @override
     def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
-        from pypdfium2 import PdfDocument, PdfiumError, raw
+        from pypdfium2 import PdfiumError, raw
 
         try:
-            with _PDFIUM, PdfDocument(src, password=self._password_value()) as doc:
-                pages = _selection(self.pages, len(doc))
+            with _document(src, self._password_value()) as doc:
+                with _PDFIUM:
+                    count = len(doc)
+                pages = _selection(self.pages, count)
                 files = _encode(self._render(doc, pages), target, work_dir, self.dpi)
         except PdfiumError as exc:
             if exc.err_code == raw.FPDF_ERR_PASSWORD:
@@ -70,13 +73,26 @@ class PdfToImageConverter(PdfConverter):
         scale = self.dpi / 72
         for index, number in enumerate(pages):
             self.report_progress(index / len(pages), "render")
-            with closing(doc[number - 1]) as page:
+            with _PDFIUM, closing(doc[number - 1]) as page:
                 width, height = page.get_size()
                 if ceil(width * scale) * ceil(height * scale) > core_settings.max_image_pixels:
                     raise InputTooLargeError(f"Page {number} has too many pixels at {self.dpi} DPI")
                 with closing(page.render(scale=scale)) as bitmap:
                     frame = cast("Image", bitmap.to_pil()).convert("RGB")
             yield number, frame
+
+
+@contextmanager
+def _document(src: Path, password: str) -> Generator[PdfDocument]:
+    from pypdfium2 import PdfDocument
+
+    with _PDFIUM:
+        doc = PdfDocument(src, password=password)
+    try:
+        yield doc
+    finally:
+        with _PDFIUM:
+            doc.close()
 
 
 def _selection(pages: PageRange | None, count: int) -> Sequence[int]:

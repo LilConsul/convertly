@@ -26,15 +26,17 @@ if TYPE_CHECKING:
         InvalidOptionsError,
         MissingToolError,
         OutputExistsError,
+        PasswordRequired,
         ToolTimeoutError,
         UnsupportedConversionError,
+        WrongPassword,
     )
     from convertly_core.framework import Converter, register, run_tool
     from convertly_core.framework.models import ConversionResult, ConverterOutput
     from convertly_core.framework.options import Resizable
     from convertly_core.framework.progress import Progress, ProgressCallback
 
-__version__ = "0.1.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "JOB_SCHEMA_VERSION",
@@ -52,11 +54,13 @@ __all__ = [
     "Job",
     "MissingToolError",
     "OutputExistsError",
+    "PasswordRequired",
     "Progress",
     "ProgressCallback",
     "Resizable",
     "ToolTimeoutError",
     "UnsupportedConversionError",
+    "WrongPassword",
     "__version__",
     "convert",
     "plan_conversion",
@@ -83,11 +87,13 @@ _LAZY: dict[str, str] = {
     "Job": "convertly_core.engine.jobs",
     "MissingToolError": "convertly_core.errors",
     "OutputExistsError": "convertly_core.errors",
+    "PasswordRequired": "convertly_core.errors",
     "Progress": "convertly_core.framework.progress",
     "ProgressCallback": "convertly_core.framework.progress",
     "Resizable": "convertly_core.framework.options",
     "ToolTimeoutError": "convertly_core.errors",
     "UnsupportedConversionError": "convertly_core.errors",
+    "WrongPassword": "convertly_core.errors",
     "convert": "convertly_core.engine.conversion",
     "plan_conversion": "convertly_core.engine.conversion",
     "register": "convertly_core.framework",

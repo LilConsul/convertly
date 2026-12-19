@@ -69,7 +69,7 @@ def test_reporter_swallows_redis_errors(seed, redis, monkeypatch):
     async def boom(*_args: object, **_kwargs: object):
         raise RedisError("down")
 
-    monkeypatch.setattr(redis, "eval", boom)
+    monkeypatch.setattr(redis, "fcall", boom)
 
     async def scenario():
         reporter = ProgressReporter(redis, conv, "w1", asyncio.get_running_loop())
@@ -87,7 +87,7 @@ def test_reporter_swallows_unexpected_write_errors(seed, redis, monkeypatch, cap
     async def boom(*_args: object, **_kwargs: object):
         raise RuntimeError("bug")
 
-    monkeypatch.setattr(redis, "eval", boom)
+    monkeypatch.setattr(redis, "fcall", boom)
 
     async def scenario():
         reporter = ProgressReporter(redis, conv, "w1", asyncio.get_running_loop())

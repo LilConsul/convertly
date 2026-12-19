@@ -1,7 +1,7 @@
 """Run one queued conversion: start it, convert with the core, store the result, finish it.
 
-Delivery is at least once, so every status change is a compare-and-set script from
-`convertly_core.infra.scripts`. A job runs only as the conversion's next attempt
+Delivery is at least once, so every status change is a compare-and-set Redis function from
+`convertly_core.infra.functions.conversions`. A job runs only as the conversion's next attempt
 (``attempts == job.attempt - 1``), so a redelivered copy of an attempt that already started is
 skipped. While it runs, this worker holds the lease (``status = in_progress``, ``worker`` = this
 worker), and only the lease holder can store a result or finish the conversion. A crash is
@@ -27,7 +27,7 @@ import logging
 import shutil
 import threading
 import uuid
-from pathlib import PurePath
+from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, ValidationError
@@ -36,8 +36,19 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core import ConversionCancelledError, ConvertlyError
 from convertly_core.engine.jobs import CONVERT_TASK, JOB_SCHEMA_VERSION, Job, run_job
+from convertly_core.errors import ErrorCode
+from convertly_core.formats.archive import Zip
 from convertly_core.infra import keys
-from convertly_core.infra.logs import request_id
+from convertly_core.infra.functions.common import finished_expiry
+from convertly_core.infra.functions.conversions import (
+    FINISH,
+    REQUEUE,
+    START,
+    SUCCEED,
+    StartOutcome,
+)
+from convertly_core.infra.job_secrets import JobSecretsError, open_options
+from convertly_core.infra.logs import conversion_id, request_id
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -46,20 +57,10 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import (
-    FINISH,
-    REQUEUE,
-    START,
-    SUCCEED,
-    finish_args,
-    finished_expiry,
-    requeue_args,
-    start_args,
-    succeed_args,
-)
 from convertly_core.infra.storage import sha256_file
 from convertly_core.settings import settings
 from convertly_worker import heartbeat
+from convertly_worker.blobs import keep_blob
 from convertly_worker.progress import ProgressReporter
 
 if TYPE_CHECKING:
@@ -75,7 +76,7 @@ REQUEUE_DELAY_SECONDS: Final = 5  # pause before an unknown-version message goes
 _DEADLINE_GRACE_SECONDS: Final = 30  # how long a thread may take to stop once the deadline passed
 
 UNEXPECTED: Final = StoredError(
-    code="conversion_failed", message="The conversion failed unexpectedly."
+    code=ErrorCode.CONVERSION_FAILED, message="The conversion failed unexpectedly."
 )
 
 
@@ -101,9 +102,11 @@ async def process(
         await _reject(payload, broker)
         return
     token = request_id.set(job.request_id)
+    conv_token = conversion_id.set(job.conversion_id)
     try:
         await _process(job, redis, storage, worker_id)
     finally:
+        conversion_id.reset(conv_token)
         request_id.reset(token)
 
 
@@ -146,14 +149,13 @@ async def _process(job: Job, redis: Redis, storage: Storage, worker_id: str) -> 
     if conv is None:
         logger.warning(f"Skipping job for unknown conversion {job.conversion_id}")
         return
-    script_keys, argv = start_args(conv, attempt=job.attempt, worker=worker_id, now=now_ms())
-    started = await redis.eval(START, len(script_keys), *script_keys, *argv)
-    if started not in {1, -1}:
+    started = await START(redis, conv, attempt=job.attempt, worker=worker_id, now=now_ms())
+    if started is StartOutcome.NOT_DUE:
         # Another delivery runs or ran this attempt: its work dir is not ours to remove.
         logger.info(f"Conversion {conv.id} attempt {job.attempt} is not due; skipping")
         return
     try:
-        if started == -1:
+        if started is StartOutcome.CANCEL_REQUESTED:
             logger.info(f"Conversion {conv.id} was cancelled before it started")
             await _finish(redis, conv, ConversionStatus.CANCELLED, worker=None, errors=[])
             return
@@ -175,14 +177,17 @@ async def _convert(
     # conversion in progress with its source pinned.
     try:
         reporter = ProgressReporter(redis, conv, worker_id, asyncio.get_running_loop())
-        result = await _run_cancellable(job, redis, reporter)
+        secrets = (
+            open_options(conv.id, conv.sealed_secrets) if conv.sealed_secrets is not None else None
+        )
+        result = await _run_cancellable(job, redis, reporter, secrets=secrets)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
     except DeadlineError:
         seconds = settings.conversion_timeout_seconds
         logger.warning(f"Conversion {conv.id} ran past the {seconds:g} s conversion timeout")
         error = StoredError(
-            code="timeout", message=f"The conversion took longer than {seconds:g} seconds."
+            code=ErrorCode.TIMEOUT, message=f"The conversion took longer than {seconds:g} seconds."
         )
         await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
     except ConversionCancelledError:
@@ -192,12 +197,17 @@ async def _convert(
         logger.info(f"Conversion {conv.id} failed: {exc.code}")
         error = StoredError(code=exc.code, message=_public_message(exc, job))
         await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
+    except JobSecretsError as exc:
+        logger.error(f"Conversion {conv.id}: {exc}")  # noqa: TRY400 - log the fixed message only
+        await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[UNEXPECTED])
     except Exception:
         logger.exception(f"Conversion {conv.id} crashed on attempt {conv.attempts}")
         await _crashed(redis, conv, worker_id)
 
 
-async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -> ConversionResult:
+async def _run_cancellable(
+    job: Job, redis: Redis, reporter: ProgressReporter, *, secrets: dict[str, str] | None
+) -> ConversionResult:
     """Run `job` in a thread while a poller watches its cancel flag; the core polls the event.
 
     Raises `DeadlineError` once the deadline has passed, whatever the thread did meanwhile.
@@ -209,7 +219,9 @@ async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -
     try:
         try:
             work = asyncio.ensure_future(
-                asyncio.to_thread(run_job, job, cancelled=cancelled.is_set, progress=reporter)
+                asyncio.to_thread(
+                    run_job, job, secrets=secrets, cancelled=cancelled.is_set, progress=reporter
+                )
             )
             work.add_done_callback(_consume)
             await asyncio.wait([work, deadline], return_when=asyncio.FIRST_COMPLETED)
@@ -263,8 +275,7 @@ async def _watch_cancel(redis: Redis, conv_id: str, cancelled: threading.Event) 
 async def _crashed(redis: Redis, conv: ConversionRecord, worker_id: str) -> None:
     """Retry the conversion while it has starts left, else fail it."""
     if conv.attempts < settings.job_max_attempts:
-        script_keys, argv = requeue_args(conv, worker=worker_id)
-        if await redis.eval(REQUEUE, len(script_keys), *script_keys, *argv):
+        if await REQUEUE(redis, conv, worker=worker_id):
             logger.info(f"Conversion {conv.id} requeued for another attempt")
         return
     await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[UNEXPECTED])
@@ -278,14 +289,14 @@ async def _finish(
     worker: str | None,
     errors: list[StoredError],
 ) -> None:
-    script_keys, argv = finish_args(conv, status, worker=worker, errors=errors, now=now_ms())
-    await redis.eval(FINISH, len(script_keys), *script_keys, *argv)
+    await FINISH(redis, conv, status, worker=worker, errors=errors, now=now_ms())
 
 
 async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -> str:
     source_name = await redis.hget(keys.file(conv.source_file), "name")
-    stem = PurePath(str(source_name)).stem if source_name is not None else "result"
-    return f"{stem}{output.suffix}"
+    # A file taken from a zip is named by its path there (`photos/a.png`): keep the folders.
+    named = PurePosixPath(str(source_name) if source_name is not None else "result")
+    return str(named.with_suffix(output.suffix))
 
 
 async def _succeed(
@@ -298,9 +309,8 @@ async def _succeed(
     output = result.output
     sha = await asyncio.to_thread(sha256_file, output)
     size = (await asyncio.to_thread(output.stat)).st_size
-    fmt = "zip" if result.files else result.target_format  # several outputs are zipped
+    fmt = Zip.name if result.files else result.target_format  # several outputs are zipped
     name = await _result_name(redis, conv, output)
-    await asyncio.to_thread(storage.save_file, output, sha)
     now = now_ms()
     record = FileRecord(
         id=_new_id(),
@@ -313,20 +323,11 @@ async def _succeed(
         expires_at=finished_expiry(now),  # what SUCCEED sets on the conversion
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, record, worker=worker_id, now=now, report=result.report)
-    # A blob already stored kept `output` until SUCCEED took its reference: the scheduler may
-    # have deleted that orphan blob meanwhile, so put the bytes back. When SUCCEED raised, it may
-    # have taken the reference all the same: keep the bytes too (reconciliation removes a blob
-    # nothing references). Only a definite 0 discards them.
-    try:
-        done = await redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)
-    except BaseException:
-        await asyncio.to_thread(storage.finish_save, output, sha)
-        raise
-    if done:
-        await asyncio.to_thread(storage.finish_save, output, sha)
-    else:
-        await asyncio.to_thread(output.unlink, missing_ok=True)
+
+    async def succeed() -> bool:
+        return await SUCCEED(redis, conv, record, worker=worker_id, now=now, report=result.report)
+
+    done = await keep_blob(storage, output, sha, succeed, taken=bool)
     if done:
         logger.info(f"Conversion {conv.id} succeeded")
     else:

@@ -16,12 +16,14 @@ from redis.asyncio import Redis
 from taskiq import Context, TaskiqDepends, TaskiqEvents, TaskiqState
 from taskiq_redis import RedisStreamBroker
 
-from convertly_core.engine.jobs import CONVERT_TASK
+from convertly_core.engine.jobs import CONVERT_TASK, UNPACK_TASK
 from convertly_core.infra import keys
-from convertly_core.infra.logs import install_request_id
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.loader import load_at_startup
+from convertly_core.infra.logs import Service, install_request_id, use_format
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import Settings, settings
-from convertly_worker import heartbeat, tasks
+from convertly_worker import heartbeat, tasks, unpack
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,8 @@ def make_broker(config: Settings, *, worker_id: str) -> RedisStreamBroker:
         # One message per read: a batch (taskiq-redis reads 100) would hold jobs this worker
         # cannot start yet while idle workers wait, and count them as in flight meanwhile.
         xread_count=1,
+        # A worker killed while it holds taskiq's `autoclaim:*` lock must not stall the others.
+        unacknowledged_lock_timeout=config.autoclaim_lock_seconds,
     )
 
 
@@ -65,9 +69,11 @@ def redis_client(config: Settings) -> Redis:
 
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def _startup(state: TaskiqState) -> None:
+    use_format(settings.log_format, Service.WORKER)  # taskiq set logging up in this process
     worker_id = WORKER_ID
     state.worker_id = worker_id  # the heartbeat's id, which holds this worker's leases
     state.redis = redis_client(settings)
+    await load_at_startup(state.redis, LIBRARY)  # the functions every task calls
     state.storage = LocalStorage(settings.storage_dir)
     state.heartbeat = asyncio.create_task(heartbeat.run(state.redis, worker_id, settings=settings))
     logger.info(f"Worker {worker_id} started on {keys.queue_stream(settings.served_queue)}")
@@ -94,3 +100,12 @@ async def convert(
         worker_id=state.worker_id,
         broker=context.broker,
     )
+
+
+@broker.task(task_name=UNPACK_TASK)
+async def unpack_zip(
+    payload: dict[str, JsonValue], context: Annotated[Context, TaskiqDepends()]
+) -> None:
+    """Unpack the zip of one batch into its held items."""
+    state = context.state
+    await unpack.unpack(payload, redis=state.redis, storage=state.storage)

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import click
 
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure
 from convertly_cli.convert import suggest
 from convertly_cli.convert.command import _flag_names, _flag_of, _is_option_like, _parsed_options
@@ -35,7 +36,7 @@ def _groups(args: Sequence[str], value_flags: frozenset[str]) -> list[list[str]]
 def _unknown(arg: str, every: frozenset[str]) -> Failure | None:
     """Why `arg` fits no converter of the batch, or None when one has it."""
     if not _is_option_like(arg):
-        return Failure("usage", f"Got unexpected extra argument ({arg})", [], [], None)
+        return Failure(CliCode.USAGE, f"Got unexpected extra argument ({arg})", [], [], None)
     flag = _flag_of(arg)
     return None if flag in every else suggest.unknown_option(None, flag, sorted(every))
 

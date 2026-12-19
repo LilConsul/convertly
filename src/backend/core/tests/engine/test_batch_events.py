@@ -15,6 +15,7 @@ from convertly_core.engine.batch_events import (
     guarded_listener,
     planned_events,
 )
+from convertly_core.errors import SkipCode
 from convertly_core.framework.models import WebpReport
 
 
@@ -73,7 +74,7 @@ def test_planned_events_come_first_and_once():
         "webp",
         (
             item("a.png", None),
-            item("b.pdf", Skipped("unsupported", "pdf -> webp is not supported")),
+            item("b.pdf", Skipped(SkipCode.UNSUPPORTED, "pdf -> webp is not supported")),
             item("c.png", Failed("invalid_input", "broken", ()), size=None),
         ),
     )

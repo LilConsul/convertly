@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Done | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue: [#41](https://github.com/LilConsul/convertly/issues/41), part of epic [#38](https://github.com/LilConsul/convertly/issues/38) (Smart CLI)
 Builds on: CLI:1 ([spec](2026-12-06-cli-command-shape-design.md)): the pre-scan in `convert`,
@@ -414,9 +414,9 @@ type BatchListener = Callable[[BatchEvent], None]
   "rerunning does no work" case).
 - Every item skipped as `unsupported`, `same_format` or `unknown_format`: `2`, since nothing
   the user asked for could happen (requester agreed in conversation).
-- Any item failed: a new status **`4`, "some files in a batch failed"** **[builder's call,
-  made in design]**. A failed batch then has one status that scripts can test for, whatever
-  mix of errors it had. Added to `EXIT_CODES` meanings and to the `--help` table.
+- Any item failed because a password was missing or incorrect: **`3`**. This takes precedence
+  over other per-file failures.
+- Other batch failures: **`4`**. The batch output reports each item's error.
 - Errors before any work (usage, unknown option, bad template): the statuses they have
   today.
 - Interrupted: `130`.

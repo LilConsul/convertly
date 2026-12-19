@@ -7,10 +7,17 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from convertly_api.common.errors import ApiError, ErrorCode
 from convertly_api.main import create_app
-from convertly_api.system import repository
-from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
+from convertly_core import (
+    InvalidOptionsError,
+    MissingToolError,
+    PasswordRequired,
+    UnsupportedConversionError,
+    WrongPassword,
+)
 from convertly_core.framework import Module, registry
+from convertly_core.infra.items import worker_converters
 
 
 def assert_error(response, status, code):
@@ -41,7 +48,24 @@ def test_limits_report_quotas(client, settings):
         "max_active_conversions": settings.max_active_conversions,
         "max_batch_items": settings.max_batch_items,
         "max_batch_bytes": settings.batch_bytes_limit,
+        "max_zip_uncompressed_size": settings.zip_uncompressed_limit,
+        "max_zip_ratio": settings.max_zip_ratio,
         "max_open_batches": settings.max_open_batches,
+        "max_input_size": int(settings.core.max_input_size),
+        "max_image_pixels": settings.core.max_image_pixels,
+        "conversion_timeout_seconds": settings.conversion_timeout_seconds,
+        "queue_timeout_seconds": settings.queue_timeout_seconds,
+        "rate_limits": None,
+    }
+
+
+def test_limits_report_rate_limits_when_on(client, settings, use_settings):
+    use_settings(settings.model_copy(update={"rate_limits_enabled": True}))
+    assert client.get("/api/v1/limits").json()["rate_limits"] == {
+        "session": settings.rate_limit_session_per_minute,
+        "upload": settings.rate_limit_upload_per_minute,
+        "write": settings.rate_limit_write_per_minute,
+        "read": settings.rate_limit_read_per_minute,
     }
 
 
@@ -130,7 +154,7 @@ def test_worker_converters_unions_workers_of_one_queue(redis, add_worker):
     add_worker("w1", "fast", ["image"])
     add_worker("w2", "fast", ["other"])
     add_worker("w3", "slow", [])
-    assert asyncio.run(repository.worker_converters(redis)) == {
+    assert asyncio.run(worker_converters(redis)) == {
         "fast": {"image", "other"},
         "slow": set(),
     }
@@ -140,12 +164,12 @@ def test_worker_converters_mark_a_queue_with_an_older_worker_unknown(redis, add_
     add_worker("w1", "fast", ["image"])
     asyncio.run(redis.hset("worker:old", mapping={"queue": "fast"}))
     add_worker("w2", "slow", ["image"])
-    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None, "slow": {"image"}}
+    assert asyncio.run(worker_converters(redis)) == {"fast": None, "slow": {"image"}}
 
 
 def test_worker_converters_treat_an_unreadable_field_as_unknown(redis):
     asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast", "converters": "not json"}))
-    assert asyncio.run(repository.worker_converters(redis)) == {"fast": None}
+    assert asyncio.run(worker_converters(redis)) == {"fast": None}
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -222,6 +246,14 @@ def mini(settings, use_settings):
     async def missing_tool() -> None:
         raise MissingToolError("ffmpeg not installed")
 
+    @test_app.get("/api/v1/password-required")
+    async def password_required() -> None:
+        raise PasswordRequired("This PDF requires a password.")
+
+    @test_app.get("/api/v1/wrong-password")
+    async def wrong_password() -> None:
+        raise WrongPassword("The password could not open this PDF.")
+
     @test_app.get("/api/v1/redis-down")
     async def redis_down() -> None:
         raise RedisConnectionError("Connection refused")
@@ -259,6 +291,11 @@ def test_invalid_options_point_at_the_option(mini):
     assert body["errors"][0]["target"] == {"type": "field", "name": "options.quality"}
 
 
+@pytest.mark.parametrize("code", ["password_required", "wrong_password"])
+def test_pdf_password_errors_are_400(mini, code):
+    assert_error(mini.get(f"/api/v1/{code.replace('_', '-')}"), 400, code)
+
+
 def test_unsupported_conversion_is_400(mini):
     body = assert_error(mini.get("/api/v1/unsupported"), 400, "unsupported")
     assert body["errors"][0]["message"].startswith(
@@ -289,20 +326,70 @@ def test_openapi_has_no_422_and_lists_error_codes(client):
     assert '"422"' not in json.dumps(schema)
 
 
-def test_ready_needs_redis_storage_and_a_worker(client, redis):
-    asyncio.run(redis.hset("worker:w1", mapping={"queue": "fast"}))
+def set_workers(redis, **queues):
+    for worker, queue in queues.items():
+        asyncio.run(redis.hset(f"worker:{worker}", mapping={"queue": queue}))
+
+
+def test_ready_needs_a_worker_per_queue_and_free_disk(
+    client, redis, storage, settings, monkeypatch
+):
+    set_workers(redis, w1="fast", w2="slow")
+    monkeypatch.setattr(storage, "free_space", lambda: settings.min_free_space)
 
     response = client.get("/api/v1/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "redis": True, "storage": True, "workers": 1}
+    assert response.json() == {
+        "status": "ready",
+        "redis": True,
+        "storage": True,
+        "disk": True,
+        "workers": 2,
+        "queues": {"fast": 1, "slow": 1},
+    }
 
 
-def test_ready_without_a_worker_is_503(client):
+def test_ready_without_a_slow_worker_is_503(client, redis, storage, settings, monkeypatch):
+    set_workers(redis, w1="fast")
+    monkeypatch.setattr(storage, "free_space", lambda: settings.min_free_space)
+
     response = client.get("/api/v1/ready")
+
     body = assert_error(response, 503, "service_unavailable")
-    assert "worker" in body["errors"][0]["message"]
+    assert [e["message"] for e in body["errors"]] == ["No worker is live on the slow queue."]
     assert int(response.headers["retry-after"]) > 0
+
+
+def test_ready_with_low_disk_is_503(client, redis, storage, settings, monkeypatch):
+    set_workers(redis, w1="fast", w2="slow")
+    monkeypatch.setattr(storage, "free_space", lambda: settings.min_free_space - 1)
+
+    body = assert_error(client.get("/api/v1/ready"), 503, "service_unavailable")
+
+    assert [e["message"] for e in body["errors"]] == ["Storage is almost full."]
+
+
+def test_ready_when_free_space_fails_is_503(client, redis, storage, monkeypatch):
+    set_workers(redis, w1="fast", w2="slow")
+
+    def broken():
+        raise OSError("gone")
+
+    monkeypatch.setattr(storage, "free_space", broken)
+
+    body = assert_error(client.get("/api/v1/ready"), 503, "service_unavailable")
+
+    assert [e["message"] for e in body["errors"]] == ["Storage is almost full."]
+
+
+def test_ready_without_a_worker_names_both_queues(client):
+    body = assert_error(client.get("/api/v1/ready"), 503, "service_unavailable")
+
+    assert [e["message"] for e in body["errors"]] == [
+        "No worker is live on the fast queue.",
+        "No worker is live on the slow queue.",
+    ]
 
 
 @pytest.mark.usefixtures("redis_down")
@@ -310,3 +397,71 @@ def test_ready_with_redis_down_is_503(client):
     response = client.get("/api/v1/ready")
     body = assert_error(response, 503, "service_unavailable")
     assert any("Redis" in e["message"] for e in body["errors"])
+
+
+def test_every_error_code_has_its_http_error_class():
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    raised = {sub.code for sub in subclasses(ApiError)}
+    # Starlette answers a wrong method itself; the handler only names its code.
+    routed = {ErrorCode.METHOD_NOT_ALLOWED}
+
+    assert set(ErrorCode) - routed <= raised
+
+
+def test_formats_filter_by_source(client):
+    body = client.get("/api/v1/formats", params={"source": "png"}).json()
+    assert [r["format"] for r in body["formats"]] == ["png"]
+
+
+def test_formats_filter_by_group_and_converter(client):
+    body = client.get("/api/v1/formats", params={"group": "image", "converter": "webp"}).json()
+    assert body["formats"]
+    assert {t["converter"] for t in every_target(body)} == {"webp"}
+    assert [c["name"] for c in body["converters"]] == ["webp"]
+
+
+def test_formats_filter_with_no_match_is_empty(client):
+    response = client.get("/api/v1/formats", params={"group": "audio", "converter": "webp"})
+    assert response.status_code == 200
+    assert response.json()["formats"] == []
+
+
+def test_formats_blank_filter_means_no_filter(client):
+    everything = client.get("/api/v1/formats").json()["formats"]
+    response = client.get("/api/v1/formats", params={"group": "", "source": "  "})
+    assert response.status_code == 200
+    assert response.json()["formats"] == everything
+
+
+@pytest.mark.parametrize(
+    ("param", "noun"),
+    [("source", "format"), ("target", "format"), ("group", "category"), ("converter", "converter")],
+)
+def test_formats_unknown_filter_names_what_it_was_looking_for(client, param, noun):
+    body = assert_error(
+        client.get("/api/v1/formats", params={param: "imgae"}), 400, "invalid_field"
+    )
+    [error] = body["errors"]
+    assert error["message"].startswith(f"Unknown {noun} `imgae` in `{param}`.")
+    assert error["target"] == {"type": "parameter", "name": param}
+
+
+def test_formats_unknown_filter_without_suggestions_has_no_hint(client):
+    response = client.get("/api/v1/formats", params={"group": "zzzzzzzz"})
+    body = assert_error(response, 400, "invalid_field")
+    assert body["errors"][0]["message"] == "Unknown category `zzzzzzzz` in `group`."
+
+
+def test_formats_unknown_filters_are_400_per_parameter(client):
+    response = client.get("/api/v1/formats", params={"source": "pgn", "group": "imgae"})
+    body = assert_error(response, 400, "invalid_field")
+    assert [e["target"] for e in body["errors"]] == [
+        {"type": "parameter", "name": "source"},
+        {"type": "parameter", "name": "group"},
+    ]
+    assert "`pgn`" in body["errors"][0]["message"]
+    assert "png" in body["errors"][0]["message"]

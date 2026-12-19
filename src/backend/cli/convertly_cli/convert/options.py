@@ -19,13 +19,13 @@ _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 
 
 def converter_options(cls: type[Converter]) -> list[click.Option]:
-    """One Click option per converter field, named after the field (snake_case).
+    """One Click option per public converter field, named after the field (snake_case).
 
     The options share a help panel titled with the converter's label, e.g. "Image options".
     """
     schema = cls.model_json_schema(by_alias=False)
     panel = f"{cls.display_label()} options"
-    return [_option(name, prop, panel) for name, prop in schema.get("properties", {}).items()]
+    return [_option(name, prop, panel) for name, prop in registry.public_properties(schema).items()]
 
 
 def takes_value(flag: str) -> bool | None:
@@ -44,7 +44,7 @@ def dimension_flags() -> frozenset[str]:
     """The flags of every registered converter's dimension options, e.g. `--resize`."""
     flags: set[str] = set()
     for cls in registry.classes():
-        props = cls.model_json_schema(by_alias=False).get("properties", {})
+        props = registry.public_properties(cls.model_json_schema(by_alias=False))
         for name, prop in props.items():
             if _resolve(prop).get("pattern") == DIMS_PATTERN:
                 flags.add(f"--{kebab(name)}")

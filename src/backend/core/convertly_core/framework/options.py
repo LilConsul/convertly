@@ -116,6 +116,7 @@ def choice_labels(labels: Mapping[str, str]) -> dict[str, JsonValue]:
 
 Quality = Annotated[int, Field(ge=1, le=100)]
 
+
 Ssim = Annotated[float, Field(ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)]
 """Structural similarity to the original, 0.5 to 1.0 (1.0 is identical)."""
 

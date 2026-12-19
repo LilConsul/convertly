@@ -26,4 +26,13 @@ for pair in "NGINX_API_BURST=$burst" "NGINX_API_CONN=$conn"; do
             ;;
     esac
 done
-export NGINX_API_RATE="$rate" NGINX_API_BURST="$burst" NGINX_API_CONN="$conn"
+# The 429 body links to the error-codes page, like the API's more_info. It sits in a JSON string
+# inside an nginx string, so quotes, backslashes and whitespace are refused.
+docs="${ERROR_DOCS_URL:-https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md}"
+case "$docs" in
+    *[\"\\\'\ \	]* | "")
+        echo "ERROR_DOCS_URL must be a URL without quotes, backslashes or spaces, got '$docs'" >&2
+        exit 1
+        ;;
+esac
+export NGINX_API_RATE="$rate" NGINX_API_BURST="$burst" NGINX_API_CONN="$conn" ERROR_DOCS_URL="$docs"

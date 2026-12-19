@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -18,8 +18,10 @@ files, globs or folders for a batch that runs in parallel.
 The examples below were run in the demo folder described in the [CLI overview](README.md#the-examples).
 
 - [Convert one file](#convert-one-file)
+- [Convert a link](#convert-a-link)
 - [Converter options](#converter-options)
 - [WebP](#webp)
+- [Unlock a PDF](#unlock-a-pdf)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
@@ -58,6 +60,37 @@ Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, 
 
 To find out what a file can become before converting it, use
 [`convertly formats photo.png`](formats.md#look-one-thing-up).
+
+## Convert a link
+
+Give a link instead of a file, and convertly downloads it first:
+
+```sh
+convertly "https://www.python.org/static/img/python-logo.png" -t jpg
+```
+
+```text
+python-logo.png -> python-logo.jpg  15.8 kB -> 5.8 kB (-63%)  0.0 s
+```
+
+Quote the link: most shells give `&` and `?` a meaning of their own. The result goes to the current
+folder, or to `-o DIR`, and takes its name from the server or the link. The download itself is
+temporary and always deleted.
+
+- Only `http` and `https` links work, one per command. A link cannot be combined with other files or with
+  `--replace`, and one with a user name or password in it is refused.
+- A file over `CONVERTLY_MAX_INPUT_SIZE` (200 MB by default) is refused before it is downloaded, or at
+  the limit when the server does not tell its size.
+- A server that does not answer for 30 seconds is an error. Every download problem exits `3`.
+- `--dry-run` downloads the file too: its format is in its content.
+
+A link to a page that shows a picture is not a link to the picture:
+
+```text
+Error: the link opens a web page, not a file; copy the file's own link
+```
+
+To convert an image you copied, use [`convertly clip`](clip.md).
 
 ## Converter options
 
@@ -132,6 +165,28 @@ A file that is already well compressed can come out bigger: the line then shows 
 (`+8%`) instead of a saving, and the conversion still succeeds. Batch lines, the batch summary's
 per-item `report` in `--json`, and the single-file `--json` object carry the same report
 (`kind`, `mode`, `quality`, `ssim`, `saved_percent`).
+
+## Unlock a PDF
+
+Choose PDF as the target to write a decrypted copy. A PDF that already opens without a password
+can also be copied with its print and copy restrictions removed.
+
+```text
+> convertly locked.pdf --to pdf
+? Password for locked.pdf:
+locked.pdf -> locked-1.pdf  1.2 kB -> 629 B (-49%)  0.0 s
+```
+
+Convertly asks automatically when it needs a PDF password in an interactive terminal, including
+when run through the wizard or with `--replace`. The prompt hides the password as you type.
+`--dry-run` plans the output without asking for a password. With `--json` or without a terminal,
+an encrypted PDF that needs a password reports `password_required`. A missing or incorrect
+password exits with code 3, including in a batch with other failures. Batches report each
+file's error. Other batch failures use exit code 4.
+
+For multiple PDFs, use `--replace` to unlock them in place. Each successfully converted original
+moves to the trash. Ordinary batches skip files already in the target format. To keep the originals
+and write separate copies, run the single-file command for each PDF.
 
 ## Choose where the result goes
 
@@ -246,7 +301,9 @@ inputs is numbered the same way. The one exception is
 
 ## Name the results
 
-`--name TEMPLATE` sets the output name. It works for one file and for a batch:
+`--name` sets the output name. A plain name is enough for one file: `--name cover` writes `cover.jpg`.
+A template builds the name from the input's, for one file or a batch. Put it in quotes, because
+PowerShell gives `{` a meaning of its own:
 
 | Placeholder    | Becomes                                         | For `photos/img_01.png -t jpg` |
 | -------------- | ----------------------------------------------- | ------------------------------ |
@@ -277,11 +334,17 @@ convertly photo.png -t jpg --resize 640x640 --name "{stem}-small"
 ✓ photo.png → photo-small.jpg  102 kB → 53.7 kB (-47%)  0.1 s
 ```
 
-An unknown placeholder is a usage error (exit `2`):
+An unknown placeholder, or `--name` with nothing after it, is a usage error (exit `2`) that explains
+the template:
 
 ```text
 Error: name has unknown placeholder {bogus}; use {ext}, {n}, {source_ext}, {stem}
-  --name: name has unknown placeholder {bogus}; use {ext}, {n}, {source_ext}, {stem}
+Give a name, and the extension is added: --name photo-small
+Or build it from the input's name, in quotes: --name "{stem}-small"
+  {stem}        the input's name without its extension
+  {ext}         the target format's extension
+  {source_ext}  the input's extension
+  {n}           the file's number in a batch, from 1
 ```
 
 Names that still clash after the template are [numbered](#clashes-are-numbered).
@@ -567,8 +630,8 @@ Error: missing.png not found
 | 0    | converted, or nothing left to do (files skipped because their result exists or is up to date) |
 | 1    | unexpected error                                                                              |
 | 2    | usage: unknown or unsupported format, invalid option, a folder without `-r`, a glob that matches nothing, a batch where every file is skipped as already in the target format or unable to become it |
-| 3    | input problem: missing, unreadable or too large, or the result exists (one file)              |
-| 4    | some files in a batch failed                                                                  |
+| 3    | input problem: missing, unreadable, too large, output exists, or password required or incorrect |
+| 4    | other batch failures |
 | 5    | a required tool is missing                                                                    |
 | 6    | the conversion failed or timed out                                                            |
 | 130  | interrupted (Ctrl+C, also at a question)                                                      |
@@ -586,7 +649,7 @@ From `convertly convert --help`:
 | `--update`              |                        | Convert a file only when it is newer than its output.                              |
 | `-r`, `--recursive`     |                        | Convert the files in folders, and in their folders.                                |
 | `-j`, `--jobs`          | INTEGER RANGE [x>=1]   | How many files to convert at once. Default: one per CPU.                           |
-| `--name`                | TEMPLATE               | Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added. |
+| `--name`                | TEMPLATE               | Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added. |
 | `--fail-fast`           |                        | Stop starting files after the first failure.                                       |
 | `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
 | `--dry-run`             |                        | Show what would be written, without writing it.                                    |

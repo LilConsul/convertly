@@ -9,6 +9,7 @@ listener shows it, and the exit status says how it went (spec 5.8).
 import os
 import sys
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NoReturn
 
@@ -16,20 +17,22 @@ import click
 
 from convertly_cli.common import notify
 from convertly_cli.common.detection import detect_source
-from convertly_cli.common.exit_codes import exit_status
+from convertly_cli.common.exit_codes import CliCode, exit_status
 from convertly_cli.common.output import Failure, Mode
 from convertly_cli.convert import notices, prompts, suggest, undo
 from convertly_cli.convert.batch_options import options_by_converter
-from convertly_cli.convert.batch_output import batch_output, print_plan
+from convertly_cli.convert.batch_output import RichOutput, batch_output, print_plan
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, ErrorCode, SkipCode
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from pydantic import SecretStr
 
     from convertly_cli.common.output import Printer
     from convertly_cli.convert.batch_output import BatchOutput
@@ -41,7 +44,7 @@ if TYPE_CHECKING:
         ExistingPolicy,
     )
 
-_NOTHING_TO_DO = frozenset({"unsupported", "same_format", "unknown_format"})
+_NOTHING_TO_DO = frozenset({SkipCode.UNSUPPORTED, SkipCode.SAME_FORMAT, SkipCode.UNKNOWN_FORMAT})
 """Skip reasons that mean the user's request could not happen for that file (exit 2 if all)."""
 
 
@@ -73,7 +76,9 @@ class BatchRequest:
 def run_batch_command(ctx: click.Context, printer: Printer, request: BatchRequest) -> NoReturn:
     """Convert every input of `request`, then exit with the batch's status."""
     if request.open_:
-        printer.fail(Failure("usage", "--open works with one file; use --reveal", [], [], None))
+        printer.fail(
+            Failure(CliCode.USAGE, "--open works with one file; use --reveal", [], [], None)
+        )
     inputs = _inputs(request, printer)
     sources = [detect_source(item.src) for item in inputs]
     target = _target(request, inputs, sources, printer)
@@ -103,14 +108,14 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
         notify.start(
             replace(notices.starting([i.src for i in todo], plan.target, folders), tag=tag)
         )
-    finished, listener = _run(plan, request, printer.mode)
+    status, listener = _run(plan, request, printer.mode)
     where = _placed(listener) if request.undoable else {}
     if tag is not None:
         notice = notices.with_kept(notices.batch(listener.items, plan), undo.kept_aside(where))
         notify.show(replace(notice, tag=tag))
     if request.reveal and listener.path is not None:
         click.launch(str(where.get(listener.path, listener.path)), locate=True)
-    sys.exit(_status(plan, failed=finished.failed))
+    sys.exit(status)
 
 
 def _placed(listener: _FirstOutput) -> dict[Path, Path]:
@@ -137,9 +142,11 @@ def _inputs(request: BatchRequest, printer: Printer) -> list[BatchInput]:
             literal=request.literal,
         )
     except InputsError as err:
-        printer.fail(Failure("usage", err.message, [], [], err.hint))
+        printer.fail(Failure(CliCode.USAGE, err.message, [], [], err.hint))
     if not inputs:
-        printer.fail(Failure("usage", f"no files to convert in {' '.join(names)}", [], [], None))
+        printer.fail(
+            Failure(CliCode.USAGE, f"no files to convert in {' '.join(names)}", [], [], None)
+        )
     return inputs
 
 
@@ -175,7 +182,7 @@ def _missing_target(inputs: Sequence[BatchInput], sources: Sequence[str | None])
     for item, source in zip(inputs, sources, strict=True):
         if source is not None:
             return suggest.missing_target(item.src.name, source)
-    return Failure("usage", "--to needs a format", [], [], None)
+    return Failure(CliCode.USAGE, "--to needs a format", [], [], None)
 
 
 class _FirstOutput:
@@ -188,11 +195,11 @@ class _FirstOutput:
 
     def __call__(self, event: BatchEvent) -> None:
         self._output(event)
-        if isinstance(event, ItemFinished):
-            self.items.append(event)
+        if not isinstance(event, ItemFinished):
+            return
+        self.items.append(event)
         if (
-            isinstance(event, ItemFinished)
-            and event.status == "converted"
+            event.status == "converted"
             and event.output is not None
             and (self._first is None or event.index < self._first[0])
         ):
@@ -203,8 +210,8 @@ class _FirstOutput:
         return None if self._first is None else self._first[1]
 
 
-def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinished, _FirstOutput]:
-    """Run the plan with the output of `mode`; returns how it ended and what the listener kept.
+def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[int, _FirstOutput]:
+    """Run the plan with the output of `mode`; returns its exit status and what the listener kept.
 
     The output is closed whatever happens, so its live display never stays up. After Ctrl+C
     the summary is printed and the KeyboardInterrupt goes on to `app.main` ("Interrupted.",
@@ -212,6 +219,11 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
     """
     output = batch_output(mode, plan, verbose=request.verbose)  # times the batch from here
     listener = _FirstOutput(output)
+
+    def ask_password(path: Path) -> SecretStr:
+        with output.paused() if isinstance(output, RichOutput) else nullcontext():
+            return prompts.pdf_password(path)
+
     finished: BatchFinished | None = None
     try:
         finished = run_batch(
@@ -222,6 +234,7 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
             verbose=request.verbose,
             log_file=request.log_file,
             on_event=listener,
+            ask_password=ask_password if request.can_prompt else None,
         )
     except KeyboardInterrupt:
         if mode is not Mode.JSON:
@@ -229,8 +242,17 @@ def _run(plan: BatchPlan, request: BatchRequest, mode: Mode) -> tuple[BatchFinis
     finally:
         output.close(_command())
     if finished is None:  # interrupted with --json
-        sys.exit(exit_status("interrupted"))
-    return finished, listener
+        sys.exit(exit_status(CliCode.INTERRUPTED))
+    password_failed = any(
+        item.code in (ErrorCode.PASSWORD_REQUIRED, ErrorCode.WRONG_PASSWORD)
+        for item in listener.items
+    )
+    status = (
+        exit_status(ErrorCode.PASSWORD_REQUIRED)
+        if password_failed
+        else _status(plan, failed=finished.failed)
+    )
+    return status, listener
 
 
 def _command() -> list[str]:
@@ -239,16 +261,16 @@ def _command() -> list[str]:
 
 
 def _status(plan: BatchPlan, *, failed: int) -> int:
-    """Any failed item: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8).
+    """Other failed items: 4; nothing the user asked for could happen: 2; else 0 (spec 5.8).
 
     A dry run passes the items that failed at planning, so it exits as the real run would
     for what planning alone decides.
     """
     if failed:
-        return exit_status("batch_failed")
+        return exit_status(CliCode.BATCH_FAILED)
     if all(
         isinstance(item.outcome, Skipped) and item.outcome.code in _NOTHING_TO_DO
         for item in plan.items
     ):
-        return exit_status("usage")
+        return exit_status(CliCode.USAGE)
     return 0

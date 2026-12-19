@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-15 | 2026-12-15 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Approved | 2026-12-15 | 2026-12-17 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Design for issue [#51](https://github.com/LilConsul/convertly/issues/51), stream D of the
 [API epic overview](2026-12-09-api-epic-remaining-overview.md). Decision 7 of that overview (counts, zip extraction,
@@ -89,6 +89,50 @@ The user picked A.
   counts finished items only and cannot hold the live states (`held`, `queued`, `running`, `cancelled`), and its
   shape is the CLI's `--json` output. They share the meaning of `skipped`, which is never a failure.
 
+## Decisions taken during plan-2 implementation
+
+- **Decision 2 (plan 2). Pairs go where a file batch puts them, entry-level errors into `unpack_errors`.**
+  The extracted files' (file, target) pairs are planned exactly as plan 1 plans a file batch's
+  (`plan_pairs`, then `convertly_core.infra.items.plan_batch_items`): a same-format or unsupported pair becomes a
+  `SkippedPair` in `skipped`, and a pair no worker can run a `FailedPair` in `failed` (`missing_tool`), each with
+  the extracted file's id. `unpack_errors` holds only what kept an entry from becoming a file: symlink, directory,
+  encrypted, unknown format, quota hit — each `{entry, code, message}`. Per-entry codes: `skipped` (a directory, a
+  symbolic link, an entry that names no file, or an encrypted entry, whose message says "… is encrypted"),
+  `storage_quota_exceeded`, `unknown_format`. There is no `encrypted` code.
+
+- **Decision 4 (plan 2). The batch gets a batch-level `error` field.**  `BatchOut.error` (a `StoredError`:
+  `code` + `message`) appears when the whole batch fails. Batch-level codes: `zip_unsafe`, `zip_too_large`,
+  `invalid_input` (not a zip or corrupt), `invalid_options`, `unsupported` (nothing usable), `timeout`,
+  `internal_error` (unexpected worker crash). `internal_error` is set when
+  an unexpected exception escapes the unpack task; the worker logs it and ends the batch failed rather than leaving
+  it stuck in `unpacking` for the scheduler timeout.
+
+- **Decision 5 (plan 2). Compression-ratio check only for entries of 1 MiB or more.**  (`RATIO_MIN_SIZE = 1 << 20`
+  in `convertly_core/engine/zip_input.py`.) A 2 KB blank BMP or text file compresses past 100× and is not a
+  bomb; the declared-total limit and real-byte counting still cap every entry regardless of size.
+
+- **Decision 6 (plan 2). Extracted file ids are derived.**  `entry_file_id(batch_id, index)` =
+  `uuid5(NAMESPACE_URL, f"convertly:{batch_id}:{index}").hex`. The batch stores `extracted` (one past the
+  highest zip entry index taken), so `DELETE` finds every extracted file without an extra key. `extracted` is
+  not a count: junk, directories and skipped entries leave gaps in the index sequence.
+
+- **Decision 7 (plan 2). A zip batch counts against `MAX_OPEN_BATCHES` from its submit.**  The API checks the
+  limit when it stores the batch `unpacking` (`create_batch.lua` with no items, `429 open_batches_limit` over it) and adds
+  it to `batches:open:{owner}`, so a session cannot get past the limit with zips that have not unpacked yet. The
+  worker's `create_batch.lua` for its items checks no limit again (the batch is counted already), and both
+  `finish_batch.lua` and `end_unpack.lua` take it out (`end_batch_fn.lua`). The limit check is `open_batch_fn.lua`,
+  embedded in `create_batch.lua`. Its held items wait for a slot from the moment the worker
+  created them (`released_at`), not from the submit.
+
+- **R6. The zip stays pinned while the batch unpacks.**  The zip's pin member is the batch id. The scheduler's
+  expiry sweep keeps it while the batch is `unpacking`. `create_batch.lua` drops it when the worker creates the
+  items, which pin their own files, so the zip can be deleted while they convert (the sweep drops one whose batch
+  is past `unpacking`); `end_unpack.lua` drops it when the unpack ends the batch (failed, cancelled, timed out).
+
+- **R5. `core` gained a `zip` format in a new `archive` category.**  `convertly_core/formats/archive.py`
+  (class `Zip`, family `ArchiveFormat` in `formats/base.py`). A zip given to the CLI's `convert` now says
+  "unsupported" instead of "cannot tell what kind of file".
+
 ## Design
 
 ### Resource and statuses
@@ -133,7 +177,7 @@ Replace the planned rows in `redis-keys.md` §6 and §8 with these and mark them
 
 | Key | Type | Holds | Written by | Read by | Lifetime |
 |---|---|---|---|---|---|
-| `batch:{id}` | `HASH` | `owner`, `status` (only `unpacking`, `in_progress`, or the final status once known), `cancel` (`0`/`1`), `source_archive` (file id, zip input only), `targets`/`options` (JSON, zip input only, for the unpack job), `unpack_errors` (JSON list of `{entry, code, message}`), `created_at`, `finished_at`, `expires_at`, `summary` (JSON of the counts and percent last published, so the scheduler publishes only changes) | API (create, cancel), worker (unpack), scheduler (release, summary, final status) | API, scheduler | No TTL while open; once final, `PEXPIREAT` the latest `expires_at` of its items |
+| `batch:{id}` | `HASH` | `owner`, `status` (only `unpacking`, `in_progress`, or the final status once known), `source_archive` (file id, zip input only), `targets`/`options` (JSON, zip input only, for the unpack job), `unpack_errors` (JSON list of `{entry, code, message}`), `error` (JSON `{code, message}`, set when the whole batch fails), `extracted` (zip input: one past the highest entry index taken as a file, not a count; junk, directories and skipped entries leave gaps), `created_at`, `finished_at`, `expires_at`, `summary` (JSON of the counts and percent last published, so the scheduler publishes only changes) | API (create, cancel), worker (unpack), scheduler (release, summary, final status) | API, scheduler | No TTL while open; once final, `PEXPIREAT` the latest `expires_at` of its items |
 | `batch:{id}:items` | `LIST` | Conversion ids in order | API (create) or worker (unpack) | API (status, item pages, archive), scheduler | Same as the batch |
 | `batch:{id}:held` | `LIST` | Ids of items not yet released, in order | Create (API or unpack); the scheduler and the create script pop it; `DELETE` empties it | Scheduler | Deleted when empty |
 | `batches:open` | `SET` | Ids of batches not finished yet | Create adds; the scheduler removes when it sets the final status | Scheduler, every tick | Permanent; members leave when final |
@@ -179,8 +223,13 @@ Key builders go into `convertly_core.infra.keys`, the record into `convertly_cor
 
 Zip input (`archive_file_id`): the zip is first uploaded with `POST /v1/files` like any file and must have format
 `zip`. The API checks targets only against the format registry (each target must be reachable from at least one
-format), stores `batch:{id}` with status `unpacking`, pins the zip (the pin member is the batch id), and kicks a
-`convertly.unpack` task (payload: the batch id) straight onto `queue:fast`. Then `202` as above.
+format), stores `batch:{id}` with status `unpacking` and the request id, and pins the zip (the pin member is the
+batch id). Then `202` as above. The API queues nothing: the scheduler's `batches` job, which already walks
+`batches:open` every tick, kicks a `convertly.unpack` task (payload: the batch id and request id) onto `queue:fast`
+for an `unpacking` batch it has not kicked yet, then sets `batch:{id}.kicked_at` (only while still `unpacking`). A
+failed send leaves `kicked_at` unset and is retried on the next tick; a send whose mark was lost is repeated, which
+the idempotent unpack absorbs. So only the scheduler puts tasks on the queues, and no batch can be stored but never
+queued. The cost: unpacking starts up to one scheduler tick later.
 
 *Builder-check call:* the unpack job is **not** a conversion and does not go through `pending:` lists, the
 dispatcher, `convs:active`, `START` or `convs:running`, all of which expect a `conv:{id}`. A synthetic conversion
@@ -190,38 +239,44 @@ would leak into `GET /v1/conversions` and the session events. Instead:
   at the limit still gets its zip accepted (its items are then held until slots free). One unpack per request and
   the `upload`/`write` rate limits bound it.
 - The dispatcher's free-slot count already includes it (it reads the stream group's `pending + lag`).
-- A crashed worker's unpack message is redelivered by taskiq's idle reclaim, like a conversion message. The
-  unpack is idempotent: entry file ids are derived from the batch id and the entry index, `TAKE_FILE_FN` is skipped
-  for an id that already exists, and item creation is skipped once the batch is past `unpacking`.
-- The scheduler's `batches` job fails a batch still `unpacking` after `QUEUE_TIMEOUT_SECONDS` with `timeout`.
+- A crashed worker's unpack message is put back on the stream by the scheduler's recovery: when it removes the dead
+  consumer it `XADD`s the message again and acknowledges the old entry (a conversion message goes back to its
+  session's pending list instead). The unpack is idempotent: entry file ids are derived from the batch id and the
+  entry index, `TAKE_UPLOAD` takes nothing twice for an id that already exists, and item creation is skipped once
+  the batch is past `unpacking`. A failure in the middle of the extraction ends the batch and releases the files
+  taken.
+- The scheduler's `batches` job fails a batch still `unpacking` after `QUEUE_TIMEOUT_SECONDS` with `timeout`
+  (counted from `created_at`, kicked or not), and then does not kick it.
 
 ### Unpacking a zip (worker)
 
 The `convertly.unpack` task:
 
 1. Opens the zip from storage and checks it against the limits before writing anything: usable entry count
-   times the number of targets up to `MAX_BATCH_ITEMS` (items, not entries, are what the limit caps), declared total uncompressed size up to `MAX_ZIP_UNCOMPRESSED_SIZE`, and each entry's
-   compression ratio up to `MAX_ZIP_RATIO`. Over any of them the batch fails with `zip_too_large` (bomb).
+   times the number of targets up to `MAX_BATCH_ITEMS` (items, not entries, are what the limit caps), declared total uncompressed size up to `MAX_ZIP_UNCOMPRESSED_SIZE`, and the
+   compression ratio of each entry of 1 MiB or more (`RATIO_MIN_SIZE`) up to `MAX_ZIP_RATIO`. Over any of them the batch fails with `zip_too_large` (bomb).
 2. For each entry: a path that is absolute, has `..`, a drive letter or a backslash escape is fatal for the whole
    batch (`zip_unsafe`: zip-slip is an attack, not a bad file). Symlinks and directories are skipped and reported
    as `skipped`. Hidden and system junk (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) is skipped silently.
-3. Extraction streams each entry into storage while counting real bytes, and aborts the batch if the real size
-   passes the declared limits (a lying header).
-4. Each entry becomes a `file:{id}` (kind `upload`, its name the entry's path inside the zip, and a new optional
-   field `batch` with the batch id) through `TAKE_FILE_FN`. These files are ordinary uploads otherwise: listed in
+3. Extraction streams each entry into storage, never past its declared size (`zipfile` stops there). An entry
+   holding more than it declared (a lying header) then fails its CRC check and the batch fails with
+   `invalid_input`, as for a corrupt zip.
+4. Each entry becomes a `file:{id}` (kind `upload`, its name the entry's path inside the zip with every segment
+   sanitized like an upload name, and a new optional
+   field `batch` with the batch id) through `TAKE_UPLOAD`. These files are ordinary uploads otherwise: listed in
    `GET /v1/files`, expiring after `FILE_TTL_SECONDS`. Entries count against the storage quota; a quota hit fails
    the remaining entries with `storage_quota_exceeded`, not the batch.
 5. Each entry's format is detected, and each (entry, target) pair is validated like a file-based item. Per pair,
-   not per entry: an entry gets items for the targets it can reach, and each target it cannot reach goes into
-   `unpack_errors` as `unsupported`; options that fail for that pair's converter go in as `invalid_field` with the
-   validation message. None of these fail the batch.
+   not per entry: an entry gets items for the targets it can reach, and each target it cannot reach (or that
+   equals its format) goes into `skipped`, and a pair no worker can run into `failed`, as in a file batch;
+   options apply where they fit, as in a file batch. None of these fail the batch.
 6. The items are created with the same `create_batch` logic (status `unpacking` → `in_progress`); if no entry is
    usable the batch fails.
 
-The safety checks (path rules, ratio, real-size counting) live in `core` (a new `convertly_core.archive` module
-or similar) so the CLI can reuse them later. The item-building logic `POST /v1/batches` uses (check, queue choice,
-record) moves from `convertly_api.conversions.service` into a pure function in `core` that both the API and the
-worker call, with each service doing its own Redis reads. Where exactly is the builder's call.
+The safety checks (path rules, ratio, real-size counting) live in `convertly_core/engine/zip_input.py` (pure, no
+Redis) so the CLI can reuse them. The item-building logic `POST /v1/batches` uses (check, queue choice, record)
+lives in `convertly_core/infra/items.py` (`build_item`, `entry_file_id`, `worker_converters`), called by both
+the API and the unpack worker.
 
 ### Releasing held items (scheduler)
 
@@ -237,7 +292,7 @@ A new periodic job `batches` runs every tick (`SCHEDULER_TICK_SECONDS`, 1 s by d
    store them and `XADD` a `batch` event to `batch:{id}:events` and `session:{owner}:events`.
 3. **Finish.** When `held + queued + running` is 0 and the batch is not `unpacking`: set the final status,
    `finished_at`, `expires_at` (the latest item `expires_at`), `PEXPIREAT` the batch keys, `XADD` a `done` event to
-   both streams, remove it from `batches:open`, and release the zip's pin when there is one.
+   both streams, and remove it from `batches:open`.
 
 The queue-timeout sweep also covers held items: a held item of a batch created `QUEUE_TIMEOUT_SECONDS` or more
 ago fails with `timeout`, so a batch can never wait forever.
@@ -281,7 +336,8 @@ the scripts that call `emit` stay as they are.
 
 ### Cancel
 
-`DELETE /v1/batches/{id}`: set `cancel`, then cancel every held item at once (stage → `cancelled`, unpinned) and
+`DELETE /v1/batches/{id}`: a batch still `unpacking` ends `cancelled` at once (`END_UNPACK`; the worker then
+stores nothing). Otherwise cancel every held item at once (stage → `cancelled`, unpinned) and
 run `CANCEL` on each queued or running item. Running items stop through the existing worker poll. Answers `202`
 while items are still running, `200` when everything is already finished. Results that succeeded are kept and stay
 in the archive. Files extracted from a zip input (`file:{id}` with this `batch`) that no conversion pins any more
@@ -300,8 +356,11 @@ single-target: more than one target stays `400 batch_not_supported`, and the mes
 
 New `ErrorCode`s, each with its `...HttpError` subclass: `batch_too_large` (400), `batch_not_finished` (409),
 `zip_unsafe` and `zip_too_large` (stored on the batch, not HTTP errors of the request, since the zip is checked by
-the worker). Per-entry codes in `unpack_errors` (each with the entry path and, where it applies, the target): `skipped`,
-`unsupported`, `invalid_field`, `storage_quota_exceeded`. The batch-level `timeout` reuses the existing code.
+the worker). Per-entry codes in `unpack_errors` (each with the entry path): `skipped`, `storage_quota_exceeded`,
+`unknown_format` (an encrypted entry is `skipped`, message "… is encrypted").
+Batch-level codes on `batch:{id}.error`: `zip_unsafe`, `zip_too_large`, `invalid_input`, `invalid_options`,
+`unsupported`, `missing_tool` (no pair of the zip can run), `timeout`, `internal_error` (unexpected worker crash — ends the batch `failed` instead of leaving it
+in `unpacking` for the timeout). The batch-level `timeout` reuses the existing code.
 
 ### Settings and limits
 
@@ -326,10 +385,8 @@ Two plans:
 
 ## Left to the builder
 
-- Module layout of the new `batches/` API domain (router, service, repository, schemas, openapi, lua) following the
-  existing domains.
-- How `idem:` records a batch id.
-- Where the shared item-building function and the zip safety module live in `core`.
-- Whether the archive compresses text targets.
-- Test fixtures: tiny generated images and hand-built malicious zips (zip-slip path, ratio bomb, lying size header,
-  symlink).
+- ~~Module layout of the new `batches/` API domain~~ (done: `api/convertly_api/batches/`).
+- ~~How `idem:` records a batch id~~ (done: same `idem:` hash, `conv_id` field holds the batch id).
+- ~~Where the shared item-building function and zip safety module live in `core`~~ (done: `infra/items.py` and `engine/zip_input.py`; see Decisions taken during plan-2 implementation).
+- Whether the archive compresses text targets (not done; stored uncompressed for now).
+- ~~Test fixtures~~ (done: plan-2 task tests cover zip-slip, ratio bomb, real-size, symlink, encrypted, corrupt).

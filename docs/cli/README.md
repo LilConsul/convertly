@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convertly` converts files on your own machine, one at a time or whole folders at once. It uses the
 same conversion engine as the web app and the API, without a server or Redis.
@@ -56,6 +56,7 @@ it from `src/backend` as `uv run convertly`.
 | Command                                        | What it does                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------------- |
 | [`convertly convert`](convert.md)              | convert one file, or many files, globs and folders in a batch     |
+| [`convertly clip`](clip.md)                    | convert the copied image and put the result back on the clipboard |
 | [`convertly formats`](formats.md)              | list what converts to what, or look up a file, format or converter |
 | [`convertly info`](info.md)                    | show what a file is, its details and what it can become           |
 | [`convertly compare`](compare.md)              | compare two files: size difference and, for images, similarity    |
@@ -80,6 +81,8 @@ convertly "photos/*.png" -t jpg -o out                  # every png in a folder
 convertly photos -r -t jpg -o thumbs --resize 320x320   # a folder and its subfolders
 convertly photos -r -t jpg -o thumbs --skip-existing    # finish what a run left
 convertly photos -r -t jpg --dry-run                    # see what would be written
+convertly "https://example.com/photo.png" -t jpg        # download and convert
+convertly clip -t png                                   # convert the copied image
 convertly formats photo.png                             # what can this file become?
 convertly formats image                                 # the image converter's options
 convertly                                               # not sure? the wizard asks
@@ -94,9 +97,9 @@ Every command prints for a person in a terminal and for a program everywhere els
 | rich  | stdout is a terminal                                          | colour, symbols, progress bars, rounded panels     |
 | plain | stdout is a pipe or a file, `--no-color`, or `NO_COLOR` set   | the same information in ASCII                      |
 | JSON  | `--json`                                                      | one JSON object on stdout, errors included         |
-| quiet | `-q` (`convert` only)                                         | nothing on success, errors on stderr               |
+| quiet | `-q` (`convert` and `clip` only)                              | nothing on success, errors on stderr               |
 
-Questions (the wizard, the target picker) are asked only in a terminal and never with `--json`.
+Questions (the wizard, the target picker, PDF passwords) are asked only in a terminal and never with `--json`.
 
 ## Exit codes
 
@@ -107,8 +110,8 @@ The same codes for every command, also listed at the end of `convertly --help`:
 | 0    | done                                                                 |
 | 1    | unexpected error                                                     |
 | 2    | usage: bad format or option, folder without `-r`, nothing to convert |
-| 3    | input problem: missing, unreadable, too large, output exists         |
-| 4    | some files in a batch failed                                         |
+| 3    | input problem: missing, unreadable, too large, output exists, or password required or incorrect |
+| 4    | other batch failures |
 | 5    | a required tool is missing                                           |
 | 6    | the conversion failed or timed out                                   |
 | 130  | interrupted                                                          |

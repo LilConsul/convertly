@@ -21,12 +21,19 @@ export interface paths {
          * Create Batch
          * @description Queue a conversion of every (file, target) pair; poll ``Location``.
          *
-         *     Pairs are planned by the CLI's batch rules: options apply where they fit, a pair that needs
-         *     no conversion or has none is listed in `skipped`, and one no worker can run in `failed`,
-         *     instead of refusing the batch. It is refused only for an option no converter has, a value
-         *     every one rejects (naming ``items[3].options`` for an item's own options), when nothing
-         *     can be converted, or when the session already has `max_open_batches` unfinished batches.
-         *     Items beyond the session's free active slots wait as ``held`` and start as slots free up.
+         *     With `file_ids` or `items`: pairs are planned by the CLI's batch rules: options apply where
+         *     they fit, a pair that needs no conversion or has none is listed in `skipped`, and one no
+         *     worker can run in `failed`, instead of refusing the batch. It is refused only for an option
+         *     no converter has, a value every one rejects (naming ``items[3].options`` for an item's own
+         *     options), or when nothing can be converted. Items beyond the session's free active slots
+         *     wait as ``held`` and start as slots free up.
+         *
+         *     With `archive_file_id`: the batch starts as ``unpacking``; the scheduler queues the zip for
+         *     a worker on its next tick, and the batch turns ``in_progress`` (or ``failed``) once the
+         *     worker has unpacked it, its entries planned the same way.
+         *
+         *     Either way it is refused when the session already has `max_open_batches` unfinished
+         *     batches.
          */
         post: operations["create_batch"];
         delete?: never;
@@ -147,6 +154,9 @@ export interface paths {
         /**
          * Create Conversion
          * @description Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.
+         *
+         *     With one target the answer is the conversion. With several it is a batch (one item per
+         *     target, the same as ``POST /batches``), and ``Location`` is the batch.
          */
         post: operations["create_conversion"];
         delete?: never;
@@ -223,6 +233,50 @@ export interface paths {
          *     ends it. Without a body the link lives `SHARE_LINK_TTL_SECONDS`.
          */
         post: operations["share_conversion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/converters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Converters
+         * @description Every converter in registration order, `available` when a live worker can run it.
+         *
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
+         */
+        get: operations["list_converters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/converters/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Converter
+         * @description One converter, with the JSON schema of its options.
+         *
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
+         */
+        get: operations["get_converter"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -340,6 +394,8 @@ export interface paths {
          * @description Every source format with its targets, and every converter's options.
          *
          *     A target's `available` says whether a live worker can run it now; `reason` says why not.
+         *     The filters combine with AND; a combination that matches nothing gives an empty `formats`.
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
          */
         get: operations["formats"];
         put?: never;
@@ -380,8 +436,33 @@ export interface paths {
         /**
          * Limits
          * @description Limits clients can check before uploading.
+         *
+         *     The answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.
          */
         get: operations["limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Queue
+         * @description How busy each queue is: waiting and running jobs, workers, slots and recent timings.
+         *
+         *     `estimated_wait_seconds` is a rough guess from the jobs ahead, the slots and the recent
+         *     average run time; it is null while it cannot be told.
+         */
+        get: operations["queue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -399,7 +480,10 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Ready to take work: Redis answers, storage is writable and a worker is live.
+         * @description Ready to take work, otherwise `503` listing every failed check.
+         *
+         *     Checks: Redis answers, storage is writable, free space is at least `MIN_FREE_SPACE`, and a
+         *     worker is live on each of the `fast` and `slow` queues. `queues` counts live workers per queue.
          */
         get: operations["ready"];
         put?: never;
@@ -548,6 +632,30 @@ export interface components {
             status: components["schemas"]["BatchStatus"];
         };
         /**
+         * BatchErrorCode
+         * @description Why a whole batch failed: stored on the batch (its ``error``), never an HTTP error.
+         *
+         *     A code an HTTP error has too keeps its `ErrorCode` value.
+         * @enum {string}
+         */
+        BatchErrorCode: "invalid_input" | "invalid_options" | "unsupported" | "missing_tool" | "storage_quota_exceeded" | "storage_full" | "timeout" | "internal_error" | "zip_unsafe" | "zip_too_large" | "unpack_lost";
+        /**
+         * BatchErrorOut
+         * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+         */
+        BatchErrorOut: {
+            /**
+             * @description Batch-level failure code.
+             * @example zip_too_large
+             */
+            code: components["schemas"]["BatchErrorCode"];
+            /**
+             * Message
+             * @example The zip archive would unpack to too many bytes.
+             */
+            message: string;
+        };
+        /**
          * BatchEventOut
          * @description Where a batch's items stand: sent when its counts change, and as its stream's snapshot.
          */
@@ -598,9 +706,16 @@ export interface components {
          * BatchIn
          * @description Convert several uploaded files; each (file, target) pair is one item.
          *
-         *     Give `file_ids` with shared `targets` and `options`, or `items` with their own.
+         *     Give `file_ids` with shared `targets` and `options`, or `items` with their own,
+         *     or `archive_file_id` to unpack a zip and convert all entries to `targets`.
          */
         BatchIn: {
+            /**
+             * Archive File Id
+             * @description A zip file to unpack; each entry converts to every `target`.
+             * @example null
+             */
+            archive_file_id?: string | null;
             /**
              * File Ids
              * @description Files uploaded in this session; each converts to every target.
@@ -618,7 +733,7 @@ export interface components {
             items?: components["schemas"]["BatchItemIn"][] | null;
             /**
              * Options
-             * @description Default converter options.
+             * @description Default converter options. Use password to unlock PDF inputs, including PDFs inside a ZIP.
              * @example {
              *       "quality": 80
              *     }
@@ -628,7 +743,7 @@ export interface components {
             } | null;
             /**
              * Targets
-             * @description Default target formats, e.g. ["webp"]; required with `file_ids`.
+             * @description Default target formats, e.g. ["webp"]; required with `file_ids` or `archive_file_id`.
              * @example [
              *       "webp"
              *     ]
@@ -751,6 +866,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+             * @example null
+             */
+            error?: components["schemas"]["BatchErrorOut"] | null;
+            /**
              * Expires At
              * @description When the batch is deleted: with its last item, once it ended.
              * @example null
@@ -791,10 +911,16 @@ export interface components {
              */
             skipped: components["schemas"]["BatchSkippedOut"][];
             /**
-             * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @description `unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
              * @example in_progress
              */
             status: components["schemas"]["BatchStatus"];
+            /**
+             * Unpack Errors
+             * @description Zip entries that could not become batch items.
+             * @example []
+             */
+            unpack_errors?: components["schemas"]["BatchUnpackErrorOut"][];
         };
         /**
          * BatchSkippedOut
@@ -827,9 +953,11 @@ export interface components {
         /**
          * BatchStatus
          * @description Where a batch is; the final ones come from its items' counts (see `infra.batches`).
+         *
+         *     A zip batch is ``unpacking`` until the worker has made its items.
          * @enum {string}
          */
-        BatchStatus: "in_progress" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+        BatchStatus: "unpacking" | "in_progress" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
         /**
          * BatchSummaryOut
          * @description A batch and where its items stand.
@@ -848,6 +976,11 @@ export interface components {
              * @example 2026-12-10T10:00:00Z
              */
             created_at: string;
+            /**
+             * @description Why the whole batch failed (zip_unsafe, zip_too_large, timeout, ...).
+             * @example null
+             */
+            error?: components["schemas"]["BatchErrorOut"] | null;
             /**
              * Expires At
              * @description When the batch is deleted: with its last item, once it ended.
@@ -888,10 +1021,38 @@ export interface components {
              */
             skipped: components["schemas"]["BatchSkippedOut"][];
             /**
-             * @description `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
+             * @description `unpacking` while the worker unpacks the zip, `in_progress` until every item finished, then `succeeded`, `partially_succeeded`, `failed` or `cancelled`.
              * @example in_progress
              */
             status: components["schemas"]["BatchStatus"];
+            /**
+             * Unpack Errors
+             * @description Zip entries that could not become batch items.
+             * @example []
+             */
+            unpack_errors?: components["schemas"]["BatchUnpackErrorOut"][];
+        };
+        /**
+         * BatchUnpackErrorOut
+         * @description A zip entry that could not become a file of the batch, and why.
+         */
+        BatchUnpackErrorOut: {
+            /**
+             * @description Why the entry was not used (`skipped`: a link or encrypted entry; `unknown_format`: not a format convertly knows; `storage_quota_exceeded`).
+             * @example skipped
+             */
+            code: components["schemas"]["UnpackErrorCode"];
+            /**
+             * Entry
+             * @description The zip entry path that could not be used.
+             * @example photos/broken.dat
+             */
+            entry: string;
+            /**
+             * Message
+             * @example photos/link.jpg is a symbolic link
+             */
+            message: string;
         };
         /**
          * CategoryInfo
@@ -931,7 +1092,7 @@ export interface components {
         };
         /**
          * ConversionIn
-         * @description Convert an uploaded file.
+         * @description Convert an uploaded file to one target, or to several as a batch.
          */
         ConversionIn: {
             /**
@@ -942,7 +1103,7 @@ export interface components {
             file_id: string;
             /**
              * Options
-             * @description Converter options, validated before queuing.
+             * @description Converter options, validated before queuing. Use password to open an encrypted PDF.
              * @example {
              *       "quality": 80
              *     }
@@ -952,7 +1113,7 @@ export interface components {
             };
             /**
              * Targets
-             * @description Target formats, e.g. ["webp"]. One target for now.
+             * @description Target formats, e.g. ["webp"]. Several make a batch, one item per target: the answer is that batch, as from `POST /batches`.
              * @example [
              *       "webp"
              *     ]
@@ -1058,6 +1219,7 @@ export interface components {
             id: string;
             /**
              * Options
+             * @description The submitted converter options with any secrets omitted.
              * @example {
              *       "quality": 80
              *     }
@@ -1101,6 +1263,90 @@ export interface components {
          */
         ConversionStatus: "not_started" | "in_progress" | "succeeded" | "failed" | "cancelled";
         /**
+         * ConverterDetailOut
+         * @description A converter with the JSON schema of its options.
+         */
+        ConverterDetailOut: {
+            /**
+             * Available
+             * @description Whether a live worker can run it now.
+             * @example true
+             */
+            available: boolean;
+            /**
+             * Categories
+             * @description Categories of the formats it reads, in family order.
+             * @example [
+             *       "image"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * Href
+             * @description This converter's own URL.
+             * @example /api/v1/converters/image
+             */
+            href: string;
+            /**
+             * Label
+             * @description A name to show to people.
+             * @example Image
+             */
+            label: string;
+            /**
+             * Name
+             * @description The converter's name, its id in the API.
+             * @example image
+             */
+            name: string;
+            /**
+             * Options Schema
+             * @description JSON schema of the options a conversion takes (snake_case keys).
+             * @example {
+             *       "properties": {
+             *         "quality": {
+             *           "type": "integer"
+             *         }
+             *       },
+             *       "type": "object"
+             *     }
+             */
+            options_schema: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Queue
+             * @description The queue its jobs prefer: `slow` for long or heavy conversions.
+             * @example fast
+             * @enum {string}
+             */
+            queue: "fast" | "slow";
+            /**
+             * Reason
+             * @description Why it is not available, or null when it is.
+             * @example null
+             */
+            reason: string | null;
+            /**
+             * Sources
+             * @description Formats it reads.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            sources: string[];
+            /**
+             * Targets
+             * @description Formats it writes.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            targets: string[];
+        };
+        /**
          * ConverterInfo
          * @description A converter and its options.
          */
@@ -1130,6 +1376,87 @@ export interface components {
              * @description Its options, in declaration order.
              */
             options: components["schemas"]["OptionInfo"][];
+        };
+        /**
+         * ConverterOut
+         * @description A converter: what it reads and writes, which queue runs it and whether a worker can.
+         */
+        ConverterOut: {
+            /**
+             * Available
+             * @description Whether a live worker can run it now.
+             * @example true
+             */
+            available: boolean;
+            /**
+             * Categories
+             * @description Categories of the formats it reads, in family order.
+             * @example [
+             *       "image"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * Href
+             * @description This converter's own URL.
+             * @example /api/v1/converters/image
+             */
+            href: string;
+            /**
+             * Label
+             * @description A name to show to people.
+             * @example Image
+             */
+            label: string;
+            /**
+             * Name
+             * @description The converter's name, its id in the API.
+             * @example image
+             */
+            name: string;
+            /**
+             * Queue
+             * @description The queue its jobs prefer: `slow` for long or heavy conversions.
+             * @example fast
+             * @enum {string}
+             */
+            queue: "fast" | "slow";
+            /**
+             * Reason
+             * @description Why it is not available, or null when it is.
+             * @example null
+             */
+            reason: string | null;
+            /**
+             * Sources
+             * @description Formats it reads.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            sources: string[];
+            /**
+             * Targets
+             * @description Formats it writes.
+             * @example [
+             *       "jpg",
+             *       "png"
+             *     ]
+             */
+            targets: string[];
+        };
+        /**
+         * ConvertersOut
+         * @description Every converter, in registration order.
+         */
+        ConvertersOut: {
+            /**
+             * Converters
+             * @description All converters.
+             * @example []
+             */
+            converters: components["schemas"]["ConverterOut"][];
         };
         /**
          * DoneEventOut
@@ -1167,7 +1494,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_too_large" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "uri_too_long" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -1183,8 +1510,8 @@ export interface components {
             message: string;
             /**
              * More Info
-             * @description Link to the `ErrorCode` schema, which lists every `code`.
-             * @example /api/openapi.json#/components/schemas/ErrorCode
+             * @description Link to the section of the error-codes page that explains this `code`.
+             * @example https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field
              */
             more_info: string;
             /**
@@ -1417,6 +1744,12 @@ export interface components {
         /** LimitsOut */
         LimitsOut: {
             /**
+             * Conversion Timeout Seconds
+             * @description Longest one conversion may run, in seconds.
+             * @example 900
+             */
+            conversion_timeout_seconds: number;
+            /**
              * File Ttl Seconds
              * @description How long uploads and results are kept, in seconds.
              * @example 86400
@@ -1441,6 +1774,18 @@ export interface components {
              */
             max_batch_items: number;
             /**
+             * Max Image Pixels
+             * @description Most pixels an image may have.
+             * @example 100000000
+             */
+            max_image_pixels: number;
+            /**
+             * Max Input Size
+             * @description Largest input a converter accepts, in bytes; also covers files unpacked from a zip.
+             * @example 200000000
+             */
+            max_input_size: number;
+            /**
              * Max Open Batches
              * @description Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.
              * @example 5
@@ -1452,6 +1797,34 @@ export interface components {
              * @example 104857600
              */
             max_upload_size: number;
+            /**
+             * Max Zip Ratio
+             * @description Most an entry of 1 MiB or more may expand vs its compressed size.
+             * @example 100
+             */
+            max_zip_ratio: number;
+            /**
+             * Max Zip Uncompressed Size
+             * @description Bytes a zip batch archive may unpack to in total.
+             * @example 2000000000
+             */
+            max_zip_uncompressed_size: number;
+            /**
+             * Queue Timeout Seconds
+             * @description Longest a conversion may wait in the queue before it fails with `timeout`, in seconds.
+             * @example 86400
+             */
+            queue_timeout_seconds: number;
+            /**
+             * @description Requests per minute for one session (one IP gets twice that; `session` counts per IP only); null when rate limiting is off.
+             * @example {
+             *       "read": 600,
+             *       "session": 10,
+             *       "upload": 30,
+             *       "write": 60
+             *     }
+             */
+            rate_limits: components["schemas"]["RateLimitsOut"] | null;
             /**
              * Session Storage Quota
              * @description Bytes one session's uploads and results may take together.
@@ -1556,6 +1929,12 @@ export interface components {
              */
             conversion_id: string;
             /**
+             * Estimated Start
+             * @description About when it starts, sent with a new queue position; null when unknown.
+             * @example null
+             */
+            estimated_start?: string | null;
+            /**
              * Percent
              * @example 40
              */
@@ -1597,6 +1976,12 @@ export interface components {
         /** QueueOut */
         QueueOut: {
             /**
+             * Estimated Start
+             * @description About when it starts, while waiting; null once started, and while it cannot be told (not placed yet, no worker serves the queue, no job ran yet).
+             * @example null
+             */
+            estimated_start: string | null;
+            /**
              * Name
              * @description Queue the conversion runs on, e.g. "fast".
              * @example fast
@@ -1609,8 +1994,117 @@ export interface components {
              */
             position: number | null;
         };
+        /**
+         * QueueStateOut
+         * @description One queue as it is now.
+         */
+        QueueStateOut: {
+            /**
+             * Average Run Seconds
+             * @description Recent average run time of a job; null before any.
+             * @example 1.4
+             */
+            average_run_seconds: number | null;
+            /**
+             * Average Wait Seconds
+             * @description Recent average time a job waited before it started; null before any.
+             * @example 3.2
+             */
+            average_wait_seconds: number | null;
+            /**
+             * Estimated Wait Seconds
+             * @description About how long a job submitted now waits before it starts; null when no worker serves the queue or no job ran yet.
+             * @example 8.4
+             */
+            estimated_wait_seconds: number | null;
+            /**
+             * Name
+             * @description The queue, "fast" or "slow".
+             * @example fast
+             */
+            name: string;
+            /**
+             * Running
+             * @description Jobs the live workers run now.
+             * @example 2
+             */
+            running: number;
+            /**
+             * Slots
+             * @description Jobs the live workers can run at once.
+             * @example 2
+             */
+            slots: number;
+            /**
+             * Waiting
+             * @description Jobs waiting for a worker.
+             * @example 12
+             */
+            waiting: number;
+            /**
+             * Workers
+             * @description Live workers serving this queue.
+             * @example 1
+             */
+            workers: number;
+        };
+        /**
+         * QueuesOut
+         * @description Every queue, `fast` first.
+         */
+        QueuesOut: {
+            /** Queues */
+            queues: components["schemas"]["QueueStateOut"][];
+        };
+        /**
+         * RateLimitsOut
+         * @description Requests per minute, per bucket. One session gets this many; one IP gets twice that.
+         */
+        RateLimitsOut: {
+            /**
+             * Read
+             * @description Read requests per minute for one session; one IP gets twice that.
+             * @example 600
+             */
+            read: number;
+            /**
+             * Session
+             * @description Sessions one IP may create per minute (counted per IP only, no doubling).
+             * @example 10
+             */
+            session: number;
+            /**
+             * Upload
+             * @description Upload requests per minute for one session; one IP gets twice that.
+             * @example 30
+             */
+            upload: number;
+            /**
+             * Write
+             * @description Other state-changing requests per minute for one session; one IP gets twice that.
+             * @example 60
+             */
+            write: number;
+        };
         /** ReadyOut */
         ReadyOut: {
+            /**
+             * Disk
+             * @description Free space is at least `MIN_FREE_SPACE`.
+             * @example true
+             */
+            disk: boolean;
+            /**
+             * Queues
+             * @description Live workers per queue; `fast` and `slow` are always present.
+             * @example {
+             *       "fast": 1,
+             *       "slow": 1
+             *     }
+             */
+            queues: {
+                [key: string]: number;
+            };
             /**
              * Redis
              * @description Redis answers.
@@ -1784,6 +2278,12 @@ export interface components {
             reason: string | null;
         };
         /**
+         * UnpackErrorCode
+         * @description Why one zip entry did not become a file of its batch (an entry of ``unpack_errors``).
+         * @enum {string}
+         */
+        UnpackErrorCode: "skipped" | "unknown_format" | "storage_quota_exceeded";
+        /**
          * WebpReport
          * @description What the WebP optimizer found: how much it saved and how close the result looks.
          */
@@ -1918,7 +2418,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409. */
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
@@ -2573,7 +3073,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409. */
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
@@ -2591,10 +3091,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversionOut"];
+                    "application/json": components["schemas"]["ConversionOut"] | components["schemas"]["BatchOut"];
                 };
             };
-            /** @description `batch_not_supported`: Only one target per conversion; for several, use `POST /api/v1/batches`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
+            /** @description `batch_too_large`: The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2639,7 +3139,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down. */
+            /** @description `active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */
@@ -3020,6 +3520,181 @@ export interface operations {
             };
             /** @description `result_not_ready`: The conversion has no result yet. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    list_converters: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConvertersOut"];
+                };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    get_converter: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConverterDetailOut"];
+                };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `not_found`: Not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3590,8 +4265,20 @@ export interface operations {
     };
     formats: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Keep only this source format (a name or alias). */
+                source?: string | null;
+                /** @description Keep only formats that convert to this one. */
+                target?: string | null;
+                /** @description Keep only source formats of this category. */
+                group?: string | null;
+                /** @description Keep only the targets this converter makes. */
+                converter?: string | null;
+            };
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3600,13 +4287,28 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FormatsOut"];
                 };
             };
-            /** @description `invalid_request`: The request is not valid. */
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_field`: A filter names something unknown.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3693,6 +4395,88 @@ export interface operations {
     limits: {
         parameters: {
             query?: never;
+            header?: {
+                /** @description A cached `ETag` (or `*`); a match answers `304` with no body. */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsOut"];
+                };
+            };
+            /** @description `If-None-Match` matches the current `ETag`; no body */
+            304: {
+                headers: {
+                    /** @description Always `no-cache`: cache it, but revalidate each time. */
+                    "Cache-Control"?: string;
+                    /** @description A hash of the body, quoted: `"<hex>"`. It changes with the content. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request`: The request is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `rate_limited`: Too many requests; slow down. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    /** @description Requests allowed per minute by the bucket with the fewest left. */
+                    "X-RateLimit-Limit"?: string;
+                    /** @description Requests left in that bucket this minute. */
+                    "X-RateLimit-Remaining"?: string;
+                    /** @description Seconds until the minute ends and the bucket resets. */
+                    "X-RateLimit-Reset"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `internal_error`: Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+            /** @description `service_unavailable`: The service is temporarily unavailable. Retry later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseOut"];
+                };
+            };
+        };
+    };
+    queue: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -3705,7 +4489,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LimitsOut"];
+                    "application/json": components["schemas"]["QueuesOut"];
                 };
             };
             /** @description `invalid_request`: The request is not valid. */

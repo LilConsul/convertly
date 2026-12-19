@@ -36,6 +36,13 @@ def test_clashing_and_expired_results(client, batch_of_three, finish_batch, redi
     assert names_in(response) == ["a.webp", "a-1.webp"]  # numbered like the CLI
 
 
+def test_archive_keeps_zip_folders_and_numbers_clashes(client, batch_of_three, finish_batch):
+    finish_batch(batch_of_three, ["photos/a.webp", "photos/a.webp", "b.webp"])
+    response = archive(client, batch_of_three)
+    assert response.status_code == HTTPStatus.OK
+    assert names_in(response) == ["photos/a.webp", "photos/a-1.webp", "b.webp"]
+
+
 def test_archive_has_no_etag_or_ranges(client, batch_of_three, finish_batch):
     finish_batch(batch_of_three, ["1.jpg", "2.jpg", "3.jpg"])
     response = archive(client, batch_of_three)

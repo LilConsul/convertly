@@ -9,11 +9,11 @@ import contextlib
 import shutil
 import tempfile
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import MISSING, FilePath, ValidationError, validate_call
+from pydantic import FilePath, SecretStr, ValidationError, validate_call
 
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
@@ -176,12 +176,16 @@ class CheckedConversion:
         target: Canonical target format.
         converter: Name of the converter that will run it.
         queue: Queue the converter asks for (``fast`` or ``slow``).
+        options: Validated public options including defaults.
+        submitted_options: Public inputs with their original spelling and values.
     """
 
     target: str
     converter: str
     queue: str
     options: dict[str, object]
+    secrets: dict[str, SecretStr] = field(default_factory=dict, repr=False)
+    submitted_options: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def _check_requirements(cls: type[Converter]) -> None:
@@ -190,10 +194,12 @@ def _check_requirements(cls: type[Converter]) -> None:
             raise MissingToolError(f"{cls.name}: {reason}")
 
 
-def _dump_options(converter: Converter) -> dict[str, object]:
-    """The validated options as plain JSON values, defaults included, unset fields left out."""
-    dumped = converter.model_dump(mode="json")
-    return {k: v for k, v in dumped.items() if getattr(converter, k, None) is not MISSING}
+def _split_options(converter: Converter) -> tuple[dict[str, object], dict[str, SecretStr]]:
+    """Split validated secrets from public JSON options, including defaults."""
+    secrets: dict[str, SecretStr] = {
+        name: value for name, value in converter if isinstance(value, SecretStr)
+    }
+    return {**converter.model_dump(mode="json", exclude=set(secrets))}, secrets
 
 
 def validate_conversion(
@@ -220,12 +226,21 @@ def validate_conversion(
     if check_requirements:
         _check_requirements(cls)
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
-    converter = _build(cls, dict(options or {}), request, strings=False)
+    submitted = dict(options or {})
+    converter = _build(cls, submitted, request, strings=False)
+    public, secrets = _split_options(converter)
+    public_keys = set(public)
+    for name in public:
+        alias = cls.model_fields[name].validation_alias
+        if isinstance(alias, str):
+            public_keys.add(alias)
     return CheckedConversion(
         target=request.target,
         converter=cls.name,
         queue=cls.queue,
-        options=_dump_options(converter),
+        options=public,
+        secrets=secrets,
+        submitted_options={key: value for key, value in submitted.items() if key in public_keys},
     )
 
 
@@ -288,11 +303,12 @@ def _plan_validated(  # noqa: PLR0913 - mirrors plan_conversion()
     output = _destination(src, out_dir or src.parent, _output_name(src, target, name=name))
     if output.exists() and not overwrite:
         raise OutputExistsError(f"{output} already exists")
+    public, _ = _split_options(converter)
     return ConversionPlan(
         source_format=request.source,
         target_format=target,
         converter=cls.name,
-        options=_dump_options(converter),
+        options=public,
         output=output,
     )
 

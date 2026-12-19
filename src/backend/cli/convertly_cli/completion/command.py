@@ -8,12 +8,14 @@ import click
 import rich_click
 from click.shell_completion import get_completion_class
 
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure, Printer, printer_for
 
 # Importing bash and powershell registers them with Click (bash replaces Click's own).
 from convertly_cli.completion import bash, cache, powershell  # noqa: F401 - registers them
 from convertly_cli.completion import install as install_mod
 from convertly_cli.completion.words import COMPLETE_VAR, SHELLS
+from convertly_core.errors import ErrorCode
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -64,7 +66,7 @@ def resolve_shell(shell: str | None, printer: Printer) -> str:
     if found is None:
         printer.fail(
             Failure(
-                "usage",
+                CliCode.USAGE,
                 "cannot tell which shell you use",
                 [],
                 list(SHELLS),
@@ -126,7 +128,7 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
     except install_mod.HookError as err:
         printer.fail(
             Failure(
-                "error",
+                CliCode.ERROR,
                 str(err),
                 [],
                 [],
@@ -136,7 +138,7 @@ def install(ctx: click.Context, shell: str | None, *, as_json: bool) -> None:
     except OSError as err:
         where = err.filename or "a completion file"
         printer.fail(
-            Failure("invalid_input", f"cannot write {where}: {err.strerror}", [], [], None)
+            Failure(ErrorCode.INVALID_INPUT, f"cannot write {where}: {err.strerror}", [], [], None)
         )
     _warm_cache(ctx)
     if as_json:
@@ -168,7 +170,9 @@ def uninstall(shell: str | None, *, as_json: bool) -> None:
         except OSError as err:
             where = err.filename or "a completion file"
             printer.fail(
-                Failure("invalid_input", f"cannot change {where}: {err.strerror}", [], [], None)
+                Failure(
+                    ErrorCode.INVALID_INPUT, f"cannot change {where}: {err.strerror}", [], [], None
+                )
             )
         removed += map(str, done.files)
         unhooked += map(str, done.unhooked)

@@ -150,6 +150,15 @@ def test_download_is_an_attachment_that_never_sniffs(client, png):
     assert response.headers["content-type"] == "image/png"
 
 
+def test_download_of_a_file_from_a_zip_names_no_folders(client, png, redis):
+    created = upload(client, png).json()
+    run(redis.hset(f"file:{created['id']}", "name", "photos/2024/cat.png"))  # a zip entry's name
+
+    response = client.get(f"/api/v1/files/{created['id']}/content")
+
+    assert 'filename="cat.png"' in response.headers["content-disposition"]
+
+
 def test_download_etag_is_the_hash(client, png):
     created = upload(client, png).json()
 

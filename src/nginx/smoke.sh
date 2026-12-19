@@ -25,6 +25,7 @@ done
 [ -n "$hit" ] || { echo "FAIL: no 429 in $n parallel requests" >&2; exit 1; }
 grep -q '"code": "rate_limited"' "$hit" || { echo "FAIL: 429 body lacks rate_limited" >&2; exit 1; }
 grep -qi '^x-request-id:' "$hit" || { echo "FAIL: 429 lacks X-Request-ID" >&2; exit 1; }
+grep -q 'error-codes.md#rate_limited' "$hit" || { echo "FAIL: 429 body lacks the error-codes link" >&2; exit 1; }
 grep -qi '^retry-after: 1' "$hit" || { echo "FAIL: 429 lacks Retry-After" >&2; exit 1; }
 echo "ok: 429 with rate_limited body and X-Request-ID"
 
@@ -47,3 +48,10 @@ if echo "$logs" | grep -F "$token" >/dev/null; then
     exit 1
 fi
 echo "ok: share token masked in the access log"
+
+# A request line over nginx's buffer is refused with the API's error body, not nginx's HTML page.
+long="$(head -c 9000 /dev/zero | tr '\0' a)"
+body="$(curl -s -w '\n%{http_code}' "$base/api/v1/formats?x=$long")"
+[ "$(echo "$body" | tail -n 1)" = 414 ] || { echo "FAIL: a 9000-byte URI was not refused with 414" >&2; exit 1; }
+echo "$body" | grep -q '"code": "uri_too_long"' || { echo "FAIL: 414 body lacks uri_too_long" >&2; exit 1; }
+echo "ok: 414 with uri_too_long body"

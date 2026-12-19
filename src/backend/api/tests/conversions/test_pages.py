@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions.conversions import FINISH
 from convertly_core.infra.records import ConversionRecord, ConversionStatus, now_ms
-from convertly_core.infra.scripts import FINISH, finish_args
 from convertly_core.settings import settings
 
 LIST = "/api/v1/conversions"
@@ -215,10 +215,9 @@ def test_late_finished_conversion_is_still_listed(client, redis, owner, make_png
     uploaded = client.post("/api/v1/files", files={"file": ("cat.png", make_png())}).json()
     new = client.post(LIST, json={"file_id": uploaded["id"], "targets": ["jpg"]}).json()
 
-    script_keys, argv = finish_args(
-        old, ConversionStatus.FAILED, worker=None, errors=[], now=now_ms()
+    assert (
+        run(FINISH(redis, old, ConversionStatus.FAILED, worker=None, errors=[], now=now_ms())) == 1
     )
-    assert run(redis.eval(FINISH, len(script_keys), *script_keys, *argv)) == 1
 
     assert ids(client.get(LIST).json()) == [new["id"], "old"]
     assert run(redis.pexpiretime(keys.convs_owner(owner))) >= run(
@@ -231,10 +230,9 @@ def test_finished_conversion_is_listed_again_after_its_index_expired(client, red
     old = seed(redis, owner, "old", NOW - 2 * ttl)
     run(redis.delete(keys.convs_owner(owner)))  # it expired; no newer submit kept it
 
-    script_keys, argv = finish_args(
-        old, ConversionStatus.FAILED, worker=None, errors=[], now=now_ms()
+    assert (
+        run(FINISH(redis, old, ConversionStatus.FAILED, worker=None, errors=[], now=now_ms())) == 1
     )
-    assert run(redis.eval(FINISH, len(script_keys), *script_keys, *argv)) == 1
 
     assert ids(client.get(LIST).json()) == ["old"]
 

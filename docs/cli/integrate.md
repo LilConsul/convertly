@@ -2,21 +2,21 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-15 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-15 | 2026-12-18 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-`integrate` adds "Convert with Convertly" to the right-click menu of Windows Explorer. Right-click one
-or more files, pick a format, and the results appear next to the originals, with a notification and
-no window.
+`integrate` adds "Convert with Convertly" to the right-click menu of Windows Explorer or macOS Finder.
+Right-click one or more files, pick a format, and the results appear next to the originals, with a
+notification and no window.
 
 | Command                          | What it does                                                |
 | -------------------------------- | ----------------------------------------------------------- |
 | `convertly integrate install`    | adds the menu for your user, without admin rights           |
 | `convertly integrate uninstall`  | removes the menu and every registry key and file it needed  |
 
-It works on Windows only for now. On macOS and Linux both commands stop with exit `2`:
+It works on Windows and macOS. On Linux both commands stop with exit `2`:
 
 ```text
-Error: right-click integration supports only Windows for now
+Error: right-click integration supports only Windows and macOS for now
 ```
 
 ## Install
@@ -51,6 +51,49 @@ environments, the menu belongs to the one that ran `install` last.
 {"extensions": [".bmp", ".gif", ".jpe", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"], "command": "C:\\Users\\you\\AppData\\Roaming\\uv\\tools\\convertly-cli\\Scripts\\convertlyw.exe"}
 ```
 
+## macOS
+
+On macOS, `convertly integrate install` writes one Finder Quick Action for the current user:
+
+```text
+Added "Convert with Convertly…" to Finder's Quick Actions.
+Right-click files, then Quick Actions > Convert with Convertly…
+If it is not listed, turn it on in Quick Actions > Customize…
+If it shows a blank icon, relaunch Finder: Option-right-click Finder in the Dock > Relaunch
+```
+
+The action is at `~/Library/Services/Convert with Convertly.workflow`. It is also available from the
+Services menu. Right-click files (folders are not offered), choose **Quick Actions**, and choose
+**Convert with Convertly…**. macOS may leave a new Quick Action off: if it is only under **Services**,
+choose **Quick Actions > Customize…** and tick it (the same list is in System Settings > General >
+Login Items & Extensions > Finder). The action shows the convertly mark, which macOS tints for light and
+dark menus. Finder reads the images of a Quick Action once per launch, so after an install or an update
+that changes the icon it shows a blank document until Finder is relaunched (Option-right-click Finder in
+the Dock, then **Relaunch**). A native list asks for the format shared by every selected file:
+
+```text
+Convert 2 files to:
+  PNG
+  WebP
+  GIF
+```
+
+One run converts every selected file with its default options and uses the usual start and end
+notifications. Cancel does nothing. Unlike Windows, macOS does not offer a submenu per file type, an
+"Other..." item, or undo with Cmd+Z. macOS may ask once for notification, Desktop, Documents or
+Downloads access.
+
+Checked on macOS `<version>`.
+
+`--json` reports the workflow bundle and the windowless program it starts:
+
+```json
+{"workflow": "/Users/you/Library/Services/Convert with Convertly.workflow", "command": "/Users/you/.local/bin/convertlyw"}
+```
+
+`convertly integrate uninstall` removes the whole workflow bundle and its record. It also removes the
+log and click files Convertly uses.
+
 ## Where the menu is
 
 - **Windows 10**: right-click a file. The entry is in the menu that opens.
@@ -59,8 +102,8 @@ environments, the menu belongs to the one that ran `install` last.
 
 ![The Convert with Convertly submenu in Explorer](img/integrate-menu.png)
 
-The submenu lists the formats the file can become on this computer, at most eight: those of the same
-category first, then by name. It goes by the file's extension.
+The entry shows the convertly icon. The submenu lists the formats the file can become on this computer,
+at most eight: those of the same category first, then by name. It goes by the file's extension.
 
 ```text
 Convert with Convertly  >  BMP

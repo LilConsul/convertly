@@ -7,8 +7,12 @@ import time
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.records import ConversionRecord, ConversionStatus, FileRecord
-from convertly_core.infra.scripts import CLAIM_ORPHAN, TAKE_FILE, take_file_args
+from convertly_core.infra.functions.files import CREATE_UPLOAD
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    FileRecord,
+)
 from convertly_core.infra.storage import LocalStorage
 from convertly_core.settings import settings
 from convertly_scheduler.cleanup import (
@@ -17,6 +21,7 @@ from convertly_scheduler.cleanup import (
     remove_dead_work_dirs,
     sweep_expired_files,
 )
+from convertly_scheduler.functions import CLAIM_ORPHAN
 
 NOW = 1_800_000_000_000  # epoch ms
 GRACE_MS = int(settings.blob_grace_seconds * 1000)
@@ -55,8 +60,9 @@ async def take(redis, file_id="f1", *, owner="o", sha=SHA, expires_at=NOW - 1):
         expires_at=expires_at,
         kind="upload",
     )
-    file_keys, argv = take_file_args(record)
-    await redis.eval(TAKE_FILE, len(file_keys), *file_keys, *argv)
+    # Taken as ``take_file`` takes it: an upload whose dedupe entry is dropped again.
+    assert await CREATE_UPLOAD(redis, record, quota=10**12) == record.id
+    await redis.delete(keys.files_hash(owner, sha))
     return record
 
 
@@ -115,6 +121,19 @@ def test_pinned_expired_file_waits_for_its_conversion(redis):
         return first, kept, second, await redis.exists(keys.file("f1"))
 
     assert asyncio.run(scenario()) == (0, 1, 1, 0)
+
+
+def test_zip_stays_while_a_batch_unpacks_it(redis):
+    async def scenario():
+        await take(redis)
+        await redis.sadd(keys.file_unpacking("f1"), "b1")
+        first = await sweep_expired_files(redis, now=NOW)
+        kept = await redis.exists(keys.file("f1")), await redis.smembers(keys.file_unpacking("f1"))
+        await redis.srem(keys.file_unpacking("f1"), "b1")  # the batch's items exist, or it ended
+        second = await sweep_expired_files(redis, now=NOW + 1)
+        return first, kept, second, await redis.exists(keys.file("f1"))
+
+    assert asyncio.run(scenario()) == (0, (1, {"b1"}), 1, 0)
 
 
 def test_running_conversion_keeps_its_pin(redis):
@@ -193,11 +212,11 @@ def test_reused_orphan_is_not_deleted(redis, storage):
 
 
 def test_blob_taken_between_claim_and_delete_is_kept(redis, storage, monkeypatch, caplog):
-    real_eval = redis.eval
+    real_fcall = redis.fcall
 
-    async def upload_right_after_the_claim(script, *args):
-        claimed = await real_eval(script, *args)
-        if script == CLAIM_ORPHAN and claimed:
+    async def upload_right_after_the_claim(function, *args):
+        claimed = await real_fcall(function, *args)
+        if function == CLAIM_ORPHAN.name and claimed:
             await take(redis, "f2", expires_at=NOW + 10_000_000)  # its re-check already passed
         return claimed
 
@@ -205,7 +224,7 @@ def test_blob_taken_between_claim_and_delete_is_kept(redis, storage, monkeypatch
         store_blob(storage)
         await take(redis)
         await sweep_expired_files(redis, now=NOW)
-        monkeypatch.setattr(redis, "eval", upload_right_after_the_claim)
+        monkeypatch.setattr(redis, "fcall", upload_right_after_the_claim)
         deleted = await delete_orphan_blobs(redis, storage, now=NOW + GRACE_MS)
         return deleted, storage.exists(SHA), await redis.hget(keys.blob(SHA), "refs")
 
@@ -217,11 +236,11 @@ def test_blob_taken_between_claim_and_delete_is_kept(redis, storage, monkeypatch
 
 
 def test_temp_sweep_during_a_delete_keeps_a_blob_taken_again(redis, storage, monkeypatch):
-    real_eval, real_detach = redis.eval, storage.detach
+    real_fcall, real_detach = redis.fcall, storage.detach
 
-    async def upload_right_after_the_claim(script, *args):
-        claimed = await real_eval(script, *args)
-        if script == CLAIM_ORPHAN and claimed:
+    async def upload_right_after_the_claim(function, *args):
+        claimed = await real_fcall(function, *args)
+        if function == CLAIM_ORPHAN.name and claimed:
             await take(redis, "f2", expires_at=NOW + 10_000_000)
         return claimed
 
@@ -237,7 +256,7 @@ def test_temp_sweep_during_a_delete_keeps_a_blob_taken_again(redis, storage, mon
         os.utime(storage.path(SHA), (1_000, 1_000))  # stored long ago
         await take(redis)
         await sweep_expired_files(redis, now=NOW)
-        monkeypatch.setattr(redis, "eval", upload_right_after_the_claim)
+        monkeypatch.setattr(redis, "fcall", upload_right_after_the_claim)
         monkeypatch.setattr(storage, "detach", reconcile_sweeps_tmp_right_after)
         deleted = await delete_orphan_blobs(redis, storage, now=NOW + GRACE_MS)
         return deleted, storage.exists(SHA)

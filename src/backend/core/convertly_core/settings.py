@@ -10,9 +10,9 @@ engine and the CLI read ``convertly_core.core_settings`` instead and never load 
 
 import functools
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from convertly_core.core_settings import DEFAULT_MAX_INPUT_SIZE, CoreSettings, get_settings
@@ -26,6 +26,12 @@ ENV_FILE = PROJECT_ROOT / ".env"
 # Signs session tokens when SESSION_SECRET is unset. Fine for local development only: the API
 # logs a warning when it is used, and docker-compose.prod.yml refuses to start without a secret.
 DEV_SESSION_SECRET = "convertly-dev-session-secret-change-me"  # noqa: S105 - a known dev default
+DEV_JOB_SECRET_KEY = "convertly-dev-job-secret-key-change-me"  # noqa: S105 - a known dev default
+
+# The generated error-codes page on GitHub; a self-hosted deployment may serve its own copy.
+DEFAULT_ERROR_DOCS_URL: Final = (
+    "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md"
+)
 
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
@@ -42,6 +48,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",  # the shared .env also holds variables for other services (e.g. VITE_*)
         frozen=True,
+        hide_input_in_errors=True,
     )
 
     redis_url: str = "redis://localhost:6379/0"
@@ -55,8 +62,14 @@ class Settings(BaseSettings):
     max_upload_size: int = Field(default=DEFAULT_MAX_INPUT_SIZE, gt=0)
     file_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)  # how long uploads/results are kept
     log_level: LogLevel = "INFO"
+    log_format: Literal["text", "json"] = "text"  # json: one object per line, for log shippers
     # Restart the API on code changes (the Docker dev stack turns this on). Never in production.
     api_reload: bool = False
+    metrics_enabled: bool = True
+    # Where error bodies' `more_info` links: `{error_docs_url}#{code}` (docs/error-codes.md).
+    error_docs_url: str = (
+        DEFAULT_ERROR_DOCS_URL  # GET /metrics (outside /api/, never routed by nginx)
+    )
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost"],
     )
@@ -66,6 +79,8 @@ class Settings(BaseSettings):
     )
     # HMAC key for session tokens; at least 32 characters. Required in production.
     session_secret: SecretStr = Field(default=SecretStr(DEV_SESSION_SECRET), min_length=32)
+    # Shared by the API and workers to encrypt queued credentials. Required in production.
+    job_secret_key: SecretStr = Field(default=SecretStr(DEV_JOB_SECRET_KEY), min_length=32)
     # Send the session cookie with `Secure`. Turn off only for local testing over plain HTTP.
     cookie_secure: bool = True
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
@@ -85,6 +100,10 @@ class Settings(BaseSettings):
     max_batch_items: int = Field(default=500, gt=0)
     # Source bytes one batch may convert; unset means session_storage_quota (batch_bytes_limit).
     max_batch_bytes: int | None = Field(default=None, gt=0)
+    # Bytes a zip may unpack to in total; unset means session_storage_quota (zip_uncompressed_limit).
+    max_zip_uncompressed_size: int | None = Field(default=None, gt=0)
+    # Most an entry of 1 MiB or more may expand compared with its compressed size (a zip bomb check).
+    max_zip_ratio: int = Field(default=100, gt=0)
     # Unfinished batches one session may have at once; a batch over it is refused (429).
     max_open_batches: int = Field(default=5, gt=0)
     # Free disk bytes that must remain after an upload; below it an upload is refused (503).
@@ -103,6 +122,9 @@ class Settings(BaseSettings):
     # Starts per conversion before a crash or a lost worker fails it.
     job_max_attempts: int = Field(default=3, gt=0)
     cancel_poll_seconds: float = Field(default=1, gt=0)  # how often a job checks its cancel flag
+    # How long taskiq-redis's `autoclaim:*` lock lives, so a worker killed while holding it
+    # cannot stall the others (it is held for one XAUTOCLAIM, milliseconds).
+    autoclaim_lock_seconds: float = Field(default=30, gt=0)
     # Longest a whole conversion may run in the worker; at least core.tool_timeout_seconds (below).
     conversion_timeout_seconds: float = Field(default=900, gt=0)
     # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.
@@ -136,9 +158,31 @@ class Settings(BaseSettings):
         return self.session_storage_quota if self.max_batch_bytes is None else self.max_batch_bytes
 
     @property
+    def zip_uncompressed_limit(self) -> int:
+        """The bytes a zip may unpack to: `max_zip_uncompressed_size`, else the storage quota."""
+        if self.max_zip_uncompressed_size is None:
+            return self.session_storage_quota
+        return self.max_zip_uncompressed_size
+
+    @property
     def uses_dev_session_secret(self) -> bool:
         """True when session tokens are signed with the public development default."""
         return self.session_secret.get_secret_value() == DEV_SESSION_SECRET
+
+    @field_validator("session_secret", "job_secret_key", mode="before")
+    @classmethod
+    def _masked_compose_secret(cls, value: object, info: ValidationInfo) -> object:
+        # Compose overrides secrets inherited via env_file with empty values in services
+        # that have no use for them.
+        if value == "":
+            return DEV_SESSION_SECRET if info.field_name == "session_secret" else DEV_JOB_SECRET_KEY
+        return value
+
+    @model_validator(mode="after")
+    def _separate_service_secrets(self) -> Self:
+        if self.job_secret_key == self.session_secret:
+            raise ValueError("JOB_SECRET_KEY must differ from SESSION_SECRET")
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod

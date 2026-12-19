@@ -14,6 +14,7 @@ from convertly_api.events.schemas import (
 )
 from convertly_api.files.schemas import file_href
 from convertly_core.infra import keys
+from convertly_core.infra.functions.conversions import START, SUCCEED
 from convertly_core.infra.records import (
     BatchStatus,
     ConversionRecord,
@@ -21,7 +22,6 @@ from convertly_core.infra.records import (
     FileRecord,
     now_ms,
 )
-from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
 
 RECORD = ConversionRecord(
     id="c1",
@@ -125,8 +125,7 @@ def test_done_of_matches_event_of(client, make_png, redis):
     conv_id = client.post("/api/v1/conversions", json=body).json()["id"]
     now = now_ms()
     conv = ConversionRecord.from_hash(conv_id, run(redis.hgetall(keys.conv(conv_id))))
-    script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
-    run(redis.eval(START, len(script_keys), *script_keys, *argv))
+    run(START(redis, conv, attempt=1, worker="w1", now=now))
     result = FileRecord(
         id="r1",
         owner=conv.owner,
@@ -138,8 +137,7 @@ def test_done_of_matches_event_of(client, make_png, redis):
         expires_at=conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=None)
-    assert run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
+    assert run(SUCCEED(redis, conv, result, worker="w1", now=now, report=None)) == 1
 
     entries = run(redis.xrange(keys.conv_events(conv_id)))
     done = [fields for _, fields in entries if fields["event"] == "done"]

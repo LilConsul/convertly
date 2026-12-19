@@ -12,6 +12,8 @@ from convertly_cli.common.notify import Notice, command_for
 
 NAME = 'it\'s "$(x)" & <b> żółć.png'
 _LAUNCH = notify._launch  # the real one: every test gets a fake (`cli/tests/conftest.py`)
+_RUN = notify._run
+_MESSAGE_BOX = notify._message_box
 
 
 def test_windows_passes_the_text_as_environment_not_in_the_script():
@@ -74,6 +76,13 @@ def boxes(monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_window(monkeypatch):
     monkeypatch.delenv(notify.NO_WINDOW_VAR, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _real_notifier(monkeypatch):
+    """These tests check `show`, so it runs for real; each fakes what it would start or show."""
+    monkeypatch.setattr(notify, "_run", _RUN)
+    monkeypatch.setattr(notify, "_message_box", _MESSAGE_BOX)
 
 
 def test_show_runs_the_program_with_a_timeout(monkeypatch, boxes):

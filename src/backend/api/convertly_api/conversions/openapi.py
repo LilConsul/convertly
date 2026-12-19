@@ -9,7 +9,7 @@ from fastapi import Header
 
 from convertly_api.common.errors import (
     ActiveConversionsLimitHttpError,
-    BatchNotSupportedHttpError,
+    BatchTooLargeHttpError,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
     InvalidOptionsHttpError,
@@ -17,6 +17,7 @@ from convertly_api.common.errors import (
     MissingFieldHttpError,
     MissingToolHttpError,
     NotFoundHttpError,
+    OpenBatchesLimitHttpError,
     RequestInProgressHttpError,
     ServiceUnavailableHttpError,
     SessionExpiredHttpError,
@@ -29,7 +30,7 @@ CONVERSION_ERRORS: Final = (SessionExpiredHttpError, NotFoundHttpError)
 LIST_ERRORS: Final = (InvalidFieldHttpError, InvalidPageTokenHttpError, SessionExpiredHttpError)
 
 SUBMIT_ERRORS: Final = (
-    BatchNotSupportedHttpError,
+    BatchTooLargeHttpError,
     UnsupportedHttpError,
     InvalidOptionsHttpError,
     MissingFieldHttpError,
@@ -39,6 +40,8 @@ SUBMIT_ERRORS: Final = (
     IdempotencyKeyReusedHttpError,
     RequestInProgressHttpError,
     ActiveConversionsLimitHttpError,
+    # Several targets make a batch: its own limits apply.
+    OpenBatchesLimitHttpError,
     MissingToolHttpError,
     ServiceUnavailableHttpError,
 )
@@ -49,8 +52,10 @@ type IdempotencyKeyHeader = Annotated[
         alias="Idempotency-Key",
         description=(
             "1 to 255 printable ASCII characters. A retry with the same key and body returns "
-            "the original conversion (same `Location`) instead of queuing another; keys are "
-            "per session and kept 24 hours."
+            "the original submission (same `Location`). Keys are per session and kept 24 hours. "
+            "A missing or expired upload returns 404 even on retry. "
+            "Conversions and batches using credentials ignore this header. Each retry creates a new submission. "
+            "Option validation runs first, so invalid options can return 400 before a key conflict returns 409."
         ),
     ),
 ]

@@ -7,8 +7,6 @@ feeds it to `MultipartFileReader`, which hands back the bytes of the ``file`` pa
 
 import hashlib
 import logging
-import re
-import unicodedata
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Final
@@ -27,6 +25,7 @@ from convertly_api.common.errors import (
 )
 from convertly_api.files.digest import parse_content_digest
 from convertly_api.files.service import in_storage
+from convertly_core.infra.names import sanitize_filename
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -42,33 +41,6 @@ logger = logging.getLogger(__name__)
 FILE_FIELD: Final = "file"
 # Room for the multipart framing around the file when checking Content-Length up front.
 MULTIPART_OVERHEAD: Final = 64 * 1024
-MAX_NAME_LENGTH: Final = 255
-
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-_RESERVED_CHARS = re.compile(r'[<>:"|?*]')
-_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
-
-
-def sanitize_filename(raw: str) -> str:
-    """A safe display name: no directories, control or reserved characters, or device names.
-
-    The name is metadata only (shown, and used for the download's file name); files are
-    stored under their hash, never under this name.
-    """
-    name = unicodedata.normalize("NFC", raw).replace("\\", "/").rsplit("/", 1)[-1]
-    name = _CONTROL.sub("", name)
-    name = _RESERVED_CHARS.sub("_", name).strip().lstrip(".").strip()
-    if not name:
-        return "file"
-    if _WINDOWS_RESERVED.match(name):
-        name = f"_{name}"
-    if len(name) > MAX_NAME_LENGTH:
-        stem, dot, suffix = name.rpartition(".")
-        if dot and len(suffix) < 16:  # noqa: PLR2004 - keep a plausible extension
-            name = f"{stem[: MAX_NAME_LENGTH - len(suffix) - 1]}.{suffix}"
-        else:
-            name = name[:MAX_NAME_LENGTH]
-    return name
 
 
 class MultipartFileReader:

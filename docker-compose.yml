@@ -21,6 +21,8 @@ services:
       NGINX_API_RATE: ${NGINX_API_RATE:-50r/s}
       NGINX_API_BURST: ${NGINX_API_BURST:-100}
       NGINX_API_CONN: ${NGINX_API_CONN:-50}
+      # The link in nginx's 429 body, like the API's more_info (empty: the default page).
+      ERROR_DOCS_URL: ${ERROR_DOCS_URL:-}
     ports:
       - "80:80"
     depends_on:
@@ -63,6 +65,7 @@ services:
       # can reach it. Trust X-Forwarded-* from any of them.
       FORWARDED_ALLOW_IPS: "*"
       API_RELOAD: "true"
+      JOB_SECRET_KEY: &job-secret-key ${JOB_SECRET_KEY:-}
       # The dev stack is plain HTTP, so the session cookie must not be Secure-only.
       COOKIE_SECURE: "false"
     volumes:
@@ -124,6 +127,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
+      # Override any signing key inherited from the shared env_file.
+      SESSION_SECRET: ""
+      JOB_SECRET_KEY: *job-secret-key
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_TOOL_MEMORY_LIMIT:-1GB}
     volumes:
       - storage:/data
@@ -170,6 +176,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
+      SESSION_SECRET: ""
+      JOB_SECRET_KEY: *job-secret-key
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_SLOW_TOOL_MEMORY_LIMIT:-2GB}
     volumes:
@@ -214,6 +222,8 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
+      SESSION_SECRET: ""
+      JOB_SECRET_KEY: ""
     volumes:
       - storage:/data
     depends_on:
@@ -260,9 +270,96 @@ services:
     networks:
       - internal
 
+  # --- Monitoring (profile `monitoring`: COMPOSE_PROFILES=monitoring or --profile monitoring) ------
+  # See docs/howto/monitoring.md. Prometheus scrapes the API's /metrics on the internal network;
+  # Grafana reads Prometheus over the monitoring network. Both bind to 127.0.0.1 only.
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    volumes:
+      - ./src/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./src/monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - api
+      - redis-exporter
+    networks:
+      - internal
+      - monitoring
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.80.0
+    profiles: [monitoring]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # http://localhost:3000/ (Prometheus: http://localhost:9090/).
+  grafana:
+    image: grafana/grafana:12.2.1
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Dev only: open the dashboard without signing in (read-only).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./src/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./src/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring
+
+  # --- Load test (profile `loadtest`, dev only: docs/howto/load-testing.md) --------------------
+  # Locust simulates visitors through the API (upload, convert, poll, download, batches, cancels,
+  # broken files) so the monitoring dashboard has something to show. Web UI: http://localhost:8089/.
+  # It talks to api:8000 on the internal network, each visitor with its own session and client IP.
+  loadtest:
+    image: locustio/locust:2.42.6
+    profiles: [loadtest]
+    command:
+      - -f
+      - /mnt/locust/locustfile.py
+      - --host
+      - http://api:8000
+      - --autostart
+      - --users
+      - "${LOADTEST_USERS:-30}"
+      - --spawn-rate
+      - "${LOADTEST_SPAWN_RATE:-3}"
+    volumes:
+      - ./src/loadtest:/mnt/locust:ro
+    ports:
+      - "127.0.0.1:8089:8089"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - internal
+      - monitoring
+
 volumes:
   storage:
   redis-data: # Redis' own /data (append-only file); not the app storage volume
+  prometheus-data: # monitoring profile
+  grafana-data: # monitoring profile
 
 networks:
   # nginx, the api and (in dev) the frontend: the only networks with a route to the outside.
@@ -271,3 +368,5 @@ networks:
   # compromised converter cannot reach the internet or anything but redis and the shared volume.
   internal:
     internal: true
+  # Monitoring profile: Prometheus (also on internal, to scrape) and Grafana, with a published port.
+  monitoring:

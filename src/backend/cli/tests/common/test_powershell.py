@@ -12,7 +12,7 @@ _SCRIPTS = sorted(_PACKAGE.rglob("ps1/*.ps1"))
 
 def test_the_scripts_live_in_ps1_folders() -> None:
     names = {path.relative_to(_PACKAGE).as_posix() for path in _SCRIPTS}
-    assert names == {"common/ps1/toast.ps1", "convert/ps1/shell_copy.ps1"}
+    assert names == {"clip/ps1/copy.ps1", "common/ps1/toast.ps1", "convert/ps1/shell_copy.ps1"}
 
 
 @pytest.mark.parametrize("path", _SCRIPTS, ids=lambda path: path.name)

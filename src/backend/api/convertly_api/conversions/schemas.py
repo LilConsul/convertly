@@ -30,7 +30,7 @@ def conversion_href(conv_id: str) -> str:
 
 
 class ConversionIn(BaseModel):
-    """Convert an uploaded file."""
+    """Convert an uploaded file to one target, or to several as a batch."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -41,12 +41,16 @@ class ConversionIn(BaseModel):
     )
     targets: list[str] = Field(
         min_length=1,
-        description='Target formats, e.g. ["webp"]. One target for now.',
+        description=(
+            'Target formats, e.g. ["webp"]. Several make a batch, one item per target: the '
+            "answer is that batch, as from `POST /batches`."
+        ),
         examples=[["webp"]],
     )
     options: dict[str, JsonValue] = Field(
         default_factory=dict,
-        description="Converter options, validated before queuing.",
+        repr=False,
+        description="Converter options, validated before queuing. Use password to open an encrypted PDF.",
         examples=[{"quality": 80}],
     )
 
@@ -101,6 +105,11 @@ class QueueOut(BaseModel):
         ge=1,
         examples=[None],
     )
+    estimated_start: datetime | None = Field(
+        description="About when it starts, while waiting; null once started, and while it "
+        "cannot be told (not placed yet, no worker serves the queue, no job ran yet).",
+        examples=[None],
+    )
 
 
 class SourceOut(BaseModel):
@@ -151,7 +160,10 @@ class ConversionOut(BaseModel):
     source: SourceOut
     target: str = Field(examples=["webp"])
     converter: str = Field(examples=["image"])
-    options: dict[str, JsonValue] = Field(examples=[{"quality": 80}])
+    options: dict[str, JsonValue] = Field(
+        description="The submitted converter options with any secrets omitted.",
+        examples=[{"quality": 80}],
+    )
     result: ResultOut | None = Field(examples=[None])
     errors: list[ErrorOut] = Field(
         description="Why it failed, in the standard error model.", examples=[[]]
@@ -191,7 +203,11 @@ class ConversionOut(BaseModel):
             attempts=record.attempts,
             cancel_requested=record.cancel,
             progress=ProgressOut.of(record),
-            queue=QueueOut(name=record.queue, position=record.queue_position),
+            queue=QueueOut(
+                name=record.queue,
+                position=record.queue_position,
+                estimated_start=_maybe(record.estimated_start),
+            ),
             source=SourceOut(file_id=record.source_file, format=record.source_format),
             target=record.target,
             converter=record.converter,

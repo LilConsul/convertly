@@ -63,3 +63,18 @@ def test_a_shared_extension_goes_to_the_first_format_with_targets(monkeypatch, m
     menu = build_menu()
     assert [e.target for e in menu[".jpg"]] == ["gif"]
     assert [e.target for e in menu[".png"]] == ["bmp"]
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_common_entries_are_shared_and_not_cut(make_converter):
+    from convertly_core.framework import registry
+
+    targets = ["bmp", "gif", "png", "tiff", "pdf", "txt", "md", "docx", "xlsx", "webp"]
+    registry.register(make_converter("jpg", {"jpg"}, set(targets)))
+    registry.register(make_converter("webp", {"webp"}, set(targets)))
+
+    from convertly_cli.integrate.menu import common_entries
+
+    entries = common_entries(("jpg", "webp"))
+    assert len(entries) > 8
+    assert all(entry.target not in {"jpg", "webp"} for entry in entries)

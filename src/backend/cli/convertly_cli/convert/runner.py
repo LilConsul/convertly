@@ -36,14 +36,16 @@ from convertly_core.engine import (
     planned_events,
 )
 from convertly_core.engine.conversion import convert
-from convertly_core.errors import ConvertlyError
+from convertly_core.errors import ConvertlyError, PasswordRequired
 from convertly_core.framework import registry
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
     from concurrent.futures import Future
     from pathlib import Path
     from types import FrameType
+
+    from pydantic import SecretStr
 
     from convertly_core.engine import (
         BatchEvent,
@@ -108,6 +110,7 @@ def run_batch(  # noqa: PLR0913 - everything is keyword-only
     verbose: bool,
     log_file: Path | None,
     on_event: BatchListener,
+    ask_password: Callable[[Path], SecretStr] | None = None,
 ) -> BatchFinished:
     """Convert every todo item of `plan`, telling `on_event` how it goes.
 
@@ -127,6 +130,7 @@ def run_batch(  # noqa: PLR0913 - everything is keyword-only
         fail_fast=fail_fast,
         keep_times=keep_times,
         stopped=fail_fast and any(e.status == "failed" for e in planned),
+        ask_password=ask_password,
     )
     interrupts = _Interrupts()
     stop: BaseException | None = None
@@ -216,6 +220,7 @@ class _Batch:
     fail_fast: bool
     keep_times: bool
     stopped: bool
+    ask_password: Callable[[Path], SecretStr] | None
     reported: set[int] = field(default_factory=set)
 
     def task(self, index: int) -> ItemTask:
@@ -226,7 +231,7 @@ class _Batch:
             index=index,
             src=item.src,
             target=self.plan.target,
-            options=item.options,
+            options=item.options | item.secrets,
             output=item.output,
             replace=item.replace,
             in_place=item.in_place,
@@ -234,6 +239,16 @@ class _Batch:
 
     def started(self, index: int) -> ItemStarted:
         return ItemStarted(index=index, src=self.plan.items[index].src)
+
+    def password_retry(self, task: ItemTask, result: ItemResult) -> ItemTask | None:
+        """Ask in the caller's terminal before retrying an encrypted PDF once."""
+        if (
+            self.ask_password is None
+            or result.code != PasswordRequired.code
+            or "password" in task.options
+        ):
+            return None
+        return replace(task, options={**task.options, "password": self.ask_password(task.src)})
 
     def finish(self, result: ItemResult, emitter: _Emitter) -> None:
         """Report `result`; after a failure with `fail_fast`, start nothing more."""
@@ -257,6 +272,8 @@ def _run_here(batch: _Batch, emitter: _Emitter, interrupts: _Interrupts) -> None
         try:
             with interrupts.window():
                 result = _run_item(task, emitter)
+                if retry := batch.password_retry(task, result):
+                    result = _run_item(retry, emitter)
         except Exception as exc:  # noqa: BLE001 - one item's bug must not end the batch
             result = _unexpected(index, exc)
         batch.finish(result, emitter)
@@ -305,7 +322,7 @@ class _Dispatcher:
         self._events = events
         self._jobs = jobs
         self._pending = deque(batch.plan.todo)
-        self._running: dict[Future[ItemResult], int] = {}
+        self._running: dict[Future[ItemResult], ItemTask] = {}
         self._slow = _slow_items(batch.plan)
 
     def run(self, interrupts: _Interrupts) -> None:
@@ -318,7 +335,7 @@ class _Dispatcher:
                 done, _ = wait(self._running, timeout=_POLL_SECONDS, return_when=FIRST_COMPLETED)
             self._pump()
             for future in done:
-                self._collect(future)
+                self._collect(future, interrupts)
 
     def stop(self) -> None:
         """Cancel what has not started, report what still finishes in time, end the rest."""
@@ -334,12 +351,14 @@ class _Dispatcher:
         for index in list(self._pending):
             if len(self._running) >= self._jobs:
                 return
-            if index in self._slow and not self._slow.isdisjoint(self._running.values()):
+            if index in self._slow and any(
+                task.index in self._slow for task in self._running.values()
+            ):
                 continue
             self._pending.remove(index)
             self._emitter.put(self._batch.started(index))
             task = self._batch.task(index)
-            self._running[self._pool.submit(_run_item, task, self._events)] = index
+            self._running[self._pool.submit(_run_item, task, self._events)] = task
 
     def _pump(self) -> None:
         """Pass on the progress the children queued so far."""
@@ -350,14 +369,21 @@ class _Dispatcher:
                 return
             self._emitter.put(event)
 
-    def _collect(self, future: Future[ItemResult]) -> None:
-        index = self._running.pop(future)
+    def _collect(self, future: Future[ItemResult], interrupts: _Interrupts) -> None:
+        task = self._running.pop(future)
         try:
             result = future.result()
         except Exception as exc:  # noqa: BLE001 - the child's error, or a broken pool
-            result = _unexpected(index, exc)
+            result = _unexpected(task.index, exc)
             if isinstance(exc, BrokenProcessPool):
                 self._batch.stopped = True
+        else:
+            if result.code == PasswordRequired.code and not self._batch.stopped:
+                with interrupts.window():
+                    retry = self._batch.password_retry(task, result)
+                if retry is not None:
+                    self._running[self._pool.submit(_run_item, retry, self._events)] = retry
+                    return
         self._batch.finish(result, self._emitter)
 
 

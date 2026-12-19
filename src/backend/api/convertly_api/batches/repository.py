@@ -1,130 +1,29 @@
 """Batch records in Redis: ``batch:{id}``, its item lists and the owner's indexes.
 
-Creating a batch stores every item, pins every source and releases what fits under the
-active-conversions limit in one Lua script, so Redis applies it all at once; cancelling one is
-one script too. Counts are never stored as counters: they are computed from the items
+Storing a batch is core's `convertly_core.infra.store`: `store_batch` (a file batch with its
+items) and `store_unpacking` (a zip batch ``unpacking``; the unpacking worker then stores its
+items with `store_unpacked`), and so is ending an unpacking one (`end_unpacking`). Cancelling a
+batch is one Redis function (`CANCEL_BATCH`).
+Counts are never stored as counters: they are computed from the items
 (`convertly_core.infra.batches`).
 """
 
-import json
-from enum import IntEnum
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys, reads
-from convertly_core.infra.scripts import (
-    CANCEL_FN,
-    EMIT_FN,
-    KEEP_LISTED_FN,
-    RELEASE_HELD_FN,
-    cancel_args,
-    finished_expiry,
-    load_lua,
-    release_held_args,
-    session_ttl_ms,
-)
+from convertly_core.infra.functions.batches import CANCEL_BATCH
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
     from convertly_core.infra.records import BatchRecord, ConversionRecord
 
-_CREATE_BATCH: Final = (
-    RELEASE_HELD_FN + KEEP_LISTED_FN + load_lua("convertly_api.batches", "create_batch.lua")
-)
-
-_CANCEL_BATCH: Final = (
-    EMIT_FN + KEEP_LISTED_FN + CANCEL_FN + load_lua("convertly_api.batches", "cancel_batch.lua")
-)
-
-
-class CreateBatchOutcome(IntEnum):
-    """What `create_batch` did; the values are the codes ``create_batch.lua`` returns."""
-
-    CREATED = 1
-    SOURCE_GONE = 0
-    TOO_MANY_OPEN = -2
-
-
-async def create_batch(  # noqa: PLR0913 - keyword-only: the clock and the limits
-    redis: Redis,
-    batch: BatchRecord,
-    items: list[ConversionRecord],
-    order: list[str],
-    *,
-    now: int,
-    active_limit: int,
-    open_limit: int,
-) -> CreateBatchOutcome:
-    """Store `batch` and its new `items` (stage ``held``), then release what fits.
-
-    `order` is every item id in submit order, reused conversions included. Refused when the
-    owner already has `open_limit` unfinished batches.
-    """
-    owner = batch.owner
-    sources = list(dict.fromkeys(item.source_file for item in items))
-    source_index = {source: position for position, source in enumerate(sources, start=1)}
-    open_batches = sorted(
-        str(member) for member in await redis.smembers(keys.batches_open_owner(owner))
-    )
-    active = sorted(str(member) for member in await redis.smembers(keys.convs_active(owner)))
-    release_keys, release_argv = release_held_args(
-        owner,
-        batch.id,
-        [item.id for item in items[:active_limit]],
-        {item.id: item for item in items},
-        active,
-        limit=active_limit,
-        now=now,
-    )
-    script_keys = [
-        keys.batch(batch.id),
-        keys.batch_items(batch.id),
-        keys.batch_held(batch.id),
-        keys.BATCHES_OPEN,
-        keys.batches_owner(owner),
-        keys.convs_owner(owner),
-        keys.session_events(owner),
-        keys.batches_open_owner(owner),
-    ]
-    for source in sources:
-        script_keys += [keys.file(source), keys.file_pins(source)]
-    for item in items:
-        script_keys += [keys.conv(item.id), keys.conv_events(item.id)]
-    script_keys += [keys.batch(open_id) for open_id in open_batches]
-    script_keys += release_keys
-    argv = [
-        owner,
-        str(now),
-        session_ttl_ms(),
-        str(open_limit),
-        json.dumps({"id": batch.id, "hash": batch.to_hash()}),
-        str(max((item.expires_at for item in items), default=now)),
-        str(len(sources)),
-        str(len(items)),
-        str(len(open_batches)),
-        json.dumps(order),
-        *(
-            json.dumps(
-                {"id": item.id, "hash": item.to_hash(), "source": source_index[item.source_file]}
-            )
-            for item in items
-        ),
-        *open_batches,
-        *release_argv,
-    ]
-    outcome = await redis.eval(_CREATE_BATCH, len(script_keys), *script_keys, *argv)
-    return CreateBatchOutcome(int(outcome))
-
 
 async def cancel_batch(
     redis: Redis, batch: BatchRecord, items: list[ConversionRecord], *, now: int
 ) -> int:
     """Cancel the batch's unfinished `items` and drop its held list at once; how many still run."""
-    script_keys = [keys.batch_held(batch.id)]
-    for item in items:
-        script_keys += cancel_args(item, now=now)[0]
-    argv = [str(now), str(finished_expiry(now)), session_ttl_ms(), *(item.id for item in items)]
-    return int(await redis.eval(_CANCEL_BATCH, len(script_keys), *script_keys, *argv))
+    return await CANCEL_BATCH(redis, batch, items, now=now)
 
 
 async def get_batch(redis: Redis, batch_id: str, *, owner: str) -> BatchRecord | None:

@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from convertly_cli.common import notify
+from convertly_cli.integrate.menu import ICONS
 from convertly_cli.integrate.windows import WindowsMenu
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ def menu(registry: MemoryRegistry) -> WindowsMenu:
 def test_entries_use_the_submenu_form_that_works_on_windows_11(registry):
     values = menu(registry).entries()
     assert values[BASE] == {
+        "Icon": str(ICONS / "convertly.ico"),
         "MUIVerb": "Convert with Convertly",
         "MultiSelectModel": "Player",
         "SubCommands": "",
@@ -33,6 +35,12 @@ def test_entries_use_the_submenu_form_that_works_on_windows_11(registry):
     assert values[shell + r"\03png\command"] == {"": r'"C:\x y\convertlyw.exe" png "%1"'}
     assert values[shell + r"\99other\command"] == {"": r'"C:\x y\convertlyw.exe" --pick "%1"'}
     assert values[r"AppUserModelId\Convertly"] == {"DisplayName": "Convertly"}
+
+
+def test_the_icon_is_an_ico_file_of_the_package(registry):
+    icon = Path(menu(registry).entries()[BASE]["Icon"])
+    assert icon.is_file()
+    assert icon.read_bytes()[:4] == b"\x00\x00\x01\x00"  # the ICO header
 
 
 def test_notifications_look_for_the_app_id_the_menu_registers(registry):
@@ -131,11 +139,13 @@ def test_keys_and_values_compare_without_case(registry):
     registry.set_value(shouting + r"\shell\03PNG", "MUIVerb", "stale")
     registry.set_value(shouting, "muiverb", "stale")
     registry.set_value(shouting, "ICON", "stale")
+    registry.set_value(shouting, "Position", "stale")
     smaller = {k: v for k, v in values.items() if "03png" not in k}
     m.write(smaller)
     state = registry.snapshot()
     assert not any("03png" in key.casefold() for key in state)  # the stale key, whatever its case
     assert state[shouting] == {
+        "ICON": str(ICONS / "convertly.ico"),
         "muiverb": "Convert with Convertly",  # one value, not two; Windows keeps the first spelling
         "MultiSelectModel": "Player",
         "SubCommands": "",
@@ -185,7 +195,7 @@ if sys.platform == "win32":
         m.write(m.entries())
         assert m.present()
         assert real.has_values(BASE)
-        assert sorted(real.values(BASE)) == ["MUIVerb", "MultiSelectModel", "SubCommands"]
+        assert sorted(real.values(BASE)) == ["Icon", "MUIVerb", "MultiSelectModel", "SubCommands"]
         smaller = {k: v for k, v in m.entries().items() if "03png" not in k}
         m.write(smaller)
         assert not real.exists(BASE + r"\shell\03png")

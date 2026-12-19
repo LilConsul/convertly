@@ -56,8 +56,8 @@ Docker
 
 Quality
   check          Everything CI runs: lint, typecheck, test, docs-check
-  lint           Lint backend and frontend (lint-be: ruff, lint-fe: biome)
-  format         Auto-fix lint issues and format all code (format-be, format-fe)
+  lint           Lint backend and frontend (lint-be: ruff + Lua, lint-fe: biome)
+  format         Auto-fix lint issues and format all code (format-be: ruff + StyLua, format-fe)
   typecheck      Type-check backend and frontend (typecheck-be: ty, typecheck-fe: tsc)
   test           Run backend and frontend tests (test-be: pytest, test-fe: vitest)
   docs-check     Check the header of every docs page (Status, Created, Updated, Owner)
@@ -149,33 +149,41 @@ down: check-docker
 logs: check-docker
 	docker compose logs -f
 
-# Runs src/backend/worker/sandbox_check.py in the prod worker container. The three variables only
+# Runs src/backend/worker/sandbox_check.py in the prod worker container. The four variables only
 # satisfy the compose file's required-variable checks: --no-deps means nginx and Redis never start.
 # Target-specific exports, because the recipes avoid shell syntax such as VAR=value prefixes.
 .PHONY: sandbox-check
 sandbox-check: export TLS_CERT_FILE := /dev/null
 sandbox-check: export TLS_KEY_FILE := /dev/null
 sandbox-check: export SESSION_SECRET := sandbox-check-not-a-secret-000000000000
+sandbox-check: export JOB_SECRET_KEY := sandbox-check-not-a-job-key-000000000000
 sandbox-check: check-docker env-file
 	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker python /app/worker/sandbox_check.py
 
 # --- Quality ----------------------------------------------------------------------------------
 
-.PHONY: lint lint-be lint-fe format format-be format-fe typecheck typecheck-be typecheck-fe test test-be test-fe docs-check check
+.PHONY: lint lint-be lint-fe lint-lua format format-be format-fe format-lua typecheck typecheck-be typecheck-fe test test-be test-fe docs-check check
 lint: lint-be lint-fe
 
-lint-be: check-uv
+lint-be: check-uv lint-lua
 	uv --directory $(BACKEND) run ruff check .
 	uv --directory $(BACKEND) run ruff format --check .
+
+lint-lua: check-uv
+	uv run --project $(BACKEND) stylua --check $(BACKEND)/core/convertly_core/infra/functions/lua
+	uv run --project $(BACKEND) --frozen python .github/scripts/lint_lua.py
 
 lint-fe: check-bun
 	bun run --cwd $(FRONTEND) lint
 
 format: format-be format-fe
 
-format-be: check-uv
+format-be: check-uv format-lua
 	uv --directory $(BACKEND) run ruff check --fix .
 	uv --directory $(BACKEND) run ruff format .
+
+format-lua: check-uv
+	uv run --project $(BACKEND) stylua $(BACKEND)/core/convertly_core/infra/functions/lua
 
 format-fe: check-bun
 	bun run --cwd $(FRONTEND) format

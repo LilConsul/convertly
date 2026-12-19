@@ -20,14 +20,10 @@ import logging
 from typing import TYPE_CHECKING, Final
 
 from convertly_core.infra import keys
+from convertly_core.infra.functions.files import RELEASE_FILE, ReleaseOutcome
 from convertly_core.infra.records import ConversionStatus, FileRecord, RecordError
-from convertly_core.infra.scripts import (
-    CLAIM_ORPHAN,
-    RELEASE_FILE,
-    claim_orphan_args,
-    release_file_args,
-)
 from convertly_core.settings import settings
+from convertly_scheduler.functions import CLAIM_ORPHAN
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,7 +51,8 @@ async def _drop_stale_pins(redis: Redis, file_id: str) -> None:
     """Unpin the conversions that finished or are gone; queued and running ones keep theirs.
 
     Not atomic, and need not be: a finished conversion never runs again and a conversion id is
-    never reused, so a pin judged stale stays stale.
+    never reused, so a pin judged stale stays stale. A zip batch still unpacking keeps its zip
+    through ``file:{id}:unpacking``, which only the batch's own functions change.
     """
     pins_key = keys.file_pins(file_id)
     for member in await redis.smembers(pins_key):
@@ -65,29 +62,24 @@ async def _drop_stale_pins(redis: Redis, file_id: str) -> None:
             await redis.srem(pins_key, conv_id)
 
 
-async def _release_expired(redis: Redis, file_id: str, *, now: int) -> int:
-    """Release one expired file: 1 released, -1 kept (pinned, malformed), 0 its entry dropped."""
+async def _release_expired(redis: Redis, file_id: str, *, now: int) -> ReleaseOutcome:
+    """Release one expired file; a malformed record is kept, like a pinned one (`PINNED`)."""
     fields = await redis.hgetall(keys.file(file_id))
     if not fields:
         await redis.zrem(keys.FILES_EXPIRY, file_id)
-        return 0
+        return ReleaseOutcome.GONE
     try:
         record = FileRecord.from_hash(file_id, {str(k): str(v) for k, v in fields.items()})
     except RecordError:
         logger.exception(f"File {file_id} has a malformed record; keeping it")
-        return -1
+        return ReleaseOutcome.PINNED
     await _drop_stale_pins(redis, file_id)
-    script_keys, argv = release_file_args(
-        file_id, owner=None, sha256=record.sha256, now=now, file_owner=record.owner
+    released = await RELEASE_FILE(
+        redis, file_id, owner=None, sha256=record.sha256, now=now, file_owner=record.owner
     )
-    match int(await redis.eval(RELEASE_FILE, len(script_keys), *script_keys, *argv)):
-        case 1:
-            return 1
-        case 0:  # deleted meanwhile (the API's DELETE)
-            await redis.zrem(keys.FILES_EXPIRY, file_id)
-            return 0
-        case _:
-            return -1
+    if released is ReleaseOutcome.GONE:  # deleted meanwhile (the API's DELETE)
+        await redis.zrem(keys.FILES_EXPIRY, file_id)
+    return released
 
 
 async def sweep_expired_files(redis: Redis, *, now: int, batch: int = 500) -> int:
@@ -104,11 +96,11 @@ async def sweep_expired_files(redis: Redis, *, now: int, batch: int = 500) -> in
             break
         for member in page:
             match await _release_expired(redis, str(member), now=now):
-                case 1:
+                case ReleaseOutcome.RELEASED:
                     released += 1
-                case -1:
+                case ReleaseOutcome.PINNED:
                     kept += 1
-                case _:
+                case ReleaseOutcome.GONE:
                     pass
     if released:
         logger.info(f"Cleanup released {released} expired files")
@@ -121,13 +113,12 @@ async def _claim_and_delete(
     """Delete a blob from disk once `CLAIM_ORPHAN` claimed it; False when it was not claimed.
 
     An upload or a result of the same content may take the blob between the claim and the
-    delete. Its own re-check (`Storage.finish_save`, after its script) only helps if it runs
+    delete. Its own re-check (`Storage.finish_save`, after its function) only helps if it runs
     after the bytes are gone, so the blob is first moved aside, then ``blob:{sha256}`` is
     checked: if it exists again, the bytes go back. Whichever side runs last finds the blob
     missing and restores it, so a taken blob is never left deleted.
     """
-    script_keys, argv = claim_orphan_args(sha256, older_than=older_than)
-    if not int(await redis.eval(CLAIM_ORPHAN, len(script_keys), *script_keys, *argv)):
+    if not await CLAIM_ORPHAN(redis, sha256, older_than=older_than):
         return False
     try:
         detached = await asyncio.to_thread(storage.detach, sha256)

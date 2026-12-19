@@ -10,14 +10,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from convertly_api.common import docs, handlers, logfilter, openapi
-from convertly_api.common.csrf import CsrfMiddleware
-from convertly_api.common.middleware import RequestIdMiddleware
-from convertly_api.common.ratelimit import RateLimitMiddleware
+from convertly_api.common.middleware.csrf import CsrfMiddleware
+from convertly_api.common.middleware.rate_limit import RateLimitMiddleware
+from convertly_api.common.middleware.request_id import RequestIdMiddleware
+from convertly_api.common.middleware.uri_length import UriLengthMiddleware
 from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
 from convertly_api.events.reader import StreamReader
+from convertly_api.metrics.router import router as metrics_router
 from convertly_api.router import api_router
 from convertly_core import __version__
-from convertly_core.infra.logs import configure_logging
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.loader import load_at_startup
+from convertly_core.infra.logs import Service, configure_logging
 from convertly_core.settings import Settings, settings
 
 if TYPE_CHECKING:
@@ -68,11 +72,12 @@ async def _stop(task: asyncio.Task[None]) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Create the Redis clients and start the stream reader; stop and close them on shutdown."""
+    """Create the Redis clients, start the stream reader; stop them on shutdown."""
     warn_about_insecure_settings(settings)
     # Undone in reverse order on shutdown, each step even if an earlier one raised.
     async with AsyncExitStack() as stack:
         app.state.redis = await stack.enter_async_context(redis_client(settings))
+        await load_at_startup(app.state.redis, LIBRARY)
         reader_redis = await stack.enter_async_context(reader_client(settings))
         app.state.reader = StreamReader(reader_redis)
         reading = asyncio.create_task(app.state.reader.run(), name="stream-reader")
@@ -96,6 +101,7 @@ def create_app() -> FastAPI:
     handlers.install(application)
     application.add_middleware(RateLimitMiddleware)  # inside the CSRF guard: its 403 is not counted
     application.add_middleware(CsrfMiddleware)
+    application.add_middleware(UriLengthMiddleware)  # inside CORS: its 414 carries CORS headers
     application.add_middleware(  # outside the CSRF guard, so its 403 carries the CORS headers
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -113,6 +119,8 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(RequestIdMiddleware)  # added last: runs first
     application.include_router(api_router)
+    # Outside /api: not part of the contract, and nginx routes only /api/ to the API.
+    application.include_router(metrics_router)
     # Read by hand, so referred to by `$ref` rather than by an annotation.
     openapi.install(application)
     docs.install(application)
@@ -126,12 +134,15 @@ def run() -> None:
     """Serve the API with uvicorn on port 8000."""
     import uvicorn
 
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, fmt=settings.log_format, service=Service.API)
     uvicorn.run(
         "convertly_api.main:app",
         host="0.0.0.0",  # noqa: S104 - must listen on all interfaces inside the container
         port=8000,
         log_level=settings.log_level.lower(),
+        # Keep the root logger configured above: uvicorn's loggers propagate to it, so its
+        # access and error lines share the format (and the request id).
+        log_config=None,
         reload=settings.api_reload,
         # Behind nginx: take client IP and scheme from X-Forwarded-* sent by trusted proxies.
         proxy_headers=True,

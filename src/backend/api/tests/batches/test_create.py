@@ -37,6 +37,11 @@ def test_create_answers_202_with_location(uploaded_many, submit):
     assert [item["batch_id"] for item in body["items"]["items"]] == [body["id"]] * 3
 
 
+def test_create_counts_the_batch(uploaded_many, submit, redis):
+    submit(file_ids=uploaded_many(2), targets=["jpg"])
+    assert run(redis.hgetall(keys.metrics("batches"))) == {"created|files": "1"}
+
+
 def test_items_beyond_free_slots_are_held(uploaded_many, submit, settings, use_settings):
     use_settings(settings.model_copy(update={"max_active_conversions": 2}))
     body = submit(file_ids=uploaded_many(5), targets=["jpg"]).json()
@@ -216,18 +221,36 @@ def test_held_source_cannot_be_deleted(uploaded_many, submit, client, settings, 
     assert response.json()["errors"][0]["code"] == "file_in_use"
 
 
-def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit):
+def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit, redis):
     ids = uploaded_many(2)
     first = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"}).json()
     again = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"}).json()
     assert again["id"] == first["id"]
+    run(redis.delete(keys.file(ids[0])))
+    expired = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"})
+    assert expired.status_code == HTTPStatus.NOT_FOUND
 
 
-def test_several_targets_on_conversions_point_to_batches(uploaded_many, client):
+def test_overridden_defaults_still_count_for_idempotency(uploaded_many, submit):
+    [file_id] = uploaded_many(1)
+    items = [{"file_id": file_id, "targets": ["jpg"], "options": {}}]
+    headers = {"Idempotency-Key": "overridden"}
+    first = submit(items=items, options={"quality": 70}, headers=headers)
+    retry = submit(items=items, options={"quality": 80}, headers=headers)
+
+    assert first.status_code == HTTPStatus.ACCEPTED
+    assert retry.status_code == HTTPStatus.CONFLICT
+    assert retry.json()["errors"][0]["code"] == "idempotency_key_reused"
+
+
+def test_several_targets_on_conversions_make_the_same_batch_as_post_batches(uploaded_many, client):
     [first_file] = uploaded_many(1)
     body = {"file_id": first_file, "targets": ["jpg", "webp"]}
     response = client.post(f"{API_V1}/conversions", json=body)
-    assert "POST /api/v1/batches" in response.json()["errors"][0]["message"]
+    assert response.status_code == HTTPStatus.ACCEPTED
+    batch = response.json()
+    assert response.headers["Location"] == f"{API_V1}/batches/{batch['id']}"
+    assert batch["counts"] == counts(total=2, queued=2)
 
 
 def test_an_item_without_any_target_is_400_naming_it(uploaded_many, submit, redis):

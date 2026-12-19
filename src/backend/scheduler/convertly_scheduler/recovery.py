@@ -25,33 +25,34 @@ from pydantic import BaseModel, ValidationError
 from redis.exceptions import ResponseError
 from taskiq.message import TaskiqMessage
 
+from convertly_core.engine.jobs import UNPACK_TASK, UnpackJob
+from convertly_core.errors import BatchErrorCode, ErrorCode
 from convertly_core.infra import keys
-from convertly_core.infra.reads import load_conversion
+from convertly_core.infra.functions.conversions import (
+    FINISH,
+    REPEND,
+    REQUEUE,
+)
+from convertly_core.infra.queues import WORKERS_GROUP
+from convertly_core.infra.reads import load_batch, load_conversion
 from convertly_core.infra.records import (
+    BatchError,
+    BatchStatus,
     ConversionRecord,
     ConversionStatus,
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import (
-    DROP_STALE_RUNNING,
-    FINISH,
-    REPEND,
-    REQUEUE,
-    drop_stale_running_args,
-    finish_args,
-    repend_args,
-    requeue_args,
-)
+from convertly_core.infra.store import end_unpacking
 from convertly_core.settings import settings
-from convertly_scheduler.dispatcher import WORKERS_GROUP
+from convertly_scheduler.functions import DROP_STALE_RUNNING
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
 
 logger = logging.getLogger(__name__)
 
-STOPPED: Final = "conversion_failed"
+STOPPED: Final = ErrorCode.CONVERSION_FAILED
 # Pending entries of a dead consumer read per XPENDING call.
 PENDING_BATCH: Final = 100
 
@@ -65,30 +66,28 @@ class _Delivery(BaseModel):
 
 async def _finish(
     redis: Redis, conv: ConversionRecord, status: ConversionStatus, errors: list[StoredError]
-) -> int:
-    script_keys, argv = finish_args(conv, status, worker=conv.worker, errors=errors, now=now_ms())
-    return int(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
+) -> bool:
+    return await FINISH(redis, conv, status, worker=conv.worker, errors=errors, now=now_ms())
 
 
 async def _recover(redis: Redis, conv: ConversionRecord) -> bool:
     """Move one lost conversion; False when it was not ours to move any more.
 
-    Each script checks the lease against the worker just seen dead (`conv.worker`), so a worker
+    Each function checks the lease against the worker just seen dead (`conv.worker`), so a worker
     that re-started the conversion since the load keeps it.
     """
     if conv.cancel:
         logger.info(f"Conversion {conv.id} lost its worker with a cancel pending; cancelling")
-        return bool(await _finish(redis, conv, ConversionStatus.CANCELLED, []))
+        return await _finish(redis, conv, ConversionStatus.CANCELLED, [])
     if conv.attempts >= settings.job_max_attempts:
         logger.warning(f"Conversion {conv.id} lost its worker {conv.attempts} times; failing")
         error = StoredError(
             code=STOPPED,
             message=f"The worker running this conversion stopped {conv.attempts} times.",
         )
-        return bool(await _finish(redis, conv, ConversionStatus.FAILED, [error]))
+        return await _finish(redis, conv, ConversionStatus.FAILED, [error])
     logger.info(f"Conversion {conv.id} lost its worker {conv.worker}; requeueing")
-    script_keys, argv = requeue_args(conv, worker=conv.worker)
-    return bool(await redis.eval(REQUEUE, len(script_keys), *script_keys, *argv))
+    return await REQUEUE(redis, conv, worker=conv.worker)
 
 
 async def _still_running(redis: Redis, conv: ConversionRecord, *, now: int) -> bool:
@@ -98,7 +97,7 @@ async def _still_running(redis: Redis, conv: ConversionRecord, *, now: int) -> b
     ``started_at``) does not list it, and the start is two beats old, so a beat that was
     already on its way when the job started cannot drop it.
     """
-    # No worker counts as lost: START always sets it in the same script that starts the run.
+    # No worker counts as lost: START always sets it in the same function that starts the run.
     if conv.worker is None:
         return False
     worker_key = keys.worker(conv.worker)
@@ -121,8 +120,7 @@ async def recover_lost_jobs(redis: Redis) -> int:
         conv_id = str(member)
         conv = await load_conversion(redis, conv_id)
         if conv is None or conv.status is not ConversionStatus.IN_PROGRESS:
-            script_keys, argv = drop_stale_running_args(conv_id)
-            await redis.eval(DROP_STALE_RUNNING, len(script_keys), *script_keys, *argv)
+            await DROP_STALE_RUNNING(redis, conv_id)
             continue
         if await _still_running(redis, conv, now=now_ms()):
             continue
@@ -130,32 +128,83 @@ async def recover_lost_jobs(redis: Redis) -> int:
     return moved
 
 
-async def _delivery(redis: Redis, stream: str, message_id: str) -> _Delivery | None:
-    """The conversion and attempt a taskiq stream entry carries; None when gone or malformed."""
+async def _message(
+    redis: Redis, stream: str, message_id: str
+) -> tuple[bytes | str, TaskiqMessage] | None:
+    """A taskiq stream entry's raw data and message; None when gone or malformed."""
     entries = await redis.xrange(stream, message_id, message_id)
     fields = entries[0][1] if entries is not None and len(entries) > 0 else None
     data = None if fields is None else fields.get("data")
     if data is None:
         return None
     try:
-        message = TaskiqMessage.model_validate_json(data)
+        return data, TaskiqMessage.model_validate_json(data)
+    except ValidationError:
+        return None
+
+
+def _delivery(message: TaskiqMessage) -> _Delivery | None:
+    """The conversion and attempt a conversion message carries; None when malformed."""
+    try:
         return _Delivery.model_validate(message.args[0])
     except IndexError, ValidationError:
         return None
 
 
+async def _requeue_unpack(
+    redis: Redis, stream: str, message_id: str, data: bytes | str, message: TaskiqMessage
+) -> None:
+    """Put an unpack message of a dead consumer back on its stream, then ack the old entry.
+
+    Unpacking is idempotent (derived file ids, ``TAKE_UPLOAD`` takes nothing twice), so another
+    worker simply carries on. Each loss is counted on the batch (``unpack_attempts``): a zip that
+    stopped `job_max_attempts` workers (one that runs them out of memory) fails its batch
+    instead of stopping every worker in turn. A malformed message, or one whose batch no longer
+    unpacks, is only acked.
+    """
+    try:
+        job = UnpackJob.model_validate(message.args[0])
+    except IndexError, ValidationError:
+        job = None
+    batch = None if job is None else await load_batch(redis, job.batch_id)
+    if batch is None or batch.status is not BatchStatus.UNPACKING:
+        logger.warning(f"Acking unpack message {message_id} of {stream}: no batch unpacks it")
+        await redis.xack(stream, WORKERS_GROUP, message_id)
+        return
+    attempts = int(await redis.hincrby(keys.batch(batch.id), "unpack_attempts", 1))
+    if attempts >= settings.job_max_attempts:
+        logger.warning(f"Unpack of batch {batch.id} lost its worker {attempts} times; failing")
+        error = BatchError(
+            code=BatchErrorCode.UNPACK_LOST,
+            message=f"The worker unpacking this zip stopped {attempts} times.",
+        )
+        await end_unpacking(redis, batch, BatchStatus.FAILED, error, now=now_ms())
+    else:
+        logger.info(f"Unpack of batch {batch.id} lost its worker; queued again")
+        await redis.xadd(stream, {"data": data})
+    await redis.xack(stream, WORKERS_GROUP, message_id)
+
+
 async def _release(redis: Redis, stream: str, message_id: str) -> None:
     """Ack one message of a dead consumer, putting an attempt that never started back first."""
-    delivery = await _delivery(redis, stream, message_id)
+    raw = await _message(redis, stream, message_id)
+    if raw is not None and raw[1].task_name == UNPACK_TASK:
+        await _requeue_unpack(redis, stream, message_id, *raw)
+        return
+    delivery = None if raw is None else _delivery(raw[1])
     conv = None if delivery is None else await load_conversion(redis, delivery.conversion_id)
     if delivery is None or conv is None:
         logger.warning(f"Acking message {message_id} of {stream}: no conversion to put back")
         await redis.xack(stream, WORKERS_GROUP, message_id)
         return
-    script_keys, argv = repend_args(
-        conv, stream=stream, group=WORKERS_GROUP, message_id=message_id, attempt=delivery.attempt
-    )
-    if await redis.eval(REPEND, len(script_keys), *script_keys, *argv):
+    if await REPEND(
+        redis,
+        conv,
+        stream=stream,
+        group=WORKERS_GROUP,
+        message_id=message_id,
+        attempt=delivery.attempt,
+    ):
         logger.info(f"Conversion {conv.id} never started on a dead worker; queued again")
 
 

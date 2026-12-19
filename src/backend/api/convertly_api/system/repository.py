@@ -1,13 +1,14 @@
-"""What the system routes read from Redis: whether it answers and what the live workers offer."""
+"""What the system routes read from Redis: whether it answers and how many workers live per queue.
 
-import json
-from typing import TYPE_CHECKING, Final
+What the workers offer (`worker_converters`) lives in `convertly_core.infra.items`.
+"""
+
+from typing import TYPE_CHECKING
 
 from redis.exceptions import RedisError
 
 from convertly_core.infra import keys
-
-SCAN_COUNT: Final = 1000
+from convertly_core.infra.items import SCAN_COUNT
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis
@@ -20,52 +21,16 @@ async def redis_answers(redis: Redis) -> bool:
         return False
 
 
-async def live_workers(redis: Redis) -> int:
-    """Workers whose heartbeat key (``worker:{id}``) has not expired."""
+async def live_workers_by_queue(redis: Redis) -> dict[str, int]:
+    """Live workers per queue: workers whose heartbeat key (``worker:{id}``) has not expired."""
+    counts: dict[str, int] = {}
     try:
-        return len([key async for key in redis.scan_iter(match=keys.WORKER_PATTERN)])
+        async for key in redis.scan_iter(match=keys.WORKER_PATTERN, count=SCAN_COUNT):
+            queue = await redis.hget(key, "queue")
+            if queue is None:  # expired since the SCAN
+                continue
+            name = queue.decode() if isinstance(queue, bytes) else queue
+            counts[name] = counts.get(name, 0) + 1
     except RedisError, OSError:
-        return 0
-
-
-type Capabilities = dict[str, set[str] | None]
-"""Queue -> the converters its live workers can run, or None when that is unknown.
-
-A queue missing from the map has no live worker. None means a live worker on it publishes no
-``converters`` (an older one during a rollout), so it may run anything.
-"""
-
-
-async def worker_converters(redis: Redis) -> Capabilities:
-    """What the live workers of each queue can run (``worker:{id}.converters``).
-
-    A worker without a readable field is unknown, not "capable of nothing": its queue becomes
-    None, whatever its other workers publish. Redis errors propagate: the caller answers
-    ``503``.
-    """
-    capable: Capabilities = {}
-    # SCAN walks the whole keyspace; a large COUNT keeps this to a few round trips.
-    async for key in redis.scan_iter(match=keys.WORKER_PATTERN, count=SCAN_COUNT):
-        queue, raw = await redis.hmget(key, ["queue", "converters"])
-        if queue is None:  # expired since SCAN
-            continue
-        listed = _converter_names(raw)
-        known = capable.setdefault(str(queue), set())
-        if listed is None or known is None:
-            capable[str(queue)] = None
-        else:
-            known.update(listed)
-    return capable
-
-
-def _converter_names(raw: str | bytes | None) -> list[str] | None:
-    """The names in a ``converters`` field; None when it is missing or unreadable."""
-    if raw is None:
-        return None
-    try:
-        listed = json.loads(raw)
-    except ValueError:
-        return None
-    if not isinstance(listed, list):
-        return None
-    return [name for name in listed if isinstance(name, str)]
+        return {}
+    return counts

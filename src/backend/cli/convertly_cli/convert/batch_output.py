@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, override
 
@@ -43,7 +44,7 @@ from convertly_core.framework.options import kebab
 from convertly_core.sizes import percent_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
 
     from convertly_core.engine import BatchItem
@@ -492,6 +493,19 @@ class RichOutput(_Listener):
             failed=self._counts["failed"],
             skipped=self._counts["skipped"],
         )
+
+    @contextmanager
+    def paused(self) -> Generator[None]:
+        """Give an interactive prompt control of the terminal until it returns."""
+        with self._lock:
+            live = self._live
+            if live is not None:
+                live.stop()
+            try:
+                yield
+            finally:
+                if live is not None:
+                    live.start(refresh=True)
 
     @override
     def on_started(self, event: ItemStarted) -> None:

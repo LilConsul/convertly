@@ -24,6 +24,7 @@ from convertly_core.engine import (
     ItemStarted,
     Skipped,
 )
+from convertly_core.errors import SkipCode
 from convertly_core.framework.models import WebpReport
 
 ROOT = Path("photos")
@@ -80,7 +81,9 @@ def _converted(index, plan, out=620):
 def _mixed():
     """48 converted, one skipped, one failed."""
     items = [_item(f"a{n}.png") for n in range(48)]
-    items.append(_item("doc.pdf", outcome=Skipped("unsupported", "pdf -> webp is not supported")))
+    items.append(
+        _item("doc.pdf", outcome=Skipped(SkipCode.UNSUPPORTED, "pdf -> webp is not supported"))
+    )
     items.append(_item("bad.png"))
     plan = _plan(items)
     events = [_finished(48, "skipped", code="unsupported", message="pdf -> webp is not supported")]
@@ -206,7 +209,7 @@ def _json_events():
     plan = _plan(
         [
             _item("a.png", dropped=("lossless",)),
-            _item("doc.pdf", outcome=Skipped("unsupported", "no")),
+            _item("doc.pdf", outcome=Skipped(SkipCode.UNSUPPORTED, "no")),
             _item("bad.png"),
             _item("later.png"),
         ]

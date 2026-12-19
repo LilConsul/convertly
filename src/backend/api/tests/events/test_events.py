@@ -1,5 +1,5 @@
 """The SSE endpoints, end to end on fake Redis: the app's real stream reader follows the streams the
-conversion scripts write, and the tests read the event stream through the TestClient.
+conversion functions write, and the tests read the event stream through the TestClient.
 """
 
 import asyncio
@@ -14,15 +14,7 @@ from convertly_api import main
 from convertly_api.events.reader import StreamReader
 from convertly_api.main import app
 from convertly_core.infra import keys
-from convertly_core.infra.records import (
-    ConversionRecord,
-    ConversionStatus,
-    FileRecord,
-    ProgressStage,
-    StoredError,
-    now_ms,
-)
-from convertly_core.infra.scripts import (
+from convertly_core.infra.functions.conversions import (
     FINISH,
     PROGRESS,
     START,
@@ -31,6 +23,15 @@ from convertly_core.infra.scripts import (
     progress_args,
     start_args,
     succeed_args,
+)
+from convertly_core.infra.functions.loader import Function, call
+from convertly_core.infra.records import (
+    ConversionRecord,
+    ConversionStatus,
+    FileRecord,
+    ProgressStage,
+    StoredError,
+    now_ms,
 )
 
 if TYPE_CHECKING:
@@ -125,9 +126,9 @@ def _record(redis, conv_id: str) -> ConversionRecord:
     return ConversionRecord.from_hash(conv_id, run(redis.hgetall(keys.conv(conv_id))))
 
 
-def _eval(redis, script: str, args: tuple[list[str], list[str]]) -> object:
+def _eval(redis, function: Function[..., Any], args: tuple[list[str], list[str]]) -> object:
     script_keys, argv = args
-    return run(redis.eval(script, len(script_keys), *script_keys, *argv))
+    return run(call(redis, function, script_keys, argv))
 
 
 def start(redis, conv_id: str) -> None:
@@ -202,6 +203,7 @@ def test_conversion_stream_snapshot_progress_done(client, submit, redis):
         "step": None,
         "percent": 0,
         "queue_position": None,
+        "estimated_start": None,
         "batch_id": None,
     }
     assert data(forty)["percent"] == 40

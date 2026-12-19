@@ -1,7 +1,7 @@
 """Batch conversion: the plan types, the `--name` output template and `plan_batch`."""
 
 import string
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
@@ -9,15 +9,15 @@ from convertly_core.core_settings import core_settings
 from convertly_core.engine.conversion import (
     _build,
     _check_requirements,
-    _dump_options,
     _Request,
+    _split_options,
 )
 from convertly_core.errors import (
-    InputTooLargeError,
+    ErrorCode,
     InvalidInputError,
     InvalidOptionsError,
     MissingToolError,
-    OutputExistsError,
+    SkipCode,
     UnsupportedConversionError,
 )
 from convertly_core.formats import FORMATS, detect_format, normalize_format
@@ -25,6 +25,8 @@ from convertly_core.framework import catalog, registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+
+    from pydantic import SecretStr
 
     from convertly_core.errors import ErrorDetail
     from convertly_core.framework import Converter
@@ -44,12 +46,12 @@ class BatchInput:
 
 @dataclass(frozen=True, slots=True)
 class Skipped:
-    """Why an item is not converted: unsupported, same_format, exists, up_to_date, unknown_format.
+    """Why an item is not converted (a `SkipCode`).
 
     `same_format` is never used for an `in_place` plan, which re-encodes such a file instead.
     """
 
-    code: str
+    code: SkipCode
     message: str
 
 
@@ -77,6 +79,7 @@ class BatchItem:
     renamed_from: Path | None
     outcome: Skipped | Failed | None
     in_place: bool = False  # --replace: the original goes to the trash once this is converted
+    secrets: dict[str, SecretStr] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +135,11 @@ def _template_problem(template: str) -> str | None:
         parsed = list(string.Formatter().parse(template))
     except ValueError as err:
         return f"name is not a valid template: {err}"
-    for _, field, spec, conversion in parsed:
-        if field is not None and (problem := _field_problem(field, spec, conversion)) is not None:
+    for _, field_name, spec, conversion in parsed:
+        if (
+            field_name is not None
+            and (problem := _field_problem(field_name, spec, conversion)) is not None
+        ):
             return problem
     try:
         sample = render_name(template, src=Path("a.b"), target_ext="c", n=1)
@@ -239,19 +245,21 @@ def _read(src: Path) -> tuple[int | None, str | Skipped | Failed]:
     limit = core_settings.max_input_size
     if size > limit:
         message = f"{src.name} is {size} bytes; the limit is {limit} bytes"
-        return size, Failed(InputTooLargeError.code, message)
+        return size, Failed(ErrorCode.INPUT_TOO_LARGE, message)
     try:
         return size, detect_format(src)
     except OSError as exc:
         return size, _unreadable(src, exc)
     except InvalidInputError as exc:
         if size > 0 and not _known_suffix(src):
-            return size, Skipped("unknown_format", f"{src.name} is not a format convertly knows")
+            return size, Skipped(
+                SkipCode.UNKNOWN_FORMAT, f"{src.name} is not a format convertly knows"
+            )
         return size, Failed(exc.code, str(exc))
 
 
 def _unreadable(src: Path, exc: OSError) -> Failed:
-    return Failed(InvalidInputError.code, f"Cannot read {src.name}: {exc.strerror or exc}")
+    return Failed(ErrorCode.INVALID_INPUT, f"Cannot read {src.name}: {exc.strerror or exc}")
 
 
 def _classify(
@@ -261,7 +269,9 @@ def _classify(
     size, read = _read(src)
     if not isinstance(read, str):
         return _item(src, size, read)
-    found = _find_converter(read, target, in_place=in_place)
+    if read == target and not in_place:
+        return _item(src, size, Skipped(SkipCode.SAME_FORMAT, f"already {target}"), source=read)
+    found = _find_converter(read, target)
     if isinstance(found, Skipped):
         return _item(src, size, found, source=read)
     try:
@@ -272,30 +282,27 @@ def _classify(
     return _item(src, size, None, source=read, converter=found.name)
 
 
-def _find_converter(
-    source: str, target: str, *, in_place: bool = False
-) -> type[Converter] | Skipped:
+def _find_converter(source: str, target: str) -> type[Converter] | Skipped:
     """The converter for `source` -> `target`, or why the pair is skipped."""
-    if source == target and not in_place:
-        return Skipped("same_format", f"already {target}")
     try:
         return registry.find(source, target)
     except UnsupportedConversionError:
-        return Skipped("unsupported", f"{source} -> {target} is not supported")
+        return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
 
 
 @dataclass(frozen=True, slots=True)
 class PairPlan[V]:
     """One (source format, target) pair that will be converted: its converter and options.
 
-    `options` are the given options less those the converter leaves out, as given (not coerced),
-    so a service stores them the way it stores a single conversion's.
+    Public `options` keep their given values, so a service stores them the way it stores a
+    single conversion's. Validated credentials are in `secrets`.
     """
 
     target: str
     converter: str
     queue: str
     options: dict[str, V]
+    secrets: dict[str, SecretStr] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,22 +343,28 @@ def plan_pairs[V](
         known.update(key for cls, _ in classes.values() for key in cls.model_fields)
         fits = _fit_options(classes, target, dict.fromkeys(classes, options))
         for index, cls in found.items():
-            planned[index] = _pair_plan(target, cls, options, fits)
+            planned[index] = _pair_plan(pairs[index][0], target, cls, options, fits)
     _check_known(options, known)
     return [planned[index] for index in range(len(pairs))]
 
 
 def _pair_plan[V](
+    source: str,
     target: str,
     cls: type[Converter] | Skipped,
     options: Mapping[str, V],
     fits: Mapping[str, _Fit],
 ) -> PairPlan[V] | SkippedPairPlan:
+    if source == target and (isinstance(cls, Skipped) or not fits[cls.name].secrets):
+        return SkippedPairPlan(target, Skipped(SkipCode.SAME_FORMAT, f"already {target}"))
     if isinstance(cls, Skipped):
         return SkippedPairPlan(target=target, skipped=cls)
-    dropped = fits[cls.name].dropped
-    kept = {key: value for key, value in options.items() if key not in dropped}
-    return PairPlan(target=target, converter=cls.name, queue=cls.queue, options=kept)
+    fit = fits[cls.name]
+    excluded = fit.secrets.keys() | set(fit.dropped)
+    kept = {key: value for key, value in options.items() if key not in excluded}
+    return PairPlan(
+        target=target, converter=cls.name, queue=cls.queue, options=kept, secrets=fit.secrets
+    )
 
 
 def _check_known(options: Mapping[str, object], known: set[str]) -> None:
@@ -379,6 +392,7 @@ class _Fit:
     """The options one converter uses in this batch, and the given ones it does not."""
 
     options: dict[str, object]
+    secrets: dict[str, SecretStr]
     dropped: tuple[str, ...]
 
 
@@ -400,11 +414,12 @@ def _fit_options(
         }
         for key in kept:
             holders[key] = holders.get(key, 0) + 1
-        used, rejected = _validate(cls, kept, _Request(Path(), source, target))
+        converter, rejected = _validate(cls, kept, _Request(Path(), source, target))
         for key, err in rejected.items():
             rejections.setdefault(key, []).append(err)
         dropped = tuple(key for key in given if key not in kept or key in rejected)
-        fits[conv_name] = _Fit(used, dropped)
+        public, secrets = _split_options(converter)
+        fits[conv_name] = _Fit(public, secrets, dropped)
     for key, errs in rejections.items():
         if len(errs) == holders[key]:
             raise errs[0]
@@ -413,7 +428,7 @@ def _fit_options(
 
 def _validate(
     cls: type[Converter], kept: dict[str, object], request: _Request
-) -> tuple[dict[str, object], dict[str, InvalidOptionsError]]:
+) -> tuple[Converter, dict[str, InvalidOptionsError]]:
     """Validate `kept`, leaving out the options the converter rejects until the rest pass."""
     rejected: dict[str, InvalidOptionsError] = {}
     while True:
@@ -427,12 +442,12 @@ def _validate(
                 rejected[key] = err
             kept = {k: v for k, v in kept.items() if k not in rejected}
         else:
-            return _dump_options(converter), rejected
+            return converter, rejected
 
 
 def _with_fit(item: BatchItem, fits: Mapping[str, _Fit]) -> BatchItem:
     fit = fits[str(item.converter)]
-    return replace(item, options=dict(fit.options), dropped=fit.dropped)
+    return replace(item, options=dict(fit.options), secrets=dict(fit.secrets), dropped=fit.dropped)
 
 
 def _planned_path(
@@ -546,11 +561,13 @@ def _apply_existing(item: BatchItem, policy: ExistingPolicy) -> BatchItem:
         case "overwrite":
             return replace(item, replace=True)
         case "skip":
-            return replace(item, outcome=Skipped("exists", f"{output.name} exists"))
+            return replace(item, outcome=Skipped(SkipCode.EXISTS, f"{output.name} exists"))
         case "update" if output.stat().st_mtime >= item.src.stat().st_mtime:
-            return replace(item, outcome=Skipped("up_to_date", f"{output.name} is up to date"))
+            return replace(
+                item, outcome=Skipped(SkipCode.UP_TO_DATE, f"{output.name} is up to date")
+            )
         case "update":
             return replace(item, replace=True)
         case _:
-            failed = Failed(OutputExistsError.code, f"{output} already exists")
+            failed = Failed(ErrorCode.OUTPUT_EXISTS, f"{output} already exists")
             return replace(item, outcome=failed)

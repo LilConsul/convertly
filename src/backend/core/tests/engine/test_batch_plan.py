@@ -6,7 +6,7 @@ import pytest
 from pydantic import Field
 
 from convertly_core.engine.batch import BatchInput, Failed, Skipped, plan_batch
-from convertly_core.errors import InvalidOptionsError, UnsupportedConversionError
+from convertly_core.errors import InvalidOptionsError, SkipCode, UnsupportedConversionError
 from convertly_core.framework import registry
 from convertly_core.framework.requirements import Requirement
 
@@ -45,8 +45,8 @@ def test_mixed_batch_skips_and_converts(tmp_path, make_image):
     assert by["a.png"].output == tmp_path / "a.webp"
     assert by["a.png"].converter == "img"
     assert by["a.png"].input_size == (tmp_path / "a.png").stat().st_size
-    assert by["notes.pdf"].outcome == Skipped("unsupported", "pdf -> webp is not supported")
-    assert by["c.webp"].outcome == Skipped("same_format", "already webp")
+    assert by["notes.pdf"].outcome == Skipped(SkipCode.UNSUPPORTED, "pdf -> webp is not supported")
+    assert by["c.webp"].outcome == Skipped(SkipCode.SAME_FORMAT, "already webp")
     assert by["Thumbs.db"].outcome is not None
     assert by["Thumbs.db"].outcome.code == "unknown_format"
     assert isinstance(by["broken.png"].outcome, Failed)
@@ -285,7 +285,7 @@ def test_in_place_keeps_same_format_items(make_image):
     (item,) = plan_batch(batch(src), "png", {}, in_place=True).items
     assert (item.outcome, item.output, item.in_place) == (None, src, True)
     (kept,) = plan_batch(batch(src), "png", {}).items
-    assert kept.outcome == Skipped("same_format", "already png")
+    assert kept.outcome == Skipped(SkipCode.SAME_FORMAT, "already png")
     assert kept.in_place is False
 
 

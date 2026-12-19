@@ -5,7 +5,7 @@ is the request id (also in ``X-Request-ID``), and each `code` is an `ErrorCode`.
 errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is ``503`` with
 ``Retry-After``.
 
-Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
+Each code returned as an HTTP failure has a subclass of `ApiError` that carries its
 status, code and default message. Endpoint code raises them (``raise NotFoundHttpError("File")``),
 a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
 routes document theirs with ``responses=error_responses(...)``. The exception handlers that
@@ -13,7 +13,6 @@ turn every error into this body are in `common.handlers`.
 """
 
 import logging
-from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
@@ -22,14 +21,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from convertly_api.common.cookies import clear_cookie_header
-from convertly_api.common.urls import API_V1, OPENAPI_URL
+from convertly_api.common.urls import API_V1
+from convertly_core.errors import ErrorCode
 from convertly_core.framework.catalog import targets_for
 from convertly_core.infra.logs import request_id
+from convertly_core.settings import DEFAULT_ERROR_DOCS_URL, settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from convertly_core import UnsupportedConversionError
+    from convertly_core.framework.catalog import FilterProblem
 
 logger = logging.getLogger(__name__)
 
@@ -37,44 +39,9 @@ RETRY_AFTER_SECONDS: Final = 5
 EXAMPLE_TRACE: Final = "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
 
 
-class ErrorCode(StrEnum):
-    """Stable machine-readable reasons. Adding one is a breaking change to the contract."""
-
-    INVALID_REQUEST = "invalid_request"
-    MISSING_FIELD = "missing_field"
-    INVALID_FIELD = "invalid_field"
-    DIGEST_MISMATCH = "digest_mismatch"
-    INVALID_OPTIONS = "invalid_options"
-    UNSUPPORTED = "unsupported"
-    BATCH_NOT_SUPPORTED = "batch_not_supported"
-    BATCH_TOO_LARGE = "batch_too_large"
-    INVALID_INPUT = "invalid_input"
-    INPUT_TOO_LARGE = "input_too_large"
-    STORAGE_QUOTA_EXCEEDED = "storage_quota_exceeded"
-    MISSING_TOOL = "missing_tool"
-    TIMEOUT = "timeout"
-    OUTPUT_EXISTS = "output_exists"
-    CONVERSION_FAILED = "conversion_failed"
-    SESSION_EXPIRED = "session_expired"
-    CSRF_HEADER_MISSING = "csrf_header_missing"
-    NOT_FOUND = "not_found"
-    METHOD_NOT_ALLOWED = "method_not_allowed"
-    FILE_IN_USE = "file_in_use"
-    IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
-    REQUEST_IN_PROGRESS = "request_in_progress"
-    RESULT_NOT_READY = "result_not_ready"
-    BATCH_NOT_FINISHED = "batch_not_finished"
-    RATE_LIMITED = "rate_limited"
-    ACTIVE_CONVERSIONS_LIMIT = "active_conversions_limit"
-    OPEN_BATCHES_LIMIT = "open_batches_limit"
-    SERVICE_UNAVAILABLE = "service_unavailable"
-    STORAGE_FULL = "storage_full"
-    STORAGE_UNAVAILABLE = "storage_unavailable"
-    INTERNAL_ERROR = "internal_error"
-
-
-ERROR_CODE_SCHEMA_URL: Final = f"{OPENAPI_URL}#/components/schemas/{ErrorCode.__name__}"
-"""Where every `ErrorCode` is documented: its schema in the OpenAPI document."""
+def more_info(code: ErrorCode) -> str:
+    """The section of `ERROR_DOCS_URL` (``docs/error-codes.md``) that explains `code`."""
+    return f"{settings.error_docs_url}#{code.value}"
 
 
 class ErrorTargetOut(BaseModel):
@@ -95,8 +62,8 @@ class ErrorOut(BaseModel):
         examples=["`options.quality`: Input should be less than or equal to 100."],
     )
     more_info: str = Field(
-        description="Link to the `ErrorCode` schema, which lists every `code`.",
-        examples=[ERROR_CODE_SCHEMA_URL],
+        description="Link to the section of the error-codes page that explains this `code`.",
+        examples=[f"{DEFAULT_ERROR_DOCS_URL}#invalid_field"],
     )
     target: ErrorTargetOut | None = Field(
         None, examples=[{"type": "field", "name": "options.quality"}]
@@ -118,7 +85,7 @@ ERROR_RESPONSE_REF: Final = {"$ref": f"#/components/schemas/{ErrorResponseOut.__
 
 def error_out(code: ErrorCode, message: str, target: ErrorTargetOut | None = None) -> ErrorOut:
     """An `ErrorOut` with its documentation link."""
-    return ErrorOut(code=code, message=message, more_info=ERROR_CODE_SCHEMA_URL, target=target)
+    return ErrorOut(code=code, message=message, more_info=more_info(code), target=target)
 
 
 class ApiError(HTTPException):
@@ -188,6 +155,29 @@ class InvalidPageTokenHttpError(InvalidFieldHttpError):
     target = ErrorTargetOut(type="parameter", name="start")
 
 
+class UnknownFilterValueHttpError(InvalidFieldHttpError):
+    """``400``: a catalog filter names a format, category or converter that does not exist."""
+
+    message = "A filter names something unknown."
+    target = ErrorTargetOut(type="parameter", name="source")
+
+    def __init__(self, problems: Sequence[FilterProblem]) -> None:
+        """One error per unknown filter value, each naming its query parameter."""
+        errors = [
+            error_out(
+                ErrorCode.INVALID_FIELD,
+                f"Unknown {p.kind} `{p.value}` in `{p.field}`."
+                + (f" Did you mean: {', '.join(p.suggestions)}?" if p.suggestions else ""),
+                ErrorTargetOut(type="parameter", name=p.field),
+            )
+            for p in problems
+        ]
+        super().__init__(
+            errors[0].message if errors else None, target=errors[0].target if errors else None
+        )
+        self.errors = errors
+
+
 class InvalidDigestHttpError(InvalidFieldHttpError):
     """``400``: the ``Content-Digest`` header is not a valid ``sha-256`` digest."""
 
@@ -232,14 +222,6 @@ class UnsupportedHttpError(BadRequestHttpError):
         return cls(f"{sentence(str(exc))}{hint}")
 
 
-class BatchNotSupportedHttpError(BadRequestHttpError):
-    """``400``: more than one target in one conversion."""
-
-    code = ErrorCode.BATCH_NOT_SUPPORTED
-    message = f"Only one target per conversion; for several, use `POST {API_V1}/batches`."
-    target = ErrorTargetOut(type="field", name="targets")
-
-
 class BatchTooLargeHttpError(BadRequestHttpError):
     """``400``: the batch has more items or source bytes than its limits allow."""
 
@@ -282,6 +264,14 @@ class CsrfHeaderMissingHttpError(ApiError):
     code = ErrorCode.CSRF_HEADER_MISSING
     message = "State-changing requests need the `X-Requested-With` header."
     target = ErrorTargetOut(type="header", name="X-Requested-With")
+
+
+class UriTooLongHttpError(ApiError):
+    """``414``: the request URI (path and query) is longer than 8000 bytes."""
+
+    status_code = HTTPStatus.REQUEST_URI_TOO_LONG
+    code = ErrorCode.URI_TOO_LONG
+    message = "The request URI is longer than 8000 bytes."
 
 
 class NotFoundHttpError(ApiError):
@@ -374,6 +364,20 @@ class InvalidInputHttpError(ApiError):
     status_code = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
     code = ErrorCode.INVALID_INPUT
     message = "The file is not in a format Convertly can read."
+
+
+class PasswordRequiredHttpError(BadRequestHttpError):
+    """A conversion input requires a password."""
+
+    code = ErrorCode.PASSWORD_REQUIRED
+    message = "This PDF requires a password."
+
+
+class WrongPasswordHttpError(BadRequestHttpError):
+    """The supplied password could not open the conversion input."""
+
+    code = ErrorCode.WRONG_PASSWORD
+    message = "The password could not open this PDF."
 
 
 class RateLimitedHttpError(ApiError):
@@ -478,6 +482,8 @@ CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
         InvalidOptionsHttpError,
         UnsupportedHttpError,
         InvalidInputHttpError,
+        PasswordRequiredHttpError,
+        WrongPasswordHttpError,
         InputTooLargeHttpError,
         MissingToolHttpError,
         ToolTimeoutHttpError,

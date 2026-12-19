@@ -2,15 +2,18 @@ import fakeredis
 import pytest
 
 from convertly_core.infra import keys
-from convertly_core.infra.batches import final_status, summarize
+from convertly_core.infra.batches import final_status, summarize, summarize_batch
+from convertly_core.infra.functions import LIBRARY
+from convertly_core.infra.functions.batches import RELEASE_HELD, release_held_args
+from convertly_core.infra.functions.common import flatten
 from convertly_core.infra.records import (
+    BatchRecord,
     BatchStatus,
     BatchSummary,
     ConversionRecord,
     ConversionStatus,
     ProgressStage,
 )
-from convertly_core.infra.scripts import RELEASE_HELD, flatten, release_held_args
 
 
 def make_conv(conv_id: str = "c1", **changes: object) -> ConversionRecord:
@@ -87,7 +90,10 @@ def test_final_status(counts: dict[str, int], status: BatchStatus | None) -> Non
 
 @pytest.fixture
 def redis() -> fakeredis.FakeRedis:
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    """A fresh Redis with the shared library loaded."""
+    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client.function_load(LIBRARY.text)
+    return client
 
 
 def store(redis: fakeredis.FakeRedis, conv: ConversionRecord) -> None:
@@ -116,7 +122,7 @@ def release(redis: fakeredis.FakeRedis, *, limit: int) -> int:
     }
     members = sorted(str(member) for member in redis.smembers(keys.convs_active("o")))
     script_keys, argv = release_held_args("o", "b1", head, records, members, limit=limit, now=NOW)
-    return int(redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv))
+    return int(redis.fcall(RELEASE_HELD.name, len(script_keys), *script_keys, *argv))
 
 
 def stage(redis: fakeredis.FakeRedis, conv_id: str) -> str | None:
@@ -181,9 +187,9 @@ def test_release_never_doubles_an_item(redis: fakeredis.FakeRedis) -> None:
     hold(redis, held("a"), held("b"))
     records = {"a": ConversionRecord.from_hash("a", hash_of(redis, "a"))}
     script_keys, argv = release_held_args("o", "b1", ["a"], records, [], limit=5, now=NOW)
-    assert int(redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv)) == 1
+    assert int(redis.fcall(RELEASE_HELD.name, len(script_keys), *script_keys, *argv)) == 1
     # The same stale candidate again: "a" is no longer the head, so nothing more is released.
-    assert int(redis.eval(RELEASE_HELD, len(script_keys), *script_keys, *argv)) == 0
+    assert int(redis.fcall(RELEASE_HELD.name, len(script_keys), *script_keys, *argv)) == 0
     assert redis.lrange(keys.pending("fast", "o"), 0, -1) == ["a"]
 
 
@@ -215,3 +221,23 @@ def test_failed_pairs_count_as_failed() -> None:
 def test_skipped_pairs_with_a_failure_is_failed() -> None:
     summary = summarize([make_conv("f", status=ConversionStatus.FAILED)], skipped=2)
     assert final_status(summary) is BatchStatus.FAILED
+
+
+def test_a_zip_entry_lost_to_the_quota_counts_as_failed() -> None:
+    batch = BatchRecord(
+        id="b1",
+        owner="o",
+        status=BatchStatus.IN_PROGRESS,
+        created_at=1_000,
+        source_archive="zip1",
+        unpack_errors=[
+            {"entry": "big.png", "code": "storage_quota_exceeded", "message": "no room"},
+            {"entry": "notes.txt", "code": "unknown_format", "message": "unknown"},
+            {"entry": "link", "code": "skipped", "message": "a symbolic link"},
+        ],
+    )
+
+    summary = summarize_batch(batch, [make_conv("s", status=ConversionStatus.SUCCEEDED)])
+
+    assert (summary.total, summary.succeeded, summary.failed, summary.skipped) == (4, 1, 1, 2)
+    assert final_status(summary) is BatchStatus.PARTIALLY_SUCCEEDED

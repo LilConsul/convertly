@@ -10,7 +10,8 @@ import click
 import rich_click
 
 from convertly_cli.benchmark.command import benchmark
-from convertly_cli.common.exit_codes import epilog, exit_status
+from convertly_cli.clip.command import clip
+from convertly_cli.common.exit_codes import CliCode, epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_cli.compare.command import compare
 from convertly_cli.completion import catalog, values
@@ -46,7 +47,7 @@ def no_arguments(ctx: click.Context) -> NoReturn:
     """Bare `convertly`: the wizard in a terminal, otherwise the help and exit 2."""
     if not prompts.is_interactive():
         click.echo(ctx.get_help())
-        ctx.exit(exit_status("usage"))
+        ctx.exit(exit_status(CliCode.USAGE))
     argv = prompts.wizard(frozenset(cli.commands))
     cli.main(args=argv, prog_name="convertly", standalone_mode=False)
     click.echo(f"Next time: convertly {shlex.join(argv)}")
@@ -104,6 +105,7 @@ cli.add_command(doctor)
 cli.add_command(docs)
 cli.add_command(info)
 cli.add_command(convert)
+cli.add_command(clip)
 cli.add_command(completion)
 cli.add_command(integrate)
 
@@ -153,12 +155,12 @@ def main(args: list[str] | None = None) -> None:
     try:
         code = cli.main(args=args, prog_name="convertly", standalone_mode=False)
     except click.Abort, KeyboardInterrupt:
-        printer.fail(Failure("interrupted", "Interrupted.", [], [], None))
+        printer.fail(Failure(CliCode.INTERRUPTED, "Interrupted.", [], [], None))
     except click.UsageError as err:
         printer.fail(suggest.from_click(err, None if err.ctx is None else converter_of(err.ctx)))
     except Exception as err:
         logger.exception("unexpected error")
-        printer.fail(Failure("error", f"unexpected error: {err}", [], [], None))
+        printer.fail(Failure(CliCode.ERROR, f"unexpected error: {err}", [], [], None))
     finally:
         # After the except blocks, so the logged exception still reaches the log handlers.
         after_run()

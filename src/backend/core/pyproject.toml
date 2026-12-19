@@ -1,6 +1,6 @@
 [project]
 name = "convertly-core"
-version = "0.1.0"
+version = "0.2.1"
 description = "Conversion engine: converters and format registry. No web dependencies."
 readme = "README.md"
 license = "MIT"
@@ -27,7 +27,9 @@ image = [
     "numpy==2.5.5",
     "pillow==13.0.0",
 ]
-all = ["convertly-core[image]"]
+pdf = ["pikepdf==10.13.0.post1"]
+job-secrets = ["pynacl==1.6.2"]
+all = ["convertly-core[image,pdf]"]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]

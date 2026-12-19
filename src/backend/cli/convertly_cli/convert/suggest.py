@@ -6,10 +6,12 @@ from typing import TYPE_CHECKING
 
 import click
 
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure
 from convertly_cli.convert.options import converter_options
 from convertly_core.errors import (
     ConvertlyError,
+    ErrorCode,
     InvalidOptionsError,
     OutputExistsError,
     UnsupportedConversionError,
@@ -41,6 +43,15 @@ def similar_files(path: Path, n: int = _SIMILAR) -> list[str]:
 
 KEEP_FORMAT = "keep format"
 
+_NAME_FLAG = "--name"
+_NAME_HINT = """\
+Give a name, and the extension is added: --name photo-small
+Or build it from the input's name, in quotes: --name "{stem}-small"
+  {stem}        the input's name without its extension
+  {ext}         the target format's extension
+  {source_ext}  the input's extension
+  {n}           the file's number in a batch, from 1"""
+
 
 def available_targets(source: str) -> list[str]:
     """Formats `source` converts to on this machine; `source` itself first (keep the format)."""
@@ -70,13 +81,13 @@ def missing_file(shown: str) -> Failure:
     message = f"{shown} not found"
     if similar:
         message += f". Did you mean: {', '.join(similar)}?"
-    return Failure("invalid_input", message, [], similar, None)
+    return Failure(ErrorCode.INVALID_INPUT, message, [], similar, None)
 
 
 def missing_target(file_name: str, source: str) -> Failure:
     """No target given: list what this file can become."""
     message = f"--to needs a format. {can_become(file_name, source)}"
-    return Failure("usage", message, [], available_targets(source), None)
+    return Failure(CliCode.USAGE, message, [], available_targets(source), None)
 
 
 def _unknown_format(
@@ -113,7 +124,9 @@ def failure_from(
             hint = can_become(file_name or source, source)
             return Failure(err.code, str(err), [], available_targets(source), hint)
         case InvalidOptionsError():
-            return Failure(err.code, str(err), list(err.errors), [], None)
+            about_name = any(e["loc"] == ("name",) for e in err.errors)
+            hint = _NAME_HINT if about_name else None
+            return Failure(err.code, str(err), list(err.errors), [], hint)
         case OutputExistsError():
             hint = "Pass --overwrite to replace it, or -o DIR to write it to another folder."
             return Failure(err.code, str(err), [], [], hint)
@@ -152,7 +165,7 @@ def unknown_option(cls: type[Converter] | None, typed: str, extra: Iterable[str]
     possible = catalog.suggest_option(typed, candidates, n=_SIMILAR)
     message = catalog.unknown_option_message(typed, possible)
     hint = None if cls is None else _options_hint(cls)
-    return Failure("usage", message, [], possible, hint)
+    return Failure(CliCode.USAGE, message, [], possible, hint)
 
 
 def from_click(err: click.UsageError, cls: type[Converter] | None) -> Failure:
@@ -160,7 +173,9 @@ def from_click(err: click.UsageError, cls: type[Converter] | None) -> Failure:
     lines: list[str] = []
     if isinstance(err, click.NoSuchOption) and cls is not None:
         lines.append(_options_hint(cls))
+    if isinstance(err, click.BadOptionUsage) and err.option_name == _NAME_FLAG:
+        lines.append(_NAME_HINT)
     if err.ctx is not None:
         lines.append(f"Try '{err.ctx.command_path} {err.ctx.help_option_names[0]}' for help.")
     possible = list(err.possibilities or []) if isinstance(err, click.NoSuchOption) else []
-    return Failure("usage", err.format_message(), [], possible, "\n".join(lines) or None)
+    return Failure(CliCode.USAGE, err.format_message(), [], possible, "\n".join(lines) or None)

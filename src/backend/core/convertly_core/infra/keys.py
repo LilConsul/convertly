@@ -32,7 +32,13 @@ def file(file_id: str) -> str:
 
 
 def file_pins(file_id: str) -> str:
+    """The conversions reading this file (their ids): it is kept while any is unfinished."""
     return f"file:{file_id}:pins"
+
+
+def file_unpacking(file_id: str) -> str:
+    """The zip batches still unpacking this zip (their ids): it is kept while any is listed."""
+    return f"file:{file_id}:unpacking"
 
 
 def files_owner(owner: str) -> str:
@@ -131,3 +137,8 @@ def batches_owner(owner: str) -> str:
 def batches_open_owner(owner: str) -> str:
     """The owner's batches not finished yet (a SET); its size is capped by `max_open_batches`."""
     return f"batches:open:{owner}"
+
+
+def metrics(name: str) -> str:
+    """A metric's counters (a HASH, permanent); `convertly_core.infra.metrics` names them."""
+    return f"metrics:{name}"

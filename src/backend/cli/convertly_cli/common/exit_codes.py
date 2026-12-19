@@ -1,27 +1,43 @@
 """Process exit statuses: one per error code, plus the table shown in `--help`."""
 
+from enum import StrEnum
+
+from convertly_core.errors import ConversionCancelledError, ErrorCode
+
+
+class CliCode(StrEnum):
+    """The CLI's own error codes, next to the core's `ErrorCode`."""
+
+    ERROR = "error"
+    USAGE = "usage"
+    BATCH_FAILED = "batch_failed"
+    INTERRUPTED = "interrupted"
+
+
 EXIT_CODES: dict[str, int] = {
-    "error": 1,
-    "unsupported": 2,
-    "invalid_options": 2,
-    "usage": 2,
-    "invalid_input": 3,
-    "input_too_large": 3,
-    "output_exists": 3,
-    "batch_failed": 4,
-    "missing_tool": 5,
-    "conversion_failed": 6,
-    "timeout": 6,
-    "cancelled": 130,  # the CLI never cancels a conversion; treated like an interrupt
-    "interrupted": 130,
+    CliCode.ERROR: 1,
+    ErrorCode.UNSUPPORTED: 2,
+    ErrorCode.INVALID_OPTIONS: 2,
+    CliCode.USAGE: 2,
+    ErrorCode.INVALID_INPUT: 3,
+    ErrorCode.INPUT_TOO_LARGE: 3,
+    ErrorCode.OUTPUT_EXISTS: 3,
+    ErrorCode.PASSWORD_REQUIRED: 3,
+    ErrorCode.WRONG_PASSWORD: 3,
+    CliCode.BATCH_FAILED: 4,
+    ErrorCode.MISSING_TOOL: 5,
+    ErrorCode.CONVERSION_FAILED: 6,
+    ErrorCode.TIMEOUT: 6,
+    ConversionCancelledError.code: 130,  # the CLI never cancels a conversion; treated like an interrupt
+    CliCode.INTERRUPTED: 130,
 }
 
 MEANINGS: dict[int, str] = {
     0: "converted",
     1: "unexpected error",
     2: "usage: bad format or option, folder without -r, nothing to convert",
-    3: "input problem: missing, unreadable, too large, output exists",
-    4: "some files in a batch failed",
+    3: "input problem: missing, unreadable, too large, output exists, or password required or incorrect",
+    4: "other batch failures",
     5: "a required tool is missing",
     6: "the conversion failed or timed out",
     130: "interrupted",

@@ -1,4 +1,4 @@
-"""Event stream reads: ``conv:{id}:events`` and ``session:{owner}:events`` (written by the Lua scripts)."""
+"""Event stream reads: ``conv:{id}:events`` and ``session:{owner}:events`` (written by the Redis functions)."""
 
 from typing import TYPE_CHECKING, Final, cast
 

@@ -7,6 +7,7 @@ their source file pinned) until the file expires.
 import logging
 from typing import TYPE_CHECKING, Final
 
+from convertly_core.errors import ErrorCode
 from convertly_core.infra import keys
 from convertly_core.infra.reads import load_batches, load_conversion, load_conversions
 from convertly_core.infra.records import BatchRecord, ConversionStatus, StoredError
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 QUEUES: Final = ("fast", "slow")
 CHUNK: Final = 500  # list entries read per LRANGE
 TIMED_OUT: Final = StoredError(
-    code="timeout", message="The conversion waited too long in the queue."
+    code=ErrorCode.TIMEOUT, message="The conversion waited too long in the queue."
 )
 
 

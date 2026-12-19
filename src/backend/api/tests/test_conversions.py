@@ -40,11 +40,26 @@ def test_create_answers_202_with_the_conversion(client, uploaded, redis):
     assert body["target"] == "jpg"
     assert body["converter"] == "image"
     assert body["options"] == {"quality": 80}
-    assert body["queue"] == {"name": "fast", "position": None}
+    assert body["queue"] == {"name": "fast", "position": None, "estimated_start": None}
     assert body["result"] is None
     assert body["errors"] == []
     assert datetime.fromisoformat(body["expires_at"]) > datetime.fromisoformat(body["created_at"])
     assert run(redis.hget(f"conv:{body['id']}", "request_id")) == "req-42"
+
+
+def test_a_waiting_conversion_shows_the_scheduler_s_estimate(client, uploaded, redis):
+    conv = convert(client, uploaded["id"]).json()
+    run(
+        redis.hset(
+            f"conv:{conv['id']}",
+            mapping={"queue_position": 2, "estimated_start": 1_800_000_000_000},
+        )
+    )
+
+    queue = client.get(conv["href"]).json()["queue"]
+
+    assert queue["position"] == 2
+    assert datetime.fromisoformat(queue["estimated_start"]).timestamp() == 1_800_000_000
 
 
 def test_create_pins_the_source_and_indexes_the_conversion(client, uploaded, redis):
@@ -54,6 +69,16 @@ def test_create_pins_the_source_and_indexes_the_conversion(client, uploaded, red
     owner = run(redis.hget(f"file:{uploaded['id']}", "owner"))
     assert run(redis.zscore(f"convs:owner:{owner}", conv["id"])) is not None
     assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
+
+
+@pytest.mark.parametrize("key", ["strip-metadata", "strip_metadata"])
+def test_public_options_keep_submitted_spelling_and_values(client, uploaded, key):
+    options = {key: False, "quality": "80"}
+    response = convert(client, uploaded["id"], options=options)
+
+    assert response.status_code == 202
+    assert response.json()["options"] == options
+    assert client.get(response.headers["location"]).json()["options"] == options
 
 
 def test_target_aliases_are_canonical(client, uploaded):
@@ -100,14 +125,43 @@ def test_unknown_target_suggests_close_names(client, uploaded):
     assert "Did you mean: jpg?" in message
 
 
-def test_several_targets_are_not_supported_yet(client, uploaded, redis):
-    response = convert(client, uploaded["id"], targets=["jpg", "gif"])
+def test_several_targets_make_a_batch_with_one_item_per_target(client, uploaded):
+    response = convert(client, uploaded["id"], targets=["jpg", "gif"], options={"quality": 80})
+
+    assert response.status_code == 202
+    body = response.json()
+    assert response.headers["location"] == f"/api/v1/batches/{body['id']}"
+    assert body["href"] == response.headers["location"]
+    assert int(response.headers["retry-after"]) >= 1
+    assert body["counts"]["total"] == 2
+    assert sorted(item["target"] for item in body["items"]["items"]) == ["gif", "jpg"]
+    assert client.get(response.headers["location"]).json()["counts"]["total"] == 2
+
+
+def test_several_targets_retried_with_the_same_key_return_the_same_batch(client, uploaded):
+    first = convert(
+        client, uploaded["id"], targets=["jpg", "gif"], headers={"Idempotency-Key": "k"}
+    )
+    again = convert(
+        client, uploaded["id"], targets=["jpg", "gif"], headers={"Idempotency-Key": "k"}
+    )
+
+    assert again.status_code == 202
+    assert again.json()["id"] == first.json()["id"]
+
+
+def test_several_targets_of_a_missing_file_is_404(client):
+    response = convert(client, "0" * 32, targets=["jpg", "gif"])
+
+    assert response.status_code == 404
+    assert response.json()["errors"][0]["code"] == "not_found"
+
+
+def test_several_targets_with_a_bad_option_is_400(client, uploaded):
+    response = convert(client, uploaded["id"], targets=["jpg", "gif"], options={"nope": 1})
 
     assert response.status_code == 400
-    error = response.json()["errors"][0]
-    assert error["code"] == "batch_not_supported"
-    assert error["target"] == {"type": "field", "name": "targets"}
-    _nothing_created(redis)
+    assert response.json()["errors"][0]["code"] == "invalid_options"
 
 
 def test_no_targets_is_400(client, uploaded):
@@ -282,7 +336,7 @@ def test_redis_failure_on_submit_leaves_nothing_pinned(client, uploaded, redis, 
     async def fail(*_args, **_kwargs):
         raise redis_errors.ConnectionError("down")
 
-    monkeypatch.setattr(fakeredis.FakeAsyncRedis, "eval", fail)
+    monkeypatch.setattr(fakeredis.FakeAsyncRedis, "fcall", fail)
 
     assert convert(client, uploaded["id"]).status_code == 503
 
@@ -381,6 +435,17 @@ def test_same_key_returns_the_same_conversion(client, uploaded, redis):
     assert run(redis.llen(f"pending:fast:{_idem_owner(redis, uploaded)}")) == 1
 
 
+def test_retry_after_source_expires_returns_404(client, uploaded, redis):
+    file_id = uploaded["id"]
+    first = convert(client, file_id, options={"quality": 50}, headers=_idem())
+    run(redis.delete(f"file:{file_id}"))
+
+    retry = convert(client, file_id, options={"quality": 50}, headers=_idem())
+
+    assert first.status_code == 202
+    assert retry.status_code == 404
+
+
 def test_same_key_other_body_is_409_reused(client, uploaded, redis):
     convert(client, uploaded["id"], headers=_idem())
     response = convert(client, uploaded["id"], options={"quality": 50}, headers=_idem())
@@ -470,9 +535,9 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
     real_create = service._create
     seen = []
 
-    async def create(client_redis, body, *, owner):
+    async def create(client_redis, source, item, *, owner):
         seen.append(await client_redis.pttl(f"idem:{owner}:conversion:k-1"))
-        return await real_create(client_redis, body, owner=owner)
+        return await real_create(client_redis, source, item, owner=owner)
 
     monkeypatch.setattr(service, "_create", create)
 
@@ -481,16 +546,15 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
 
 
 def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None, report=None):
-    """Finish a conversion the way the worker does: its START then SUCCEED scripts."""
+    """Finish a conversion the way the worker does: its START then SUCCEED functions."""
     from convertly_core.infra import keys
+    from convertly_core.infra.functions.conversions import START, SUCCEED
     from convertly_core.infra.records import ConversionRecord, FileRecord, now_ms
-    from convertly_core.infra.scripts import START, SUCCEED, start_args, succeed_args
 
     now = now_ms()
     fields = run(redis.hgetall(keys.conv(conv_id)))
     conv = ConversionRecord.from_hash(conv_id, fields)
-    script_keys, argv = start_args(conv, attempt=1, worker="w1", now=now)
-    run(redis.eval(START, len(script_keys), *script_keys, *argv))
+    run(START(redis, conv, attempt=1, worker="w1", now=now))
     result = FileRecord(
         id=result_id,
         owner=conv.owner,
@@ -502,8 +566,7 @@ def _succeed(redis, conv_id, *, result_id="r1", result_expires_at=None, report=N
         expires_at=result_expires_at or conv.expires_at,
         kind="result",
     )
-    script_keys, argv = succeed_args(conv, result, worker="w1", now=now, report=report)
-    assert run(redis.eval(SUCCEED, len(script_keys), *script_keys, *argv)) == 1
+    assert run(SUCCEED(redis, conv, result, worker="w1", now=now, report=report)) == 1
 
 
 def test_repeat_request_returns_the_earlier_result(client, uploaded, redis):

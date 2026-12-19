@@ -11,7 +11,7 @@ FROM nginx:alpine AS base
 # into /etc/nginx/conf.d (subdirectories kept). conf.d/*.conf is included at http level;
 # conf.d/snippets/ is not, it holds the API locations the server blocks include.
 # Only the listed variables are substituted, so nginx variables like $host stay intact.
-ENV NGINX_ENVSUBST_FILTER=^(CLIENT_MAX_BODY_SIZE|NGINX_API_RATE|NGINX_API_BURST|NGINX_API_CONN)$
+ENV NGINX_ENVSUBST_FILTER=^(CLIENT_MAX_BODY_SIZE|NGINX_API_RATE|NGINX_API_BURST|NGINX_API_CONN|ERROR_DOCS_URL)$
 COPY --chmod=755 10-client-max-body-size.envsh 15-rate-limits.envsh /docker-entrypoint.d/
 # The stock default server would also listen on port 80.
 RUN rm /etc/nginx/conf.d/default.conf

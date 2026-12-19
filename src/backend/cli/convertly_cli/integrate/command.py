@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING, NoReturn
 import click
 import rich_click
 
+from convertly_cli.common.exit_codes import CliCode
 from convertly_cli.common.output import Failure, printer_for
 from convertly_cli.integrate import installed
+from convertly_core.errors import ErrorCode
 from convertly_core.install_hint import reinstall_command
 
 if TYPE_CHECKING:
@@ -19,8 +21,8 @@ def _integration(printer: Printer) -> Integration:
     """This system's menu; a usage error where convertly has none."""
     found = installed.current()
     if found is None:
-        message = "right-click integration supports only Windows for now"
-        printer.fail(Failure("usage", message, [], [], None))
+        message = "right-click integration supports only Windows and macOS for now"
+        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
     return found
 
 
@@ -28,18 +30,18 @@ def _fail_to_change(printer: Printer, err: OSError) -> NoReturn:
     # A failed rename names the temporary file first, then the real one; a registry error names none.
     what = err.filename2 or err.filename or "the right-click menu"
     message = f"cannot change {what}: {err.strerror or err}"
-    printer.fail(Failure("invalid_input", message, [], [], None))
+    printer.fail(Failure(ErrorCode.INVALID_INPUT, message, [], [], None))
 
 
 @click.group(cls=rich_click.RichGroup)
 def integrate() -> None:
-    """Convert files from the right-click menu of Windows Explorer."""
+    """Convert files from the right-click menu of Windows Explorer or macOS Finder."""
 
 
 @integrate.command()
 @click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
 def install(*, as_json: bool) -> None:
-    """Add "Convert with Convertly" to Explorer's right-click menu, for your user only."""
+    """Add "Convert with Convertly" to the right-click menu, for your user only."""
     printer = printer_for(as_json=as_json)
     menu = _integration(printer)
     program = installed.program()
@@ -47,14 +49,29 @@ def install(*, as_json: bool) -> None:
         hint = (
             f"Reinstall convertly: {reinstall_command()}. Then run 'convertly integrate install'."
         )
-        printer.fail(Failure("missing_tool", f"{program} is missing", [], [], hint))
+        printer.fail(Failure(ErrorCode.MISSING_TOOL, f"{program} is missing", [], [], hint))
     try:
         installed.install(menu)
     except installed.NothingToOfferError:
         message = "no converter can run here, so the menu would be empty: see 'convertly doctor'"
-        printer.fail(Failure("missing_tool", message, [], [], None))
+        printer.fail(Failure(ErrorCode.MISSING_TOOL, message, [], [], None))
     except OSError as err:
         _fail_to_change(printer, err)
+    from convertly_cli.integrate.macos import MacMenu
+
+    if isinstance(menu, MacMenu):
+        if as_json:
+            click.echo(json.dumps({"workflow": str(menu.bundle), "command": str(program)}))
+            return
+        click.echo('Added "Convert with Convertly…" to Finder\'s Quick Actions.')
+        click.echo("Right-click files, then Quick Actions > Convert with Convertly…")
+        click.echo("If it is not listed, turn it on in Quick Actions > Customize…")
+        # Finder reads a workflow's images once per launch, so a new or changed icon needs a relaunch.
+        click.echo(
+            "If it shows a blank icon, relaunch Finder: Option-right-click Finder in the Dock > Relaunch"
+        )
+        return
+
     # Imported here: only an install needs the menu's contents.
     from convertly_cli.integrate.menu import build_menu
 

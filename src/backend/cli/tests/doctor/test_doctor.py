@@ -185,3 +185,19 @@ def test_doctor_strict_ignores_missing_optional_package(monkeypatch, needs):
     optional = [Package("numpy", "==2.5.5", None, "convertly-core", "image")]
     monkeypatch.setattr(installation, "packages", lambda: optional)
     assert run_main("doctor", "--strict").exit_code == 0
+
+
+def test_doctor_shows_where_a_program_is(needs, monkeypatch, tmp_path):
+    from convertly_core.framework.programs import Found
+
+    needs(FFMPEG)
+    program = tmp_path / "ffmpeg"
+    monkeypatch.setattr(
+        "convertly_core.framework.requirements.locate", lambda _: Found(program, "managed")
+    )
+    monkeypatch.setattr(Program, "version", lambda _: "ffmpeg version 9.0.2")
+    assert f"ok ffmpeg ffmpeg version 9.0.2  fake  (convertly install: {program})" in (
+        run("doctor", "--no-color").stdout
+    )
+    (row,) = json.loads(run_main("doctor", "--json").stdout)["requirements"]
+    assert (row["path"], row["origin"]) == (str(program), "managed")

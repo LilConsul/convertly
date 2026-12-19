@@ -23,6 +23,7 @@ from convertly_cli.docs.command import docs
 from convertly_cli.doctor.command import doctor
 from convertly_cli.formats.command import formats
 from convertly_cli.info.command import info
+from convertly_cli.install.command import install
 from convertly_cli.integrate import installed
 from convertly_cli.integrate.command import integrate
 from convertly_core import __version__
@@ -107,6 +108,7 @@ cli.add_command(info)
 cli.add_command(convert)
 cli.add_command(clip)
 cli.add_command(completion)
+cli.add_command(install)
 cli.add_command(integrate)
 
 

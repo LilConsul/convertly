@@ -14,11 +14,15 @@ from convertly_cli.common.output import Mode, choose_mode, show
 from convertly_cli.doctor import installation
 from convertly_core.errors import ErrorCode
 from convertly_core.framework import registry
-from convertly_core.framework.requirements import Requirement, check
+from convertly_core.framework.requirements import Program, Requirement, check
 from convertly_core.install_hint import reinstall_command
 
 if TYPE_CHECKING:
     from convertly_cli.doctor.installation import Completion, Install, Package
+    from convertly_core.framework.programs import Found
+
+
+_ORIGINS = {"setting": "from the settings", "path": "on PATH", "managed": "convertly install"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +33,7 @@ class Finding:
     converters: list[str]
     reason: str | None
     version: str | None
+    program: Found | None = None  # where a program is; None for a module or a missing program
 
     @property
     def found(self) -> bool:
@@ -39,7 +44,9 @@ def _findings() -> list[Finding]:
     out: list[Finding] = []
     for req, users in registry.requirement_users().items():
         reason = check(req)
-        out.append(Finding(req, users, reason, req.version() if reason is None else None))
+        version = req.version() if reason is None else None
+        program = req.locate() if isinstance(req, Program) and reason is None else None
+        out.append(Finding(req, users, reason, version, program))
     return out
 
 
@@ -94,6 +101,9 @@ def _json(findings: list[Finding], report: InstallReport) -> dict[str, object]:
         }
         if not f.found:
             row["install"] = f.req.install_hint()
+        if f.program is not None:
+            row["path"] = str(f.program.path)
+            row["origin"] = f.program.origin
         rows.append(row)
     return {
         "ok": _healthy(findings, report),
@@ -174,7 +184,12 @@ def _text(findings: list[Finding], mode: Mode, report: InstallReport) -> list[st
     for f in findings:
         if f.found:
             name = f"{f.req.label} {f.version}" if f.version is not None else f.req.label
-            lines.append(f"{good} {name}  {', '.join(f.converters)}")
+            where = (
+                f"  ({_ORIGINS[f.program.origin]}: {f.program.path})"
+                if f.program is not None
+                else ""
+            )
+            lines.append(f"{good} {name}  {', '.join(f.converters)}{where}")
         else:
             lines.append(f"{bad} {f.req.label}  missing: {f.reason}")
             lines.append(f"  install: {f.req.install_hint()}")

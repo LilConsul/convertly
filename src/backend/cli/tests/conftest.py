@@ -103,6 +103,18 @@ def _no_real_notice(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_clipboard(monkeypatch):
+    """No CLI test may read or replace what the user has copied."""
+    from convertly_cli.clip import clipboard
+
+    def refuse(*_args):
+        raise AssertionError("a test used the real clipboard")
+
+    monkeypatch.setattr(clipboard, "_grab", refuse)
+    monkeypatch.setattr(clipboard, "_run", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _plain_terminal(monkeypatch):
     """CI sets FORCE_COLOR and GITHUB_ACTIONS, which make rich-click colour the help; tests expect a plain one.
 

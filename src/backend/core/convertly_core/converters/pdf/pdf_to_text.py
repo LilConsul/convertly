@@ -3,7 +3,7 @@
 import re
 from collections import Counter
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, override
 
 from pydantic import Field
@@ -30,8 +30,14 @@ if TYPE_CHECKING:
 _LAPARAMS = {"all_texts": True}
 # A line this much larger than the body text is a heading.
 _HEADING_RATIO = 1.15
-# Bullets (including the hyphen bullet and en dash) or "1." and "1)", then the item's text.
-_LIST_ITEM = re.compile(r"(?P<marker>[•◦▪‣\u2043●○■□\u2013*·-]|\d{1,3}[.)])\s+(?P<text>\S.*)")
+# Bullets (including the hyphen bullet and en dash) or "1." and "1)".
+_MARKER = r"[•◦▪‣\u2043●○■□\u2013*·-]|\d{1,3}[.)]"
+# A list item: its marker, then its text.
+_LIST_ITEM = re.compile(rf"(?P<marker>{_MARKER})\s+(?P<text>\S.*)")
+# A marker alone on its line, as pdfminer leaves a bullet hung left of its text.
+_LONE_MARKER = re.compile(_MARKER)
+# Points a line must start right of an item's marker to carry the item on.
+_INDENT = 1.0
 _UNDECODED = re.compile(r"\(cid:\d+\)")
 _INLINE_MARK = re.compile(r"[\\`*_\[\]<>|&]")
 _BLOCK_MARK = re.compile(r"^[#+=~-]")
@@ -98,6 +104,9 @@ class _Line:
     text: str
     size: float
     x0: float
+    # Bottom and top, in PDF units from the foot of the page.
+    y0: float
+    y1: float
 
 
 @dataclass(slots=True)
@@ -141,6 +150,7 @@ class _Document:
             if len(rows := _cells(table.extract())) > 1 and len(rows[0]) > 1
         ]
         self.tables += len(tables)
+        start = len(self.parts)
         placed: set[int] = set()
         for item in _walk(page.layout):
             if item is None:
@@ -158,16 +168,34 @@ class _Document:
                 if inside not in placed:
                     placed.add(inside)
                     if box:
-                        self.parts.append(box)
+                        self._append(box, start)
                         box = []
                     self.parts.append(_Table(tables[inside][1]))
             if box:
-                self.parts.append(box)
+                self._append(box, start)
         self.parts.extend(_Table(rows) for i, (_, rows) in enumerate(tables) if i not in placed)
         if fidelity:
             # Characters with no known text are warned about once, not counted as lost words.
             words = " ".join(word["text"] for word in page.extract_words(use_text_flow=True))
             self.pages[number] = _UNDECODED.sub("", words)
+
+    def _append(self, box: list[_Line], start: int) -> None:
+        """Add a box of lines, joining it to the page's previous box if it splits a list item.
+
+        pdfminer splits list items with hanging indents into a box for the marker and one for the
+        text, or puts the wrapped lines in their own box. The page's parts begin at `start`.
+        """
+        previous = self.parts[-1] if len(self.parts) > start else None
+        if isinstance(previous, list):
+            last, first = previous[-1], box[0]
+            if _LONE_MARKER.fullmatch(last.text) and _beside(last, first):
+                previous[-1] = replace(first, text=f"{last.text} {first.text}", x0=last.x0)
+                previous.extend(box[1:])
+                return
+            if _continues_item(previous, first):
+                previous.extend(box)
+                return
+        self.parts.append(box)
 
     def _line(self, line: LTTextLine) -> _Line | None:
         from pdfminer.layout import LTChar
@@ -179,7 +207,7 @@ class _Document:
         if not text or not sizes:
             return None
         self.sizes.update(sizes)
-        return _Line(" ".join(text.split()), sizes.most_common(1)[0][0], line.x0)
+        return _Line(" ".join(text.split()), sizes.most_common(1)[0][0], line.x0, line.y0, line.y1)
 
     def _count(self, line: LTTextLine) -> None:
         self.undecoded += len(_UNDECODED.findall(line.get_text()))
@@ -235,6 +263,32 @@ def _table_at(boxes: Sequence[_Box], point: tuple[float, float]) -> int | None:
     return None
 
 
+def _beside(marker: _Line, line: _Line) -> bool:
+    """Whether `line` starts right of `marker`, at the same height."""
+    return line.x0 > marker.x0 and line.y0 < marker.y1 and marker.y0 < line.y1
+
+
+def _below(upper: _Line, lower: _Line) -> bool:
+    """Whether `lower` is the next line under `upper`: less than a line height below it."""
+    return (lower.y0 + lower.y1) / 2 < upper.y0 and upper.y0 - lower.y1 < upper.y1 - upper.y0
+
+
+def _continues_item(lines: Sequence[_Line], line: _Line) -> bool:
+    """Whether `line` carries on the list item still open at the end of `lines`.
+
+    It must be right below them, in the item's font size, indented past its marker like every line
+    since, and not an item itself.
+    """
+    if _LIST_ITEM.fullmatch(line.text) or not _below(lines[-1], line):
+        return False
+    starts = [i for i, earlier in enumerate(lines) if _LIST_ITEM.fullmatch(earlier.text)]
+    if not starts:
+        return False
+    item = lines[starts[-1]]
+    rest = [*lines[starts[-1] + 1 :], line]
+    return line.size == item.size and all(later.x0 > item.x0 + _INDENT for later in rest)
+
+
 def _cells(rows: Sequence[Sequence[str | None]]) -> list[list[str]]:
     """Table rows as single-line strings; a merged cell's empty neighbours become blank."""
     return [[" ".join((cell or "").split()) for cell in row] for row in rows if any(row)]
@@ -252,7 +306,7 @@ def _blocks(lines: Sequence[_Line], heading_size: float) -> Iterator[_Block]:
         elif match := _LIST_ITEM.fullmatch(line.text):
             new = _Block("item", [match["text"]], marker=match["marker"], indent=line.x0)
         elif block is not None and (
-            block.kind == "paragraph" or (block.kind == "item" and line.x0 > block.indent + 1)
+            block.kind == "paragraph" or (block.kind == "item" and line.x0 > block.indent + _INDENT)
         ):
             block.lines.append(line.text)
             continue

@@ -120,6 +120,29 @@ def test_plain_text(structured):
     assert result.report is None
 
 
+def test_list_items_with_hanging_indents(tmp_path):
+    # Word's layout: the marker hangs left, the text and its wrapped lines align right of it.
+    content = (
+        show(54, 800, 11, "•")
+        + show(72, 800, 11, "First item that is long and")
+        + show(72, 786, 11, "wraps onto a second line.")
+        + show(54, 772, 11, "•")
+        + show(72, 772, 11, "Second item.")
+        + show(54, 744, 11, "1. A step that goes on")
+        + show(72, 730, 11, "over two lines.")
+        + show(54, 702, 11, "A paragraph after the lists.")
+    )
+    text = convert(make_pdf(tmp_path / "lists.pdf", [content]), "md").output
+
+    assert text.read_text(encoding="utf-8") == (
+        "- First item that is long and wraps onto a second line.\n"
+        "- Second item.\n"
+        "1. A step that goes on over two lines.\n"
+        "\n"
+        "A paragraph after the lists.\n"
+    )
+
+
 def test_two_columns_are_read_column_by_column(tmp_path):
     content = show(50, 800, 18, "Two Columns")
     for column, x in (("Left", 50), ("Right", 310)):

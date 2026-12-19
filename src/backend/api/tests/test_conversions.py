@@ -396,15 +396,15 @@ def test_same_key_returns_the_same_conversion(client, uploaded, redis):
     assert run(redis.llen(f"pending:fast:{_idem_owner(redis, uploaded)}")) == 1
 
 
-def test_public_options_replay_after_source_expires(client, uploaded, redis):
+def test_retry_after_source_expires_returns_404(client, uploaded, redis):
     file_id = uploaded["id"]
     first = convert(client, file_id, options={"quality": 50}, headers=_idem())
     run(redis.delete(f"file:{file_id}"))
 
     retry = convert(client, file_id, options={"quality": 50}, headers=_idem())
 
-    assert retry.status_code == 202
-    assert retry.json()["id"] == first.json()["id"]
+    assert first.status_code == 202
+    assert retry.status_code == 404
 
 
 def test_same_key_other_body_is_409_reused(client, uploaded, redis):

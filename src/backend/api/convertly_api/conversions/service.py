@@ -86,12 +86,12 @@ async def submit(
     if len(body.targets) > 1:
         raise BatchNotSupportedHttpError
     source = await files.get_file(redis, body.file_id, owner=owner, now=now_ms())
-    create = None
-    if source is not None:
-        item = _check(source.format, body.targets[0], body.options)
-        create = partial(_create, redis, source, item, owner=owner)
-        if item.secrets:
-            return await create()
+    if source is None:
+        raise NotFoundHttpError("File")
+    item = _check(source.format, body.targets[0], body.options)
+    create = partial(_create, redis, source, item, owner=owner)
+    if item.secrets:
+        return await create()
     return await idempotent(
         redis,
         owner,
@@ -110,24 +110,22 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
     idempotency_key: str | None,
     body: BaseModel,
     *,
-    create: Callable[[], Awaitable[T]] | None,
+    create: Callable[[], Awaitable[T]],
     load: Callable[[str], Awaitable[T | None]],
     ident: Callable[[T], str],
     namespace: str,
 ) -> T:
-    """Claim a public request once. An expired upload allows replay only (create=None).
+    """Claim a public request once.
 
     A different body or a request in progress returns 409. Each namespace has its own keys.
     """
     if idempotency_key is None:
-        if create is None:
-            raise NotFoundHttpError("File")
         return await create()
     key = f"{namespace}:{_valid_key(idempotency_key)}"
     body_hash = _request_hash(body)
     while True:
         outcome, made_id = await repository.claim_idempotency(
-            redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000 if create else 0
+            redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
         )
         match outcome:
             case "reused":
@@ -140,8 +138,6 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
                     return original
                 await repository.release_idempotency(redis, owner, key)  # it expired: go again
             case "new":
-                if create is None:
-                    raise NotFoundHttpError("File")
                 return await _create_claimed(redis, owner, key, create, ident)
 
 

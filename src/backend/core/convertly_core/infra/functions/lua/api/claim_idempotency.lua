@@ -10,10 +10,6 @@ redis.register_function({
     local a = args(KEYS, ARGV)
     local f = redis.call("HMGET", a.idem, "body_hash", "state", "conv_id")
     if not f[2] then
-      -- A zero TTL means the upload expired. Only an existing submission can be replayed.
-      if a.ttl == "0" then
-        return { "new", "" }
-      end
       redis.call("HSET", a.idem, "state", "processing", "body_hash", a.body_hash)
       redis.call("PEXPIRE", a.idem, a.ttl)
       return { "new", "" }

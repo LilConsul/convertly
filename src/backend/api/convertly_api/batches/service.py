@@ -67,7 +67,7 @@ from convertly_core.infra.store import (
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Callable
 
     from pydantic import JsonValue, SecretStr
     from redis.asyncio import Redis
@@ -183,24 +183,20 @@ async def create(
     With `archive_file_id`, store the batch ``unpacking`` instead; its items come later.
     """
     archive_id = body.archive_file_id
-    submit: Callable[[], Awaitable[BatchRecord]] | None
     if archive_id is not None:
+        archive = await files.get_file(redis, archive_id, owner=owner, now=now_ms())
+        if archive is None:
+            raise NotFoundHttpError("File")
         targets = body.targets or []
         options, secrets = _zip_options(targets, body.options or {})
-        submit = partial(
-            _create_from_zip, redis, archive_id, targets, options, secrets, owner=owner
-        )
+        submit = partial(_create_from_zip, redis, archive, targets, options, secrets, owner=owner)
         if secrets:
             return await submit()
     else:
-        try:
-            fitted = await _plan_files(redis, body, owner=owner)
-        except NotFoundHttpError:
-            submit = None
-        else:
-            submit = partial(_store_files, redis, fitted, owner=owner)
-            if any(isinstance(plan, PairPlan) and plan.secrets for _, plan in fitted):
-                return await submit()
+        fitted = await _plan_files(redis, body, owner=owner)
+        submit = partial(_store_files, redis, fitted, owner=owner)
+        if any(isinstance(plan, PairPlan) and plan.secrets for _, plan in fitted):
+            return await submit()
     return await conversions.idempotent(
         redis,
         owner,
@@ -238,7 +234,7 @@ def _zip_options(
 
 async def _create_from_zip(  # noqa: PLR0913 - validated archive options
     redis: Redis,
-    archive_id: str,
+    archive: FileRecord,
     targets: list[str],
     options: dict[str, JsonValue],
     secrets: dict[str, SecretStr],
@@ -246,9 +242,6 @@ async def _create_from_zip(  # noqa: PLR0913 - validated archive options
     owner: str,
 ) -> BatchRecord:
     now = now_ms()
-    archive = await files.get_file(redis, archive_id, owner=owner, now=now)
-    if archive is None:
-        raise NotFoundHttpError("File")
     if archive.format != Zip.name:
         raise InvalidFieldHttpError(
             "The file is not a zip archive.",

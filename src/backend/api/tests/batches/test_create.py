@@ -228,7 +228,7 @@ def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit, redis):
     assert again["id"] == first["id"]
     run(redis.delete(keys.file(ids[0])))
     expired = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"})
-    assert expired.json()["id"] == first["id"]
+    assert expired.status_code == HTTPStatus.NOT_FOUND
 
 
 def test_overridden_defaults_still_count_for_idempotency(uploaded_many, submit):

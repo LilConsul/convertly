@@ -13,17 +13,14 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-import urllib.request
 import zipfile
-from http.client import HTTPException, HTTPResponse
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
-from urllib.error import HTTPError, URLError
 
+from convertly_cli.convert.download import fetch
 from convertly_cli.install.builds import FFMPEG
-from convertly_core import __version__
+from convertly_core.errors import ConvertlyError
 from convertly_core.framework.programs import managed_path, tools_dir
-from convertly_core.framework.progress import Progress
 from convertly_core.framework.requirements import clear_cache, current_os
 
 if TYPE_CHECKING:
@@ -32,8 +29,6 @@ if TYPE_CHECKING:
 
 PROGRAM: Final = "ffmpeg"
 _MEMBER: Final = "imageio_ffmpeg/binaries/ffmpeg-"
-_TIMEOUT_SECONDS: Final = 30.0
-_CHUNK: Final = 256 * 1024
 _MIN_GLIBC: Final = (2, 28)
 _MACHINES: Final = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}
 _WINDOWS: Final = {"win-amd64": "x86_64", "win-arm64": "aarch64"}
@@ -90,8 +85,7 @@ def install(build: Build, *, progress: ProgressCallback) -> Path:
         with tempfile.TemporaryDirectory(
             prefix=".download-", dir=tools_dir(), ignore_cleanup_errors=True
         ) as folder:
-            wheel = Path(folder) / "wheel.zip"
-            _download(build, wheel, progress)
+            wheel = _download(build, Path(folder), progress)
             program = Path(folder) / target.name
             _extract(wheel, program)
             check_runs(program)
@@ -103,35 +97,17 @@ def install(build: Build, *, progress: ProgressCallback) -> Path:
     return target
 
 
-def _open(url: str) -> HTTPResponse:
-    request = urllib.request.Request(  # noqa: S310 - the table's own https links
-        url, headers={"User-Agent": f"convertly/{__version__}"}
-    )
-    response = urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS)  # noqa: S310
-    assert isinstance(response, HTTPResponse)  # noqa: S101 - what every http(s) link gives
-    return response
-
-
-def _download(build: Build, wheel: Path, progress: ProgressCallback) -> None:
-    """Fetch the wheel into `wheel`; its size and SHA-256 must be the pinned ones."""
-    digest = hashlib.sha256()
-    size = 0
-    progress(Progress(0.0, "download"))
+def _download(build: Build, folder: Path, progress: ProgressCallback) -> Path:
+    """Fetch the wheel into ; its size and SHA-256 must be the pinned ones."""
     try:
-        with _open(build.url) as response, wheel.open("wb") as out:
-            while size <= build.size and (chunk := response.read(_CHUNK)):
-                out.write(chunk)
-                digest.update(chunk)
-                size += len(chunk)
-                progress(Progress(min(size / build.size, 1.0), "download"))
-    except HTTPError as err:
-        raise InstallError(f"cannot download ffmpeg: the server answered {err.code}") from err
-    except URLError as err:
-        raise InstallError(f"cannot download ffmpeg: {err.reason}") from err
-    except (HTTPException, TimeoutError) as err:
-        raise InstallError("cannot download ffmpeg: the connection broke off") from err
-    if size != build.size or digest.hexdigest() != build.sha256:
+        wheel = fetch(build.url, folder, limit=build.size, progress=progress)
+    except ConvertlyError as err:
+        raise InstallError(str(err)) from err
+    with wheel.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    if digest != build.sha256:
         raise InstallError("the downloaded ffmpeg does not match its checksum; nothing was changed")
+    return wheel
 
 
 def _extract(wheel: Path, program: Path) -> None:

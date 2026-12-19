@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 from typing import Any, override
 
@@ -114,5 +115,41 @@ def make_converter():
         cls.targets = frozenset(targets)
         cls.requires = tuple(requires)
         return cls
+
+    return factory
+
+
+@pytest.fixture
+def ffmpeg():
+    """The ffmpeg of this machine: from PATH, or installed with `convertly install ffmpeg`."""
+    from convertly_core.framework.programs import locate
+
+    found = locate("ffmpeg")
+    if found is None:
+        pytest.skip("ffmpeg is not installed")
+    return found.path
+
+
+@pytest.fixture
+def run_ffmpeg(ffmpeg):
+    """Run ffmpeg to prepare a sample; fails the test when ffmpeg does."""
+
+    def run(*args):
+        subprocess.run([ffmpeg, "-y", "-v", "error", "-nostdin", *args], check=True)
+
+    return run
+
+
+@pytest.fixture
+def make_video(tmp_path, run_ffmpeg):
+    """Write a test video with a moving picture and a tone; the format comes from the extension."""
+
+    def factory(name="in.mp4", *, seconds=5, size="320x240", audio=True, args=()):
+        path = tmp_path / name
+        inputs = ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate=25"]
+        if audio:
+            inputs += ["-f", "lavfi", "-i", "sine"]
+        run_ffmpeg(*inputs, "-t", str(seconds), *args, f"file:{path}")
+        return path
 
     return factory

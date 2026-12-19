@@ -133,6 +133,57 @@ Dimensions = Annotated[
     ),
 ]
 
+# Seconds, or [hours:]minutes:seconds; every part may have more digits than a clock shows.
+TIMESTAMP_PATTERN = r"^\s*(?:(?:\d+:)?\d+:)?\d+(?:\.\d+)?\s*$"
+_SIXTY = 60
+
+
+def parse_timestamp(v: object) -> object:
+    """Read a typed time: '90', '2.5', '1:30' or '0:01:30.5' -> seconds."""
+    if not isinstance(v, str):
+        return v
+    if not re.match(TIMESTAMP_PATTERN, v):
+        raise ValueError("expected seconds (90 or 2.5) or a time (1:30 or 0:01:30.5)")
+    seconds = 0.0
+    first, *rest = v.strip().split(":")
+    if any(float(part) >= _SIXTY for part in rest):
+        raise ValueError("minutes and seconds after a colon must be below 60")
+    for part in (first, *rest):
+        seconds = seconds * _SIXTY + float(part)
+    return seconds
+
+
+Timestamp = Annotated[
+    float,
+    BeforeValidator(parse_timestamp),
+    Field(ge=0, allow_inf_nan=False),
+    PlainSerializer(lambda v: f"{v:.3f}".rstrip("0").rstrip("."), return_type=str),
+    WithJsonSchema({"type": "string", "pattern": TIMESTAMP_PATTERN, "examples": ["1:30"]}),
+]
+"""A time in a file, in seconds: 2, "2.5", "1:30" or "0:01:30.5"."""
+
+BITRATE_PATTERN = r"^\s*\d+[kK]?\s*$"
+
+
+def parse_bitrate(v: object) -> object:
+    """Read a typed bitrate: '192' or '192k' -> 192."""
+    if not isinstance(v, str):
+        return v
+    if not re.match(BITRATE_PATTERN, v):
+        raise ValueError("expected kilobits per second, such as 192k")
+    return int(v.strip().lower().removesuffix("k"))
+
+
+Bitrate = Annotated[
+    int,
+    BeforeValidator(parse_bitrate),
+    Field(ge=32, le=512),
+    PlainSerializer(lambda v: f"{v}k", return_type=str),
+    WithJsonSchema({"type": "string", "pattern": BITRATE_PATTERN, "examples": ["192k"]}),
+]
+"""An audio bitrate in kbit/s, 32 to 512: 192 or "192k"."""
+
+
 _PAGE_SPAN = r"[1-9][0-9]*(?:-[1-9][0-9]*)?"
 _PAGES_PATTERN = rf"^\s*{_PAGE_SPAN}(?:\s*,\s*{_PAGE_SPAN})*\s*$"
 

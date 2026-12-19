@@ -1,0 +1,245 @@
+"""Writing pandas DataFrames to a table file."""
+
+import json
+import re
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from convertly_core.converters.data.ods import write_ods
+from convertly_core.errors import ErrorDetail, InvalidInputError, InvalidOptionsError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from pathlib import Path
+
+    from pandas import DataFrame
+
+    type Writer = Callable[[DataFrame, Path, WriteOptions], None]
+    type SheetsWriter = Callable[[Mapping[str, DataFrame], Path, WriteOptions], None]
+
+XLSX_MAX_ROWS = 1_048_576
+XLSX_MAX_COLS = 16_384
+_XLSX_NAME_LENGTH = 31
+
+# What Excel refuses in a sheet name, plus what XML cannot hold (the ODS writer refuses it too)
+_UNSAFE_SHEET_NAME = re.compile(r"[\[\]*?:/\\\x00-\x1f\ud800-\udfff\ufffe\uffff]")
+_XML_NAME_CHARS = {"_", ".", "-"}
+
+
+@dataclass(frozen=True, slots=True)
+class WriteOptions:
+    """What the writer needs from the converter's options."""
+
+    delimiter: str | None
+    header: bool
+    table: str
+
+
+def write_table(
+    sheets: Mapping[str, DataFrame], target: str, out: Path, opts: WriteOptions
+) -> None:
+    """Write `sheets` to `out` as a file of the format `target`.
+
+    A spreadsheet (`xlsx`, `ods`) gets one sheet per frame, named after it. Any other format holds
+    one table. Missing values (`None`, `NaN`, `NaT`, `pandas.NA`) are an empty cell, or `null` in
+    JSON. A dict or a list in a cell is written as compact JSON text, except in JSON itself. With
+    `opts.header` false, the first row of a csv, tsv, xlsx or ods file is data; the other formats
+    always name their columns.
+
+    Raises:
+        ValueError: `sheets` has several frames and `target` is no spreadsheet.
+        InvalidInputError: A sheet is over the limits of an XLSX file, or a sqlite table has no
+            columns.
+        InvalidOptionsError: The delimiter is not one character that a csv file can use.
+    """
+    if target in _SPREADSHEET_WRITERS:
+        frames = {name: _prepare(frame, target) for name, frame in sheets.items()}
+        _SPREADSHEET_WRITERS[target](frames, out, opts)
+        return
+    if len(sheets) != 1:
+        raise ValueError(f"A {target} file holds one table, not {len(sheets)}")
+    (frame,) = sheets.values()
+    _WRITERS[target](_prepare(frame, target), out, opts)
+
+
+def _prepare(frame: DataFrame, target: str) -> DataFrame:
+    """A copy with text column names, flat cells and, for a spreadsheet, naive UTC datetimes."""
+    import pandas as pd
+    from pandas.api.types import is_object_dtype
+
+    frame = frame.set_axis([str(name) for name in frame.columns], axis=1)
+    for position, dtype in enumerate(frame.dtypes):
+        column = frame.iloc[:, position]
+        if target in _SPREADSHEET_WRITERS and isinstance(dtype, pd.DatetimeTZDtype):
+            frame.isetitem(position, column.dt.tz_convert("UTC").dt.tz_localize(None))
+        elif target not in {"json", "jsonl"} and is_object_dtype(dtype) and _has_nested(column):
+            frame.isetitem(position, column.map(_nested_text))
+    return frame
+
+
+def _has_nested(column: object) -> bool:
+    import numpy as np
+
+    return any(isinstance(value, dict | list | np.ndarray) for value in column)  # ty: ignore[not-iterable]
+
+
+def _nested_text(value: object) -> object:
+    import numpy as np
+
+    if isinstance(value, np.ndarray):  # what parquet and feather give for a list
+        value = value.tolist()
+    if isinstance(value, dict | list):
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str)
+    return value
+
+
+def _write_delimited(frame: DataFrame, out: Path, opts: WriteOptions, default: str) -> None:
+    delimiter = default if opts.delimiter is None else opts.delimiter
+    if len(delimiter) != 1 or delimiter in '"\r\n':
+        message = f"The delimiter {delimiter!r} must be one character, and no quote or line break"
+        raise InvalidOptionsError(
+            message, errors=[ErrorDetail(loc=("delimiter",), msg=message, type="value_error")]
+        )
+    frame.to_csv(
+        out, index=False, sep=delimiter, header=opts.header, encoding="utf-8", lineterminator="\n"
+    )
+
+
+def _write_csv(frame: DataFrame, out: Path, opts: WriteOptions) -> None:
+    _write_delimited(frame, out, opts, ",")
+
+
+def _write_tsv(frame: DataFrame, out: Path, opts: WriteOptions) -> None:
+    _write_delimited(frame, out, opts, "\t")
+
+
+def _write_json(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    frame.to_json(out, orient="records", date_format="iso", force_ascii=False)
+
+
+def _write_jsonl(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    if frame.empty:  # no records, but a file with nothing in it counts as no output
+        out.write_bytes(b"\n")
+        return
+    frame.to_json(out, orient="records", lines=True, date_format="iso", force_ascii=False)
+
+
+def _sheet_names(names: Iterable[str], limit: int | None) -> list[str]:
+    """Names a spreadsheet takes.
+
+    No square brackets, `*?:/` and backslash, or control characters; no apostrophe at either end;
+    `Sheet` for none; at most `limit` characters; unique when case is ignored.
+    """
+    used: set[str] = set()
+    result: list[str] = []
+    for name in names:
+        base = _UNSAFE_SHEET_NAME.sub("", name)[:limit].strip("'") or "Sheet"
+        candidate = base
+        number = 1
+        while candidate.lower() in used:
+            number += 1
+            suffix = f"-{number}"
+            candidate = base[: len(base) if limit is None else limit - len(suffix)] + suffix
+        used.add(candidate.lower())
+        result.append(candidate)
+    return result
+
+
+def _check_xlsx_limits(name: str, frame: DataFrame, opts: WriteOptions) -> None:
+    rows = len(frame) + opts.header
+    if rows > XLSX_MAX_ROWS:
+        raise InvalidInputError(
+            f"The sheet {name!r} has {rows:,} rows; an XLSX file holds at most {XLSX_MAX_ROWS:,}"
+        )
+    if len(frame.columns) > XLSX_MAX_COLS:
+        raise InvalidInputError(
+            f"The sheet {name!r} has {len(frame.columns):,} columns; "
+            f"an XLSX file holds at most {XLSX_MAX_COLS:,}"
+        )
+
+
+def _write_xlsx(sheets: Mapping[str, DataFrame], out: Path, opts: WriteOptions) -> None:
+    import pandas as pd
+
+    for name, frame in sheets.items():
+        _check_xlsx_limits(name, frame, opts)
+    names = _sheet_names(sheets, _XLSX_NAME_LENGTH)
+    with pd.ExcelWriter(out, engine="openpyxl") as writer:
+        for name, frame in zip(names, sheets.values(), strict=True):
+            frame.to_excel(writer, sheet_name=name, index=False, header=opts.header)
+
+
+def _write_ods(sheets: Mapping[str, DataFrame], out: Path, opts: WriteOptions) -> None:
+    named = dict(zip(_sheet_names(sheets, None), sheets.values(), strict=True))
+    write_ods(named, out, header=opts.header)
+
+
+def _write_parquet(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    frame.to_parquet(out, index=False, engine="pyarrow")
+
+
+def _write_feather(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    frame.reset_index(drop=True).to_feather(out)
+
+
+def _write_html(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    table = frame.to_html(index=False, na_rep="")
+    # A page, so that a reader that does not guess takes the table's text as UTF-8
+    html = f'<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n{table}\n</body>\n</html>\n'
+    out.write_text(html, encoding="utf-8", newline="\n")
+
+
+def _write_md(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    # tabulate shows pandas' NA as `<NA>` and NaN as `nan`; only None is an empty cell
+    shown = frame.astype(object).where(frame.notna(), None)
+    # and it would reformat a text that looks like a number ("007", "1e3")
+    markdown = shown.to_markdown(index=False, disable_numparse=True)
+    out.write_text(markdown + "\n", encoding="utf-8", newline="\n")
+
+
+def _xml_names(names: Iterable[str]) -> list[str]:
+    """Valid, unique XML element names: letters, digits and `_.-`, starting with a letter."""
+    used: set[str] = set()
+    result: list[str] = []
+    for name in names:
+        base = "".join(
+            c if c.isalpha() or c.isdecimal() or c in _XML_NAME_CHARS else "_" for c in name
+        )
+        if not base[:1].isalpha():
+            base = f"c_{base}"
+        candidate = base
+        number = 1
+        while candidate in used:
+            number += 1
+            candidate = f"{base}_{number}"
+        used.add(candidate)
+        result.append(candidate)
+    return result
+
+
+def _write_xml(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    frame.set_axis(_xml_names(frame.columns), axis=1).to_xml(out, index=False, parser="lxml")
+
+
+def _write_sqlite(frame: DataFrame, out: Path, opts: WriteOptions) -> None:
+    if frame.columns.empty:
+        raise InvalidInputError("The table has no columns, so a database table cannot be made")
+    with closing(sqlite3.connect(out)) as conn:
+        frame.to_sql(opts.table, conn, index=False)
+
+
+_WRITERS: dict[str, Writer] = {
+    "csv": _write_csv,
+    "tsv": _write_tsv,
+    "json": _write_json,
+    "jsonl": _write_jsonl,
+    "parquet": _write_parquet,
+    "feather": _write_feather,
+    "html": _write_html,
+    "md": _write_md,
+    "xml": _write_xml,
+    "sqlite": _write_sqlite,
+}
+_SPREADSHEET_WRITERS: dict[str, SheetsWriter] = {"xlsx": _write_xlsx, "ods": _write_ods}

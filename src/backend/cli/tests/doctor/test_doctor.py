@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -201,3 +202,23 @@ def test_doctor_shows_where_a_program_is(needs, monkeypatch, tmp_path):
     )
     (row,) = json.loads(run_main("doctor", "--json").stdout)["requirements"]
     assert (row["path"], row["origin"]) == (str(program), "managed")
+
+
+def test_doctor_rich_renders_four_styled_panels(fixed_install, needs, monkeypatch):  # noqa: ARG001
+    from convertly_cli.common.output import Mode
+    from convertly_cli.doctor import command
+
+    needs(Module("json", extra="none"))
+    monkeypatch.setattr(command, "choose_mode", lambda **_: Mode.RICH)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    raw = run("doctor").stdout
+    out = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    titles = ("Environment", "Python packages", "Tab completion", "Requirements")
+    matches = [re.search(rf"[╭┌+]─ {title} ", out) for title in titles]  # corner varies by terminal
+    assert all(matches)
+    positions = [m.start() for m in matches if m]
+    assert positions == sorted(positions)
+    assert "\x1b[" in raw  # coloured, not plain text
+    assert "✗" in out
+    assert "package(s) to fix" in out
+    assert "ok click" not in out

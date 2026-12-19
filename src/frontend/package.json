@@ -25,6 +25,7 @@
     "@tanstack/react-query-devtools": "5.108.7",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "hash-wasm": "4.13.0",
     "lucide-react": "^1.90.0",
     "openapi-fetch": "^0.17.0",
     "openapi-react-query": "0.5.4",

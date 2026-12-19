@@ -1,7 +1,7 @@
+import { useCallback, useRef, useState } from 'react'
+import { messageOf } from '@/lib/api/errors'
 import type { UploadResult, UploadState } from '@/lib/converter/types'
-
-const upload = (_file: File) => new Promise<UploadResult>(() => undefined)
-const abort = () => undefined
+import { uploadFile } from '@/lib/converter/uploadFile'
 
 /**
  * Uploads one file: `upload` resolves with the server's file id and detected format and rejects
@@ -16,6 +16,33 @@ export function useUpload(): {
   upload(file: File): Promise<UploadResult>
   abort(): void
 } {
-  // TODO(#61): hash the file, reuse the session's copy by sha256, otherwise upload it with progress.
-  return { state: { status: 'idle' }, upload, abort }
+  const [state, setState] = useState<UploadState>({ status: 'idle' })
+  const current = useRef<AbortController | null>(null)
+
+  const abort = useCallback(() => {
+    current.current?.abort()
+    current.current = null
+  }, [])
+
+  const upload = useCallback(async (file: File) => {
+    current.current?.abort()
+    const controller = new AbortController()
+    current.current = controller
+    const owns = () => current.current === controller
+    const report = (next: UploadState) => {
+      if (owns()) {
+        setState(next)
+      }
+    }
+    try {
+      const result = await uploadFile(file, controller.signal, report)
+      report({ status: 'ready', ...result })
+      return result
+    } catch (error) {
+      report({ status: 'error', message: messageOf(error) })
+      throw error
+    }
+  }, [])
+
+  return { state, upload, abort }
 }

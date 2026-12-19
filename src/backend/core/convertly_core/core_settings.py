@@ -41,7 +41,8 @@ class CoreSettings(BaseSettings):
     Attributes:
         temp_dir: Where per-conversion work directories are created.
         max_input_size: Largest accepted input file (accepts "200MB").
-        max_image_pixels: Pillow decompression-bomb guard.
+        max_image_pixels: Pillow decompression-bomb guard. PDF to image renders at most five
+            times this over all selected pages.
         tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
         tool_memory_limit: Address-space limit per external program (accepts "1GB"); unset
             means none. Applied on Linux only, through ``prlimit``.

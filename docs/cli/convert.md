@@ -180,7 +180,8 @@ The options:
 
 - `--dpi N`: the rendering resolution, 150 by default. An A4 page at 150 DPI is 1240 × 1754 pixels.
   A page that would have more pixels than `CONVERTLY_MAX_IMAGE_PIXELS` (100 million by default)
-  fails as too large.
+  fails as too large, and so do selected pages that together have more than five times that
+  (500 million, about 230 A4 pages at 150 DPI). Both are checked before any page is rendered.
 - `--pages LIST`: the one-based pages to render, such as `1-3,5`, each once. Spaces around the
   commas are fine. Without it, every page is rendered.
 

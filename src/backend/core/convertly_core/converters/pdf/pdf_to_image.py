@@ -35,6 +35,11 @@ if TYPE_CHECKING:
 # calls, so encoding runs in parallel and a job waiting for it can still be cancelled.
 _PDFIUM = Lock()
 
+# The selected pages together may have this many times CONVERTLY_MAX_IMAGE_PIXELS: 500
+# million by default, about 230 A4 pages at 150 DPI. The per-page limit alone does not bound
+# the time and disk space a long PDF takes.
+_TOTAL_PIXELS_FACTOR = 5
+
 
 @register
 class PdfToImageConverter(PdfConverter):
@@ -61,6 +66,7 @@ class PdfToImageConverter(PdfConverter):
                 with _PDFIUM:
                     count = len(doc)
                 pages = _selection(self.pages, count)
+                self._check_pixels(doc, pages)
                 frames = self._render(doc, pages)
                 files = _encode(frames, target, work_dir, self.dpi, len(str(count)))
         except PdfiumError as exc:
@@ -72,16 +78,34 @@ class PdfToImageConverter(PdfConverter):
             return ConverterOutput(files=files)
         raise error
 
+    def _check_pixels(self, doc: PdfDocument, pages: Sequence[int]) -> None:
+        """Fail before rendering when one page, or all of them together, has too many pixels."""
+        scale = self.dpi / 72
+        limit = core_settings.max_image_pixels
+        total = 0
+        for number in pages:
+            with _PDFIUM:
+                width, height = doc.get_page_size(number - 1)
+            pixels = ceil(width * scale) * ceil(height * scale)
+            if pixels > limit:
+                raise InputTooLargeError(f"Page {number} has too many pixels at {self.dpi} DPI")
+            total += pixels
+            if total > limit * _TOTAL_PIXELS_FACTOR:
+                raise InputTooLargeError(
+                    f"The selected pages have too many pixels at {self.dpi} DPI; "
+                    "select fewer pages or a lower DPI"
+                )
+
     def _render(self, doc: PdfDocument, pages: Sequence[int]) -> Iterator[tuple[int, Image]]:
         scale = self.dpi / 72
         for index, number in enumerate(pages):
             self.report_progress(index / len(pages), "render")
-            with _PDFIUM, closing(doc[number - 1]) as page:
-                width, height = page.get_size()
-                if ceil(width * scale) * ceil(height * scale) > core_settings.max_image_pixels:
-                    raise InputTooLargeError(f"Page {number} has too many pixels at {self.dpi} DPI")
-                with closing(page.render(scale=scale)) as bitmap:
-                    frame = cast("Image", bitmap.to_pil()).convert("RGB")
+            with (
+                _PDFIUM,
+                closing(doc[number - 1]) as page,
+                closing(page.render(scale=scale)) as bitmap,
+            ):
+                frame = cast("Image", bitmap.to_pil()).convert("RGB")
             yield number, frame
 
 

@@ -12,6 +12,7 @@ from convertly_core import (
 )
 from convertly_core.converters.image import ImageConverter
 from convertly_core.converters.pdf import pdf_to_image
+from convertly_core.core_settings import CoreSettings
 
 pikepdf = pytest.importorskip("pikepdf")
 Image = pytest.importorskip("PIL.Image")
@@ -192,6 +193,18 @@ def test_profile_dropped_when_colour_space_changes(tmp_path, mode, profile_kept)
 def test_pixel_limit_before_render(document):
     with pytest.raises(InputTooLargeError):
         convert(document, "png", {"dpi": 20000})
+
+
+def test_total_pixel_limit(tmp_path, use_core_settings):
+    src = tmp_path / "six.pdf"
+    with pikepdf.Pdf.new() as pdf:
+        for _ in range(6):
+            pdf.add_blank_page(page_size=(72, 72))
+        pdf.save(src)
+    use_core_settings(CoreSettings(max_image_pixels=72 * 72))
+    convert(src, "tiff", {"dpi": 72, "pages": "1-5"}, overwrite=True)
+    with pytest.raises(InputTooLargeError, match="selected pages"):
+        convert(src, "tiff", {"dpi": 72}, overwrite=True)
 
 
 def test_pages_are_encoded_outside_the_pdfium_lock(document, monkeypatch):

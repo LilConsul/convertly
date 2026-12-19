@@ -42,22 +42,27 @@ class PdfConverter(Converter):
     password: Password | None = Field(default=None, exclude=True)
     """Password for opening an encrypted PDF. Leave blank if the PDF opens without one."""
 
+    def _password_value(self) -> str:
+        password = "" if self.password is None else self.password.get_secret_value()
+        # QPDF and PDFium truncate a supplied password at the first NUL.
+        if "\0" in password:
+            raise WrongPassword("The password could not open this PDF.")
+        return password
+
+    def _password_error(self) -> PasswordRequired | WrongPassword:
+        if self.password is None:
+            return PasswordRequired("This PDF requires a password.")
+        return WrongPassword("The password could not open this PDF.")
+
     @contextmanager
     def open_pdf(self, src: Path) -> Generator[Pdf]:
         """Open the input for reading and close it when the caller finishes."""
         from pikepdf import PasswordError, Pdf, PdfError
 
-        password = "" if self.password is None else self.password.get_secret_value()
-        # QPDF truncates a supplied password at the first NUL.
-        if "\0" in password:
-            raise WrongPassword("The password could not open this PDF.")
         try:
-            pdf = Pdf.open(src, password=password)
+            pdf = Pdf.open(src, password=self._password_value())
         except PasswordError:
-            if self.password is None:
-                error = PasswordRequired("This PDF requires a password.")
-            else:
-                error = WrongPassword("The password could not open this PDF.")
+            error = self._password_error()
         except PdfError, OSError, UnicodeError:
             error = InvalidInputError("Cannot read this PDF.")
         else:

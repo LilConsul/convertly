@@ -133,6 +133,41 @@ Dimensions = Annotated[
     ),
 ]
 
+_PAGE_SPAN = r"[1-9][0-9]*(?:-[1-9][0-9]*)?"
+_PAGES_PATTERN = rf"^{_PAGE_SPAN}(?:,{_PAGE_SPAN})*$"
+
+
+def parse_pages(value: object) -> list[tuple[int, int]]:
+    """Keep spans compact until the document's page count is known."""
+    if isinstance(value, list):
+        if not value or not all(type(n) is int and n > 0 for n in value):
+            raise ValueError("Expected a non-empty list of positive page numbers")
+        return [(n, n) for n in value]
+    if not isinstance(value, str) or not re.fullmatch(_PAGES_PATTERN, value):
+        raise ValueError("Expected page numbers or ranges such as 1-3,5")
+    spans = []
+    for part in value.split(","):
+        first, _, last = part.partition("-")
+        start, end = int(first), int(last or first)
+        if start > end:
+            raise ValueError("Page ranges must be ascending")
+        spans.append((start, end))
+    return spans
+
+
+def _format_pages(spans: list[tuple[int, int]]) -> str:
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+
+PageRange = Annotated[
+    list[tuple[int, int]],
+    Field(fail_fast=True),
+    BeforeValidator(parse_pages),
+    PlainSerializer(_format_pages, return_type=str),
+    WithJsonSchema({"type": "string", "pattern": _PAGES_PATTERN, "examples": ["1-3,5"]}),
+]
+
+
 FormatName = Annotated[str, AfterValidator(normalize_format)]
 """A format name or alias in any case (" JPEG "), validated to its canonical name ("jpg")."""
 

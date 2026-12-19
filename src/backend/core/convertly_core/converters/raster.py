@@ -33,6 +33,24 @@ _BIT_DEPTHS = {"1": 1, "I": 32, "F": 32}
 type ImageInfo = dict[str | tuple[int, int], Any]
 
 
+def open_image(src: Path, *, passthrough: Collection[str] = ()) -> Any:
+    """Check pixel limits before decoding pixels or embedding a compressed image."""
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = core_settings.max_image_pixels
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            im = Image.open(src)
+            if im.format not in passthrough:
+                im.load()
+        except Image.DecompressionBombWarning, Image.DecompressionBombError:
+            raise InputTooLargeError(f"{src.name} has too many pixels") from None
+        except OSError, SyntaxError:
+            raise InvalidInputError(f"{src.name} is not a readable image") from None
+    return im
+
+
 class RasterConverter(Converter, Resizable, ABC):
     """Base of the converters that read raster images with Pillow. Not registered itself."""
 
@@ -66,21 +84,10 @@ class RasterConverter(Converter, Resizable, ABC):
             InputTooLargeError: The image has too many pixels.
             InvalidInputError: The file is not a readable image.
         """
-        from PIL import Image, ImageOps, ImageSequence
+        from PIL import ImageOps, ImageSequence
 
-        Image.MAX_IMAGE_PIXELS = core_settings.max_image_pixels
         self.report_progress(0.1, "decode")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            try:
-                im = Image.open(src)
-                im.load()
-            except Image.DecompressionBombWarning, Image.DecompressionBombError:
-                raise InputTooLargeError(f"{src.name} has too many pixels") from None
-            except OSError, SyntaxError:
-                raise InvalidInputError(f"{src.name} is not a readable image") from None
-
-        with im:
+        with open_image(src) as im:
             info = dict(im.info)
             info["format"] = im.format
             source_mode = im.mode

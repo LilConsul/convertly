@@ -199,6 +199,7 @@ uv run convertly formats markdown
 | No pair is already owned by another converter | `register` rejects overlaps, so lookup is never ambiguous. |
 | Every option has a **default** | The CLI and API must work with no options given. |
 | Every option has an **attribute docstring** | It is the help text in `--help`, the options table of `convertly formats NAME` and the web form. Leave out bounds, choices and the default: those are shown from the field itself. |
+| The **class docstring** is written for users | It heads the converter's panel in `--help` and is the `description` that `GET /api/v1/converters/{name}` returns. Keep notes for developers in comments or the module docstring. |
 | Library imports go **inside `_convert`** | Importing the core stays fast; a missing extra disables only this converter. |
 | Write output **only into `work_dir`** | The engine moves the result into place and deletes `work_dir`. |
 | Take the input format from **`source`**, not from `src` | `source` is the detected canonical format; `src` may have no suffix (a stored upload). |
@@ -256,7 +257,7 @@ because the CLI reads `--name` before it knows which converter runs.
 
 **Help.** The attribute docstring of each field is its help text. The options of a converter
 are listed in their own panel, titled after the converter's label and the conversion
-(`Image options (only for PNG → JPG)`).
+(`Image options (only for PNG → JPG)`), under the converter's docstring.
 
 **Labels.** An option's display label is its JSON-schema title, generated in sentence case
 (`strip_metadata` → `Strip metadata`, `min_ssim` → `Min SSIM`); give `Field(title=...)` to

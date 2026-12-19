@@ -110,8 +110,9 @@ convertly photo.png -t jpg --resize 1600x1600 --quality 85
 ```
 
 To list them, ask `--help` with a file and a target: the options of that converter come first, in
-their own panel, `Image options (only for PNG → JPG)` here. With a file and no target, `--help`
-shows how to ask for them.
+their own panel, `Image options (only for PNG → JPG)` here, under a short description of the
+converter: what it keeps and what it drops. With a file and no target, `--help` shows how to ask for
+them.
 
 ```sh
 convertly photo.png -t jpg --help

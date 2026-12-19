@@ -68,6 +68,14 @@ def test_converter_options_come_first_and_name_the_conversion(png):
     assert "--quality" in shown["Image options (only for PNG → JPG)"]
 
 
+def test_converter_panel_starts_with_its_description(png):
+    out = run(png, "-t", "jpg", "--help").stdout
+    panel = out[out.index("Image options") : out.index("--quality")]
+    assert "Convert between raster formats with Pillow." in panel
+    # The docstring breaks this line; at this width it is whole again.
+    assert "(other targets get the first frame)" in panel
+
+
 def test_title_uses_the_canonical_format_name(png):
     assert "(only for PNG → JPG)" in run(png, "-t", "jpeg", "--help").stdout
 

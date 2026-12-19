@@ -34,13 +34,6 @@ VIDEO_SOURCES: Final = frozenset(
     {"mp4", "mov", "m4v", "mkv", "webm", "avi", "flv", "wmv", "mpeg", "ts", "3gp", "ogv"}
 )
 
-AUDIO_SOURCES: Final = frozenset(
-    {
-        *("mp3", "wav", "flac", "ogg", "opus", "aac", "m4a", "alac"),
-        *("aiff", "wma", "amr", "ape", "mka", "ac3"),
-    }
-)
-
 # The demuxer of each format; the others share the format's name.
 _DEMUXERS: Final = {
     "mp4": "mov",

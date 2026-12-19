@@ -1,11 +1,17 @@
 """Audio to audio, with ffmpeg."""
 
-from typing import TYPE_CHECKING, Annotated, Final, NamedTuple, override
+from typing import TYPE_CHECKING, Annotated, Final, override
 
 from pydantic import Field, ValidationInfo, field_validator
 
-from convertly_core.converters.media.base import AUDIO_SOURCES, COVER_SHARE, MediaConverter
-from convertly_core.converters.media.sound import AUDIO_MAP, SAMPLE_RATES, encode_audio
+from convertly_core.converters.media.base import COVER_SHARE, MediaConverter
+from convertly_core.converters.media.sound import (
+    AUDIO_MAP,
+    AUDIO_OUTPUTS,
+    LOSSY,
+    SAMPLE_RATES,
+    encode_audio,
+)
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import FORMATS, detect_format
 from convertly_core.framework import register
@@ -18,31 +24,6 @@ if TYPE_CHECKING:
     from convertly_core.converters.media.probe import MediaInfo
 
 
-class _Output(NamedTuple):
-    """How a target is written; `kbits` is the default bitrate, None for a lossless one."""
-
-    encoder: str
-    kbits: int | None
-    muxer: str
-    cover: bool = False  # whether the file can hold a cover picture
-    tags: tuple[str, ...] = ()  # what the muxer needs to write tags
-
-
-_ID3: Final = ("-write_id3v2", "1")
-
-_OUTPUTS: Final[dict[str, _Output]] = {
-    "mp3": _Output("libmp3lame", 192, "mp3", cover=True),
-    "m4a": _Output("aac", 192, "ipod", cover=True),
-    "aac": _Output("aac", 192, "adts", tags=_ID3),
-    "ogg": _Output("libvorbis", 160, "ogg"),
-    "opus": _Output("libopus", 128, "opus"),
-    "wav": _Output("pcm_s16le", None, "wav"),
-    "flac": _Output("flac", None, "flac", cover=True),
-    "alac": _Output("alac", None, "ipod", cover=True),
-    "aiff": _Output("pcm_s16be", None, "aiff", cover=True, tags=_ID3),
-}
-_LOSSY: Final = tuple(target for target, output in _OUTPUTS.items() if output.kbits is not None)
-
 # EBU R128: -23 LUFS, with peaks below -1 dBTP. The filter puts out 192 kHz whatever it gets.
 _LOUDNORM: Final = "loudnorm=I=-23:TP=-1:LRA=11"
 _FALLBACK_RATE: Final = 48000
@@ -53,10 +34,11 @@ class AudioConverter(MediaConverter):
     """Convert audio to another format, with ffmpeg. The first audio stream is used."""
 
     name = "audio"
-    sources = AUDIO_SOURCES
-    targets = frozenset(_OUTPUTS)
+    # Whatever it writes it also reads, and these it only reads.
+    sources = frozenset({*AUDIO_OUTPUTS, "wma", "amr", "ape", "mka", "ac3"})
+    targets = frozenset(AUDIO_OUTPUTS)
 
-    bitrate: Bitrate | None = Field(None, json_schema_extra=only_for(*_LOSSY))
+    bitrate: Bitrate | None = Field(None, json_schema_extra=only_for(*LOSSY))
     """Audio bitrate in kbit/s, such as 192k. The default depends on the format."""
 
     sample_rate: Annotated[int, Field(ge=8000, le=192_000)] | None = None
@@ -80,7 +62,7 @@ class AudioConverter(MediaConverter):
     @field_validator("sample_rate")
     @classmethod
     def _rate_the_encoder_has(cls, value: int | None, info: ValidationInfo) -> int | None:
-        output = _OUTPUTS.get((info.context or {}).get("target", ""))
+        output = AUDIO_OUTPUTS.get((info.context or {}).get("target", ""))
         rates = None if output is None else SAMPLE_RATES.get(output.encoder)
         if value is None or rates is None or value in rates:
             return value
@@ -94,7 +76,7 @@ class AudioConverter(MediaConverter):
         if not info.has_audio:
             raise InvalidInputError(f"{src.name} has no sound")
         out = work_dir / f"{src.stem}.{FORMATS[target].saved_as}"
-        output = _OUTPUTS[target]
+        output = AUDIO_OUTPUTS[target]
         muxer = (*(() if self.strip_metadata else output.tags), "-f", output.muxer)
         rate = self.sample_rate
         if self.normalize and rate is None:

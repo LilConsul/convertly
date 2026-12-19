@@ -1,11 +1,39 @@
 """ffmpeg's audio arguments, for audio files, for soundtracks and for the sound of a video."""
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 AUDIO_MAP: Final = ("-map", "0:a:0?")  # the first audio stream, if there is one
+
+
+class AudioOutput(NamedTuple):
+    """How an audio format is written; `kbits` is the default bitrate, None for a lossless one."""
+
+    encoder: str
+    kbits: int | None
+    muxer: str
+    cover: bool = False  # whether the file can hold a cover picture
+    tags: tuple[str, ...] = ()  # what the muxer needs to write tags
+
+
+_ID3: Final = ("-write_id3v2", "1")
+
+AUDIO_OUTPUTS: Final[dict[str, AudioOutput]] = {
+    "mp3": AudioOutput("libmp3lame", 192, "mp3", cover=True),
+    "m4a": AudioOutput("aac", 192, "ipod", cover=True),
+    "aac": AudioOutput("aac", 192, "adts", tags=_ID3),
+    "ogg": AudioOutput("libvorbis", 160, "ogg"),
+    "opus": AudioOutput("libopus", 128, "opus"),
+    "wav": AudioOutput("pcm_s16le", None, "wav"),
+    "flac": AudioOutput("flac", None, "flac", cover=True),
+    "alac": AudioOutput("alac", None, "ipod", cover=True),
+    "aiff": AudioOutput("pcm_s16be", None, "aiff", cover=True, tags=_ID3),
+}
+LOSSY: Final = frozenset(
+    target for target, output in AUDIO_OUTPUTS.items() if output.kbits is not None
+)
 
 # libopus refuses the channel order "5.1(side)" that AC-3 has; these are the ones it takes. It also
 # refuses more than 256 kbit/s per channel, so a higher rate needs two.

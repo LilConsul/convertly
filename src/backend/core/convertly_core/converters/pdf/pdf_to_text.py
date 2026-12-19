@@ -165,8 +165,9 @@ class _Document:
                 self.parts.append(box)
         self.parts.extend(_Table(rows) for i, (_, rows) in enumerate(tables) if i not in placed)
         if fidelity:
-            words = page.extract_words(use_text_flow=True)
-            self.pages[number] = " ".join(word["text"] for word in words)
+            # Characters with no known text are warned about once, not counted as lost words.
+            words = " ".join(word["text"] for word in page.extract_words(use_text_flow=True))
+            self.pages[number] = _UNDECODED.sub("", words)
 
     def _line(self, line: LTTextLine) -> _Line | None:
         from pdfminer.layout import LTChar

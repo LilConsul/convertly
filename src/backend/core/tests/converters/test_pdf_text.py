@@ -143,6 +143,49 @@ def test_report_names_images_it_did_not_keep(tmp_path):
     assert report.warnings == ["1 image not kept"]
 
 
+def test_undecodable_characters_are_warned_once_not_counted_as_lost_words(tmp_path):
+    src = make_pdf(tmp_path / "cid.pdf", [show(50, 800, 11, "Readable words on this page")])
+    with pikepdf.open(src, allow_overwriting_input=True) as pdf:
+        # A subset CID font without a ToUnicode map: its glyphs have no known text.
+        descriptor = pikepdf.Dictionary(
+            Type=pikepdf.Name.FontDescriptor,
+            FontName=pikepdf.Name("/ABCDEF+Subset"),
+            Flags=4,
+            FontBBox=[0, -200, 1000, 800],
+            ItalicAngle=0,
+            Ascent=800,
+            Descent=-200,
+            CapHeight=700,
+            StemV=80,
+        )
+        cid_font = pikepdf.Dictionary(
+            Type=pikepdf.Name.Font,
+            Subtype=pikepdf.Name.CIDFontType2,
+            BaseFont=pikepdf.Name("/ABCDEF+Subset"),
+            CIDSystemInfo=pikepdf.Dictionary(Registry="Adobe", Ordering="Identity", Supplement=0),
+            FontDescriptor=pdf.make_indirect(descriptor),
+        )
+        page = pdf.pages[0]
+        page.Resources.Font.F2 = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.Font,
+                Subtype=pikepdf.Name.Type0,
+                BaseFont=pikepdf.Name("/ABCDEF+Subset"),
+                Encoding=pikepdf.Name("/Identity-H"),
+                DescendantFonts=[pdf.make_indirect(cid_font)],
+            )
+        )
+        glyphs = b"BT /F2 11 Tf 50 780 Td <001100120013> Tj ET\n"
+        page.Contents = pdf.make_stream(page.Contents.read_bytes() + glyphs)
+        pdf.save(src)
+
+    report = convert(src, "md").report
+
+    assert isinstance(report, FidelityReport)
+    assert report.text_match == 1
+    assert report.warnings == ["3 characters could not be decoded"]
+
+
 def test_pages_option(structured):
     text = convert(structured, "txt", {"pages": "2"}).output.read_text(encoding="utf-8")
     assert text == "Text on page two, with snake_case and *stars*.\n"

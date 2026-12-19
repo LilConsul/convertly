@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 You do not need to remember any flags to convert a file. In a terminal, convertly asks for what you
 left out:
@@ -76,7 +76,7 @@ A bare `-t` with no format asks too: `convertly photo.png -t`.
 Outside a terminal, a missing target is an error that lists the choices (exit `2`):
 
 ```text
-Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
+Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, pdf, tiff, webp
 ```
 
 ### For a batch

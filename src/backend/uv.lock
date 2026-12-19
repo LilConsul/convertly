@@ -423,7 +423,7 @@ provides-extras = ["image", "pdf", "job-secrets", "all"]
 
 [[package]]
 name = "convertly-lua-tools"
-version = "2026.12.18"
+version = "2026.12.19"
 source = { directory = "tools/lua" }
 
 [[package]]

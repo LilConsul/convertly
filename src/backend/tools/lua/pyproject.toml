@@ -1,11 +1,12 @@
 # The Lua tools as a dev dependency: StyLua (formatter) and Selene (linter). Neither is on PyPI
 # (the PyPI `selene` is an unrelated Selenium wrapper), so building this package downloads the
-# pinned GitHub release of each for the current platform, checks its SHA-256, and installs the
-# binaries into the environment: `uv sync` puts them on `uv run`'s PATH.
+# pinned GitHub release of each for the current platform, checks its SHA-256 and that it starts,
+# and installs the binaries into the environment: `uv sync` puts them on `uv run`'s PATH.
+# An asset's own `url` replaces the tool's, for a platform that needs another release.
 # To update a tool: change its version, file names and hashes, then bump `project.version`.
 [project]
 name = "convertly-lua-tools"
-version = "2026.12.18"
+version = "2026.12.19"
 description = "Pinned StyLua and Selene binaries for linting convertly's Redis Functions."
 requires-python = ">=3.14"
 
@@ -27,6 +28,6 @@ assets."Darwin-arm64" = { file = "stylua-macos-aarch64.zip", sha256 = "34490cc70
 url = "https://github.com/Kampfkarren/selene/releases/download/0.33.0/"
 assets."Windows-AMD64" = { file = "selene-0.33.0-windows.zip", sha256 = "6f8f04a0958bc2a68ba7c2498db38395f31621c871d9a39a34d3d864e6b12795" }
 assets."Linux-x86_64" = { file = "selene-0.33.0-linux.zip", sha256 = "713a9c35758e51ca008a00f6fdc2bdfe36504a04212f06e63013fa5a6fe41168" }
-# One macOS build for both architectures (Apple silicon runs it under Rosetta).
-assets."Darwin-x86_64" = { file = "selene-0.33.0-macos.zip", sha256 = "f320eede54718c3c64239c435aedbecf26bd76fc9841cd5fd5b77622057ac37d" }
+# The macOS builds are arm64 only since 0.27.1. 0.26.1 is the last one for Intel, so it stays there.
+assets."Darwin-x86_64" = { url = "https://github.com/Kampfkarren/selene/releases/download/0.26.1/", file = "selene-0.26.1-macos.zip", sha256 = "f117b004df788932a7ee0aa02ff3e9af97c8609897a4fcdb910b7c8c6db82781" }
 assets."Darwin-arm64" = { file = "selene-0.33.0-macos.zip", sha256 = "f320eede54718c3c64239c435aedbecf26bd76fc9841cd5fd5b77622057ac37d" }

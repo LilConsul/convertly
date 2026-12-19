@@ -174,6 +174,17 @@ def test_what_a_link_cannot_be_combined_with(site, extra):
     assert site.asked == []
 
 
+@pytest.mark.usefixtures("temp")
+def test_replace_with_a_link_points_to_overwrite(site, here):
+    site.pages["/photo.png"] = (200, {}, PNG)
+    existing = here / "photo.jpg"
+    existing.write_bytes(b"old")
+    link = f"{site.root}/photo.png"
+    assert "pass --overwrite" in run(link, "-t", "jpg", "--replace").stderr
+    assert run(link, "-t", "jpg", "--overwrite").exit_code == 0
+    assert existing.read_bytes() != b"old"
+
+
 @pytest.mark.parametrize("before", [True, False])
 @pytest.mark.usefixtures("temp")
 def test_a_typo_is_reported_before_the_download(site, before):

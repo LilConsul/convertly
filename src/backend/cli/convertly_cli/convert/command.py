@@ -349,7 +349,8 @@ def _download(
     """
     if in_place:
         message = "--replace needs a file on this computer, not a link"
-        printer.fail(Failure(CliCode.USAGE, message, [], [], None))
+        hint = "To replace an existing result, pass --overwrite."
+        printer.fail(Failure(CliCode.USAGE, message, [], [], hint))
     if len(typed) > 1:
         message = "a link cannot be combined with other files: convert one link at a time"
         printer.fail(Failure(CliCode.USAGE, message, [], [], None))

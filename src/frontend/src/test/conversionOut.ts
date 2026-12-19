@@ -12,7 +12,7 @@ export function conversionOut(overrides: Partial<ConversionOut> = {}): Conversio
     attempts: 0,
     cancel_requested: false,
     progress: { stage: 'queued', step: null, percent: null },
-    queue: { name: 'fast', position: null },
+    queue: { name: 'fast', position: null, estimated_start: null },
     source: { file_id: 'f1', format: 'png' },
     target: 'jpg',
     converter: 'image',

@@ -63,7 +63,10 @@ describe('stateOfDone', () => {
 describe('stateOfConversion', () => {
   it.each([
     [
-      conversionOut({ status: 'not_started', queue: { name: 'fast', position: 3 } }),
+      conversionOut({
+        status: 'not_started',
+        queue: { name: 'fast', position: 3, estimated_start: null },
+      }),
       { status: 'queued', position: 3 },
     ],
     [

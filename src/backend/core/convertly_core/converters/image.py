@@ -46,8 +46,10 @@ class ImageConverter(RasterConverter):
         # to another colour space (CMYK -> RGB, colour -> gray), where it would be wrong.
         if colour_space(frames[0].mode) != colour_space(source_mode):
             info.pop("icc_profile", None)
-        for f in frames:  # we pass it explicitly; stop Pillow from re-adding it on its own
-            f.info.pop("icc_profile", None)
+        for f in frames:
+            f.info.pop("icc_profile", None)  # passed explicitly; stop Pillow re-adding it
+            if self.strip_metadata:
+                f.info.pop("comment", None)  # Pillow copies it into jpg and gif output
         out = work_dir / f"{src.stem}.{target}"
         frames[0].save(out, format=PIL_NAMES[target], **self._save_kwargs(target, info, frames))
         return ConverterOutput(files=[out])

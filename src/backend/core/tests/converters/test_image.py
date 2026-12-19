@@ -100,6 +100,17 @@ def test_strip_metadata_default_and_keep(make_image, tmp_path):
         assert b.getexif()[0x010E] == "hi"
 
 
+@pytest.mark.parametrize(("source", "target"), [("jpg", "jpg"), ("gif", "gif"), ("jp2", "jpg")])
+def test_strip_metadata_drops_comment(tmp_path, source, target):
+    src = tmp_path / f"in.{source}"
+    Image.new("RGB", (8, 8)).save(src, comment=b"private")
+    stripped = engine.convert(src, target, out_dir=tmp_path / "a").output
+    kept = engine.convert(src, target, {"strip_metadata": False}, out_dir=tmp_path / "b").output
+    with Image.open(stripped) as a, Image.open(kept) as b:
+        assert "comment" not in a.info
+        assert b.info["comment"] == b"private"
+
+
 def test_exif_orientation_applied(make_image):
     src = make_image("in.jpg", size=(4, 2), exif={0x0112: 6})
     with Image.open(engine.convert(src, "png").output) as im:

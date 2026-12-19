@@ -19,8 +19,7 @@ from convertly_core.framework.catalog_schemas import (
     TargetInfo,
 )
 from convertly_core.framework.options import CHOICE_LABELS_KEY, TARGETS_KEY, sentence_case
-from convertly_core.framework.programs import ProgramPathError
-from convertly_core.framework.requirements import Program, check
+from convertly_core.framework.requirements import Program, check, setting_is_broken
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -161,11 +160,7 @@ def installable(cls: type[Converter]) -> Program | None:
     setting leads nowhere: the setting comes first, so a new copy would not be used.
     """
     match [req for req in cls.requires if check(req) is not None]:
-        case [Program(managed=True) as program]:
-            try:
-                program.locate()
-            except ProgramPathError:
-                return None
+        case [Program(managed=True) as program] if not setting_is_broken(program):
             return program
         case _:
             return None

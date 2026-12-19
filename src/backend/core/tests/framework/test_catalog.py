@@ -183,8 +183,8 @@ def test_resolve_category_and_converter_together():
 
 
 def test_resolve_category_only():
-    m = catalog.resolve("Video")
-    assert (m.via, m.categories, m.converters) == ("category", ("video",), ())
+    m = catalog.resolve("Archive")
+    assert (m.via, m.categories, m.converters) == ("category", ("archive",), ())
 
 
 @pytest.mark.usefixtures("isolated_registry")
@@ -407,6 +407,20 @@ def test_installable_program(isolated_registry, make_converter, monkeypatch):  #
     assert [catalog.installable(cls) for cls in (only, both, ready)] == [ffmpeg, None, None]
     found = {t.format: t.installable for t in catalog.targets_for("png")}
     assert found == {"jpg": None, "gif": None, "mp4": "ffmpeg"}
+
+
+def test_many_pairs_look_for_the_program_once(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001
+    """Looking through PATH is slow, and the completion catalog asks about every pair."""
+    from convertly_core.framework import requirements
+
+    looked = []
+    monkeypatch.setattr(requirements, "locate", looked.append)  # returns None: not found
+    ffmpeg = requirements.Program("ffmpeg", managed=True)
+    sources = {"mp4", "mkv", "webm", "avi"}
+    registry.register(make_converter("a", sources, {"gif", "webp", "mp3"}, requires=(ffmpeg,)))
+    for source in sources:
+        assert all(t.installable == "ffmpeg" for t in catalog.targets_for(source))
+    assert len(looked) <= 2  # why it is missing, and whether it can be installed
 
 
 def test_a_broken_setting_is_not_installable(

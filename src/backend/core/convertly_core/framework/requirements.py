@@ -209,6 +209,17 @@ def check(req: Requirement) -> str | None:
     return req.missing_reason()
 
 
+@functools.cache
+def setting_is_broken(program: Program) -> bool:
+    """Whether the setting for `program` leads to no program; cached like `check`."""
+    try:
+        program.locate()
+    except ProgramPathError:
+        return True
+    return False
+
+
 def clear_cache() -> None:
     """Forget cached checks (after installing something, and in tests)."""
     check.cache_clear()
+    setting_is_broken.cache_clear()

@@ -89,8 +89,8 @@ class DataConverter(Converter):
     delimiter: Annotated[str, Field(min_length=1, max_length=1)] | None = Field(
         None, json_schema_extra=only_for("csv", "tsv")
     )
-    """Character between the fields. Empty: a comma for CSV and a tab for TSV when writing, and
-    guessed when reading."""
+    """Character between the fields: it reads a CSV or TSV source and writes a CSV or TSV target,
+    and any other target rejects it."""
 
     encoding: str = "utf-8"
     """Text encoding of CSV, TSV, JSON and JSON Lines input, such as cp1251. A byte-order mark in

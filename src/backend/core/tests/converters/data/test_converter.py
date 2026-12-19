@@ -1,10 +1,13 @@
 import json
+import sqlite3
 import zipfile
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pandas as pd
 import pytest
 
+from convertly_core.converters.data.base import DataConverter, _file_names
 from convertly_core.converters.data.ods import write_ods
 from convertly_core.engine.conversion import convert
 from convertly_core.errors import InvalidOptionsError, UnsupportedConversionError
@@ -107,7 +110,7 @@ def test_skipped_pairs():
     assert registry.find("json", "xml").name == "structured"
     assert registry.find("xml", "json").name == "structured"
     assert registry.find("csv", "xml").name == "data"
-    assert registry.find("webp", "webp").name != "data"
+    assert registry.find("webp", "webp").name == "webp"
 
 
 def test_source_from_context(tmp_path, run):
@@ -115,3 +118,67 @@ def test_source_from_context(tmp_path, run):
     src.write_text("a\tb\n1\t2\n", encoding="utf-8")
     result = run(src, "csv", source_format="tsv")
     assert result.read_text(encoding="utf-8").split() == ["a,b", "1,2"]
+
+
+def test_source_falls_back_to_detected_format(tmp_path):
+    src = tmp_path / "table.csv"  # no context, as when the converter is made on its own
+    src.write_text("a,b\n1,2\n", encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    (out,) = DataConverter()._convert(src, "json", work).files
+    assert json.loads(out.read_text(encoding="utf-8")) == [{"a": 1, "b": 2}]
+
+
+def test_sheet_names_unique_whatever_the_case(tmp_path, run):
+    book = tmp_path / "book.ods"
+    frame = pd.DataFrame({"x": [1]})
+    write_ods({"A": frame, "a": frame}, book, header=True)
+    result = run(book, "csv", {"all_sheets": True})
+    with zipfile.ZipFile(result) as z:
+        assert sorted(z.namelist()) == ["A.csv", "a-2.csv"]
+
+
+def test_empty_sheet_names_become_sheet():
+    assert _file_names([" ", "  ", ""]) == ["sheet", "sheet-2", "sheet-3"]
+
+
+def test_markdown_target_has_a_header_row(tmp_path, run):
+    src = tmp_path / "table.csv"
+    src.write_text("a,b\n1,2\n", encoding="utf-8")
+    result = run(src, "md")
+    assert result.suffix == ".md"
+    lines = result.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3
+    assert lines[0].replace(" ", "").strip("|").split("|") == ["a", "b"]
+    assert set(lines[1].replace(" ", "")) <= set("|-:")
+    assert lines[2].replace(" ", "").strip("|").split("|") == ["1", "2"]
+
+
+def test_jsonl_target_has_one_object_per_line(tmp_path, run):
+    src = tmp_path / "table.csv"
+    src.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+    result = run(src, "jsonl")
+    assert result.suffix == ".jsonl"
+    lines = result.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines] == [{"a": 1, "b": 2}, {"a": 3, "b": 4}]
+
+
+def test_sqlite_target_holds_table_data(tmp_path, run):
+    src = tmp_path / "table.csv"
+    src.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+    result = run(src, "sqlite")
+    assert result.suffix == ".sqlite"
+    with closing(sqlite3.connect(result)) as db:
+        tables = db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        rows = db.execute("SELECT a, b FROM data ORDER BY a").fetchall()
+    assert tables == [("data",)]
+    assert rows == [(1, 2), (3, 4)]
+
+
+def test_delimiter_reads_the_csv_and_writes_the_tsv(tmp_path, run):
+    # One option serves both ends: the same character reads the source and writes the target.
+    src = tmp_path / "table.csv"
+    src.write_text("a;b\n1;2\n", encoding="utf-8")
+    result = run(src, "tsv", {"delimiter": ";"})
+    assert result.suffix == ".tsv"
+    assert result.read_text(encoding="utf-8").split() == ["a;b", "1;2"]

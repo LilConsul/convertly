@@ -565,7 +565,7 @@ in convertly_core. Do not edit. -->
 
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
-| `delimiter` | text | - | - | - | `csv`, `tsv` | Character between the fields. Empty: a comma for CSV and a tab for TSV when writing, and guessed when reading. |
+| `delimiter` | text | - | - | - | `csv`, `tsv` | Character between the fields: it reads a CSV or TSV source and writes a CSV or TSV target, and any other target rejects it. |
 | `encoding` | text | `"utf-8"` | - | - | all | Text encoding of CSV, TSV, JSON and JSON Lines input, such as cp1251. A byte-order mark in the file wins. |
 | `sheet` | text | - | - | - | all | The sheet to read from XLSX, XLS and ODS: its name, or its number counted from 0. Empty: the first. |
 | `all_sheets` | boolean | `false` | - | - | all | Read every sheet of XLSX, XLS and ODS, not only one. |

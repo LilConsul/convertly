@@ -1,0 +1,127 @@
+from zipfile import ZipFile
+
+import pytest
+
+from convertly_core import (
+    InputTooLargeError,
+    InvalidOptionsError,
+    PasswordRequired,
+    WrongPassword,
+    convert,
+)
+from convertly_core.converters.image import ImageConverter
+
+pikepdf = pytest.importorskip("pikepdf")
+Image = pytest.importorskip("PIL.Image")
+
+
+@pytest.fixture
+def document(tmp_path):
+    src = tmp_path / "pages.pdf"
+    with pikepdf.Pdf.new() as pdf:
+        for width in (72, 144, 288):
+            pdf.add_blank_page(page_size=(width, 72))
+        pdf.save(src)
+    return src
+
+
+def test_png_pages(document):
+    with ZipFile(convert(document, "png").output) as archive:
+        assert len(archive.namelist()) == 3
+        for width, name in zip((150, 300, 600), archive.namelist(), strict=True):
+            with archive.open(name) as file, Image.open(file) as image:
+                assert image.format == "PNG"
+                assert image.size == (width, 150)
+    with Image.open(convert(document, "png", {"pages": "2", "dpi": 72}).output) as image:
+        assert image.size == (144, 72)
+
+
+@pytest.mark.parametrize("target", ["jpg", "webp"])
+def test_single_page(document, target):
+    with Image.open(convert(document, target, {"pages": [1]}).output) as image:
+        assert image.format == {"jpg": "JPEG", "webp": "WEBP"}[target]
+
+
+def test_tiff_selection(document):
+    result = convert(document, "tiff", {"pages": "1-2,3"})
+    with Image.open(result.output) as image:
+        assert getattr(image, "n_frames", 1) == 3
+        image.seek(2)
+        assert image.size == (600, 150)
+
+
+def test_range_checked_against_document_before_expansion(document):
+    with pytest.raises(InvalidOptionsError):
+        convert(document, "png", {"pages": "1-1000000000"})
+
+
+def test_encrypted_pages(document):
+    locked = document.with_name("locked.pdf")
+    with pikepdf.Pdf.open(document) as pdf:
+        pdf.save(locked, encryption=pikepdf.Encryption(owner="owner", user="secret"))
+    with pytest.raises(PasswordRequired):
+        convert(locked, "png")
+    with pytest.raises(WrongPassword):
+        convert(locked, "png", {"password": "other"})
+    result = convert(locked, "png", {"password": "secret", "pages": "2"})
+    with Image.open(result.output) as image:
+        assert image.width == 300
+
+
+@pytest.mark.parametrize("source", sorted(ImageConverter.sources | {"jp2"}))
+def test_image_to_pdf(tmp_path, source):
+    src = tmp_path / f"image.{source}"
+    Image.new("RGB", (96, 48), "red").save(src)
+    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+        assert len(pdf.pages) == 1
+        if source in {"jpg", "jp2"}:
+            (image,) = pdf.pages[0].get_images().values()
+            assert image.read_raw_bytes() == src.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"), [("fit", (108, 72)), ("a4", (595.28, 841.89)), ("letter", (612, 792))]
+)
+def test_layout(tmp_path, size, expected):
+    src = tmp_path / "image.png"
+    Image.new("RGB", (96, 48)).save(src, dpi=(96, 96))
+    result = convert(src, "pdf", {"page_size": size, "margin": 18})
+    with pikepdf.Pdf.open(result.output) as pdf:
+        page = pdf.pages[0]
+        assert tuple(map(float, page.MediaBox)) == pytest.approx((0, 0, *expected), abs=0.01)
+        (matrix,) = (args for args, op in pikepdf.parse_content_stream(page) if str(op) == "cm")
+        width, _, _, height, x, y = map(float, matrix)
+        assert x == pytest.approx(18)
+        assert width == pytest.approx(expected[0] - 36, abs=0.01)
+        assert height == pytest.approx(width / 2, abs=0.01)
+        assert y == pytest.approx((expected[1] - height) / 2, abs=0.01)
+
+
+def test_first_frame_only(tmp_path):
+    src = tmp_path / "frames.gif"
+    Image.new("RGB", (96, 48)).save(
+        src, save_all=True, append_images=[Image.new("RGB", (96, 48), "red")]
+    )
+    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+        assert len(pdf.pages) == 1
+
+
+def test_pixel_limit_before_render(document):
+    with pytest.raises(InputTooLargeError):
+        convert(document, "png", {"dpi": 20000})
+
+
+def test_margins_must_leave_space(tmp_path):
+    src = tmp_path / "input.jpg"
+    Image.new("RGB", (72, 72)).save(src)
+    with pytest.raises(InvalidOptionsError):
+        convert(src, "pdf", {"page_size": "letter", "margin": 306})
+
+
+def test_render_image_content(tmp_path):
+    src = tmp_path / "input.png"
+    Image.new("RGB", (96, 48), "red").save(src)
+    pdf = convert(src, "pdf").output
+    with Image.open(convert(pdf, "png", {"dpi": 96}, name="rendered.png").output) as image:
+        assert image.size == (96, 48)
+        assert image.getpixel((48, 24)) == (255, 0, 0)

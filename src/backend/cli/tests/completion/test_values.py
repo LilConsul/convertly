@@ -38,7 +38,7 @@ def test_to_is_filtered_by_the_file(png, monkeypatch):
     monkeypatch.chdir(png.parent)
     values = _values("convertly photo.png -t ")
     assert values == _png_targets()
-    assert "pdf" not in values  # the md converter's target
+    assert "html" not in values  # the md converter's target
 
 
 def test_to_after_explicit_convert_and_long_flag(png, monkeypatch):

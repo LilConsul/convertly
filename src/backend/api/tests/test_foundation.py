@@ -94,6 +94,19 @@ def test_formats_come_from_live_workers(client, add_worker):
     assert PNG_TO_JPG in targets(client.get("/api/v1/formats").json(), "png")
 
 
+def test_pdf_image_formats(client, add_worker):
+    add_worker("w1", "fast", ["pdf_to_image", "image_to_pdf"])
+    body = client.get("/api/v1/formats").json()
+    assert {t["format"] for t in targets(body, "pdf") if t["available"]} == {
+        "png",
+        "jpg",
+        "tiff",
+        "webp",
+    }
+    for source in ("png", "jp2"):
+        assert any(t["format"] == "pdf" and t["available"] for t in targets(body, source))
+
+
 def test_formats_describe_each_source_format(client, add_worker):
     add_worker("w1", "fast", ["image"])
     png = next(r for r in client.get("/api/v1/formats").json()["formats"] if r["format"] == "png")

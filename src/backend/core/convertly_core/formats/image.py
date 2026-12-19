@@ -22,6 +22,13 @@ class Jpg(ImageFormat):
     magic = (b"\xff\xd8\xff",)
 
 
+class Jp2(ImageFormat):
+    label = "JPEG 2000"
+    extensions = (".jp2",)
+    mime = "image/jp2"
+    magic = (b"\x00\x00\x00\x0cjP  \r\n\x87\n",)
+
+
 class Gif(ImageFormat):
     extensions = (".gif",)
     mime = "image/gif"

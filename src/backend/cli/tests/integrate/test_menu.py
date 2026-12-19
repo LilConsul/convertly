@@ -5,9 +5,9 @@ import pytest
 from convertly_cli.integrate.menu import MAX_TARGETS, Entry, build_menu
 
 
-def test_jpg_offers_the_other_images():
+def test_jpg_offers_the_other_images_and_pdf():
     menu = build_menu()
-    assert [e.target for e in menu[".jpg"]] == ["bmp", "gif", "png", "tiff", "webp"]
+    assert [e.target for e in menu[".jpg"]] == ["bmp", "gif", "png", "tiff", "webp", "pdf"]
     assert menu[".jpeg"] == menu[".jpg"]
     assert Entry("webp", "WebP") in menu[".jpg"]
 

@@ -27,7 +27,11 @@ image = [
     "numpy==2.5.5",
     "pillow==13.0.0",
 ]
-pdf = ["pikepdf==10.13.0.post1"]
+pdf = [
+    "img2pdf==0.6.3",
+    "pikepdf==10.13.0.post1",
+    "pypdfium2==5.15.2",
+]
 job-secrets = ["pynacl==1.6.2"]
 all = ["convertly-core[image,pdf]"]
 

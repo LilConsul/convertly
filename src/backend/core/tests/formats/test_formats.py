@@ -96,6 +96,12 @@ def test_text_starting_with_bm_is_not_bmp(tmp_path):
         ("t.MD", b"# hi", "md"),
         ("t.htm", b"<p>x</p>", "html"),
         ("t.txt", b"hello", "txt"),
+        ("t.srt", b"1\r\n00:00:01,000 --> 00:00:02,500\r\nHi\r\n", "srt"),
+        ("t.vtt", b"WEBVTT\n\n00:01.000 --> 00:02.500\nHi\n", "vtt"),
+        ("t.ass", b"[Script Info]\nTitle: x\n\n[V4+ Styles]\n", "ass"),
+        ("t.ssa", b"\xef\xbb\xbf[Script Info]\n\n[V4 Styles]\n", "ssa"),
+        ("t.sub", b"{1}{1}25\n{25}{50}Hi\n", "sub"),
+        ("cyrillic.srt", "1\n00:00:01,000 --> 00:00:02,000\nЖизнь\n".encode("cp1251"), "srt"),
     ],
 )
 def test_detect_text(tmp_path, name, data, fmt):
@@ -109,8 +115,15 @@ def test_detect_text(tmp_path, name, data, fmt):
     [
         ("bad.json", b"{not json"),
         ("bad.txt", b"\xc3\x28\xa0"),
+        ("cp1251.json", '"Жизнь"'.encode("cp1251")),
         ("x.xyz", b"hello"),
         ("empty.png", b""),
+        ("no-timing.srt", b"1\nHi\n"),
+        ("no-header.vtt", b"00:01.000 --> 00:02.500\nHi\n"),
+        ("ssa-styles.ass", b"[Script Info]\n\n[V4 Styles]\n"),
+        ("ass-styles.ssa", b"[Script Info]\n\n[V4+ Styles]\n"),
+        ("no-styles.ass", b"[Script Info]\nTitle: x\n"),
+        ("srt.sub", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n"),
     ],
 )
 def test_detect_rejects(tmp_path, name, data):

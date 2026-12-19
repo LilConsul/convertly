@@ -109,6 +109,11 @@ class Toml(TextFormat):
         tomllib.loads(text)
 ```
 
+The file is decoded by its byte-order mark, as UTF-8 without one. Set `legacy_encodings = True`
+for a format whose files are often in an older 8-bit encoding (subtitles in cp1251, ...): text
+that is not UTF-8 is then checked as Latin-1, which keeps its ASCII structure, and the
+converter decodes it properly once told the encoding.
+
 **Shared base** for a family: `class ZipFormat(Format, abstract=True)` is not registered itself.
 
 ---

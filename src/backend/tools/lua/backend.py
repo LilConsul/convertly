@@ -1,15 +1,17 @@
 """A PEP 517 build backend whose wheel holds the pinned Lua tool binaries for this platform.
 
 The tools and their release assets are listed in ``[tool.lua-tools]`` of ``pyproject.toml``.
-Each asset is downloaded, checked against its SHA-256 and unpacked into the wheel's
-``scripts``, which installers put on the environment's PATH.
+Each asset is downloaded, checked against its SHA-256, started once to prove it runs here, and
+unpacked into the wheel's ``scripts``, which installers put on the environment's PATH.
 """
 
 import base64
 import hashlib
 import io
 import platform
+import subprocess
 import sysconfig
+import tempfile
 import tomllib
 import urllib.request
 import zipfile
@@ -42,6 +44,18 @@ def _tag() -> str:
     return "py3-none-" + sysconfig.get_platform().replace("-", "_").replace(".", "_")
 
 
+def _check_runs(name: str, data: bytes, url: str, key: str) -> None:
+    """Run ``<binary> --version``, so a build for another CPU fails here and not at first use."""
+    with tempfile.TemporaryDirectory(prefix="convertly-lua-tools-") as directory:
+        binary = Path(directory) / name
+        binary.write_bytes(data)
+        binary.chmod(0o755)
+        try:
+            subprocess.run([binary, "--version"], check=True, capture_output=True, timeout=60)  # noqa: S603 - pinned by SHA-256
+        except (OSError, subprocess.SubprocessError) as error:
+            raise RuntimeError(f"{url}: {name} does not run on {key}: {error}") from error
+
+
 def _binaries(config: dict) -> dict[str, bytes]:
     """Download every tool's asset for this platform and return its binaries by file name."""
     key = f"{platform.system()}-{platform.machine()}"
@@ -50,7 +64,7 @@ def _binaries(config: dict) -> dict[str, bytes]:
         asset = spec["assets"].get(key)
         if asset is None:
             raise RuntimeError(f"No {tool} release for {key}; supported: {sorted(spec['assets'])}")
-        url = spec["url"] + asset["file"]
+        url = asset.get("url", spec["url"]) + asset["file"]
         with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - fixed https URL
             data = response.read()
         digest = hashlib.sha256(data).hexdigest()
@@ -59,7 +73,9 @@ def _binaries(config: dict) -> dict[str, bytes]:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             for name in archive.namelist():
                 if Path(name).stem == tool:
-                    binaries[Path(name).name] = archive.read(name)
+                    binary = archive.read(name)
+                    _check_runs(Path(name).name, binary, url, key)
+                    binaries[Path(name).name] = binary
         if not any(Path(name).stem == tool for name in binaries):
             raise RuntimeError(f"{url} holds no {tool} binary")
     return binaries

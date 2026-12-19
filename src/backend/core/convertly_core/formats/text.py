@@ -45,7 +45,7 @@ class Jsonl(TextFormat):
     @override
     @classmethod
     def check_text(cls, text: str) -> None:
-        for raw_line in text.splitlines():
+        for raw_line in text.split("\n"):  # not splitlines(): U+2028/2029/0085 are legal in strings
             line = raw_line.strip()
             if not line:
                 continue

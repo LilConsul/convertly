@@ -23,6 +23,12 @@ def test_ndjson_extension_detected(tmp_path):
     assert detect_format(p) == "jsonl"
 
 
+def test_jsonl_allows_raw_unicode_line_separators_in_strings(tmp_path):
+    p = tmp_path / "a.jsonl"
+    p.write_text('{"a":"x\u2028y"}\n{"a":"p\u2029q\u0085r"}\r\n', encoding="utf-8", newline="")
+    assert detect_format(p) == "jsonl"
+
+
 def test_jsonl_rejects_non_object_line(tmp_path):
     p = tmp_path / "a.jsonl"
     p.write_text("[1]\n")

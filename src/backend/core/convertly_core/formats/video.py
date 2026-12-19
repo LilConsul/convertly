@@ -18,8 +18,18 @@ _NOT_MP4_BRANDS = {
     # still images (AVIF, HEIF/HEIC)
     b"avif", b"avis", b"mif1", b"msf1", b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx",
     # audio-only and other containers
-    b"M4A ", b"M4B ", b"M4P ", b"qt  ", b"3gp4", b"3gp5", b"3gp6", b"3g2a", b"crx ",
+    b"M4A ", b"M4B ", b"M4P ", b"crx ",
 }  # fmt: skip
+_MOV_BRANDS = {b"qt  "}
+_M4V_BRANDS = {b"M4V ", b"M4VH", b"M4VP"}
+_3GP_BRANDS = {b"3gp4", b"3gp5", b"3gp6", b"3g2a"}
+_OLD_MOV_BOXES = {b"moov", b"mdat", b"wide"}  # files from before `ftyp` start with one of these
+
+_PRINTABLE = 0x20
+
+_TS_SYNC = 0x47
+_TS_PACKETS = 4  # one sync byte is the letter G; four at packet distance are not text
+_TS_LAYOUTS = ((188, 0), (192, 4))  # packet size, offset: .ts, and .mts with a timestamp in front
 
 
 def ftyp_brands(head: bytes) -> list[bytes]:
@@ -45,7 +55,8 @@ class Mp4(VideoFormat):
     @classmethod
     def sniff(cls, head: bytes, path: Path) -> bool:
         brands = ftyp_brands(head)
-        if not brands or brands[0] in _NOT_MP4_BRANDS:
+        others = _NOT_MP4_BRANDS | _MOV_BRANDS | _M4V_BRANDS | _3GP_BRANDS
+        if not brands or brands[0] in others:
             return False
         return any(b in _MP4_BRANDS for b in brands)
 
@@ -66,3 +77,91 @@ class Mkv(VideoFormat):
     extensions = (".mkv",)
     mime = "video/x-matroska"
     magic = (_EBML,)
+
+
+class Mov(VideoFormat):
+    extensions = (".mov", ".qt")
+    mime = "video/quicktime"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        if head[4:8] in _OLD_MOV_BOXES:
+            return head[0] < _PRINTABLE  # the first byte of the box size; in text it is a letter
+        return not _MOV_BRANDS.isdisjoint(ftyp_brands(head)[:1])
+
+
+class M4v(VideoFormat):
+    extensions = (".m4v",)
+    mime = "video/x-m4v"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return not _M4V_BRANDS.isdisjoint(ftyp_brands(head)[:1])
+
+
+class ThreeGp(VideoFormat):
+    name = "3gp"
+    extensions = (".3gp", ".3g2")
+    mime = "video/3gpp"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return not _3GP_BRANDS.isdisjoint(ftyp_brands(head)[:1])
+
+
+class Avi(VideoFormat):
+    extensions = (".avi",)
+    mime = "video/x-msvideo"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return head.startswith(b"RIFF") and head[8:12] == b"AVI "
+
+
+class Flv(VideoFormat):
+    extensions = (".flv",)
+    mime = "video/x-flv"
+    magic = (b"FLV\x01",)
+
+
+class Wmv(VideoFormat):
+    extensions = (".wmv",)
+    mime = "video/x-ms-wmv"
+    magic = (bytes.fromhex("3026B2758E66CF11A6D900AA0062CE6C"),)  # ASF, which wma shares
+
+
+class Mpeg(VideoFormat):
+    extensions = (".mpeg", ".mpg")
+    mime = "video/mpeg"
+    aliases = ("mpg",)
+    magic = (b"\x00\x00\x01\xba",)
+
+
+class Ts(VideoFormat):
+    label = "MPEG-TS"
+    extensions = (".ts", ".mts", ".m2ts")
+    mime = "video/mp2t"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return any(
+            len(head) > offset + size * (_TS_PACKETS - 1)
+            and all(head[offset + size * i] == _TS_SYNC for i in range(_TS_PACKETS))
+            for size, offset in _TS_LAYOUTS
+        )
+
+
+class Ogv(VideoFormat):
+    extensions = (".ogv",)
+    mime = "video/ogg"
+    priority = 20  # before Ogg: both start with OggS, the first packet names the codec
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return head.startswith(b"OggS") and b"\x80theora" in head

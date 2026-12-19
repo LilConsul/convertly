@@ -56,6 +56,8 @@ class Avif(ImageFormat):
 ```
 
 - `name` defaults to the lowercased class name (`"avif"`).
+- `saved_as` is the extension of the files convertly writes, when it is not the name (`alac` is saved as
+  `m4a`).
 - `label` is its display name in the official spelling, next to `mime` and `extensions`. It
   defaults to `name.upper()` (`"AVIF"`); set it when that is wrong (`label = "WebP"`). It is
   not inherited from a concrete parent format.
@@ -253,7 +255,8 @@ same kind of option in every converter: a flag in one converter cannot take a va
 because the CLI reads `--name` before it knows which converter runs.
 
 **Help.** The attribute docstring of each field is its help text. The options of a converter
-are listed in their own panel, titled after the converter's label (`Image options`).
+are listed in their own panel, titled after the converter's label and the conversion
+(`Image options (only for PNG → JPG)`).
 
 **Labels.** An option's display label is its JSON-schema title, generated in sentence case
 (`strip_metadata` → `Strip metadata`, `min_ssim` → `Min SSIM`); give `Field(title=...)` to
@@ -278,7 +281,12 @@ label defaults to the sentence case of its `name`; set `label = "..."` when that
 
 - **Python library**: `requires = (Module("module", extra="name", package="DistName"),)` plus
   the extra in `pyproject.toml` (see step 3 above).
-- **Anything else** (an external program, a minimum version): subclass `Requirement` in
+- **An external program**: `requires = (Program("pandoc", install=(("windows", "winget install pandoc"),)),)`.
+  It is found through its setting, PATH, or convertly's own copy (`framework/programs.py`), never in the
+  current folder; `Program.locate()` gives the path to run. `managed=True` says that `convertly install`
+  can download it, as for ffmpeg: the hint then names that command, and the CLI offers the download when
+  a conversion needs it. A new managed program also needs its builds in `cli/convertly_cli/install/`.
+- **Anything else** (a minimum version, ...): subclass `Requirement` in
   `framework/requirements.py` and implement `missing_reason()`, returning `None` when
   available or a one-line reason that says how to fix it.
 - **A setting** (a limit, a program path): add a typed field with a default to
@@ -294,8 +302,14 @@ label defaults to the sentence case of its `name`; set `label = "..."` when that
   when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the worker sets it). The same `prlimit` also caps the
   program's CPU time at the timeout. That limit counts the CPU time of all of its threads together, so
   a tool that keeps N cores busy is stopped after about `timeout / N` seconds of wall time with
-  "used more than N s of CPU", not after `timeout`; give a multithreaded tool (ffmpeg, LibreOffice) a
-  `timeout=` of its expected CPU time, not its expected wall time.
+  "used more than N s of CPU", not after `timeout`; give a multithreaded tool (ffmpeg, LibreOffice)
+  its own `cpu_seconds=`, the timeout times its threads. `on_line=` gets each line of the program's
+  stdout while it runs, for progress, and stops the program by raising; `ok_codes=` lists the exit codes
+  that are no failure.
+- **ffmpeg**: subclass `MediaConverter` (`converters/media/base.py`). `_probe(src)` reads the length and
+  the streams, `_encode(src, out, args, info=...)` runs ffmpeg with the demuxer forced, only local files
+  allowed, the length and time limits, progress and readable errors. Never call `ffprobe`: the ffmpeg
+  that `convertly install` downloads comes without it.
 - **Progress**: call `self.report_progress(fraction, stage)` at the steps of `_convert`
   (e.g. `0.1, "decode"`, `0.5, "encode"`). It is a no-op unless the caller asked for progress.
   The engine already reports `start` (0.0) and `done` (1.0); do not throttle, the worker does.

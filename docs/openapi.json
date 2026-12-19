@@ -2264,6 +2264,14 @@
             "title": "Max Input Size",
             "type": "integer"
           },
+          "max_media_duration": {
+            "description": "Longest part of a video one conversion may read, in seconds; of a longer file, a part can be converted with the `start` and `duration` options.",
+            "examples": [
+              3600.0
+            ],
+            "title": "Max Media Duration",
+            "type": "number"
+          },
           "max_open_batches": {
             "description": "Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.",
             "examples": [
@@ -2344,6 +2352,7 @@
           "max_open_batches",
           "max_input_size",
           "max_image_pixels",
+          "max_media_duration",
           "conversion_timeout_seconds",
           "queue_timeout_seconds",
           "rate_limits"

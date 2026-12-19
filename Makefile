@@ -44,7 +44,7 @@ Setup
   api-types      Regenerate docs/openapi.json and the frontend API types from it
   formats-docs   Regenerate docs/formats.md and the formats table in the CLI README
   install-cli    Install the `convertly` CLI globally (uv tool)
-  uninstall-cli  Remove the globally installed `convertly` CLI, its tab completion and its right-click menu
+  uninstall-cli  Remove the globally installed `convertly` CLI, its tab completion, right-click menu and ffmpeg
   bump           Set the CLI and core version, e.g. make bump VERSION=0.2.0
   release        Publish the version on master to PyPI and GitHub Releases, asks first
 
@@ -53,7 +53,7 @@ Docker
   up-prod        Production stack on https://localhost/ (docker-compose.prod.yml)
   down           Stop all services (dev or prod)
   logs           Follow logs of all services (dev or prod)
-  sandbox-check  Build the prod worker and check its sandbox holds (user, read-only root, no egress, limits)
+  sandbox-check  Build both prod workers and check their sandbox holds (user, read-only root, no egress, limits)
 
 Quality
   check          Everything CI runs: lint, typecheck, test, docs-check
@@ -126,6 +126,7 @@ ifeq ($(OS),Windows_NT)
 	-convertly integrate uninstall
 endif
 	-convertly completion uninstall
+	-convertly uninstall ffmpeg
 	uv tool uninstall convertly-cli
 
 # --- Docker -----------------------------------------------------------------------------------
@@ -164,6 +165,7 @@ sandbox-check: export SESSION_SECRET := sandbox-check-not-a-secret-000000000000
 sandbox-check: export JOB_SECRET_KEY := sandbox-check-not-a-job-key-000000000000
 sandbox-check: check-docker env-file
 	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker python /app/worker/sandbox_check.py
+	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker-slow python /app/worker/sandbox_check.py
 
 # --- Quality ----------------------------------------------------------------------------------
 

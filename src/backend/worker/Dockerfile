@@ -1,9 +1,6 @@
-FROM python:3.14-slim AS fast
+# What both queues' images share and no code change touches.
+FROM python:3.14-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
-
-# System converters live only in the worker image. Add them as converters land, e.g.:
-# RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libreoffice \
-#     && rm -rf /var/lib/apt/lists/*
 
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv
 WORKDIR /app
@@ -13,18 +10,26 @@ RUN groupadd --gid 10001 convertly \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin convertly \
     && mkdir -p /data && chown 10001:10001 /data
 
+ENV PATH="/app/.venv/bin:$PATH"
+
+FROM base AS fast
+# System tools of the fast converters go here, before the code, as in `slow-tools`.
 COPY . .
 RUN uv sync --frozen --no-dev --extra worker
-
-ENV PATH="/app/.venv/bin:$PATH"
 # HOME and bytecode go to the read-only container's tmpfs /tmp (see the compose files).
 ENV HOME=/tmp/home PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
 CMD ["convertly-worker"]
 
-# The slow queue's image: the fast one plus the heavy system tools of long-running converters.
-FROM fast AS slow
-# No slow converter exists yet. Add its tools here (switch to `USER root` for the install and back to
-# `USER 10001:10001` afterwards), e.g.:
-# RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libreoffice \
-#     && rm -rf /var/lib/apt/lists/*
+# The heavy system tools of the long-running converters. A stage without the code, so that a code
+# change does not install them again.
+FROM base AS slow-tools
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+# The slow queue's image: these tools plus everything the fast one has.
+FROM slow-tools AS slow
+COPY --from=fast /app /app
+ENV HOME=/tmp/home PYTHONDONTWRITEBYTECODE=1
+USER 10001:10001
+CMD ["convertly-worker"]

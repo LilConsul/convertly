@@ -528,7 +528,7 @@ def deadline_settings(timeout=0.2):
         _env_file=None,
         conversion_timeout_seconds=timeout,
         cancel_poll_seconds=0.05,
-        core=CoreSettings(tool_timeout_seconds=0.1),
+        core=CoreSettings(tool_timeout_seconds=0.1, media_timeout_seconds=0.1),
     )
 
 

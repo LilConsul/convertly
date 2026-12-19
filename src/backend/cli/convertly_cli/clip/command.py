@@ -26,6 +26,8 @@ from convertly_cli.convert import prompts
 from convertly_cli.convert.command import (
     CONVERTER_KEY,
     PRINTER_KEY,
+    SOURCE_KEY,
+    TARGET_KEY,
     TARGET_MISSING,
     ConvertCommand,
     convert_one,
@@ -68,7 +70,10 @@ class ClipCommand(ConvertCommand):
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         """Find the converter of `-t`; without one, parse leniently like `convert`."""
         args = join_dimensions(args)
-        cls = converter_class(_SOURCE, prescan(args).target)
+        target = prescan(args).target
+        cls = converter_class(_SOURCE, target)
+        ctx.meta[SOURCE_KEY] = _SOURCE
+        ctx.meta[TARGET_KEY] = target
         ctx.meta[CONVERTER_KEY] = cls
         if cls is None:
             ctx.ignore_unknown_options = True
@@ -122,7 +127,7 @@ def clip(  # noqa: PLR0913 - one parameter per flag
 
     A PNG comes back as an image to paste, any other format as a copied file.
     With -o or --name the result is saved as a file too.
-    Converter options are listed under their own heading.
+    Add -t to --help to see the options of that conversion.
     """
     mode = choose_mode(
         json=json, quiet=quiet, no_color=no_color, isatty=sys.stdout.isatty(), env=os.environ

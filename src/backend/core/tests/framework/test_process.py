@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -10,12 +11,13 @@ from convertly_core.core_settings import CoreSettings
 from convertly_core.errors import (
     ConversionCancelledError,
     ConversionFailedError,
+    InputTooLargeError,
     MissingToolError,
     ToolTimeoutError,
 )
 from convertly_core.framework import process
 from convertly_core.framework.cancel import cancel_scope
-from convertly_core.framework.process import limited_argv, run_tool
+from convertly_core.framework.process import limited_argv, remove_tree, run_tool
 
 PY = sys.executable
 
@@ -176,6 +178,108 @@ def test_cpu_limit_kill_is_a_timeout_not_out_of_memory(use_core_settings, monkey
     assert "memory" not in str(exc.value)
 
 
+def test_lines_arrive_while_it_runs():
+    code = "import time; print('a', flush=True); time.sleep(1); print('b')"
+    seen: list[tuple[str, float]] = []
+    done = run_tool([PY, "-c", code], on_line=lambda line: seen.append((line, time.monotonic())))
+    assert [line for line, _ in seen] == ["a", "b"]
+    assert seen[1][1] - seen[0][1] > 0.5
+    assert done.stdout == b""
+
+
+def test_ok_codes():
+    argv = [PY, "-c", "import sys; sys.stderr.write('info'); sys.exit(1)"]
+    done = run_tool(argv, ok_codes=(0, 1))
+    assert (done.returncode, done.stderr) == (1, b"info")
+    with pytest.raises(ConversionFailedError):
+        run_tool(argv)
+
+
+def test_cpu_seconds_is_separate(monkeypatch):
+    recorded = []
+
+    def record(argv, *, memory, cpu_seconds):  # noqa: ARG001 - the signature of limited_argv
+        recorded.append(cpu_seconds)
+        return argv
+
+    monkeypatch.setattr(process, "limited_argv", record)
+    run_tool([PY, "-c", ""], timeout=10, cpu_seconds=40)
+    run_tool([PY, "-c", ""], timeout=10)
+    assert recorded == [40, 10]
+
+
+def _grows(path: Path) -> str:
+    """A program that prints a line and adds a byte to `path` every 0.1 s, for 30 s."""
+    return (
+        "import time\n"
+        "for _ in range(300):\n"
+        f"    open({str(path)!r}, 'ab').write(b'x')\n"
+        "    print('tick', flush=True)\n"
+        "    time.sleep(0.1)\n"
+    )
+
+
+def _assert_stopped(path: Path) -> None:
+    size = path.stat().st_size
+    time.sleep(1)
+    assert path.stat().st_size == size
+
+
+@pytest.mark.parametrize("error", [InputTooLargeError("too long"), KeyboardInterrupt()])
+def test_error_in_callback_kills_the_program(tmp_path, error):
+    log = tmp_path / "log"
+
+    def stop(_line: str) -> None:
+        raise error
+
+    with pytest.raises(type(error)):
+        run_tool([PY, "-c", _grows(log)], on_line=stop)
+    _assert_stopped(log)
+
+
+def test_ctrl_c_without_callback_kills_the_program(tmp_path):
+    log = tmp_path / "log"
+
+    def interrupted() -> bool:
+        if log.exists():
+            raise KeyboardInterrupt
+        return False
+
+    start = time.monotonic()
+    with cancel_scope(interrupted), pytest.raises(KeyboardInterrupt):
+        run_tool([PY, "-c", _grows(log)])
+    assert time.monotonic() - start < 15  # stopped, not waited for
+    _assert_stopped(log)
+
+
+def test_timeout_with_on_line_while_lines_keep_coming():
+    start = time.monotonic()
+    with pytest.raises(ToolTimeoutError, match=r"0\.5"):
+        run_tool([PY, "-c", "while True: print('x')"], timeout=0.5, on_line=lambda _: None)
+    assert time.monotonic() - start < 10
+
+
+def test_cancel_with_on_line(tmp_path):
+    log = tmp_path / "log"
+    with cancel_scope(log.exists), pytest.raises(ConversionCancelledError):
+        run_tool([PY, "-c", _grows(log)], on_line=lambda _: None)
+    _assert_stopped(log)
+
+
+def test_failure_with_on_line_keeps_stderr():
+    code = "import sys; print('x'); sys.stderr.write('bad input'); sys.exit(3)"
+    with pytest.raises(ConversionFailedError, match=r"exited with code 3.*bad input"):
+        run_tool([PY, "-c", code], on_line=lambda _: None)
+
+
+def test_large_stderr_with_on_line():
+    code = "import sys; sys.stderr.write('e' * 1_000_000); print('end')"
+    seen: list[str] = []
+    done = run_tool([PY, "-c", code], on_line=seen.append, timeout=30)
+    assert seen == ["end"]
+    assert len(done.stderr) == 1_000_000
+
+
 if sys.platform == "win32":  # the flags exist nowhere else
 
     def test_tools_and_taskkill_open_no_console_window(monkeypatch):
@@ -194,3 +298,49 @@ if sys.platform == "win32":  # the flags exist nowhere else
         assert flags["python"] & subprocess.CREATE_NO_WINDOW
         assert flags["python"] & subprocess.CREATE_NEW_PROCESS_GROUP
         assert flags["taskkill"] & subprocess.CREATE_NO_WINDOW
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows locks an open file")
+def test_remove_tree_waits_for_a_killed_program_to_let_go(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    held = (work / "half.webm").open("wb")
+    release = threading.Timer(0.2, held.close)
+    release.start()
+    remove_tree(work)
+    release.join()
+    assert not work.exists()
+
+
+def test_remove_tree_gives_up_quietly(tmp_path, monkeypatch):
+    def locked(_folder: object, *, ignore_errors: bool = False) -> None:
+        if not ignore_errors:
+            raise PermissionError(32, "in use")
+
+    monkeypatch.setattr(process.shutil, "rmtree", locked)
+    monkeypatch.setattr(process, "_REMOVE_SECONDS", 0.1)
+    remove_tree(tmp_path)
+
+
+def test_remove_tree_of_a_missing_folder(tmp_path):
+    remove_tree(tmp_path / "gone")
+
+
+@pytest.mark.parametrize("limited", [True, False])
+def test_one_malloc_arena_under_a_memory_limit(use_core_settings, monkeypatch, limited):
+    """glibc reserves address space per thread, which `prlimit --as` counts."""
+    monkeypatch.delenv("MALLOC_ARENA_MAX", raising=False)
+    use_core_settings(CoreSettings(tool_memory_limit=ByteSize(2_000_000_000) if limited else None))
+    code = "import os; print(os.environ.get('MALLOC_ARENA_MAX'))"
+    assert run_tool([PY, "-c", code]).stdout.split() == [b"1" if limited else b"None"]
+
+
+def test_memory_error_far_from_the_end_of_stderr(use_core_settings):
+    """x264 says it ran out of memory first, then ffmpeg adds a page of other errors."""
+    use_core_settings(CoreSettings(tool_memory_limit=ByteSize(2_000_000_000)))
+    code = (
+        "import sys; sys.exit('x264 [error]: malloc of size 26453440 failed' "
+        "+ chr(10) + 'Generic error in an external library ' * 50)"
+    )
+    with pytest.raises(ConversionFailedError, match="ran out of memory"):
+        run_tool([PY, "-c", code])

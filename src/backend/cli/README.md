@@ -26,6 +26,7 @@ different tool.
 ```sh
 convertly photo.png -t jpg                              # one file
 convertly photos -r -t jpg -o thumbs --resize 320x320   # a whole folder
+convertly clip.mov -t mp4                               # a video; offers to download ffmpeg
 convertly "https://example.com/photo.png" -t jpg        # download and convert
 convertly clip -t png                                   # the copied image
 convertly formats photo.png                             # what can this file become?
@@ -43,12 +44,38 @@ right-click menu of Explorer.
 | Category | From | To | Converter |
 |:--|:--|:--|:--|
 | Image | BMP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | GIF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | GIF | AVI, BMP, GIF, JPEG, MKV, MOV, MP4, PDF, PNG, TIFF, WebM, WebP | Animation, Image, Image to PDF, WebP |
 | Image | JPEG 2000 | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | JPEG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | PNG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | TIFF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | WebP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Audio | AAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AC3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AIFF | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | ALAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AMR | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | APE | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | FLAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | M4A | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | MKA | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | MP3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | Ogg | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | Opus | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | WAV | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | WMA | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Video | 3GP | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | AVI | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | FLV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | M4V | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MKV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MOV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MP4 | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MPEG | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | OGV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MPEG-TS | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | SubRip | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |

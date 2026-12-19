@@ -1,4 +1,6 @@
 import contextlib
+import sys
+import threading
 import traceback
 import zipfile
 
@@ -347,3 +349,22 @@ def test_result_without_report(make_converter, src):
     result = engine.convert(src, "jpg")
     assert result.report is None
     assert "report" not in result.model_dump()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows locks an open file")
+def test_interrupted_conversion_leaves_no_work_folder(
+    src, make_converter, use_core_settings, tmp_path
+):
+    """Windows keeps the output of a killed program locked for a moment after Ctrl+C."""
+    work = tmp_path / "work"
+    use_core_settings(CoreSettings(temp_dir=work))
+
+    def interrupted(_self, _src, target, work_dir):
+        held = (work_dir / f"half.{target}").open("wb")
+        threading.Timer(0.2, held.close).start()
+        raise KeyboardInterrupt
+
+    registry.register(make_converter("a", {"png"}, {"jpg"}, body=interrupted))
+    with pytest.raises(KeyboardInterrupt):
+        engine.convert(src, "jpg")
+    assert list(work.iterdir()) == []

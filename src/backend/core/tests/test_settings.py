@@ -183,8 +183,24 @@ def test_engine_does_not_load_service_settings():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
+def test_timeout_shorter_than_media_timeout_rejected():
+    core = CoreSettings(media_timeout_seconds=600)
+    with pytest.raises(ValidationError) as err:
+        Settings(_env_file=None, conversion_timeout_seconds=500, core=core)
+    assert "conversion_timeout_seconds (500.0)" in str(err.value)
+    assert "CONVERTLY_MEDIA_TIMEOUT_SECONDS (600.0)" in str(err.value)
+    assert Settings(_env_file=None, conversion_timeout_seconds=600, core=core)
+
+
+@pytest.mark.parametrize("name", ["MAX_MEDIA_SECONDS", "MEDIA_TIMEOUT_SECONDS"])
+def test_media_limits_must_be_positive(monkeypatch, name):
+    monkeypatch.setenv(f"CONVERTLY_{name}", "0")
+    with pytest.raises(ValidationError):
+        CoreSettings()
+
+
 def test_timeout_shorter_than_tool_timeout_rejected():
-    core = CoreSettings(tool_timeout_seconds=300)
+    core = CoreSettings(tool_timeout_seconds=300, media_timeout_seconds=300)
     with pytest.raises(ValidationError, match="conversion_timeout_seconds"):
         Settings(_env_file=None, conversion_timeout_seconds=10, core=core)
     assert Settings(_env_file=None, conversion_timeout_seconds=300, core=core)

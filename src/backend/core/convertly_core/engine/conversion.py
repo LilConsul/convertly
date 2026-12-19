@@ -323,10 +323,10 @@ def _check_name(name: str | None) -> None:
 
 
 def _output_name(src: Path, target: str, *, several: bool = False, name: str | None = None) -> str:
-    """The result's file name: `name`, else `<stem>.<target>`; `<stem>.zip` for several files."""
+    """The result's file name: `name`, else the stem and the target's extension; `<stem>.zip` for several files."""
     if name is not None:
         return f"{Path(name).stem}.zip" if several else name
-    return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
+    return f"{src.stem}.zip" if several else f"{src.stem}.{FORMATS[target].saved_as}"
 
 
 def _destination(src: Path, folder: Path, name: str) -> Path:

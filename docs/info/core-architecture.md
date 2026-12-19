@@ -229,6 +229,11 @@ playlist that poses as a video reads nothing else. `CONVERTLY_MAX_MEDIA_SECONDS`
 converted and `CONVERTLY_MEDIA_TIMEOUT_SECONDS` each run. They are `slow` converters, so in the services
 they run on `worker-slow`.
 
+**Audio** (`converters/media/audio.py`): `audio` shares that base too, but keeps the tags and the cover by
+default. Formats that share a container are told apart by what is inside (`formats/containers.py`): `alac`
+from `m4a` by the codec, `mka` from `mkv` and `wma` from `wmv` by having no video. `aac` and `mp3` differ in
+the layer bits of the first frame, which is looked up after an ID3 tag.
+
 ## What the services share
 
 The API and the worker never import each other, so what both must agree on lives in core, as
@@ -310,5 +315,5 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra), `Program` (an external program) |
 | `framework/programs.py` | `locate()`: where an external program is, from its setting, PATH or convertly's own copy |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
-| `converters/media/` | `VideoConverter`, `AnimationConverter`, `SoundtrackConverter` on `MediaConverter`: video, gif and soundtracks with ffmpeg |
+| `converters/media/` | `VideoConverter`, `AnimationConverter`, `SoundtrackConverter`, `AudioConverter` on `MediaConverter`: video, gif, soundtracks and audio with ffmpeg |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

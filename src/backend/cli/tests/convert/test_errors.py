@@ -67,7 +67,7 @@ def test_unknown_target_without_a_close_match_lists_what_the_file_can_become(png
 
 
 def test_unknown_target_in_json_lists_the_targets(png):
-    error = json.loads(run(png, "-t", "ap", "--json").stdout)["error"]
+    error = json.loads(run(png, "-t", "jpad", "--json").stdout)["error"]
     assert error["suggestions"] == ["png", "bmp", "gif", "jpg", "pdf", "tiff", "webp"]
 
 

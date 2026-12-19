@@ -38,7 +38,8 @@ class Info:
     @property
     def extension_matches(self) -> bool:
         """False only when the extension names a format other than the content's."""
-        return self.extension_format is None or self.extension_format == self.format
+        saved_as = FORMATS[self.format].saved_as  # ALAC is at home in an .m4a
+        return self.extension_format in (None, self.format, saved_as)
 
 
 def _extension_format(path: Path) -> str | None:

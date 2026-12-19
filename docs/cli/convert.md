@@ -22,6 +22,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Converter options](#converter-options)
 - [WebP](#webp)
 - [Video](#video)
+- [Audio](#audio)
 - [Unlock a PDF](#unlock-a-pdf)
 - [PDF to images](#pdf-to-images)
 - [Images to PDF](#images-to-pdf)
@@ -201,6 +202,28 @@ Error: start is 99 s, but the file is 6 s long
 ```
 
 [`convertly formats video`](formats.md) lists every pair and option.
+
+## Audio
+
+An audio file becomes `mp3`, `m4a`, `aac`, `ogg`, `opus`, `wav`, `flac`, `alac` or `aiff`. Like video, it needs
+ffmpeg ([`convertly install`](install.md)).
+
+```sh
+convertly song.flac -t mp3 --bitrate 320k
+```
+
+- `--bitrate` sets the size and quality of `mp3`, `m4a`, `aac`, `ogg` and `opus`. The other formats are
+  lossless and refuse it.
+- `--sample-rate 44100` and `--channels 1` (mono) or `2` (stereo) change the sound itself. A rate the format
+  does not have is refused with the list of those it has.
+- `--normalize` brings the loudness to the broadcast level (EBU R128, -23 LUFS).
+- `--start` and `--duration` take a part of it: `--start 1:30 --duration 10`.
+- Title, artist and other tags are kept, unlike in video, and so is a JPEG or PNG cover in `mp3`, `m4a`,
+  `flac`, `alac` and `aiff`. `--strip-metadata` removes them.
+- `alac` (Apple Lossless) is written as an `.m4a` file. `wav` and `aiff` have 16 bits per sample.
+
+The limits on length and time are those of [video](#video). [`convertly formats audio`](formats.md) lists
+every pair and option.
 
 ## Unlock a PDF
 

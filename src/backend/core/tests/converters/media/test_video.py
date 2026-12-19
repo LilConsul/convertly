@@ -114,9 +114,9 @@ def test_video_without_sound(make_video, convert_to, measure):
 
 
 def test_audio_only_file(run_ffmpeg, convert_to, tmp_path):
-    src = tmp_path / "song.wmv"
-    run_ffmpeg("-f", "lavfi", "-i", "sine", "-t", "1", "-f", "asf", src)
-    with pytest.raises(InvalidInputError, match=r"song\.wmv has no video"):
+    src = tmp_path / "song.webm"
+    run_ffmpeg("-f", "lavfi", "-i", "sine", "-t", "1", src)
+    with pytest.raises(InvalidInputError, match=r"song\.webm has no video"):
         convert_to(src, "mp4")
 
 

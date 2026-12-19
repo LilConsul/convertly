@@ -56,6 +56,8 @@ class Avif(ImageFormat):
 ```
 
 - `name` defaults to the lowercased class name (`"avif"`).
+- `saved_as` is the extension of the files convertly writes, when it is not the name (`alac` is saved as
+  `m4a`).
 - `label` is its display name in the official spelling, next to `mime` and `extensions`. It
   defaults to `name.upper()` (`"AVIF"`); set it when that is wrong (`label = "WebP"`). It is
   not inherited from a concrete parent format.

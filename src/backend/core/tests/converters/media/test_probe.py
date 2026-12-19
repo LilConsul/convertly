@@ -40,7 +40,9 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'file:a.mp4':
 
 
 def test_video_with_sound():
-    assert parse_probe(MP4) == MediaInfo(duration=5.02, has_video=True, has_audio=True)
+    assert parse_probe(MP4) == MediaInfo(
+        duration=5.02, has_video=True, has_audio=True, sample_rate=44100
+    )
 
 
 def test_unknown_duration():
@@ -50,7 +52,13 @@ def test_unknown_duration():
 
 
 def test_cover_art_is_not_video():
-    assert parse_probe(MP3_WITH_COVER) == MediaInfo(duration=2.0, has_video=False, has_audio=True)
+    assert parse_probe(MP3_WITH_COVER) == MediaInfo(
+        duration=2.0, has_video=False, has_audio=True, sample_rate=44100, cover=1
+    )
+
+
+def test_cover_in_a_rare_format_is_left_out():
+    assert parse_probe(MP3_WITH_COVER.replace("Video: png", "Video: webp")).cover is None
 
 
 def test_title_that_looks_like_a_stream():

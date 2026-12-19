@@ -49,8 +49,8 @@ convertly clip -t webp -o shots             # shots/clipboard.webp
 convertly clip -t webp --name screenshot -o shots --overwrite
 ```
 
-A file that exists is kept unless you pass `--overwrite`. `--name` takes the same
-[templates](convert.md#name-the-results) as `convert`.
+A file that exists is kept unless you pass `--overwrite`. The extension is added to
+a name without a dot.
 
 `--open` shows the result in its default program. Without `--name` or `-o` that is the cached file, which the
 next `clip` deletes.
@@ -64,7 +64,7 @@ The options of the converter for the target work as they do in [`convert`](conve
 | ----------------- | ------------------------------------- |
 | `-t`, `--to`      | Target format, e.g. png.              |
 | `-o`, `--output-dir PATH` | Also save the result in this folder. |
-| `--name TEMPLATE` | Also save the result, under this name; in the current folder without -o. |
+| `--name NAME`     | Also save the result, under this name, e.g. screenshot; in the current folder without -o. |
 | `--overwrite`     | Replace an existing output file.      |
 | `--open`          | Open the result when the conversion is done. |
 | `-q`, `--quiet`   | Print nothing on success.             |

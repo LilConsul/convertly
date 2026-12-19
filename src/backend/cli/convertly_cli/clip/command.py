@@ -96,8 +96,8 @@ class ClipCommand(ConvertCommand):
 @click.option(
     "--name",
     "name_template",
-    metavar="TEMPLATE",
-    help="Also save the result, under this name; in the current folder without -o.",
+    metavar="NAME",
+    help="Also save the result, under this name, e.g. screenshot; in the current folder without -o.",
 )
 @click.option("--overwrite", is_flag=True, help="Replace an existing output file.")
 @click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")

@@ -549,7 +549,7 @@ EXAMPLES = (
     "--name",
     "name_template",
     metavar="TEMPLATE",
-    help="Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added.",
+    help="Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added.",
 )
 @click.option("--fail-fast", is_flag=True, help="Stop starting files after the first failure.")
 @click.option(

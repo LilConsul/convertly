@@ -301,7 +301,9 @@ inputs is numbered the same way. The one exception is
 
 ## Name the results
 
-`--name TEMPLATE` sets the output name. It works for one file and for a batch:
+`--name` sets the output name. A plain name is enough for one file: `--name cover` writes `cover.jpg`.
+A template builds the name from the input's, for one file or a batch. Put it in quotes, because
+PowerShell gives `{` a meaning of its own:
 
 | Placeholder    | Becomes                                         | For `photos/img_01.png -t jpg` |
 | -------------- | ----------------------------------------------- | ------------------------------ |
@@ -332,11 +334,17 @@ convertly photo.png -t jpg --resize 640x640 --name "{stem}-small"
 ✓ photo.png → photo-small.jpg  102 kB → 53.7 kB (-47%)  0.1 s
 ```
 
-An unknown placeholder is a usage error (exit `2`):
+An unknown placeholder, or `--name` with nothing after it, is a usage error (exit `2`) that explains
+the template:
 
 ```text
 Error: name has unknown placeholder {bogus}; use {ext}, {n}, {source_ext}, {stem}
-  --name: name has unknown placeholder {bogus}; use {ext}, {n}, {source_ext}, {stem}
+Give a name, and the extension is added: --name photo-small
+Or build it from the input's name, in quotes: --name "{stem}-small"
+  {stem}        the input's name without its extension
+  {ext}         the target format's extension
+  {source_ext}  the input's extension
+  {n}           the file's number in a batch, from 1
 ```
 
 Names that still clash after the template are [numbered](#clashes-are-numbered).
@@ -641,7 +649,7 @@ From `convertly convert --help`:
 | `--update`              |                        | Convert a file only when it is newer than its output.                              |
 | `-r`, `--recursive`     |                        | Convert the files in folders, and in their folders.                                |
 | `-j`, `--jobs`          | INTEGER RANGE [x>=1]   | How many files to convert at once. Default: one per CPU.                           |
-| `--name`                | TEMPLATE               | Output file name, e.g. {stem}-small.{ext}; also {source_ext} and {n}. No dot: .{ext} is added. |
+| `--name`                | TEMPLATE               | Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added. |
 | `--fail-fast`           |                        | Stop starting files after the first failure.                                       |
 | `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
 | `--dry-run`             |                        | Show what would be written, without writing it.                                    |

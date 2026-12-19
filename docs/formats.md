@@ -41,9 +41,14 @@ in convertly_core. Do not edit. -->
 | WebM | Video | `.webm` | - | `video/webm` |
 | WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
+| ASS | Text | `.ass` | - | `text/x-ssa` |
 | JSON | Text | `.json` | - | `application/json` |
 | Property list | Text | `.plist` | - | `application/x-plist` |
+| SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
+| SSA | Text | `.ssa` | - | `text/x-ssa` |
+| MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
 | TOML | Text | `.toml` | - | `application/toml` |
+| WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
 | XML | Text | `.xml` | - | `application/xml` |
 | YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
 
@@ -392,6 +397,11 @@ in convertly_core. Do not edit. -->
 | `pdf` | `png` | `pdf_to_image` |
 | `pdf` | `tiff` | `pdf_to_image` |
 | `pdf` | `webp` | `pdf_to_image` |
+| `ass` | `ass` | `subtitles` |
+| `ass` | `srt` | `subtitles` |
+| `ass` | `ssa` | `subtitles` |
+| `ass` | `sub` | `subtitles` |
+| `ass` | `vtt` | `subtitles` |
 | `json` | `json` | `structured` |
 | `json` | `plist` | `structured` |
 | `json` | `toml` | `structured` |
@@ -402,11 +412,31 @@ in convertly_core. Do not edit. -->
 | `plist` | `toml` | `structured` |
 | `plist` | `xml` | `structured` |
 | `plist` | `yaml` | `structured` |
+| `srt` | `ass` | `subtitles` |
+| `srt` | `srt` | `subtitles` |
+| `srt` | `ssa` | `subtitles` |
+| `srt` | `sub` | `subtitles` |
+| `srt` | `vtt` | `subtitles` |
+| `ssa` | `ass` | `subtitles` |
+| `ssa` | `srt` | `subtitles` |
+| `ssa` | `ssa` | `subtitles` |
+| `ssa` | `sub` | `subtitles` |
+| `ssa` | `vtt` | `subtitles` |
+| `sub` | `ass` | `subtitles` |
+| `sub` | `srt` | `subtitles` |
+| `sub` | `ssa` | `subtitles` |
+| `sub` | `sub` | `subtitles` |
+| `sub` | `vtt` | `subtitles` |
 | `toml` | `json` | `structured` |
 | `toml` | `plist` | `structured` |
 | `toml` | `toml` | `structured` |
 | `toml` | `xml` | `structured` |
 | `toml` | `yaml` | `structured` |
+| `vtt` | `ass` | `subtitles` |
+| `vtt` | `srt` | `subtitles` |
+| `vtt` | `ssa` | `subtitles` |
+| `vtt` | `sub` | `subtitles` |
+| `vtt` | `vtt` | `subtitles` |
 | `xml` | `json` | `structured` |
 | `xml` | `plist` | `structured` |
 | `xml` | `toml` | `structured` |
@@ -500,6 +530,14 @@ No options.
 | `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
 | `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
 | `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
+
+### Subtitles (`subtitles`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `encoding` | text | `"utf-8"` | - | - | all | Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files. |
+| `fps` | number | - | `(0, -]` | - | all | MicroDVD frame rate. Needed for sub output, and for sub input that does not state it. |
+| `shift` | number | `0.0` | - | - | all | Seconds to move every subtitle by; negative is earlier. |
 
 ### WebP (`webp`)
 

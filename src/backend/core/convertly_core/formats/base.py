@@ -153,9 +153,16 @@ class ArchiveFormat(Format, family="archive"):
 
 
 class TextFormat(Format, family="text"):
-    """Base for text formats: chosen by extension, then confirmed by content."""
+    """Base for text formats: chosen by extension, then confirmed by content.
+
+    Attributes:
+        legacy_encodings: Files may be in a legacy 8-bit encoding (cp1251, ...) that only the
+            converter can decode, once told which. Content that is not valid UTF-8 is then
+            checked as Latin-1, which keeps the ASCII structure intact.
+    """
 
     compressed = False
+    legacy_encodings: ClassVar[bool] = False
 
     @override
     @classmethod
@@ -164,10 +171,11 @@ class TextFormat(Format, family="text"):
 
     @classmethod
     def check_text(cls, text: str) -> None:
-        """Validate decoded file content. The default accepts any UTF-8 text.
+        """Validate decoded file content. The default accepts any text.
 
         Args:
-            text: The whole file, decoded as UTF-8.
+            text: The whole file, decoded by its byte-order mark (UTF-8 without one), or as
+                Latin-1 when it is not UTF-8 and `legacy_encodings` is set.
 
         Raises:
             ValueError: If `text` is not valid for this format.

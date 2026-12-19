@@ -128,7 +128,7 @@ class VideoConverter(_VideoEncoder):
     """Audio bitrate in kbit/s, such as 192k. The default depends on the format."""
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         info = self._probe(src)
         if not info.has_video:
             raise InvalidInputError(f"{src.name} has no video")
@@ -192,7 +192,7 @@ class AnimationConverter(_VideoEncoder):
     targets = frozenset(_CONTAINERS)
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         info = self._probe(src)
         out = work_dir / f"{src.stem}.{target}"
         self._encode(src, out, self._video_args(target), info=info)

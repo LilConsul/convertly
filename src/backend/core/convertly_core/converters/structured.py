@@ -12,10 +12,10 @@ import re
 from datetime import date, datetime, time
 from typing import TYPE_CHECKING, Annotated, Any, cast, override
 
-from pydantic import AfterValidator, Field, PrivateAttr
+from pydantic import AfterValidator, Field
 
 from convertly_core.errors import ConversionFailedError, InvalidInputError
-from convertly_core.formats import FORMATS, detect_format
+from convertly_core.formats import FORMATS
 from convertly_core.formats.detection import text_encoding
 from convertly_core.formats.parsing import parse_plist, parse_yaml
 from convertly_core.framework import Converter, Module, register
@@ -235,21 +235,14 @@ class StructuredDataConverter(Converter):
     attribute_prefix: Annotated[str, Field(pattern=r"^[^#\s]+$")] = "@"
     """What marks a key as an XML attribute. Only matters when converting from or to XML."""
 
-    _source: str | None = PrivateAttr(default=None)
-
     @override
-    def model_post_init(self, context: Any, /) -> None:
-        # A stored file has no extension to tell the text formats apart by.
-        self._source = (context or {}).get("source")
-
-    @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         self.report_progress(0.1, "read")
         data = src.read_bytes()
         limit = max(_MIN_LIMIT, _VALUES_PER_BYTE * len(data))
         fitter = _Fitter(target, sort_keys=self.sort_keys, limit=limit)
         try:
-            tree = fitter.fit(self._read(data, self._source or detect_format(src)))
+            tree = fitter.fit(self._read(data, source))
             self.report_progress(0.6, "write")
             written = self._write(tree, target)
         except RecursionError:

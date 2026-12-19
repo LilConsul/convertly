@@ -78,10 +78,20 @@ def detect_format(path: Path, *, check_text: bool = True) -> str:
     if not check_text:
         return text_fmt.name
     try:
-        text_fmt.check_text(path.read_bytes().decode(encoding))
+        text_fmt.check_text(_decode(path.read_bytes(), encoding, text_fmt))
     except (
         ValueError,
         RecursionError,
     ):  # Unicode- and JSONDecodeError are ValueErrors; deep JSON recurses
         raise InvalidInputError(f"{path.name} is not valid {text_fmt.name}") from None
     return text_fmt.name
+
+
+def _decode(data: bytes, encoding: str, fmt: type[TextFormat]) -> str:
+    """Decode a text file for `check_text`, see `TextFormat.legacy_encodings`."""
+    try:
+        return data.decode(encoding)
+    except UnicodeDecodeError:
+        if fmt.legacy_encodings and encoding == "utf-8-sig":
+            return data.decode("latin-1")
+        raise

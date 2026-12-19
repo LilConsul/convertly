@@ -58,7 +58,7 @@ class PdfToImageConverter(PdfConverter):
     """One-based page numbers or ranges, such as 1-3,5. Defaults to all pages."""
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         from pypdfium2 import PdfiumError, raw
 
         try:

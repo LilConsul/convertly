@@ -5,6 +5,7 @@ Small real files for trying convertly by hand, sorted by category. From the repo
 ```sh
 convertly test-files/images/red-panda.jpg -t webp
 convertly test-files/images/* -t png -o out
+convertly test-files/subtitles/example.srt -t vtt
 ```
 
 ## Downloaded
@@ -32,6 +33,12 @@ convertly test-files/images/* -t png -o out
 
 The other `video/rabbit.*` files are the first 5 seconds of `rabbit.mp4`, and the other `audio/example*` files are
 `example.ogg`, both converted with ffmpeg. The `example*` files keep the CC BY-SA 3.0 license.
+
+## Hand-authored
+
+| File | Notes |
+|:--|:--|
+| `subtitles/example.srt`, `example.vtt`, `example.ass`, `example.ssa`, `example.sub` | Small English subtitle samples for each supported format; the MicroDVD file states its frame rate |
 
 ## Files that fail on purpose
 

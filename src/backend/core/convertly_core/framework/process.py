@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 _STDERR_TAIL = 500  # characters of stderr kept in a failure message
 _REAP_SECONDS = 5  # how long to wait for a killed tree to release its pipes
 _CPU_HARD_MARGIN = 5  # seconds between the CPU soft limit (SIGXCPU) and the hard one (SIGKILL)
+_REMOVE_SECONDS = 2  # how long a folder may stay locked before it is left behind
 _POLL_SECONDS = 0.25  # how often a running program's cancel check is polled
 # A console program started by a program without a console (`convertlyw`) would open a window.
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -103,7 +104,28 @@ def run_tool(  # noqa: PLR0913 - one keyword per way to run a program
             _raise_exit(proc.returncode, stderr, name, cpu_limit, memory_bytes)
         return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
     finally:
-        shutil.rmtree(home, ignore_errors=True)
+        remove_tree(home)
+
+
+def remove_tree(folder: Path) -> None:
+    """Delete a work folder; one that stays locked is left behind.
+
+    Windows may keep the files of a program that was just killed open for a few milliseconds, so a
+    single try would leave its half-written output in the temp folder.
+    """
+    deadline = time.monotonic() + _REMOVE_SECONDS
+    while True:
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                shutil.rmtree(folder, ignore_errors=True)  # at least what is not locked
+                return
+            time.sleep(0.02)
+        else:
+            return
 
 
 def limited_argv(

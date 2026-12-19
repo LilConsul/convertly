@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from convertly_core.errors import (
 )
 from convertly_core.framework import process
 from convertly_core.framework.cancel import cancel_scope
-from convertly_core.framework.process import limited_argv, run_tool
+from convertly_core.framework.process import limited_argv, remove_tree, run_tool
 
 PY = sys.executable
 
@@ -297,3 +298,29 @@ if sys.platform == "win32":  # the flags exist nowhere else
         assert flags["python"] & subprocess.CREATE_NO_WINDOW
         assert flags["python"] & subprocess.CREATE_NEW_PROCESS_GROUP
         assert flags["taskkill"] & subprocess.CREATE_NO_WINDOW
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows locks an open file")
+def test_remove_tree_waits_for_a_killed_program_to_let_go(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    held = (work / "half.webm").open("wb")
+    release = threading.Timer(0.2, held.close)
+    release.start()
+    remove_tree(work)
+    release.join()
+    assert not work.exists()
+
+
+def test_remove_tree_gives_up_quietly(tmp_path, monkeypatch):
+    def locked(_folder: object, *, ignore_errors: bool = False) -> None:
+        if not ignore_errors:
+            raise PermissionError(32, "in use")
+
+    monkeypatch.setattr(process.shutil, "rmtree", locked)
+    monkeypatch.setattr(process, "_REMOVE_SECONDS", 0.1)
+    remove_tree(tmp_path)
+
+
+def test_remove_tree_of_a_missing_folder(tmp_path):
+    remove_tree(tmp_path / "gone")

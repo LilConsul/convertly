@@ -32,6 +32,7 @@ from convertly_core.framework import Converter, catalog, registry
 from convertly_core.framework.cancel import raise_if_cancelled
 from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
+from convertly_core.framework.process import remove_tree
 from convertly_core.framework.progress import Progress, ProgressCallback, guarded
 from convertly_core.framework.requirements import check
 
@@ -405,7 +406,7 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
         raise_if_cancelled()
         _place(produced, dest)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        remove_tree(work)
     progress(Progress(1.0, "done"))
     return ConversionResult(
         output=dest,

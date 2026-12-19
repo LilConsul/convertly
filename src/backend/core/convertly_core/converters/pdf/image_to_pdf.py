@@ -15,21 +15,35 @@ from convertly_core.framework.requirements import PILLOW
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from PIL.Image import Image
+
 _PASSTHROUGH = {"JPEG", "JPEG2000"}
+# EXIF orientations img2pdf applies by rotating the page. It cannot mirror (2, 4, 5, 7).
+_PAGE_ROTATIONS = {1, 3, 6, 8}
 _PAGE_SIZES = {"a4": (210 * 72 / 25.4, 297 * 72 / 25.4), "letter": (612, 792)}
 
 
 def _image_bytes(src: Path) -> bytes:
-    """Pass JPEG streams through untouched. Normalize other first frames to lossless PNG."""
-    from PIL import ImageOps
+    """Pass JPEG streams through untouched when img2pdf can orient them, else make a PNG."""
+    from PIL.ExifTags import Base
 
     with open_image(src, passthrough=_PASSTHROUGH) as image:
-        if image.format in _PASSTHROUGH:
+        if image.format not in _PASSTHROUGH:
+            return _upright_png(image)
+        if image.getexif().get(Base.Orientation, 1) in _PAGE_ROTATIONS:
             return src.read_bytes()
-        frame = fit_mode(ImageOps.exif_transpose(image), "png")
-        buffer = BytesIO()
-        frame.save(buffer, "PNG", dpi=image.info.get("dpi"))
-        return buffer.getvalue()
+    with open_image(src) as image:
+        return _upright_png(image)
+
+
+def _upright_png(image: Image) -> bytes:
+    """The first frame, turned upright, as lossless PNG."""
+    from PIL import ImageOps
+
+    frame = fit_mode(ImageOps.exif_transpose(image), "png")
+    buffer = BytesIO()
+    frame.save(buffer, "PNG", dpi=image.info.get("dpi"))
+    return buffer.getvalue()
 
 
 @register

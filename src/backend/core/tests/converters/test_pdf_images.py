@@ -14,6 +14,9 @@ from convertly_core.converters.pdf import pdf_to_image
 
 pikepdf = pytest.importorskip("pikepdf")
 Image = pytest.importorskip("PIL.Image")
+ImageOps = pytest.importorskip("PIL.ImageOps")
+
+EXIF_ORIENTATION = 0x0112
 
 
 @pytest.fixture
@@ -89,6 +92,32 @@ def test_image_to_pdf(tmp_path, source):
         if source in {"jpg", "jp2"}:
             (image,) = pdf.pages[0].get_images().values()
             assert image.read_raw_bytes() == src.read_bytes()
+
+
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_jpeg_orientation(tmp_path, orientation):
+    src = tmp_path / "photo.jpg"
+    stored = Image.new("RGB", (96, 48), "red")
+    stored.paste((0, 0, 255), (0, 0, 48, 24))
+    exif = Image.Exif()
+    exif[EXIF_ORIENTATION] = orientation
+    stored.save(src, exif=exif, dpi=(72, 72))
+    pdf = convert(src, "pdf").output
+    with pikepdf.Pdf.open(pdf) as document:
+        (embedded,) = document.pages[0].get_images().values()
+        passed_through = embedded.read_raw_bytes() == src.read_bytes()
+        assert passed_through == (orientation in {1, 3, 6, 8})
+    with Image.open(src) as image:
+        upright = ImageOps.exif_transpose(image)
+    with Image.open(convert(pdf, "png", {"dpi": 72}, name="page.png").output) as page:
+        assert page.size == upright.size
+        assert _blue_quarters(page) == _blue_quarters(upright)
+
+
+def _blue_quarters(image):
+    w, h = image.size
+    centres = [(x, y) for y in (h // 4, 3 * h // 4) for x in (w // 4, 3 * w // 4)]
+    return [image.convert("RGB").getpixel(xy)[2] > 128 for xy in centres]
 
 
 @pytest.mark.parametrize(

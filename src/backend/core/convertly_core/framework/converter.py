@@ -62,7 +62,6 @@ class Converter(BaseModel, ABC):
     targets: ClassVar[frozenset[str]]
     requires: ClassVar[tuple[Requirement, ...]] = ()
     queue: ClassVar[Literal["fast", "slow"]] = "fast"
-    allow_same_format: ClassVar[bool] = False  # a credential may opt in for an API batch
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
 

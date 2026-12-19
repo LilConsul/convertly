@@ -59,6 +59,20 @@ def test_same_format_and_unsupported_pairs_are_skipped():
     )
 
 
+def test_same_format_needs_a_validated_secret(make_converter):
+    registry.register(
+        make_converter("unlock", {"pdf"}, {"pdf"}, fields={"key": (SecretStr | None, None)})
+    )
+    pairs = [("pdf", "pdf")]
+    for options in ({}, {"key": None}):
+        assert plan_pairs(pairs, options) == [
+            SkippedPairPlan("pdf", Skipped(SkipCode.SAME_FORMAT, "already pdf"))
+        ]
+    assert plan_pairs(pairs, {"key": "secret"}) == [
+        PairPlan("pdf", "unlock", "fast", {}, {"key": SecretStr("secret")})
+    ]
+
+
 def test_a_value_rejected_by_every_holder_raises():
     with pytest.raises(InvalidOptionsError):
         plan_pairs([("png", "webp"), ("jpg", "webp")], {"quality": 500})

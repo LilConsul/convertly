@@ -269,7 +269,9 @@ def _classify(
     size, read = _read(src)
     if not isinstance(read, str):
         return _item(src, size, read)
-    found = _find_converter(read, target, in_place=in_place)
+    if read == target and not in_place:
+        return _item(src, size, Skipped(SkipCode.SAME_FORMAT, f"already {target}"), source=read)
+    found = _find_converter(read, target)
     if isinstance(found, Skipped):
         return _item(src, size, found, source=read)
     try:
@@ -280,20 +282,12 @@ def _classify(
     return _item(src, size, None, source=read, converter=found.name)
 
 
-def _find_converter(
-    source: str, target: str, *, in_place: bool = False, check_same_format: bool = False
-) -> type[Converter] | Skipped:
+def _find_converter(source: str, target: str) -> type[Converter] | Skipped:
     """The converter for `source` -> `target`, or why the pair is skipped."""
-    same = source == target and not in_place
     try:
-        cls = registry.find(source, target)
+        return registry.find(source, target)
     except UnsupportedConversionError:
-        if not same:
-            return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
-    else:
-        if not same or (check_same_format and cls.allow_same_format):
-            return cls
-    return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
+        return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,10 +336,7 @@ def plan_pairs[V](
     known: set[str] = set()
     for target, indexes in by_target.items():
         classes: dict[str, tuple[type[Converter], str]] = {}
-        found = {
-            index: _find_converter(pairs[index][0], target, check_same_format=bool(options))
-            for index in indexes
-        }
+        found = {index: _find_converter(pairs[index][0], target) for index in indexes}
         for index, cls in found.items():
             if not isinstance(cls, Skipped):
                 classes.setdefault(cls.name, (cls, pairs[index][0]))
@@ -364,11 +355,11 @@ def _pair_plan[V](
     options: Mapping[str, V],
     fits: Mapping[str, _Fit],
 ) -> PairPlan[V] | SkippedPairPlan:
+    if source == target and (isinstance(cls, Skipped) or not fits[cls.name].secrets):
+        return SkippedPairPlan(target, Skipped(SkipCode.SAME_FORMAT, f"already {target}"))
     if isinstance(cls, Skipped):
         return SkippedPairPlan(target=target, skipped=cls)
     fit = fits[cls.name]
-    if source == target and not fit.secrets:
-        return SkippedPairPlan(target, Skipped(SkipCode.SAME_FORMAT, f"already {target}"))
     excluded = fit.secrets.keys() | set(fit.dropped)
     kept = {key: value for key, value in options.items() if key not in excluded}
     return PairPlan(

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal, Self, override
 from pydantic import Field, model_validator
 
 from convertly_core.converters.image import ImageConverter
-from convertly_core.converters.raster import fit_mode, open_image
+from convertly_core.converters.raster import colour_space, fit_mode, open_image
 from convertly_core.errors import InvalidInputError
 from convertly_core.framework import Converter, Module, register
 from convertly_core.framework.models import ConverterOutput
@@ -42,6 +42,9 @@ def _upright_png(image: Image) -> bytes:
     from PIL import ImageOps
 
     frame = fit_mode(ImageOps.exif_transpose(image), "png")
+    # The colour profile would be wrong for pixels moved to another colour space (CMYK -> RGB).
+    if colour_space(frame.mode) != colour_space(image.mode):
+        frame.info.pop("icc_profile", None)
     buffer = BytesIO()
     frame.save(buffer, "PNG", dpi=image.info.get("dpi"))
     return buffer.getvalue()

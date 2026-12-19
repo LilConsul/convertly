@@ -162,6 +162,18 @@ def test_mpo_first_jpeg_passes_through(tmp_path):
         assert src.read_bytes().startswith(embedded.read_raw_bytes())
 
 
+@pytest.mark.parametrize(("mode", "profile_kept"), [("RGB", True), ("CMYK", False)])
+def test_profile_dropped_when_colour_space_changes(tmp_path, mode, profile_kept):
+    from PIL import ImageCms
+
+    src = tmp_path / "scan.tiff"
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()  # stand-in
+    Image.new(mode, (8, 8)).save(src, icc_profile=profile)
+    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+        (embedded,) = pdf.pages[0].get_images().values()
+        assert (embedded.ColorSpace != "/DeviceRGB") == profile_kept
+
+
 def test_pixel_limit_before_render(document):
     with pytest.raises(InputTooLargeError):
         convert(document, "png", {"dpi": 20000})

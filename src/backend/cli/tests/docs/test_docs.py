@@ -100,3 +100,14 @@ def test_docs_unwritable_output_is_a_clean_error(tmp_path):
     assert r.exit_code == 3
     assert r.stderr.startswith(f"Error: cannot write {out}: ")
     assert "Traceback" not in r.output
+
+
+def test_markdown_without_status_is_the_same_on_every_machine():
+    from convertly_cli.docs.render import markdown
+    from convertly_core.framework.catalog import catalog
+
+    ready = markdown(catalog(lambda _cls: None), status=False)
+
+    assert "| Source | Target | Converter |\n" in ready
+    assert "| `png` | `jpg` | `image` |\n" in ready
+    assert "available" not in _section(ready, "Conversions")

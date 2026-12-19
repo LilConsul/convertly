@@ -40,18 +40,19 @@ def _formats(cat: Catalog) -> list[str]:
     return ["## Formats", "", *_table(header, rows)]
 
 
-def _conversions(cat: Catalog) -> list[str]:
+def _conversions(cat: Catalog, *, status: bool) -> list[str]:
+    header = ["Source", "Target", "Converter"]
     rows = [
-        [
-            f"`{f.format}`",
-            f"`{t.format}`",
-            f"`{t.converter}`",
-            "available" if t.available else _cell(f"unavailable: {t.reason}"),
-        ]
+        [f"`{f.format}`", f"`{t.format}`", f"`{t.converter}`"]
         for f in cat.formats
         for t in f.targets
     ]
-    return ["## Conversions", "", *_table(["Source", "Target", "Converter", "Status"], rows)]
+    if status:
+        header.append("Status")
+        targets = [t for f in cat.formats for t in f.targets]
+        for row, t in zip(rows, targets, strict=True):
+            row.append("available" if t.available else _cell(f"unavailable: {t.reason}"))
+    return ["## Conversions", "", *_table(header, rows)]
 
 
 def _range(option: OptionInfo) -> str:
@@ -88,15 +89,19 @@ def _converter(converter: ConverterInfo) -> list[str]:
     return [f"### {_cell(converter.label)} (`{converter.name}`)", "", *body]
 
 
-def markdown(cat: Catalog) -> str:
-    """The reference for `cat` as Markdown, ending with a newline."""
+def markdown(cat: Catalog, *, status: bool = True) -> str:
+    """The reference for `cat` as Markdown, ending with a newline.
+
+    `status=False` leaves out whether each conversion works on this machine, for a text that is
+    the same everywhere (`docs/formats.md`).
+    """
     converters: list[str] = ["## Converters"]
     for converter in cat.converters:
         converters += ["", *_converter(converter)]
     sections = [
         ["# Convertly formats"],
         _formats(cat),
-        _conversions(cat),
+        _conversions(cat, status=status),
         converters,
     ]
     return "\n\n".join("\n".join(s) for s in sections) + "\n"

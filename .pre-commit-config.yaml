@@ -110,6 +110,18 @@ repos:
         files: ^src/backend/(api|core)/|^docs/openapi\.json$|^docs/error-codes\.md$|^src/frontend/src/lib/api/schema\.d\.ts$|^src/frontend/tools/api-types/
         pass_filenames: false
 
+  # ---------------------------------------------------------------- Shared: supported formats
+  # Writes docs/formats.md and the table in the CLI's README from the registered converters
+  # (.github/scripts/formats_docs.py). If a file changes, it fails: stage it and commit again.
+  - repo: local
+    hooks:
+      - id: formats-docs
+        name: "[Shared] Generate formats docs"
+        entry: uv run --project src/backend --frozen python .github/scripts/formats_docs.py
+        language: unsupported
+        files: ^src/backend/(core|cli)/|^docs/formats\.md$|^\.github/scripts/formats_docs\.py$
+        pass_filenames: false
+
   # ---------------------------------------------------------------- Frontend
   - repo: local
     hooks:

@@ -1,8 +1,7 @@
 # convertly
 
 A simple way of converting files: pick a file, pick a format, get the result.
-
-The WebP converter finds the smallest file that still looks the same: on the built-in benchmark it is 10.6% smaller than a fixed quality at the same guaranteed SSIM >= 0.97 ([details](docs/cli/benchmark.md)).
+See [every supported format and option](docs/formats.md).
 
 convertly comes three ways, all on the same conversion engine:
 
@@ -20,6 +19,9 @@ convertly photos -r -t jpg -o thumbs --resize 320x320   # a whole folder
 convertly formats                                       # what converts to what
 convertly                                               # not sure? the wizard asks
 ```
+
+The WebP converter finds the smallest file that still looks the same: on the built-in benchmark it is
+10.6% smaller than a fixed quality at the same guaranteed SSIM >= 0.97 ([details](docs/cli/benchmark.md)).
 
 ## Install
 
@@ -54,6 +56,7 @@ The [development guide](docs/howto/development.md) covers checks, commits and CI
 | Read                                                       | For                                                       |
 | ---------------------------------------------------------- | --------------------------------------------------------- |
 | [CLI guide](docs/cli/README.md)                            | every `convertly` command, with examples                  |
+| [Supported formats](docs/formats.md)                       | every format, conversion and option                       |
 | [Development](docs/howto/development.md)                   | setting up a clone, checks, hooks, commits, CI, Docker    |
 | [Deploy with TLS](docs/howto/deploy-tls.md)                | running the production stack over HTTPS                   |
 | [Release the CLI](docs/howto/release.md)                   | publishing a version to PyPI and GitHub Releases          |

@@ -42,6 +42,7 @@ Usage: make <target>
 Setup
   install-dev    Install all dependencies, git hooks and the commit template
   api-types      Regenerate docs/openapi.json and the frontend API types from it
+  formats-docs   Regenerate docs/formats.md and the formats table in the CLI README
   install-cli    Install the `convertly` CLI globally (uv tool)
   uninstall-cli  Remove the globally installed `convertly` CLI, its tab completion and its right-click menu
   bump           Set the CLI and core version, e.g. make bump VERSION=0.2.0
@@ -60,7 +61,7 @@ Quality
   format         Auto-fix lint issues and format all code (format-be: ruff + StyLua, format-fe)
   typecheck      Type-check backend and frontend (typecheck-be: ty, typecheck-fe: tsc)
   test           Run backend and frontend tests (test-be: pytest, test-fe: vitest)
-  docs-check     Check the header of every docs page (Status, Created, Updated, Owner)
+  docs-check     Check the header of every docs page and that the formats docs are up to date
 
 endef
 
@@ -97,6 +98,10 @@ install-dev: check-uv check-bun
 api-types: check-uv check-bun
 	uv --directory $(BACKEND) run python -m convertly_api.export_openapi
 	bun run --cwd $(FRONTEND) api:types
+
+.PHONY: formats-docs
+formats-docs: check-uv
+	uv run --project $(BACKEND) --frozen python .github/scripts/formats_docs.py
 
 .PHONY: bump
 bump: check-uv check-bun
@@ -207,5 +212,6 @@ test-fe: check-bun
 docs-check: check-uv
 	uv run --project $(BACKEND) --frozen pytest .github/scripts -q -p no:cacheprovider
 	uv run --project $(BACKEND) --frozen python .github/scripts/docs_headers.py --check
+	uv run --project $(BACKEND) --frozen python .github/scripts/formats_docs.py --check
 
 check: lint typecheck test docs-check

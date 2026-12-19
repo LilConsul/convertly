@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `docs` prints a reference of everything this installation can convert, as Markdown: the formats,
 every conversion with its converter, and every converter's options. It reads the same catalog as
@@ -13,6 +13,9 @@ convertly docs                      # to stdout
 convertly docs -o formats.md        # to a file
 convertly docs -o formats.md --force
 ```
+
+[docs/formats.md](../formats.md) is the same reference for everything convertly supports, without the
+status column. It is regenerated on commit (`make formats-docs`).
 
 ## Options
 

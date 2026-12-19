@@ -59,6 +59,20 @@ writes XLSX in 2.5 s; calamine reads XLSX in 0.2 s and ODS in 0.1 s. So, unlike 
 - C: polars instead of pandas. Rejected: issue and team expect pandas; HTML/XML/Markdown
   writers missing.
 
+## Builds on PR #170 (structured data)
+
+This work starts after #170 merges, or on top of its branch. #170 already adds the `xml` format
+(`formats/text.py`, well-formed check with expat) and the `structured` converter, which owns
+every pair among json, yaml, toml, xml and plist. Registration allows one converter per pair and
+raises on a second claim at import, so:
+
+- We do not add `Xml`; we reuse #170's.
+- `data` skips the pairs `structured` owns: `json → xml` and `xml → json` (and every same-format
+  pair). A list of records between JSON and XML goes through `structured`.
+- Like `structured`, `data` takes the source format from the validation context in
+  `model_post_init` (stored files have no extension, so `src` cannot tell CSV from TSV).
+- Both change the `all` extra in `core/pyproject.toml`: `all = ["convertly-core[image,pdf,structured,data]"]`.
+
 ## Design
 
 ### Formats (`convertly_core/formats/`)
@@ -66,8 +80,7 @@ writes XLSX in 2.5 s; calamine reads XLSX in 0.2 s and ODS in 0.1 s. So, unlike 
 New classes:
 
 - `text.py`: `Tsv` (`.tsv`, `.tab`), `Jsonl` (`.jsonl`, `.ndjson`, alias `ndjson`; `check_text`
-  parses each non-empty line as a JSON object), `Xml` (`.xml`; `check_text`: after strip it
-  starts with `<`).
+  parses each non-empty line as a JSON object), (`Xml` comes from #170).
 - Text formats get a class flag `any_encoding: ClassVar[bool] = False`. `Csv` and `Tsv` set it:
   `detect_format` accepts them by extension without decoding, so cp1251 reaches the converter
   (`formats/detection.py`).
@@ -86,7 +99,7 @@ Package with `base.py` (the converter), `readers.py`, `writers.py`, `ods.py`, `s
 One `@register class DataConverter(Converter)`, `name = "data"`, `label = "Tabular data"`,
 queue `fast`, `requires = (Module("pandas", extra="data"), ...)` per library it imports.
 Sources: csv tsv json jsonl xlsx xls ods parquet feather html xml sqlite. Targets: the same
-minus xls, plus md. Same-format pairs are not registered.
+minus xls, plus md. Same-format pairs and `json ↔ xml` are not registered (see #170 above).
 
 Flow: read → `dict[str, DataFrame]` (sheet name → frame; one entry for single-table formats)
 → check cells → write. Report progress at read / write.

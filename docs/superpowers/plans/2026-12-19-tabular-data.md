@@ -16,6 +16,8 @@
 
 ## Global Constraints
 
+- Start from `master` after PR #170 merges (or from its branch `denys/feat/be/structured-data`): it adds the `xml` format and the `structured` converter this plan relies on.
+
 - All paths below are under `src/backend/core/` unless they start with `docs/`, `.env` or `src/`.
 - Run tests from `src/backend`: `uv run pytest core/tests/<path> -q`. Use `uv`, never bare `python`.
 - Converter libraries are imported inside functions, never at module top (tab completion imports formats).
@@ -46,7 +48,7 @@
 
 - [ ] **Step 1:** Test `test_max_table_cells_default_and_env`: default is `50_000_000`; with `CONVERTLY_MAX_TABLE_CELLS=10` via `monkeypatch` and `use_core_settings`, it is `10`.
 - [ ] **Step 2:** Run it, expect FAIL (no attribute).
-- [ ] **Step 3:** Add the field (with its line in the class docstring). `uv add --package convertly-core --optional data pandas==3.1.2 openpyxl==3.1.5 python-calamine==0.11.0 pyarrow==26.0.1 tabulate==0.10.0 lxml==6.2.1`; set `all = ["convertly-core[image,pdf,data]"]`; add `xlwt` to the workspace `dev` group; add `CONVERTLY_MAX_TABLE_CELLS=50000000` with a comment to `.env.example`.
+- [ ] **Step 3:** Add the field (with its line in the class docstring). `uv add --package convertly-core --optional data pandas==3.1.2 openpyxl==3.1.5 python-calamine==0.11.0 pyarrow==26.0.1 tabulate==0.10.0 lxml==6.2.1`; set `all = ["convertly-core[image,pdf,structured,data]"]`; add `xlwt` to the workspace `dev` group; add `CONVERTLY_MAX_TABLE_CELLS=50000000` with a comment to `.env.example`.
 - [ ] **Step 4:** `uv sync --all-extras` and run the test, expect PASS; `uv run pytest core/tests/test_package.py -q` PASS.
 - [ ] **Step 5:** Commit `build(be): add the data extra and the table cell limit`.
 
@@ -57,17 +59,16 @@
 - Test: `tests/formats/test_tabular_text.py`
 
 **Interfaces:**
-- Produces: formats `tsv` (`.tsv`, `.tab`, mime `text/tab-separated-values`), `jsonl` (`.jsonl`, `.ndjson`, alias `ndjson`, label `JSON Lines`, mime `application/x-ndjson`), `xml` (`.xml`, mime `application/xml`); `TextFormat.any_encoding: ClassVar[bool] = False`, True on `Csv` and `Tsv`.
+- Produces: formats `tsv` (`.tsv`, `.tab`, mime `text/tab-separated-values`), `jsonl` (`.jsonl`, `.ndjson`, alias `ndjson`, label `JSON Lines`, mime `application/x-ndjson`) (`xml` already exists from #170: do not add it); `TextFormat.any_encoding: ClassVar[bool] = False`, True on `Csv` and `Tsv`.
 
 - [ ] **Step 1:** Tests:
   - `test_cp1251_csv_detected`: file `a.csv` with `"имя;n\nЁжик;1\n".encode("cp1251")` → `detect_format == "csv"`.
   - `test_jsonl_detected` (`{"a":1}\n{"a":2}\n` → `jsonl`) and `test_jsonl_rejects_non_object_line` (`[1]\n` → `InvalidInputError`).
-  - `test_xml_detected` (`<rows><r/></rows>` → `xml`), `test_xml_rejects_plain_text` (`hello` in `a.xml` → `InvalidInputError`).
   - `test_tsv_name`: `normalize_format("TSV") == "tsv"`, `normalize_format("ndjson") == "jsonl"`.
 - [ ] **Step 2:** Run, expect FAIL.
-- [ ] **Step 3:** In `detect_format`, after picking `text_fmt`: `if text_fmt.any_encoding: return text_fmt.name` (before decoding). `Jsonl.check_text`: every non-blank line `json.loads` to a `dict`, else `ValueError`. `Xml.check_text`: `text.lstrip().startswith("<")`.
+- [ ] **Step 3:** In `detect_format`, after picking `text_fmt`: `if text_fmt.any_encoding: return text_fmt.name` (before decoding). `Jsonl.check_text`: every non-blank line `json.loads` to a `dict`, else `ValueError`.
 - [ ] **Step 4:** Run the new tests and `core/tests/formats`, expect PASS.
-- [ ] **Step 5:** Commit `feat(be): add tsv, jsonl and xml formats`.
+- [ ] **Step 5:** Commit `feat(be): add tsv and jsonl formats`.
 
 ### Task 3: Binary formats: ODS, XLS (OLE2), Parquet, Feather, SQLite
 
@@ -159,7 +160,7 @@
 
 **Interfaces:**
 - Consumes: `read_table`, `ReadOptions`, `write_table`, `WriteOptions`.
-- Produces: registered converter `DataConverter`, `name = "data"`, `label = "Tabular data"`, `queue = "fast"`, sources `{csv, tsv, json, jsonl, xlsx, xls, ods, parquet, feather, html, xml, sqlite}`, targets the same minus `xls` plus `md`, `same_format = False` (new `Converter` ClassVar, default `True`; when False `register` skips pairs with `source == target`).
+- Produces: registered converter `DataConverter`, `name = "data"`, `label = "Tabular data"`, `queue = "fast"`, sources `{csv, tsv, json, jsonl, xlsx, xls, ods, parquet, feather, html, xml, sqlite}`, targets the same minus `xls` plus `md`, `skip_pairs = frozenset({("json", "xml"), ("xml", "json")})` plus every `(f, f)` (new `Converter` ClassVar `skip_pairs: ClassVar[frozenset[tuple[str, str]]] = frozenset()`; `register` leaves those pairs out). Source format: `_source: str = PrivateAttr()` set in `model_post_init(context)` from `context["source"]`, as `structured` does in #170.
 - Options (fields with attribute docstrings, spec table): `delimiter: str | None = Field(None, json_schema_extra=only_for("csv", "tsv"))` (one character), `encoding: str = "utf-8"`, `sheet: str | None = None`, `all_sheets: bool = False`, `header: bool = True`, `table: str | None = None`.
 
 - [ ] **Step 1:** Tests through `convertly_core.convert(...)`:
@@ -171,7 +172,7 @@
   - `test_delimiter_rejected_for_xlsx_target` → `InvalidOptionsError`.
   - `test_catalog_lists_pairs`: `registry.find("csv", "md").name == "data"` and `registry.find("xls", "csv")`; `find("csv", "xls")` raises `UnsupportedConversionError`.
 - [ ] **Step 2:** Run, expect FAIL.
-- [ ] **Step 3:** Requirements `PANDAS = Module("pandas", extra="data")`, `CALAMINE = Module("python_calamine", extra="data", package="python-calamine")`, `OPENPYXL`, `PYARROW`, `TABULATE`, `LXML` (all `extra="data"`) in `requirements.py`; `requires` lists all six (one converter, one extra). `_convert`: progress `0.1 "read"`, `read_table`, progress `0.6 "write"`; spreadsheet target or one frame → `work_dir / f"out.{target}"`; several frames to a flat target → one file per sheet with the safe, deduped name (`[/\\:*?"<>|]` → `_`, strip, empty → `sheet`, `-2`, `-3` suffixes). Add `same_format: ClassVar[bool] = True` to `framework/converter.py` and filter `pairs` in `framework/registry.register` by it; test `test_same_format_pairs_skipped`: `find("csv", "csv")` raises `UnsupportedConversionError`, and existing same-format pairs (e.g. `webp→webp`) stay registered.
+- [ ] **Step 3:** Requirements `PANDAS = Module("pandas", extra="data")`, `CALAMINE = Module("python_calamine", extra="data", package="python-calamine")`, `OPENPYXL`, `PYARROW`, `TABULATE`, `LXML` (all `extra="data"`) in `requirements.py`; `requires` lists all six (one converter, one extra). `_convert`: progress `0.1 "read"`, `read_table`, progress `0.6 "write"`; spreadsheet target or one frame → `work_dir / f"out.{target}"`; several frames to a flat target → one file per sheet with the safe, deduped name (`[/\\:*?"<>|]` → `_`, strip, empty → `sheet`, `-2`, `-3` suffixes). Add `skip_pairs` to `framework/converter.py` and subtract it from `pairs` in `framework/registry.register`. Tests: `test_skipped_pairs`: `find("csv", "csv")` raises `UnsupportedConversionError`, `find("json", "xml").name == "structured"`, `find("csv", "xml").name == "data"`, `webp→webp` stays registered; `test_source_from_context`: a TSV stored without extension, `convert(..., source_format="tsv")` reads tab-separated.
 - [ ] **Step 4:** Run, expect PASS; run `uv run pytest core/tests -q`.
 - [ ] **Step 5:** Commit `feat(be): convert tabular data with pandas`.
 

@@ -20,6 +20,8 @@ services:
       NGINX_API_RATE: ${NGINX_API_RATE:-50r/s}
       NGINX_API_BURST: ${NGINX_API_BURST:-100}
       NGINX_API_CONN: ${NGINX_API_CONN:-50}
+      # The link in nginx's 429 body, like the API's more_info (empty: the default page).
+      ERROR_DOCS_URL: ${ERROR_DOCS_URL:-}
     ports:
       - "80:80"
       - "443:443"
@@ -44,6 +46,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       # The API is not published, so only containers on the compose network (in practice nginx)
       # can reach it. Trust X-Forwarded-* from any of them.
@@ -76,6 +79,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
       # Override any signing key inherited from the shared env_file.
@@ -114,6 +118,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
       SESSION_SECRET: ""
@@ -150,6 +155,7 @@ services:
       - path: .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      LOG_FORMAT: ${LOG_FORMAT:-json}  # one JSON object per line (docs/info/privacy.md)
       STORAGE_DIR: /data
       SESSION_SECRET: ""
       JOB_SECRET_KEY: ""
@@ -186,10 +192,71 @@ services:
     networks:
       - internal
 
+  # --- Monitoring (profile `monitoring`: COMPOSE_PROFILES=monitoring or --profile monitoring) ------
+  # See docs/howto/monitoring.md. Prometheus scrapes the API's /metrics on the internal network;
+  # Grafana reads Prometheus over the monitoring network. Both bind to 127.0.0.1 only.
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    volumes:
+      - ./src/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./src/monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - api
+      - redis-exporter
+    networks:
+      - internal
+      - monitoring
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.80.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # Reach it over an SSH tunnel; it is never behind the public nginx.
+  grafana:
+    image: grafana/grafana:12.2.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    # Never start with the default admin password.
+    entrypoint: ["/bin/sh", "-c", "test -n \"$$GF_SECURITY_ADMIN_PASSWORD\" || { echo \"Set GRAFANA_ADMIN_PASSWORD in .env\" >&2; exit 1; }; exec /run.sh"]
+    environment:
+      # Checked by the entrypoint below, not with :? here: that would stop the stack without the profile too.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./src/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./src/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring
+
 volumes:
   storage:
   acme-webroot: # ACME HTTP-01 challenge files served by nginx on port 80
   redis-data: # Redis' own /data (append-only file); not the app storage volume
+  prometheus-data: # monitoring profile
+  grafana-data: # monitoring profile
 
 networks:
   # nginx, the api and (in dev) the frontend: the only networks with a route to the outside.
@@ -198,3 +265,5 @@ networks:
   # compromised converter cannot reach the internet or anything but redis and the shared volume.
   internal:
     internal: true
+  # Monitoring profile: Prometheus (also on internal, to scrape) and Grafana, with a published port.
+  monitoring:

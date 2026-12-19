@@ -6,11 +6,12 @@ queue's free worker slots by taking the head of the first session's list, kickin
 into the queue's stream and moving the session to the back, so one session with many jobs
 cannot starve the others.
 
-The order is peek, kick, then advance (`scripts.ADVANCE`): a scheduler that dies after the
-kick kicks the same attempt again next time, and the worker's start script skips the copy.
+The order is peek, kick, then advance (`functions.ADVANCE`): a scheduler that dies after the
+kick kicks the same attempt again next time, and the worker's `START` skips the copy.
 """
 
 import asyncio
+import contextlib
 import logging
 from typing import TYPE_CHECKING, Final
 
@@ -20,7 +21,12 @@ from taskiq.kicker import AsyncKicker
 
 from convertly_core.engine.jobs import CONVERT_TASK, Job
 from convertly_core.errors import ErrorCode
-from convertly_core.infra import keys
+from convertly_core.infra import keys, queues
+from convertly_core.infra.functions.conversions import FINISH, SET_POSITION, set_position_args
+from convertly_core.infra.functions.loader import call_many
+from convertly_core.infra.logs import conversion_id, request_id
+from convertly_core.infra.metrics import MetricName
+from convertly_core.infra.queues import estimate_wait_ms
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -28,18 +34,10 @@ from convertly_core.infra.records import (
     StoredError,
     now_ms,
 )
-from convertly_core.infra.scripts import (
-    ADVANCE,
-    EMIT_FN,
-    FINISH,
-    advance_args,
-    finish_args,
-    load_lua,
-    session_ttl_ms,
-)
+from convertly_scheduler.functions import ADVANCE
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
     from redis.asyncio import Redis
     from taskiq import AsyncBroker
@@ -48,8 +46,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The consumer group the workers read the queue streams through.
-WORKERS_GROUP: Final = "workers"
 # Conversions skipped (gone, cancelled) in one dispatch beyond the free slots, so a long run of
 # dead entries is worked off over a few ticks instead of holding one tick forever.
 MAX_SKIPS: Final = 100
@@ -60,38 +56,10 @@ NOT_DISPATCHED: Final = StoredError(
     code=ErrorCode.CONVERSION_FAILED, message="This conversion could not be queued."
 )
 
-# Set a waiting conversion's queue position and emit it when it changed.
-_SET_POSITION: Final = EMIT_FN + load_lua("convertly_scheduler", "set_position.lua")
-
-
-async def _capacity(redis: Redis, queue: str) -> int:
-    """The summed ``concurrency`` of the live workers serving `queue`."""
-    total = 0
-    async for key in redis.scan_iter(match=keys.WORKER_PATTERN):
-        served, concurrency = await redis.hmget(key, ["queue", "concurrency"])
-        if served == queue and concurrency is not None:
-            total += int(concurrency)
-    return total
-
-
-async def _in_flight(redis: Redis, queue: str) -> int:
-    """Messages of `queue`'s stream the workers have not finished: ``pending + lag``."""
-    stream = keys.queue_stream(queue)
-    if not await redis.exists(stream):
-        return 0
-    for group in await redis.xinfo_groups(stream):
-        if group["name"] != WORKERS_GROUP:
-            continue
-        lag = group.get("lag")
-        # Redis cannot tell the lag after entries were deleted; count the whole stream then.
-        unread = await redis.xlen(stream) if lag is None else int(lag)
-        return int(group["pending"]) + unread
-    return 0
-
 
 async def free_slots(redis: Redis, queue: str) -> int:
     """How many more jobs `queue`'s live workers can take now (never below 0)."""
-    return max(await _capacity(redis, queue) - await _in_flight(redis, queue), 0)
+    return max(await queues.capacity(redis, queue) - await queues.in_flight(redis, queue), 0)
 
 
 async def _job(redis: Redis, storage: Storage, conv: ConversionRecord) -> Job | None:
@@ -122,7 +90,8 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
 
     False when it is no longer ``not_started`` (a worker started it, or it finished): untouched.
     """
-    script_keys, argv = finish_args(
+    return await FINISH(
+        redis,
         conv,
         ConversionStatus.FAILED,
         worker=None,
@@ -130,12 +99,10 @@ async def fail_waiting(redis: Redis, conv: ConversionRecord, error: StoredError)
         now=now_ms(),
         required_status=ConversionStatus.NOT_STARTED,  # never fail one a worker has started
     )
-    return bool(await redis.eval(FINISH, len(script_keys), *script_keys, *argv))
 
 
 async def _advance(redis: Redis, queue: str, owner: str, conv_id: str | None) -> None:
-    script_keys, argv = advance_args(queue, owner, conv_id)
-    await redis.eval(ADVANCE, len(script_keys), *script_keys, *argv)
+    await ADVANCE(redis, queue, owner, conv_id)
 
 
 async def _step(redis: Redis, storage: Storage, broker: AsyncBroker, queue: str) -> bool | None:
@@ -164,6 +131,24 @@ async def _dispatch_one(
     is a failed send (taskiq wraps any error from the broker in `SendTaskError`): they
     propagate, the head stays in place and the next tick tries again.
     """
+    with logged_as(conv):
+        return await _dispatch_logged(redis, storage, broker, conv)
+
+
+@contextlib.contextmanager
+def logged_as(conv: ConversionRecord) -> Generator[None]:
+    """Log as the request that submitted `conv`, so its dispatch joins that request's lines."""
+    tokens = request_id.set(conv.request_id), conversion_id.set(conv.id)
+    try:
+        yield
+    finally:
+        conversion_id.reset(tokens[1])
+        request_id.reset(tokens[0])
+
+
+async def _dispatch_logged(
+    redis: Redis, storage: Storage, broker: AsyncBroker, conv: ConversionRecord
+) -> bool:
     try:
         job = await _job(redis, storage, conv)
         if job is None:
@@ -201,33 +186,46 @@ async def dispatch(
                 kicked += 1
             case False:
                 skipped += 1
+    if kicked:
+        await redis.hincrby(keys.metrics(MetricName.DISPATCHED), queue, kicked)
     return kicked
 
 
 async def write_positions(redis: Redis, *, queue: str, limit: int = 1000) -> None:
-    """Store each waiting conversion's place in `queue` in ``conv:{id}.queue_position``.
+    """Store each waiting conversion's place in `queue` and when it should start.
 
     With `n` sessions in rotation, the `i`-th conversion of the session at index `r` starts
-    at position ``i * n + r + 1``. Only the first `limit` positions are written.
+    at position ``i * n + r + 1`` (``conv:{id}.queue_position``). The one at position `p` has
+    the jobs in flight and ``p - 1`` waiting ones ahead of it (`estimate_wait_ms`; its
+    ``estimated_start`` is None when that cannot be told). Only the first `limit` are written.
     """
+    state = await queues.read_queue(redis, queue)
+    now = now_ms()
+
+    def estimate(position: int) -> int | None:
+        wait = estimate_wait_ms(
+            state.in_flight + position - 1, state.capacity, state.average_run_ms
+        )
+        return None if wait is None else now + round(wait)
+
     sessions = [str(owner) for owner in await redis.lrange(keys.pending_sessions(queue), 0, -1)]
     n = len(sessions)
-    ttl = session_ttl_ms()
     async with redis.pipeline(transaction=False) as pipe:
         for r, owner in enumerate(sessions[:limit]):
             pipe.lrange(keys.pending(queue, owner), 0, (limit - r - 1) // n)
         heads = await pipe.execute()
-    async with redis.pipeline(transaction=False) as pipe:
-        for r, conv_ids in enumerate(heads):
-            for i, conv_id in enumerate(conv_ids):
-                pipe.eval(
-                    _SET_POSITION,
-                    3,
-                    keys.conv(str(conv_id)),
-                    keys.conv_events(str(conv_id)),
-                    keys.session_events(sessions[r]),
-                    i * n + r + 1,
-                    str(conv_id),
-                    ttl,
-                )
-        await pipe.execute()
+    # Setting a position twice changes nothing, so `call_many` may run them all again.
+    await call_many(
+        redis,
+        SET_POSITION,
+        (
+            set_position_args(
+                str(conv_id),
+                sessions[r],
+                position=i * n + r + 1,
+                estimated_start=estimate(i * n + r + 1),
+            )
+            for r, conv_ids in enumerate(heads)
+            for i, conv_id in enumerate(conv_ids)
+        ),
+    )

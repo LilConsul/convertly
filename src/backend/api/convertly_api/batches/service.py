@@ -44,6 +44,7 @@ from convertly_core.formats.archive import Zip
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
+from convertly_core.infra.functions.batches import CreateBatchOutcome
 from convertly_core.infra.items import options_key, plan_batch_items, worker_converters
 from convertly_core.infra.job_secrets import seal_options
 from convertly_core.infra.logs import request_id
@@ -57,7 +58,6 @@ from convertly_core.infra.records import (
     SkippedPair,
     now_ms,
 )
-from convertly_core.infra.scripts import CreateBatchOutcome
 from convertly_core.infra.store import (
     end_unpacking,
     release_extracted,
@@ -440,7 +440,7 @@ async def cancel(
 
     A batch still ``unpacking`` ends ``cancelled`` at once with what it extracted released
     (`end_unpacking`; the worker then takes and stores nothing more), and nothing else is done.
-    Otherwise (also when the worker stored its items first) one script (``cancel_batch.lua``) drops
+    Otherwise (also when the worker stored its items first) one Redis function (`CANCEL_BATCH`) drops
     the held list and cancels each item as ``DELETE /conversions/{id}`` does: held and queued
     ones at once, a running one gets a cancel request its worker acts on. Of a zip batch, the
     extracted files nothing pins any more are released; a pinned one is left to the expiry

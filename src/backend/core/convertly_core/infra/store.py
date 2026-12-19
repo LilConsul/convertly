@@ -7,22 +7,17 @@ caller passes its own client, so `redis` is only imported for type checking.
 from typing import TYPE_CHECKING
 
 from convertly_core.infra import keys
-from convertly_core.infra.items import entry_file_id
-from convertly_core.infra.reads import load_batch, load_files
-from convertly_core.infra.records import BatchStatus
-from convertly_core.infra.scripts import (
+from convertly_core.infra.functions.batches import (
     CREATE_BATCH,
     CREATE_UNPACKED,
     END_UNPACK,
-    RELEASE_FILE,
     STORE_UNPACKING,
     CreateBatchOutcome,
-    create_batch_args,
-    create_unpacked_args,
-    end_unpack_args,
-    release_file_args,
-    store_unpacking_args,
 )
+from convertly_core.infra.functions.files import RELEASE_FILE
+from convertly_core.infra.items import entry_file_id
+from convertly_core.infra.reads import load_batch, load_files
+from convertly_core.infra.records import BatchStatus
 from convertly_core.settings import settings
 
 if TYPE_CHECKING:
@@ -44,10 +39,7 @@ _ENDED_UNPACKING = frozenset({BatchStatus.CANCELLED, BatchStatus.FAILED})
 async def release_files(redis: Redis, files: Iterable[FileRecord], *, now: int) -> None:
     """Drop the owner's reference to each file (`RELEASE_FILE`); a pinned one stays to expire."""
     for file in files:
-        script_keys, argv = release_file_args(
-            file.id, owner=file.owner, sha256=file.sha256, now=now
-        )
-        await redis.eval(RELEASE_FILE, len(script_keys), *script_keys, *argv)
+        await RELEASE_FILE(redis, file.id, owner=file.owner, sha256=file.sha256, now=now)
 
 
 async def release_extracted(redis: Redis, batch_id: str, *, now: int) -> None:
@@ -74,11 +66,6 @@ async def _open(redis: Redis, owner: str) -> list[str]:
     return sorted(str(member) for member in await redis.smembers(keys.batches_open_owner(owner)))
 
 
-async def _run(redis: Redis, script: str, args: tuple[list[str], list[str]]) -> CreateBatchOutcome:
-    script_keys, argv = args
-    return CreateBatchOutcome(int(await redis.eval(script, len(script_keys), *script_keys, *argv)))
-
-
 async def store_batch(
     redis: Redis,
     batch: BatchRecord,
@@ -92,7 +79,8 @@ async def store_batch(
     `CREATE_BATCH`, within `max_open_batches`, after reading the owner's active conversions and
     open batches. `order` is every item id in submit order, reused ones included.
     """
-    args = create_batch_args(
+    return await CREATE_BATCH(
+        redis,
         batch,
         items,
         order,
@@ -102,7 +90,6 @@ async def store_batch(
         active_limit=settings.max_active_conversions,
         open_limit=settings.max_open_batches,
     )
-    return await _run(redis, CREATE_BATCH, args)
 
 
 async def store_unpacking(redis: Redis, batch: BatchRecord, *, now: int) -> CreateBatchOutcome:
@@ -111,13 +98,13 @@ async def store_unpacking(redis: Redis, batch: BatchRecord, *, now: int) -> Crea
     Within `max_open_batches`, after reading the owner's open batches. It has no items yet: the
     worker creates them with `store_unpacked`.
     """
-    args = store_unpacking_args(
+    return await STORE_UNPACKING(
+        redis,
         batch,
         open_batches=await _open(redis, batch.owner),
         now=now,
         open_limit=settings.max_open_batches,
     )
-    return await _run(redis, STORE_UNPACKING, args)
 
 
 async def store_unpacked(
@@ -133,7 +120,8 @@ async def store_unpacked(
     `CREATE_UNPACKED`, only while the stored batch is still ``unpacking``; no limit is checked
     (the batch counts since `store_unpacking`).
     """
-    args = create_unpacked_args(
+    return await CREATE_UNPACKED(
+        redis,
         batch,
         items,
         order,
@@ -141,7 +129,6 @@ async def store_unpacked(
         now=now,
         active_limit=settings.max_active_conversions,
     )
-    return await _run(redis, CREATE_UNPACKED, args)
 
 
 async def end_unpacking(
@@ -153,8 +140,7 @@ async def end_unpacking(
     existed (here, or by a cancel, a failure or the timeout meanwhile); a batch that went on
     (``in_progress``) keeps them for its items.
     """
-    script_keys, argv = end_unpack_args(batch, status, error, now=now)
-    ended = bool(await redis.eval(END_UNPACK, len(script_keys), *script_keys, *argv))
+    ended = await END_UNPACK(redis, batch, status, error, now=now)
     current = await load_batch(redis, batch.id)
     if current is not None and current.status in _ENDED_UNPACKING:
         await release_extracted(redis, batch.id, now=now)

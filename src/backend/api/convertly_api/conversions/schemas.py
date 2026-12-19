@@ -102,6 +102,11 @@ class QueueOut(BaseModel):
         ge=1,
         examples=[None],
     )
+    estimated_start: datetime | None = Field(
+        description="About when it starts, while waiting; null once started, and while it "
+        "cannot be told (not placed yet, no worker serves the queue, no job ran yet).",
+        examples=[None],
+    )
 
 
 class SourceOut(BaseModel):
@@ -195,7 +200,11 @@ class ConversionOut(BaseModel):
             attempts=record.attempts,
             cancel_requested=record.cancel,
             progress=ProgressOut.of(record),
-            queue=QueueOut(name=record.queue, position=record.queue_position),
+            queue=QueueOut(
+                name=record.queue,
+                position=record.queue_position,
+                estimated_start=_maybe(record.estimated_start),
+            ),
             source=SourceOut(file_id=record.source_file, format=record.source_format),
             target=record.target,
             converter=record.converter,

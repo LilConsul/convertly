@@ -1,4 +1,4 @@
-"""Write the API's OpenAPI schema to ``docs/openapi.json``.
+"""Write the API's OpenAPI schema to ``docs/openapi.json``, and ``docs/error-codes.md``.
 
 Run with ``uv run python -m convertly_api.export_openapi [output]`` from ``src/backend``
 (``make api-types`` does this, then regenerates the frontend types). No server is needed: the
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pydantic_core import CoreSchema
 
 DEFAULT_OUTPUT = PROJECT_ROOT / "docs" / "openapi.json"
+ERROR_DOCS_NAME = "error-codes.md"
 
 
 _REAL_DATETIME = dt.datetime
@@ -57,10 +58,19 @@ def render() -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Write the schema to `argv[0]` (default ``docs/openapi.json``) and the error codes.
+
+    The error-codes page, ``error-codes.md``, goes next to the schema.
+    """
     args = sys.argv[1:] if argv is None else argv
     output = Path(args[0]) if args else DEFAULT_OUTPUT
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(render(), encoding="utf-8", newline="\n")
+    from convertly_api.error_docs import render as render_error_docs  # after `render` patched
+
+    (output.parent / ERROR_DOCS_NAME).write_text(
+        render_error_docs(), encoding="utf-8", newline="\n"
+    )
 
 
 if __name__ == "__main__":

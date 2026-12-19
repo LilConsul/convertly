@@ -60,6 +60,8 @@ def stack(tmp_path, use_settings, monkeypatch):
 def test_upload_convert_poll_download(stack):
     client, redis, storage, settings = stack
     asyncio.run(heartbeat.beat(redis(), "w1", settings=settings, started_at=0))
+    slow = settings.model_copy(update={"worker_queue": "slow"})  # /ready wants every queue served
+    asyncio.run(heartbeat.beat(redis(), "w2", settings=slow, started_at=0))
     assert client.get("/api/v1/ready").status_code == 200
     client.get("/api/v1/session")
     png = io.BytesIO()
@@ -75,10 +77,14 @@ def test_upload_convert_poll_download(stack):
     location = created.headers["location"]
     queued = client.get(location).json()
     assert queued["status"] == "not_started"
-    assert queued["queue"] == {"name": "fast", "position": None}
+    assert queued["queue"] == {"name": "fast", "position": None, "estimated_start": None}
 
     asyncio.run(dispatcher.write_positions(redis(), queue="fast"))
-    assert client.get(location).json()["queue"] == {"name": "fast", "position": 1}
+    assert client.get(location).json()["queue"] == {
+        "name": "fast",
+        "position": 1,
+        "estimated_start": None,
+    }
 
     # The scheduler kicks the pending job; the worker runs what was kicked.
     payloads: list[dict[str, JsonValue]] = []

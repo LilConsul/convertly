@@ -73,6 +73,7 @@ def test_zip_batch_answers_202_unpacking(client, upload_zip, redis):
     stored = _stored(redis, body["id"])
     assert stored["status"] == "unpacking"
     assert stored["source_archive"] == upload_zip
+    assert asyncio.run(redis.hgetall(keys.metrics("batches"))) == {"created|zip": "1"}
     assert "kicked_at" not in stored
     assert run(redis.sismember(keys.BATCHES_OPEN, body["id"]))
     # The API queues nothing: the scheduler kicks the unpack task on its next tick.

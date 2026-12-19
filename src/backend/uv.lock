@@ -304,6 +304,7 @@ worker = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "convertly-lua-tools" },
     { name = "fakeredis", extra = ["lua"] },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -326,6 +327,7 @@ provides-extras = ["cli", "api", "worker", "scheduler", "all"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "convertly-lua-tools", directory = "tools/lua" },
     { name = "fakeredis", extras = ["lua"], specifier = "==2.41.0" },
     { name = "pre-commit", specifier = "==4.7.0" },
     { name = "pytest", specifier = "==9.2.0" },
@@ -360,7 +362,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-cli"
-version = "0.1.0"
+version = "0.2.1"
 source = { editable = "cli" }
 dependencies = [
     { name = "click" },
@@ -383,7 +385,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-core"
-version = "0.1.0"
+version = "0.2.1"
 source = { editable = "core" }
 dependencies = [
     { name = "pydantic" },
@@ -418,6 +420,11 @@ requires-dist = [
     { name = "pynacl", marker = "extra == 'job-secrets'", specifier = "==1.6.2" },
 ]
 provides-extras = ["image", "pdf", "job-secrets", "all"]
+
+[[package]]
+name = "convertly-lua-tools"
+version = "2026.12.18"
+source = { directory = "tools/lua" }
 
 [[package]]
 name = "convertly-scheduler"

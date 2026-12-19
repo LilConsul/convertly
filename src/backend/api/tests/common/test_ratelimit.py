@@ -209,6 +209,19 @@ def test_new_window_resets(limited, monkeypatch):
     assert r.headers["X-RateLimit-Remaining"] == "2"
 
 
+def test_hit_repairs_a_counter_without_expiry(redis):
+    key = "ratelimit:ip:127.0.0.1:read:1"
+    asyncio.run(redis.set(key, "4"))
+
+    async def hit_once():
+        return await ratelimit.hit(redis, [(key, 10)], now_ms=60_001)
+
+    verdict = asyncio.run(hit_once())
+
+    assert verdict.remaining == 5
+    assert 0 < asyncio.run(redis.pttl(key)) <= ratelimit.WINDOW_MS
+
+
 def test_csrf_refusal_not_counted(limited, redis):
     plain = TestClient(app)
     plain.cookies = limited.cookies

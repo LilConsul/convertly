@@ -37,6 +37,11 @@ def test_create_answers_202_with_location(uploaded_many, submit):
     assert [item["batch_id"] for item in body["items"]["items"]] == [body["id"]] * 3
 
 
+def test_create_counts_the_batch(uploaded_many, submit, redis):
+    submit(file_ids=uploaded_many(2), targets=["jpg"])
+    assert run(redis.hgetall(keys.metrics("batches"))) == {"created|files": "1"}
+
+
 def test_items_beyond_free_slots_are_held(uploaded_many, submit, settings, use_settings):
     use_settings(settings.model_copy(update={"max_active_conversions": 2}))
     body = submit(file_ids=uploaded_many(5), targets=["jpg"]).json()

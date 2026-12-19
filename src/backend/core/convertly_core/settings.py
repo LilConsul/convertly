@@ -10,7 +10,7 @@ engine and the CLI read ``convertly_core.core_settings`` instead and never load 
 
 import functools
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -27,6 +27,11 @@ ENV_FILE = PROJECT_ROOT / ".env"
 # logs a warning when it is used, and docker-compose.prod.yml refuses to start without a secret.
 DEV_SESSION_SECRET = "convertly-dev-session-secret-change-me"  # noqa: S105 - a known dev default
 DEV_JOB_SECRET_KEY = "convertly-dev-job-secret-key-change-me"  # noqa: S105 - a known dev default
+
+# The generated error-codes page on GitHub; a self-hosted deployment may serve its own copy.
+DEFAULT_ERROR_DOCS_URL: Final = (
+    "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md"
+)
 
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
@@ -57,8 +62,14 @@ class Settings(BaseSettings):
     max_upload_size: int = Field(default=DEFAULT_MAX_INPUT_SIZE, gt=0)
     file_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)  # how long uploads/results are kept
     log_level: LogLevel = "INFO"
+    log_format: Literal["text", "json"] = "text"  # json: one object per line, for log shippers
     # Restart the API on code changes (the Docker dev stack turns this on). Never in production.
     api_reload: bool = False
+    metrics_enabled: bool = True
+    # Where error bodies' `more_info` links: `{error_docs_url}#{code}` (docs/error-codes.md).
+    error_docs_url: str = (
+        DEFAULT_ERROR_DOCS_URL  # GET /metrics (outside /api/, never routed by nginx)
+    )
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost"],
     )

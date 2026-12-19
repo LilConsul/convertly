@@ -1,6 +1,6 @@
 import json
 
-from convertly_api import export_openapi
+from convertly_api import error_docs, export_openapi
 from convertly_api.main import app
 
 
@@ -24,6 +24,9 @@ def test_main_writes_lf_only_file(tmp_path):
     data = output.read_bytes()
     assert b"\r\n" not in data
     assert data.decode("utf-8") == export_openapi.render()
+    pages = (tmp_path / "nested" / "error-codes.md").read_bytes()
+    assert b"\r\n" not in pages
+    assert pages.decode("utf-8") == error_docs.render()
 
 
 def test_default_output_is_repo_docs():
@@ -52,4 +55,9 @@ def test_responses_use_named_models():
         "max_zip_uncompressed_size",
         "max_zip_ratio",
         "max_open_batches",
+        "max_input_size",
+        "max_image_pixels",
+        "conversion_timeout_seconds",
+        "queue_timeout_seconds",
+        "rate_limits",
     }

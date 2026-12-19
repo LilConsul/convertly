@@ -1,0 +1,77 @@
+# Recording rules (named `convertly:...`) for the dashboard, and the alerts. No Alertmanager is
+# configured: alerts show in Prometheus (Alerts tab) and Grafana; routing them is a deployment choice.
+groups:
+  - name: convertly-recording
+    rules:
+      - record: convertly:conversion_wait_seconds:p50
+        expr: histogram_quantile(0.5, sum by (converter, queue, le) (rate(convertly_conversion_wait_seconds_bucket[5m])))
+      - record: convertly:conversion_wait_seconds:p95
+        expr: histogram_quantile(0.95, sum by (converter, queue, le) (rate(convertly_conversion_wait_seconds_bucket[5m])))
+      - record: convertly:conversion_run_seconds:p50
+        expr: histogram_quantile(0.5, sum by (converter, queue, le) (rate(convertly_conversion_run_seconds_bucket[5m])))
+      - record: convertly:conversion_run_seconds:p95
+        expr: histogram_quantile(0.95, sum by (converter, queue, le) (rate(convertly_conversion_run_seconds_bucket[5m])))
+      - record: convertly:conversions:rate5m
+        expr: sum by (status) (rate(convertly_conversions_total[5m]))
+      - record: convertly:conversion_failure_ratio:rate10m
+        expr: >
+          sum(rate(convertly_conversions_total{status="failed"}[10m]))
+          / sum(rate(convertly_conversions_total[10m]))
+
+  - name: convertly-alerts
+    rules:
+      - alert: ConvertlyApiDown
+        expr: up{job="convertly"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The API does not answer Prometheus' scrapes.
+
+      - alert: ConvertlyRedisDown
+        expr: convertly_redis_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The API cannot reach Redis; uploads and conversions fail with 503.
+
+      - alert: ConvertlyNoWorkers
+        expr: convertly_workers == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "No live worker serves the {{ $labels.queue }} queue."
+
+      - alert: ConvertlyNoScheduler
+        expr: convertly_scheduler_leader == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: No scheduler holds the lock; nothing is dispatched or cleaned up.
+
+      - alert: ConvertlyQueueBacklog
+        expr: convertly_queue_estimated_wait_seconds > 600
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "A new job on {{ $labels.queue }} waits about {{ $value | humanizeDuration }}."
+
+      - alert: ConvertlyHighFailureRate
+        expr: convertly:conversion_failure_ratio:rate10m > 0.2 and sum(rate(convertly_conversions_total[10m])) > 0.01
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of conversions failed over 10 minutes."
+
+      - alert: ConvertlyRedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9 and redis_memory_max_bytes > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Redis uses over 90 % of maxmemory; with noeviction, writes fail once it is full.
+
+      - alert: ConvertlyStorageLow
+        expr: convertly_storage_free_bytes < 2 * convertly_storage_min_free_bytes
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: The storage volume nears MIN_FREE_SPACE, below which uploads are refused.

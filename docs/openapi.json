@@ -1345,6 +1345,143 @@
         "title": "ConversionStatus",
         "type": "string"
       },
+      "ConverterDetailOut": {
+        "description": "A converter with the JSON schema of its options.",
+        "properties": {
+          "available": {
+            "description": "Whether a live worker can run it now.",
+            "examples": [
+              true
+            ],
+            "title": "Available",
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "Categories of the formats it reads, in family order.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "href": {
+            "description": "This converter's own URL.",
+            "examples": [
+              "/api/v1/converters/image"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "label": {
+            "description": "A name to show to people.",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The converter's name, its id in the API.",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "options_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "JSON schema of the options a conversion takes (snake_case keys).",
+            "examples": [
+              {
+                "properties": {
+                  "quality": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "title": "Options Schema",
+            "type": "object"
+          },
+          "queue": {
+            "description": "The queue its jobs prefer: `slow` for long or heavy conversions.",
+            "enum": [
+              "fast",
+              "slow"
+            ],
+            "examples": [
+              "fast"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not available, or null when it is.",
+            "examples": [
+              null
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "description": "Formats it reads.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "targets": {
+            "description": "Formats it writes.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "categories",
+          "sources",
+          "targets",
+          "queue",
+          "available",
+          "reason",
+          "href",
+          "options_schema"
+        ],
+        "title": "ConverterDetailOut",
+        "type": "object"
+      },
       "ConverterInfo": {
         "description": "A converter and its options.",
         "properties": {
@@ -1393,6 +1530,145 @@
           "options"
         ],
         "title": "ConverterInfo",
+        "type": "object"
+      },
+      "ConverterOut": {
+        "description": "A converter: what it reads and writes, which queue runs it and whether a worker can.",
+        "properties": {
+          "available": {
+            "description": "Whether a live worker can run it now.",
+            "examples": [
+              true
+            ],
+            "title": "Available",
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "Categories of the formats it reads, in family order.",
+            "examples": [
+              [
+                "image"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "href": {
+            "description": "This converter's own URL.",
+            "examples": [
+              "/api/v1/converters/image"
+            ],
+            "title": "Href",
+            "type": "string"
+          },
+          "label": {
+            "description": "A name to show to people.",
+            "examples": [
+              "Image"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The converter's name, its id in the API.",
+            "examples": [
+              "image"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "queue": {
+            "description": "The queue its jobs prefer: `slow` for long or heavy conversions.",
+            "enum": [
+              "fast",
+              "slow"
+            ],
+            "examples": [
+              "fast"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not available, or null when it is.",
+            "examples": [
+              null
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "description": "Formats it reads.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "targets": {
+            "description": "Formats it writes.",
+            "examples": [
+              [
+                "jpg",
+                "png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "categories",
+          "sources",
+          "targets",
+          "queue",
+          "available",
+          "reason",
+          "href"
+        ],
+        "title": "ConverterOut",
+        "type": "object"
+      },
+      "ConvertersOut": {
+        "description": "Every converter, in registration order.",
+        "properties": {
+          "converters": {
+            "description": "All converters.",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConverterOut"
+            },
+            "title": "Converters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "converters"
+        ],
+        "title": "ConvertersOut",
         "type": "object"
       },
       "DoneEventOut": {
@@ -1521,9 +1797,9 @@
             "type": "string"
           },
           "more_info": {
-            "description": "Link to the `ErrorCode` schema, which lists every `code`.",
+            "description": "Link to the section of the error-codes page that explains this `code`.",
             "examples": [
-              "/api/openapi.json#/components/schemas/ErrorCode"
+              "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
             ],
             "title": "More Info",
             "type": "string"
@@ -1932,6 +2208,14 @@
       "JsonValue": {},
       "LimitsOut": {
         "properties": {
+          "conversion_timeout_seconds": {
+            "description": "Longest one conversion may run, in seconds.",
+            "examples": [
+              900.0
+            ],
+            "title": "Conversion Timeout Seconds",
+            "type": "number"
+          },
           "file_ttl_seconds": {
             "description": "How long uploads and results are kept, in seconds.",
             "examples": [
@@ -1962,6 +2246,22 @@
               500
             ],
             "title": "Max Batch Items",
+            "type": "integer"
+          },
+          "max_image_pixels": {
+            "description": "Most pixels an image may have.",
+            "examples": [
+              100000000
+            ],
+            "title": "Max Image Pixels",
+            "type": "integer"
+          },
+          "max_input_size": {
+            "description": "Largest input a converter accepts, in bytes; also covers files unpacked from a zip.",
+            "examples": [
+              200000000
+            ],
+            "title": "Max Input Size",
             "type": "integer"
           },
           "max_open_batches": {
@@ -1996,6 +2296,33 @@
             "title": "Max Zip Uncompressed Size",
             "type": "integer"
           },
+          "queue_timeout_seconds": {
+            "description": "Longest a conversion may wait in the queue before it fails with `timeout`, in seconds.",
+            "examples": [
+              86400.0
+            ],
+            "title": "Queue Timeout Seconds",
+            "type": "number"
+          },
+          "rate_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests per minute for one session (one IP gets twice that; `session` counts per IP only); null when rate limiting is off.",
+            "examples": [
+              {
+                "read": 600,
+                "session": 10,
+                "upload": 30,
+                "write": 60
+              }
+            ]
+          },
           "session_storage_quota": {
             "description": "Bytes one session's uploads and results may take together.",
             "examples": [
@@ -2014,7 +2341,12 @@
           "max_batch_bytes",
           "max_zip_uncompressed_size",
           "max_zip_ratio",
-          "max_open_batches"
+          "max_open_batches",
+          "max_input_size",
+          "max_image_pixels",
+          "conversion_timeout_seconds",
+          "queue_timeout_seconds",
+          "rate_limits"
         ],
         "title": "LimitsOut",
         "type": "object"
@@ -2204,6 +2536,22 @@
             "title": "Conversion Id",
             "type": "string"
           },
+          "estimated_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About when it starts, sent with a new queue position; null when unknown.",
+            "examples": [
+              null
+            ],
+            "title": "Estimated Start"
+          },
           "percent": {
             "anyOf": [
               {
@@ -2320,6 +2668,22 @@
       },
       "QueueOut": {
         "properties": {
+          "estimated_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About when it starts, while waiting; null once started, and while it cannot be told (not placed yet, no worker serves the queue, no job ran yet).",
+            "examples": [
+              null
+            ],
+            "title": "Estimated Start"
+          },
           "name": {
             "description": "Queue the conversion runs on, e.g. \"fast\".",
             "examples": [
@@ -2347,13 +2711,207 @@
         },
         "required": [
           "name",
-          "position"
+          "position",
+          "estimated_start"
         ],
         "title": "QueueOut",
         "type": "object"
       },
+      "QueueStateOut": {
+        "description": "One queue as it is now.",
+        "properties": {
+          "average_run_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recent average run time of a job; null before any.",
+            "examples": [
+              1.4
+            ],
+            "title": "Average Run Seconds"
+          },
+          "average_wait_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recent average time a job waited before it started; null before any.",
+            "examples": [
+              3.2
+            ],
+            "title": "Average Wait Seconds"
+          },
+          "estimated_wait_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how long a job submitted now waits before it starts; null when no worker serves the queue or no job ran yet.",
+            "examples": [
+              8.4
+            ],
+            "title": "Estimated Wait Seconds"
+          },
+          "name": {
+            "description": "The queue, \"fast\" or \"slow\".",
+            "examples": [
+              "fast"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "running": {
+            "description": "Jobs the live workers run now.",
+            "examples": [
+              2
+            ],
+            "minimum": 0.0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "slots": {
+            "description": "Jobs the live workers can run at once.",
+            "examples": [
+              2
+            ],
+            "minimum": 0.0,
+            "title": "Slots",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Jobs waiting for a worker.",
+            "examples": [
+              12
+            ],
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "workers": {
+            "description": "Live workers serving this queue.",
+            "examples": [
+              1
+            ],
+            "minimum": 0.0,
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "waiting",
+          "running",
+          "workers",
+          "slots",
+          "average_wait_seconds",
+          "average_run_seconds",
+          "estimated_wait_seconds"
+        ],
+        "title": "QueueStateOut",
+        "type": "object"
+      },
+      "QueuesOut": {
+        "description": "Every queue, `fast` first.",
+        "properties": {
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueStateOut"
+            },
+            "title": "Queues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues"
+        ],
+        "title": "QueuesOut",
+        "type": "object"
+      },
+      "RateLimitsOut": {
+        "description": "Requests per minute, per bucket. One session gets this many; one IP gets twice that.",
+        "properties": {
+          "read": {
+            "description": "Read requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              600
+            ],
+            "title": "Read",
+            "type": "integer"
+          },
+          "session": {
+            "description": "Sessions one IP may create per minute (counted per IP only, no doubling).",
+            "examples": [
+              10
+            ],
+            "title": "Session",
+            "type": "integer"
+          },
+          "upload": {
+            "description": "Upload requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              30
+            ],
+            "title": "Upload",
+            "type": "integer"
+          },
+          "write": {
+            "description": "Other state-changing requests per minute for one session; one IP gets twice that.",
+            "examples": [
+              60
+            ],
+            "title": "Write",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session",
+          "upload",
+          "write",
+          "read"
+        ],
+        "title": "RateLimitsOut",
+        "type": "object"
+      },
       "ReadyOut": {
         "properties": {
+          "disk": {
+            "description": "Free space is at least `MIN_FREE_SPACE`.",
+            "examples": [
+              true
+            ],
+            "title": "Disk",
+            "type": "boolean"
+          },
+          "queues": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Live workers per queue; `fast` and `slow` are always present.",
+            "examples": [
+              {
+                "fast": 1,
+                "slow": 1
+              }
+            ],
+            "title": "Queues",
+            "type": "object"
+          },
           "redis": {
             "description": "Redis answers.",
             "examples": [
@@ -2391,7 +2949,9 @@
           "status",
           "redis",
           "storage",
-          "workers"
+          "disk",
+          "workers",
+          "queues"
         ],
         "title": "ReadyOut",
         "type": "object"
@@ -2732,7 +3292,7 @@
   },
   "info": {
     "title": "Convertly API",
-    "version": "0.1.0"
+    "version": "0.2.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2795,7 +3355,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -2808,7 +3368,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -2822,7 +3382,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -2848,7 +3408,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -2873,7 +3433,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -2925,7 +3485,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -2950,7 +3510,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -3034,7 +3594,7 @@
                         {
                           "code": "batch_too_large",
                           "message": "The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#batch_too_large"
                         }
                       ],
                       "status_code": 400,
@@ -3047,7 +3607,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -3060,7 +3620,7 @@
                         {
                           "code": "invalid_options",
                           "message": "The options are not valid for this converter.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_options"
                         }
                       ],
                       "status_code": 400,
@@ -3073,7 +3633,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -3087,7 +3647,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field"
                         }
                       ],
                       "status_code": 400,
@@ -3100,7 +3660,7 @@
                         {
                           "code": "unsupported",
                           "message": "This conversion is not supported.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#unsupported",
                           "target": {
                             "name": "targets.0",
                             "type": "field"
@@ -3129,7 +3689,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -3154,7 +3714,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -3183,7 +3743,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -3208,7 +3768,7 @@
                         {
                           "code": "idempotency_key_reused",
                           "message": "This Idempotency-Key was already used with a different request body.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#idempotency_key_reused",
                           "target": {
                             "name": "Idempotency-Key",
                             "type": "header"
@@ -3225,7 +3785,7 @@
                         {
                           "code": "request_in_progress",
                           "message": "A request with this Idempotency-Key is still being processed.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#request_in_progress",
                           "target": {
                             "name": "Idempotency-Key",
                             "type": "header"
@@ -3254,7 +3814,7 @@
                         {
                           "code": "open_batches_limit",
                           "message": "Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#open_batches_limit"
                         }
                       ],
                       "status_code": 429,
@@ -3267,7 +3827,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -3319,7 +3879,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -3344,7 +3904,7 @@
                         {
                           "code": "missing_tool",
                           "message": "No worker can run this conversion right now.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_tool",
                           "target": {
                             "name": "targets.0",
                             "type": "field"
@@ -3373,7 +3933,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
                         }
                       ],
                       "status_code": 503,
@@ -3449,7 +4009,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -3463,7 +4023,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -3476,7 +4036,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -3502,7 +4062,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -3527,7 +4087,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -3556,7 +4116,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -3581,7 +4141,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -3633,7 +4193,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -3658,7 +4218,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -3723,7 +4283,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -3737,7 +4297,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -3750,7 +4310,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -3776,7 +4336,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -3801,7 +4361,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -3826,7 +4386,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -3878,7 +4438,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -3903,7 +4463,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -3979,7 +4539,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -3993,7 +4553,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -4006,7 +4566,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -4032,7 +4592,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -4057,7 +4617,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -4082,7 +4642,7 @@
                         {
                           "code": "batch_not_finished",
                           "message": "The batch has not finished yet.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#batch_not_finished"
                         }
                       ],
                       "status_code": 409,
@@ -4107,7 +4667,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -4159,7 +4719,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -4184,7 +4744,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -4287,7 +4847,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -4301,7 +4861,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -4314,7 +4874,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -4340,7 +4900,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -4365,7 +4925,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -4390,7 +4950,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -4442,7 +5002,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -4467,7 +5027,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -4566,7 +5126,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -4579,7 +5139,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -4593,7 +5153,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -4619,7 +5179,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -4644,7 +5204,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -4669,7 +5229,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -4721,7 +5281,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -4746,7 +5306,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -4878,7 +5438,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -4891,7 +5451,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -4905,7 +5465,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -4931,7 +5491,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -4956,7 +5516,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -5008,7 +5568,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -5033,7 +5593,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -5117,7 +5677,7 @@
                         {
                           "code": "batch_not_supported",
                           "message": "Only one target per conversion; for several, use `POST /api/v1/batches`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#batch_not_supported",
                           "target": {
                             "name": "targets",
                             "type": "field"
@@ -5134,7 +5694,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -5147,7 +5707,7 @@
                         {
                           "code": "invalid_options",
                           "message": "The options are not valid for this converter.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_options"
                         }
                       ],
                       "status_code": 400,
@@ -5160,7 +5720,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -5174,7 +5734,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field"
                         }
                       ],
                       "status_code": 400,
@@ -5187,7 +5747,7 @@
                         {
                           "code": "unsupported",
                           "message": "This conversion is not supported.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#unsupported",
                           "target": {
                             "name": "targets.0",
                             "type": "field"
@@ -5216,7 +5776,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -5241,7 +5801,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -5270,7 +5830,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -5295,7 +5855,7 @@
                         {
                           "code": "idempotency_key_reused",
                           "message": "This Idempotency-Key was already used with a different request body.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#idempotency_key_reused",
                           "target": {
                             "name": "Idempotency-Key",
                             "type": "header"
@@ -5312,7 +5872,7 @@
                         {
                           "code": "request_in_progress",
                           "message": "A request with this Idempotency-Key is still being processed.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#request_in_progress",
                           "target": {
                             "name": "Idempotency-Key",
                             "type": "header"
@@ -5341,7 +5901,7 @@
                         {
                           "code": "active_conversions_limit",
                           "message": "Too many conversions are queued or running; wait for one to finish.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#active_conversions_limit"
                         }
                       ],
                       "status_code": 429,
@@ -5354,7 +5914,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -5406,7 +5966,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -5431,7 +5991,7 @@
                         {
                           "code": "missing_tool",
                           "message": "No worker can run this conversion right now.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_tool",
                           "target": {
                             "name": "targets.0",
                             "type": "field"
@@ -5460,7 +6020,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
                         }
                       ],
                       "status_code": 503,
@@ -5536,7 +6096,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -5550,7 +6110,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -5563,7 +6123,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -5589,7 +6149,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -5614,7 +6174,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -5643,7 +6203,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -5668,7 +6228,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -5720,7 +6280,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -5745,7 +6305,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -5810,7 +6370,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -5824,7 +6384,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -5837,7 +6397,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -5863,7 +6423,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -5888,7 +6448,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -5913,7 +6473,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -5965,7 +6525,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -5990,7 +6550,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -6093,7 +6653,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -6107,7 +6667,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -6120,7 +6680,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -6146,7 +6706,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -6171,7 +6731,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -6196,7 +6756,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -6248,7 +6808,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -6273,7 +6833,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -6357,7 +6917,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -6370,7 +6930,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -6384,7 +6944,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -6410,7 +6970,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -6435,7 +6995,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -6464,7 +7024,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -6489,7 +7049,7 @@
                         {
                           "code": "result_not_ready",
                           "message": "The conversion has no result yet.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#result_not_ready"
                         }
                       ],
                       "status_code": 409,
@@ -6514,7 +7074,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -6566,7 +7126,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -6591,7 +7151,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -6619,6 +7179,450 @@
         "summary": "Share Conversion",
         "tags": [
           "shares"
+        ]
+      }
+    },
+    "/api/v1/converters": {
+      "get": {
+        "description": "Every converter in registration order, `available` when a live worker can run it.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
+        "operationId": "list_converters",
+        "parameters": [
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertersOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "List Converters",
+        "tags": [
+          "converters"
+        ]
+      }
+    },
+    "/api/v1/converters/{name}": {
+      "get": {
+        "description": "One converter, with the JSON schema of its options.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
+        "operationId": "get_converter",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConverterDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A field has an invalid value.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "not_found",
+                          "message": "Not found.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
+                        }
+                      ],
+                      "status_code": 404,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`not_found`: Not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "Get Converter",
+        "tags": [
+          "converters"
         ]
       }
     },
@@ -6685,7 +7689,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -6699,7 +7703,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -6712,7 +7716,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -6738,7 +7742,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -6763,7 +7767,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -6815,7 +7819,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -6840,7 +7844,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -6972,7 +7976,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field"
                         }
                       ],
                       "status_code": 400,
@@ -6985,7 +7989,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
                           "target": null
                         }
                       ],
@@ -6999,7 +8003,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -7025,7 +8029,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -7050,7 +8054,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -7075,7 +8079,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -7127,7 +8131,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -7152,7 +8156,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -7255,7 +8259,7 @@
                         {
                           "code": "digest_mismatch",
                           "message": "The file does not match its `Content-Digest`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#digest_mismatch"
                         }
                       ],
                       "status_code": 400,
@@ -7268,7 +8272,7 @@
                         {
                           "code": "invalid_field",
                           "message": "The `Content-Digest` header is not a valid `sha-256` digest.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": {
                             "name": "Content-Digest",
                             "type": "header"
@@ -7285,7 +8289,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The multipart body is malformed.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -7298,7 +8302,7 @@
                         {
                           "code": "missing_field",
                           "message": "The `file` part is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": {
                             "name": "file",
                             "type": "field"
@@ -7327,7 +8331,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -7352,7 +8356,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -7381,7 +8385,7 @@
                         {
                           "code": "input_too_large",
                           "message": "The file is larger than the upload limit.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#input_too_large"
                         }
                       ],
                       "status_code": 413,
@@ -7394,7 +8398,7 @@
                         {
                           "code": "storage_quota_exceeded",
                           "message": "This session's storage is full; delete files or wait for them to expire.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#storage_quota_exceeded"
                         }
                       ],
                       "status_code": 413,
@@ -7419,7 +8423,7 @@
                         {
                           "code": "invalid_input",
                           "message": "The file is not in a format Convertly can read.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_input"
                         }
                       ],
                       "status_code": 415,
@@ -7444,7 +8448,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -7496,7 +8500,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -7521,7 +8525,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -7535,7 +8539,7 @@
                         {
                           "code": "storage_full",
                           "message": "The server is low on disk space; try again later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#storage_full"
                         }
                       ],
                       "status_code": 503,
@@ -7548,7 +8552,7 @@
                         {
                           "code": "storage_unavailable",
                           "message": "File storage is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#storage_unavailable"
                         }
                       ],
                       "status_code": 503,
@@ -7607,7 +8611,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -7621,7 +8625,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -7634,7 +8638,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -7660,7 +8664,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -7685,7 +8689,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -7714,7 +8718,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -7739,7 +8743,7 @@
                         {
                           "code": "file_in_use",
                           "message": "A conversion still uses this file; retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#file_in_use"
                         }
                       ],
                       "status_code": 409,
@@ -7764,7 +8768,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -7816,7 +8820,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -7841,7 +8845,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -8022,7 +9026,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -8036,7 +9040,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -8049,7 +9053,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -8075,7 +9079,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -8100,7 +9104,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -8144,7 +9148,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -8196,7 +9200,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -8221,7 +9225,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -8235,7 +9239,7 @@
                         {
                           "code": "storage_unavailable",
                           "message": "File storage is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#storage_unavailable"
                         }
                       ],
                       "status_code": 503,
@@ -8267,8 +9271,103 @@
     },
     "/api/v1/formats": {
       "get": {
-        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.",
+        "description": "Every source format with its targets, and every converter's options.\n\nA target's `available` says whether a live worker can run it now; `reason` says why not.\nThe filters combine with AND; a combination that matches nothing gives an empty `formats`.\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "formats",
+        "parameters": [
+          {
+            "description": "Keep only this source format (a name or alias).",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only this source format (a name or alias).",
+              "examples": [
+                "png"
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "description": "Keep only formats that convert to this one.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only formats that convert to this one.",
+              "examples": [
+                "webp"
+              ],
+              "title": "Target"
+            }
+          },
+          {
+            "description": "Keep only source formats of this category.",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only source formats of this category.",
+              "examples": [
+                "image"
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "description": "Keep only the targets this converter makes.",
+            "in": "query",
+            "name": "converter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only the targets this converter makes.",
+              "examples": [
+                "webp"
+              ],
+              "title": "Converter"
+            }
+          },
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8278,19 +9377,82 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
               "application/json": {
                 "examples": {
+                  "invalid_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_field",
+                          "message": "A filter names something unknown.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
+                          "target": {
+                            "name": "source",
+                            "type": "parameter"
+                          }
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
                   "invalid_request": {
                     "value": {
                       "errors": [
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  },
+                  "missing_field": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "missing_field",
+                          "message": "A required field is missing.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
+                          "target": null
                         }
                       ],
                       "status_code": 400,
@@ -8303,7 +9465,7 @@
                 }
               }
             },
-            "description": "`invalid_request`: The request is not valid."
+            "description": "`invalid_field`: A filter names something unknown.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid."
           },
           "429": {
             "content": {
@@ -8315,7 +9477,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -8367,7 +9529,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -8392,7 +9554,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
                         }
                       ],
                       "status_code": 503,
@@ -8439,7 +9601,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -8464,7 +9626,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -8488,8 +9650,19 @@
     },
     "/api/v1/limits": {
       "get": {
-        "description": "Limits clients can check before uploading.",
+        "description": "Limits clients can check before uploading.\n\nThe answer has an `ETag`: send it back as `If-None-Match` to get `304` while nothing changed.",
         "operationId": "limits",
+        "parameters": [
+          {
+            "description": "A cached `ETag` (or `*`); a match answers `304` with no body.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8499,7 +9672,38 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` matches the current `ETag`; no body",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `no-cache`: cache it, but revalidate each time.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the body, quoted: `\"<hex>\"`. It changes with the content.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -8511,7 +9715,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -8536,7 +9740,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -8588,7 +9792,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -8613,7 +9817,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -8636,9 +9840,158 @@
         ]
       }
     },
+    "/api/v1/queue": {
+      "get": {
+        "description": "How busy each queue is: waiting and running jobs, workers, slots and recent timings.\n\n`estimated_wait_seconds` is a rough guess from the jobs ahead, the slots and the recent\naverage run time; it is null while it cannot be told.",
+        "operationId": "queue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "invalid_request",
+                          "message": "The request is not valid.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
+                        }
+                      ],
+                      "status_code": 400,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`invalid_request`: The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "rate_limited",
+                          "message": "Too many requests; slow down.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
+                          "target": null
+                        }
+                      ],
+                      "status_code": 429,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`rate_limited`: Too many requests; slow down.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "Requests allowed per minute by the bucket with the fewest left.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Requests left in that bucket this minute.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Seconds until the minute ends and the bucket resets.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "internal_error",
+                          "message": "Something went wrong on our side.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
+                        }
+                      ],
+                      "status_code": 500,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong on our side."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "service_unavailable": {
+                    "value": {
+                      "errors": [
+                        {
+                          "code": "service_unavailable",
+                          "message": "The service is temporarily unavailable. Retry later.",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
+                        }
+                      ],
+                      "status_code": 503,
+                      "trace": "8f14e45f-ceea-467f-a8c5-5c5e7b5a1e9d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseOut"
+                }
+              }
+            },
+            "description": "`service_unavailable`: The service is temporarily unavailable. Retry later."
+          }
+        },
+        "summary": "Queue",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/v1/ready": {
       "get": {
-        "description": "Ready to take work: Redis answers, storage is writable and a worker is live.",
+        "description": "Ready to take work, otherwise `503` listing every failed check.\n\nChecks: Redis answers, storage is writable, free space is at least `MIN_FREE_SPACE`, and a\nworker is live on each of the `fast` and `slow` queues. `queues` counts live workers per queue.",
         "operationId": "ready",
         "responses": {
           "200": {
@@ -8661,7 +10014,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -8686,7 +10039,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -8711,7 +10064,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable"
                         }
                       ],
                       "status_code": 503,
@@ -8758,7 +10111,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -8783,7 +10136,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -8808,7 +10161,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -8860,7 +10213,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -8885,7 +10238,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -8941,7 +10294,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -8966,7 +10319,7 @@
                         {
                           "code": "session_expired",
                           "message": "The session expired or is not valid. Get a new one from `GET /api/v1/session`.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#session_expired"
                         }
                       ],
                       "status_code": 401,
@@ -8991,7 +10344,7 @@
                         {
                           "code": "csrf_header_missing",
                           "message": "State-changing requests need the `X-Requested-With` header.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#csrf_header_missing",
                           "target": {
                             "name": "X-Requested-With",
                             "type": "header"
@@ -9020,7 +10373,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -9072,7 +10425,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -9097,7 +10450,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -9288,7 +10641,7 @@
                         {
                           "code": "invalid_field",
                           "message": "A field has an invalid value.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_field",
                           "target": null
                         }
                       ],
@@ -9302,7 +10655,7 @@
                         {
                           "code": "invalid_request",
                           "message": "The request is not valid.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#invalid_request"
                         }
                       ],
                       "status_code": 400,
@@ -9315,7 +10668,7 @@
                         {
                           "code": "missing_field",
                           "message": "A required field is missing.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#missing_field",
                           "target": null
                         }
                       ],
@@ -9341,7 +10694,7 @@
                         {
                           "code": "not_found",
                           "message": "Not found.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#not_found"
                         }
                       ],
                       "status_code": 404,
@@ -9385,7 +10738,7 @@
                         {
                           "code": "rate_limited",
                           "message": "Too many requests; slow down.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#rate_limited",
                           "target": null
                         }
                       ],
@@ -9437,7 +10790,7 @@
                         {
                           "code": "internal_error",
                           "message": "Something went wrong on our side.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#internal_error"
                         }
                       ],
                       "status_code": 500,
@@ -9462,7 +10815,7 @@
                         {
                           "code": "service_unavailable",
                           "message": "The service is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode",
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#service_unavailable",
                           "target": null
                         }
                       ],
@@ -9476,7 +10829,7 @@
                         {
                           "code": "storage_unavailable",
                           "message": "File storage is temporarily unavailable. Retry later.",
-                          "more_info": "/api/openapi.json#/components/schemas/ErrorCode"
+                          "more_info": "https://github.com/LilConsul/convertly/blob/master/docs/error-codes.md#storage_unavailable"
                         }
                       ],
                       "status_code": 503,

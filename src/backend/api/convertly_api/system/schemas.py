@@ -16,6 +16,28 @@ class FormatsOut(Catalog):
     """
 
 
+class RateLimitsOut(BaseModel):
+    """Requests per minute, per bucket. One session gets this many; one IP gets twice that."""
+
+    session: int = Field(
+        description="Sessions one IP may create per minute (counted per IP only, no doubling).",
+        examples=[10],
+    )
+    upload: int = Field(
+        description="Upload requests per minute for one session; one IP gets twice that.",
+        examples=[30],
+    )
+    write: int = Field(
+        description="Other state-changing requests per minute for one session; "
+        "one IP gets twice that.",
+        examples=[60],
+    )
+    read: int = Field(
+        description="Read requests per minute for one session; one IP gets twice that.",
+        examples=[600],
+    )
+
+
 class LimitsOut(BaseModel):
     max_upload_size: int = Field(
         description="Largest accepted upload, in bytes.",
@@ -51,10 +73,36 @@ class LimitsOut(BaseModel):
         "`max_active_conversions` wait as `held`.",
         examples=[5],
     )
+    max_input_size: int = Field(
+        description="Largest input a converter accepts, in bytes; also covers files "
+        "unpacked from a zip.",
+        examples=[200_000_000],
+    )
+    max_image_pixels: int = Field(
+        description="Most pixels an image may have.", examples=[100_000_000]
+    )
+    conversion_timeout_seconds: float = Field(
+        description="Longest one conversion may run, in seconds.", examples=[900.0]
+    )
+    queue_timeout_seconds: float = Field(
+        description="Longest a conversion may wait in the queue before it fails with "
+        "`timeout`, in seconds.",
+        examples=[86400.0],
+    )
+    rate_limits: RateLimitsOut | None = Field(
+        description="Requests per minute for one session (one IP gets twice that; "
+        "`session` counts per IP only); null when rate limiting is off.",
+        examples=[{"session": 10, "upload": 30, "write": 60, "read": 600}],
+    )
 
 
 class ReadyOut(BaseModel):
     status: str = Field(description='"ready" when the API can take work.', examples=["ready"])
     redis: bool = Field(description="Redis answers.", examples=[True])
     storage: bool = Field(description="Storage is writable.", examples=[True])
+    disk: bool = Field(description="Free space is at least `MIN_FREE_SPACE`.", examples=[True])
     workers: int = Field(description="Live workers in the worker registry.", examples=[2])
+    queues: dict[str, int] = Field(
+        description="Live workers per queue; `fast` and `slow` are always present.",
+        examples=[{"fast": 1, "slow": 1}],
+    )

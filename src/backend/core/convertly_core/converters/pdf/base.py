@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated
 
 from pydantic import AfterValidator, ConfigDict, Field, SecretStr
-from pydantic.json_schema import SkipJsonSchema
 
 from convertly_core.errors import (
     InvalidInputError,
@@ -40,8 +39,7 @@ class PdfConverter(Converter):
     sources = frozenset({"pdf"})
     requires = (Module("pikepdf", extra="pdf"),)
 
-    # The CLI prompts on demand. Generated option lists only describe public controls.
-    password: SkipJsonSchema[Password | None] = Field(default=None, exclude=True)
+    password: Password | None = Field(default=None, exclude=True)
     """Password for opening an encrypted PDF. Leave blank if the PDF opens without one."""
 
     @contextmanager

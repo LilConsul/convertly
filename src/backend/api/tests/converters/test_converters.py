@@ -50,6 +50,16 @@ def test_get_converter_has_the_raw_options_schema(client):
     check_image_summary(body)
 
 
+def test_pdf_password_is_discoverable_as_write_only(client):
+    response = client.get(f"{URL}/pdf_unlock")
+    assert response.status_code == HTTPStatus.OK
+    password = response.json()["options_schema"]["properties"]["password"]
+    assert any(
+        branch.get("format") == "password" and branch.get("writeOnly") is True
+        for branch in password["anyOf"]
+    )
+
+
 def test_unknown_converter_is_404(client):
     assert_error(client.get(f"{URL}/nope"), 404, "not_found")
 

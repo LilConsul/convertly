@@ -216,7 +216,7 @@ def _options_of(cls: type[Converter]) -> tuple[OptionInfo, ...]:
 
 
 def _options_from(schema: dict[str, Any]) -> tuple[OptionInfo, ...]:
-    return tuple(_option(field, prop) for field, prop in schema.get("properties", {}).items())
+    return tuple(_option(field, prop) for field, prop in registry.public_properties(schema).items())
 
 
 def _unwrap(prop: dict[str, Any]) -> dict[str, Any]:

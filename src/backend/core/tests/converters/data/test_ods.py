@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 def _frames() -> dict[str, pd.DataFrame]:
     one = pd.DataFrame(
         {
-            "text": ["alpha", "b & <c>", None, "naÃ¯ve âœ“"],
+            "text": ["alpha", "b & <c>", None, "na\u00efve \u2713"],
             "whole": [1, 2, 3, 4],
             "ratio": [0.5, 1.25, np.nan, -3.0],
             "flag": [True, False, True, False],

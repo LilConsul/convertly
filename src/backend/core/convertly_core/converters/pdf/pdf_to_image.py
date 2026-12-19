@@ -44,6 +44,8 @@ class PdfToImageConverter(PdfConverter):
     label = "PDF to image"
     targets = frozenset({"png", "jpg", "webp", "tiff"})
     requires = (Module("pypdfium2", extra="pdf"), PILLOW, NUMPY)
+    # The per-page WebP search is too heavy for the fast queue.
+    queue = "slow"
 
     dpi: PositiveInt = 150
     """Rendering resolution in dots per inch."""

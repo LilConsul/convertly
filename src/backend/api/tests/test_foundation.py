@@ -95,7 +95,8 @@ def test_formats_come_from_live_workers(client, add_worker):
 
 
 def test_pdf_image_formats(client, add_worker):
-    add_worker("w1", "fast", ["pdf_to_image", "image_to_pdf"])
+    add_worker("w1", "fast", ["image_to_pdf"])
+    add_worker("w2", "slow", ["pdf_to_image"])
     body = client.get("/api/v1/formats").json()
     assert {t["format"] for t in targets(body, "pdf") if t["available"]} == {
         "png",

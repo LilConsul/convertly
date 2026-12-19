@@ -42,13 +42,14 @@ right-click menu of Explorer.
 
 | Category | From | To | Converter |
 |:--|:--|:--|:--|
-| Image | BMP | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | GIF | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | JPEG | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | PNG | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | TIFF | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | WebP | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Document | PDF | PDF | Unlock PDF |
+| Image | BMP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | GIF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | JPEG 2000 | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | JPEG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | PNG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | TIFF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | WebP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
 
 <!-- formats:end -->
 

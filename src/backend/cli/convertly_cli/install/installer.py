@@ -61,6 +61,11 @@ def _glibc() -> tuple[int, ...]:
     return tuple(int(part) for part in version.split(".") if part.isdigit())
 
 
+def download_size(build: Build) -> str:
+    """How much `install` downloads, for people: "39 MB"."""
+    return f"{round(build.size / 1_000_000)} MB"
+
+
 def manual_hint() -> str:
     """How to install ffmpeg on a system without a build of ours."""
     match current_os():
@@ -98,7 +103,7 @@ def install(build: Build, *, progress: ProgressCallback) -> Path:
 
 
 def _download(build: Build, folder: Path, progress: ProgressCallback) -> Path:
-    """Fetch the wheel into ; its size and SHA-256 must be the pinned ones."""
+    """Fetch the wheel into `folder`; its size and SHA-256 must be the pinned ones."""
     try:
         wheel = fetch(build.url, folder, limit=build.size, progress=progress)
     except ConvertlyError as err:

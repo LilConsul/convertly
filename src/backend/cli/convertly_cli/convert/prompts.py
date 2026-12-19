@@ -39,6 +39,11 @@ def _answer[T](value: T | None) -> T:
     return value
 
 
+def confirm(question: str) -> bool:
+    """A yes/no question; Enter means yes."""
+    return _answer(questionary.confirm(question, default=True).ask())
+
+
 def pdf_password(path: Path) -> SecretStr:
     """Ask for the password of the PDF that could not be opened."""
     return SecretStr(_answer(questionary.password(f"Password for {path.name}:").ask()))
@@ -47,8 +52,12 @@ def pdf_password(path: Path) -> SecretStr:
 def _target_choices(source: str, only: Collection[str] | None = None) -> list[questionary.Choice]:
     """Targets of `source`: its own format first ("keep format"), then the rest, available first.
 
-    Unavailable targets are shown disabled with their reason. With `only`, other targets are left out.
+    Unavailable targets are shown disabled with their reason, unless a download makes them work.
+    With `only`, other targets are left out.
     """
+    from convertly_cli.install import installer
+
+    build = installer.build_for_this_system()
     seen: set[str] = set()
     choices: list[questionary.Choice] = []
     targets = sorted(catalog.targets_for(source), key=lambda t: t.format != source)
@@ -56,10 +65,14 @@ def _target_choices(source: str, only: Collection[str] | None = None) -> list[qu
         if target.format in seen or (only is not None and target.format not in only):
             continue
         seen.add(target.format)
-        title = (
-            f"{target.format} ({suggest.KEEP_FORMAT})" if target.format == source else target.format
-        )
-        choices.append(questionary.Choice(title, value=target.format, disabled=target.reason))
+        notes = [suggest.KEEP_FORMAT] if target.format == source else []
+        reason = target.reason
+        if target.installable is not None and build is not None:
+            size = installer.download_size(build)
+            notes.append(f"needs {target.installable}, {size} download")
+            reason = None
+        title = f"{target.format} ({', '.join(notes)})" if notes else target.format
+        choices.append(questionary.Choice(title, value=target.format, disabled=reason))
     return choices
 
 

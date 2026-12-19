@@ -19,7 +19,8 @@ from convertly_core.framework.catalog_schemas import (
     TargetInfo,
 )
 from convertly_core.framework.options import CHOICE_LABELS_KEY, TARGETS_KEY, sentence_case
-from convertly_core.framework.requirements import check
+from convertly_core.framework.programs import ProgramPathError
+from convertly_core.framework.requirements import Program, check
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -43,11 +44,14 @@ class Target:
         format: Canonical name of the other format.
         converter: Name of the converter that does the conversion.
         reason: What is missing on this machine, or None if it works.
+        installable: The program that `convertly install` can add to make it work, if that is
+            all that is missing.
     """
 
     format: str
     converter: str
     reason: str | None = None
+    installable: str | None = None
 
     @property
     def available(self) -> bool:
@@ -70,7 +74,12 @@ def _collect(name: str, *, forward: bool) -> list[Target]:
         if (c.source if forward else c.target) == name
     ]
     found += [
-        Target(u.target if forward else u.source, u.converter, u.reason)
+        Target(
+            u.target if forward else u.source,
+            u.converter,
+            u.reason,
+            None if (p := installable(registry.find(u.source, u.target))) is None else p.program,
+        )
         for u in registry.unavailable()
         if (u.source if forward else u.target) == name
     ]
@@ -143,6 +152,23 @@ def local_availability(cls: type[Converter]) -> str | None:
         if (reason := check(req)) is not None:
             return reason
     return None
+
+
+def installable(cls: type[Converter]) -> Program | None:
+    """The program `convertly install` can add to make `cls` work here.
+
+    None when nothing is missing, when something else is missing too, and when the program's
+    setting leads nowhere: the setting comes first, so a new copy would not be used.
+    """
+    match [req for req in cls.requires if check(req) is not None]:
+        case [Program(managed=True) as program]:
+            try:
+                program.locate()
+            except ProgramPathError:
+                return None
+            return program
+        case _:
+            return None
 
 
 def converter_categories(cls: type[Converter]) -> list[str]:

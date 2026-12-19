@@ -393,3 +393,31 @@ def test_unknown_values_are_all_reported():
 def test_extensions_and_mime_types_are_not_formats_in_filters(value):
     with pytest.raises(catalog.CatalogFilterError):
         catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(source=value))
+
+
+def test_installable_program(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001
+    from convertly_core.framework import requirements
+
+    monkeypatch.setattr(requirements, "locate", lambda _: None)
+    ffmpeg = requirements.Program("ffmpeg", managed=True)
+    other = requirements.Program("pandoc")
+    only = registry.register(make_converter("a", {"png"}, {"mp4"}, requires=(ffmpeg,)))
+    both = registry.register(make_converter("b", {"png"}, {"gif"}, requires=(ffmpeg, other)))
+    ready = registry.register(make_converter("c", {"png"}, {"jpg"}))
+    assert [catalog.installable(cls) for cls in (only, both, ready)] == [ffmpeg, None, None]
+    found = {t.format: t.installable for t in catalog.targets_for("png")}
+    assert found == {"jpg": None, "gif": None, "mp4": "ffmpeg"}
+
+
+def test_a_broken_setting_is_not_installable(
+    isolated_registry,  # noqa: ARG001
+    make_converter,
+    use_core_settings,
+    tmp_path,
+):
+    from convertly_core.core_settings import CoreSettings
+    from convertly_core.framework.requirements import Program
+
+    use_core_settings(CoreSettings(ffmpeg_path=tmp_path / "gone"))
+    cls = make_converter("a", {"png"}, {"mp4"}, requires=(Program("ffmpeg", managed=True),))
+    assert catalog.installable(cls) is None

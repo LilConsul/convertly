@@ -49,7 +49,8 @@ class ConversionIn(BaseModel):
     )
     options: dict[str, JsonValue] = Field(
         default_factory=dict,
-        description="Converter options, validated before queuing.",
+        repr=False,
+        description="Converter options, validated before queuing. Use password to open an encrypted PDF.",
         examples=[{"quality": 80}],
     )
 
@@ -159,7 +160,10 @@ class ConversionOut(BaseModel):
     source: SourceOut
     target: str = Field(examples=["webp"])
     converter: str = Field(examples=["image"])
-    options: dict[str, JsonValue] = Field(examples=[{"quality": 80}])
+    options: dict[str, JsonValue] = Field(
+        description="The submitted converter options with any secrets omitted.",
+        examples=[{"quality": 80}],
+    )
     result: ResultOut | None = Field(examples=[None])
     errors: list[ErrorOut] = Field(
         description="Why it failed, in the standard error model.", examples=[[]]

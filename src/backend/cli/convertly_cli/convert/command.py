@@ -39,7 +39,7 @@ from convertly_cli.convert.options import (
 from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
 from convertly_core.engine.conversion import plan_conversion, validate_conversion
-from convertly_core.errors import ConvertlyError, ErrorCode, SkipCode
+from convertly_core.errors import ConvertlyError, ErrorCode, PasswordRequired, SkipCode
 from convertly_core.formats import detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConversionResult
@@ -559,6 +559,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     """Convert FILE to another format; several files, globs or folders (-r) make a batch.
 
     Converter options are listed under their own heading.
+    Encrypted PDFs prompt for a password in an interactive terminal.
     """
     mode = choose_mode(
         json=json,
@@ -589,7 +590,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     if in_place and (output_dir is not None or name_template is not None):
         message = "--replace converts in place, so it cannot be combined with -o or --name"
         printer.fail(Failure(CliCode.USAGE, message, [], [], None))
-    # --json keeps stdout for the JSON object alone, so it never opens the picker (R8).
+    # --json keeps stdout for the JSON object alone, so it never prompts.
     can_prompt = prompts.is_interactive() and not json
     if ctx.meta.get(BATCH_KEY):
         from convertly_cli.convert.batch import BatchRequest, run_batch_command
@@ -623,7 +624,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     target, cls = _converter(path, target, printer, can_prompt=can_prompt, args=ctx.args)
     options = _options(ctx, cls, printer)
     file_name = _file_name(name_template, path, target, printer)
-    replace = _replace_output(
+    overwrite_output = _replace_output(
         path,
         target,
         options,
@@ -636,7 +637,12 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     if dry_run:
         try:
             plan = plan_conversion(
-                path, target, options, out_dir=output_dir, overwrite=replace, name=file_name
+                path,
+                target,
+                options,
+                out_dir=output_dir,
+                overwrite=overwrite_output,
+                name=file_name,
             )
         except ConvertlyError as err:
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
@@ -644,42 +650,70 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         return
     _notify_starting(path, target, output_dir or path.parent, tag=tag)
     logger.debug("converting %s to %s with %s", path, target, cls.__name__)
-    input_size = path.stat().st_size
-    with progress(mode) as recorder:
-        started = time.perf_counter()
-        try:
-            result = core_convert(
-                path,
-                target,
-                options=options,
-                out_dir=output_dir,
-                overwrite=replace,
-                options_are_strings=False,
-                progress=recorder,
-                name=file_name,
-            )
-        except ConvertlyError as err:
-            printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
-        seconds = time.perf_counter() - started
-    logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
+    outcome = _convert_one(
+        path,
+        target,
+        options,
+        printer,
+        out_dir=output_dir,
+        overwrite=overwrite_output,
+        name=file_name,
+        can_prompt=can_prompt,
+    )
+    result = outcome.result
     if keep_times:
         runner.keep_times(path, result.output)
-    # Only a file this run created, never one it replaced.
     result, kept = _placed(result) if undoable and existing == "fail" else (result, [])
-    printer.success(
-        Outcome(
-            result=result,
-            src=path,
-            input_size=input_size,
-            output_size=result.output.stat().st_size,
-            seconds=seconds,
-            stages=recorder.stages,
-        ),
-        verbose=verbose,
-    )
+    printer.success(replace(outcome, result=result), verbose=verbose)
     _notify_converted(result, kept, tag=tag)
     if open_ or reveal:
         click.launch(str(result.output), locate=reveal)
+
+
+def _convert_one(  # noqa: PLR0913 - one keyword per conversion setting
+    path: Path,
+    target: str,
+    options: dict[str, object],
+    printer: Printer,
+    *,
+    out_dir: Path | None,
+    overwrite: bool,
+    name: str | None,
+    can_prompt: bool,
+) -> Outcome:
+    input_size = path.stat().st_size
+    while True:
+        started = time.perf_counter()
+        try:
+            with progress(printer.mode) as recorder:
+                result = core_convert(
+                    path,
+                    target,
+                    options=options,
+                    out_dir=out_dir,
+                    overwrite=overwrite,
+                    options_are_strings=False,
+                    progress=recorder,
+                    name=name,
+                )
+        except ConvertlyError as err:
+            if can_prompt and isinstance(err, PasswordRequired):
+                options = options.copy()
+                options["password"] = prompts.pdf_password(path)
+                can_prompt = False
+                continue
+            printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
+        break
+    seconds = time.perf_counter() - started
+    logger.debug("converted %s in %.3f s, stages %s", path, seconds, recorder.stages)
+    return Outcome(
+        result=result,
+        src=path,
+        input_size=input_size,
+        output_size=result.output.stat().st_size,
+        seconds=seconds,
+        stages=recorder.stages,
+    )
 
 
 def _placed(result: ConversionResult) -> tuple[ConversionResult, list[tuple[Path, Path]]]:

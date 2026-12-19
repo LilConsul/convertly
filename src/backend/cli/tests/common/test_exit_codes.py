@@ -52,8 +52,9 @@ def test_batch_only_codes_have_no_exit_code():
     assert not BATCH_ONLY & EXIT_CODES.keys()
 
 
-def test_exit_code_4_in_table():
+def test_password_and_batch_exit_codes():
     from convertly_cli.common.exit_codes import epilog
 
     assert exit_status("batch_failed") == 4
-    assert "4    some files in a batch failed" in epilog()
+    assert exit_status("password_required") == exit_status("wrong_password") == 3
+    assert "4    other batch failures" in epilog()

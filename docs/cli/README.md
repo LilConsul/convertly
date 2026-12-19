@@ -96,7 +96,7 @@ Every command prints for a person in a terminal and for a program everywhere els
 | JSON  | `--json`                                                      | one JSON object on stdout, errors included         |
 | quiet | `-q` (`convert` only)                                         | nothing on success, errors on stderr               |
 
-Questions (the wizard, the target picker) are asked only in a terminal and never with `--json`.
+Questions (the wizard, the target picker, PDF passwords) are asked only in a terminal and never with `--json`.
 
 ## Exit codes
 
@@ -107,8 +107,8 @@ The same codes for every command, also listed at the end of `convertly --help`:
 | 0    | done                                                                 |
 | 1    | unexpected error                                                     |
 | 2    | usage: bad format or option, folder without `-r`, nothing to convert |
-| 3    | input problem: missing, unreadable, too large, output exists         |
-| 4    | some files in a batch failed                                         |
+| 3    | input problem: missing, unreadable, too large, output exists, or password required or incorrect |
+| 4    | other batch failures |
 | 5    | a required tool is missing                                           |
 | 6    | the conversion failed or timed out                                   |
 | 130  | interrupted                                                          |

@@ -221,11 +221,26 @@ def test_held_source_cannot_be_deleted(uploaded_many, submit, client, settings, 
     assert response.json()["errors"][0]["code"] == "file_in_use"
 
 
-def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit):
+def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit, redis):
     ids = uploaded_many(2)
     first = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"}).json()
     again = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"}).json()
     assert again["id"] == first["id"]
+    run(redis.delete(keys.file(ids[0])))
+    expired = submit(file_ids=ids, targets=["jpg"], headers={"Idempotency-Key": "k1"})
+    assert expired.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_overridden_defaults_still_count_for_idempotency(uploaded_many, submit):
+    [file_id] = uploaded_many(1)
+    items = [{"file_id": file_id, "targets": ["jpg"], "options": {}}]
+    headers = {"Idempotency-Key": "overridden"}
+    first = submit(items=items, options={"quality": 70}, headers=headers)
+    retry = submit(items=items, options={"quality": 80}, headers=headers)
+
+    assert first.status_code == HTTPStatus.ACCEPTED
+    assert retry.status_code == HTTPStatus.CONFLICT
+    assert retry.json()["errors"][0]["code"] == "idempotency_key_reused"
 
 
 def test_several_targets_on_conversions_make_the_same_batch_as_post_batches(uploaded_many, client):

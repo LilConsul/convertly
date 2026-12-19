@@ -21,6 +21,7 @@ redis.register_function({
       return 0
     end
     set_fields(a.batch_key, a.batch.hash)
+    redis.call("HDEL", a.batch_key, "sealed_secrets")
     add_items(a.items)
     redis.call("SREM", a.zip_unpacking, a.batch.id)
     release_held(a.release)

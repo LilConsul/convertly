@@ -185,3 +185,12 @@ def describe(name: str) -> dict[str, Any]:
             suggestions=tuple(difflib.get_close_matches(name, _by_name, n=3)),
         ) from None
     return cls.model_json_schema(by_alias=False)
+
+
+def public_properties(schema: dict[str, Any]) -> dict[str, Any]:
+    """Omit write-only inputs from CLI flags and the flat catalog, including nullable secrets."""
+    return {
+        name: prop
+        for name, prop in schema.get("properties", {}).items()
+        if not any(branch.get("writeOnly") for branch in [prop, *prop.get("anyOf", [])])
+    }

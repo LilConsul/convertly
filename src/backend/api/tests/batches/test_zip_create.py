@@ -186,6 +186,9 @@ def test_idempotent_zip_submit_stores_one_batch(client, upload_zip, redis):
     r2 = client.post(f"{API_V1}/batches", json=body, headers=headers)
     assert r2.status_code == HTTPStatus.ACCEPTED
     assert r1.json()["id"] == r2.json()["id"]
+    run(redis.delete(keys.file(upload_zip)))
+    expired = client.post(f"{API_V1}/batches", json=body, headers=headers)
+    assert expired.status_code == HTTPStatus.NOT_FOUND
     assert run(redis.smembers(keys.BATCHES_OPEN)) == {r1.json()["id"]}
 
 

@@ -149,13 +149,14 @@ down: check-docker
 logs: check-docker
 	docker compose logs -f
 
-# Runs src/backend/worker/sandbox_check.py in the prod worker container. The three variables only
+# Runs src/backend/worker/sandbox_check.py in the prod worker container. The four variables only
 # satisfy the compose file's required-variable checks: --no-deps means nginx and Redis never start.
 # Target-specific exports, because the recipes avoid shell syntax such as VAR=value prefixes.
 .PHONY: sandbox-check
 sandbox-check: export TLS_CERT_FILE := /dev/null
 sandbox-check: export TLS_KEY_FILE := /dev/null
 sandbox-check: export SESSION_SECRET := sandbox-check-not-a-secret-000000000000
+sandbox-check: export JOB_SECRET_KEY := sandbox-check-not-a-job-key-000000000000
 sandbox-check: check-docker env-file
 	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker python /app/worker/sandbox_check.py
 

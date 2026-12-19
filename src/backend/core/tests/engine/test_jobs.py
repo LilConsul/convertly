@@ -1,7 +1,7 @@
 import pytest
-from pydantic import ValidationError
+from pydantic import MISSING, SecretStr, ValidationError
 
-from convertly_core import errors
+from convertly_core import errors, validate_conversion
 from convertly_core.engine.jobs import JOB_SCHEMA_VERSION, Job, run_job
 from convertly_core.framework import registry
 from convertly_core.framework.models import ConverterOutput
@@ -25,15 +25,21 @@ def job_for(src, tmp_path, **kw):
 
 def echo_options(self, _src, target, work_dir):
     out = work_dir / f"x.{target}"
-    out.write_text(repr(sorted(self.model_dump().items())))
+    options = self.model_dump()
+    options["password"] = (
+        self.password.get_secret_value() if isinstance(self.password, SecretStr) else None
+    )
+    out.write_text(repr(sorted(options.items())))
     return ConverterOutput(files=[out])
 
 
 @pytest.fixture
 def echo(make_converter):
-    from pydantic import Field
-
-    fields = {"level": (int, 1), "password": (str | None, Field(default=None))}
+    fields = {
+        "level": (int, 1),
+        "password": (SecretStr | MISSING, MISSING),
+        "access_token": (SecretStr | MISSING, MISSING),
+    }
     registry.register(make_converter("echo", {"png"}, {"jpg"}, body=echo_options, fields=fields))
 
 
@@ -87,10 +93,11 @@ def test_secrets_are_merged_at_run_time_only(src, tmp_path, echo):  # noqa: ARG0
     assert "hunter2" not in job.model_dump_json()
 
 
-def test_secrets_win_over_options(src, tmp_path, echo):  # noqa: ARG001
-    job = job_for(src, tmp_path, options={"password": "stale"})
-    result = run_job(job, secrets={"password": "fresh"})
-    assert "('password', 'fresh')" in result.output.read_text()
+@pytest.mark.parametrize("name", ["password", "access_token", "access-token"])
+def test_checked_options_omit_secrets_by_type(echo, name):  # noqa: ARG001
+    checked = validate_conversion("png", "jpg", {"level": 2, name: "test-job-secret"})
+    assert checked.options == {"level": 2}
+    assert checked.secrets[name.replace("-", "_")].get_secret_value() == "test-job-secret"
 
 
 def test_run_job_reports_progress(src, tmp_path, echo):  # noqa: ARG001

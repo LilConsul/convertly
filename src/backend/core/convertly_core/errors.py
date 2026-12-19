@@ -81,6 +81,14 @@ class ErrorCode(DocumentedCode):
             "the file; another target will not help."
         ),
     )
+    PASSWORD_REQUIRED = (
+        "password_required",
+        "This PDF needs a password. Submit a new conversion with `options.password`.",
+    )
+    WRONG_PASSWORD = (
+        "wrong_password",
+        "The supplied password could not open this PDF. Check it and submit a new conversion.",
+    )
     INPUT_TOO_LARGE = (
         "input_too_large",
         (
@@ -382,9 +390,21 @@ class InvalidInputError(ConvertlyError):
 
 
 class InputTooLargeError(ConvertlyError):
-    """The input exceeds a configured limit (bytes, pixels)."""
+    """The input exceeds a configured limit (bytes, pixels, pages)."""
 
     code = ErrorCode.INPUT_TOO_LARGE
+
+
+class PasswordRequired(ConvertlyError):  # noqa: N818 - public name
+    """The input needs a password."""
+
+    code = ErrorCode.PASSWORD_REQUIRED
+
+
+class WrongPassword(ConvertlyError):  # noqa: N818 - public name
+    """The supplied password could not open the input."""
+
+    code = ErrorCode.WRONG_PASSWORD
 
 
 class OutputExistsError(ConvertlyError):

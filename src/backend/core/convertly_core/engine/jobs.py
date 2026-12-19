@@ -1,6 +1,6 @@
 """A conversion as a queue message (`Job`) and the function that runs one (`run_job`).
 
-Pure core: no queue or web imports. The API builds a `Job`, the queue carries it as JSON, and
+Pure core: no queue or web imports. The scheduler builds a `Job`, the queue carries it as JSON, and
 the worker calls `run_job`. Secrets (archive or PDF passwords) never go into a `Job`; the worker
 fetches them separately and passes them to `run_job`, which merges them in only for the run.
 """
@@ -48,14 +48,14 @@ class Job(BaseModel):
             an attempt that already ran is skipped.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     schema_version: Literal[1, 2] = JOB_SCHEMA_VERSION
     conversion_id: str = Field(min_length=1)
     source: Path
     source_format: str | None = None
     target: str = Field(min_length=1)
-    options: dict[str, JsonValue] = Field(default_factory=dict)
+    options: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
     out_dir: Path
     request_id: str | None = None
     attempt: int = Field(default=1, ge=1)

@@ -21,6 +21,7 @@ redis.register_function({
     if a.error ~= "" then
       redis.call("HSET", batch.key, "error", a.error)
     end
+    redis.call("HDEL", batch.key, "sealed_secrets")
     redis.call("SREM", a.unpacking, batch.id)
     end_batch(batch, a.status, a.expires_at, a.ttl)
     return 1

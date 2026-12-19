@@ -5,7 +5,7 @@ is the request id (also in ``X-Request-ID``), and each `code` is an `ErrorCode`.
 errors are ``400``, never FastAPI's default ``422``. Redis being unreachable is ``503`` with
 ``Retry-After``.
 
-Every `ErrorCode` has a subclass of `ApiError` (itself an `HTTPException`) that carries its
+Each code returned as an HTTP failure has a subclass of `ApiError` that carries its
 status, code and default message. Endpoint code raises them (``raise NotFoundHttpError("File")``),
 a core error (`ConvertlyError`) is answered as the class `CORE_ERRORS` gives its code, and
 routes document theirs with ``responses=error_responses(...)``. The exception handlers that
@@ -366,6 +366,20 @@ class InvalidInputHttpError(ApiError):
     message = "The file is not in a format Convertly can read."
 
 
+class PasswordRequiredHttpError(BadRequestHttpError):
+    """A conversion input requires a password."""
+
+    code = ErrorCode.PASSWORD_REQUIRED
+    message = "This PDF requires a password."
+
+
+class WrongPasswordHttpError(BadRequestHttpError):
+    """The supplied password could not open the conversion input."""
+
+    code = ErrorCode.WRONG_PASSWORD
+    message = "The password could not open this PDF."
+
+
 class RateLimitedHttpError(ApiError):
     """``429``: too many requests in this minute; ``Retry-After`` says when the window ends."""
 
@@ -468,6 +482,8 @@ CORE_ERRORS: Final[Mapping[str, type[ApiError]]] = {
         InvalidOptionsHttpError,
         UnsupportedHttpError,
         InvalidInputHttpError,
+        PasswordRequiredHttpError,
+        WrongPasswordHttpError,
         InputTooLargeHttpError,
         MissingToolHttpError,
         ToolTimeoutHttpError,

@@ -41,6 +41,7 @@ from convertly_core.infra.items import (
     plan_batch_items,
     worker_converters,
 )
+from convertly_core.infra.job_secrets import open_options
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.names import sanitize_entry_path
 from convertly_core.infra.reads import load_batch, load_file, load_files
@@ -314,7 +315,10 @@ async def plan(  # noqa: PLR0913 - keyword-only: the context of the plan
         UnsupportedConversionError: A target is not a known format.
     """
     pairs = [(source, target) for source in files for target in batch.targets]
-    plans = plan_pairs([(source.format, target) for source, target in pairs], batch.options)
+    options = batch.options
+    if batch.sealed_secrets is not None:
+        options = {**options, **open_options(batch.id, batch.sealed_secrets)}
+    plans = plan_pairs([(source.format, target) for source, target in pairs], options)
     return await plan_batch_items(
         redis,
         [(source, fitted) for (source, _), fitted in zip(pairs, plans, strict=True)],
@@ -413,6 +417,7 @@ async def _create(
     stored = batch.model_copy(
         update={
             "status": BatchStatus.IN_PROGRESS,
+            "sealed_secrets": None,
             "skipped": planned.skipped,
             "failed": planned.failed,
             "unpack_errors": extraction.errors,

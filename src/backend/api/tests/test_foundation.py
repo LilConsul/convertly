@@ -9,7 +9,13 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from convertly_api.common.errors import ApiError, ErrorCode
 from convertly_api.main import create_app
-from convertly_core import InvalidOptionsError, MissingToolError, UnsupportedConversionError
+from convertly_core import (
+    InvalidOptionsError,
+    MissingToolError,
+    PasswordRequired,
+    UnsupportedConversionError,
+    WrongPassword,
+)
 from convertly_core.framework import Module, registry
 from convertly_core.infra.items import worker_converters
 
@@ -240,6 +246,14 @@ def mini(settings, use_settings):
     async def missing_tool() -> None:
         raise MissingToolError("ffmpeg not installed")
 
+    @test_app.get("/api/v1/password-required")
+    async def password_required() -> None:
+        raise PasswordRequired("This PDF requires a password.")
+
+    @test_app.get("/api/v1/wrong-password")
+    async def wrong_password() -> None:
+        raise WrongPassword("The password could not open this PDF.")
+
     @test_app.get("/api/v1/redis-down")
     async def redis_down() -> None:
         raise RedisConnectionError("Connection refused")
@@ -275,6 +289,11 @@ def test_unexpected_errors_are_500_without_internals(mini):
 def test_invalid_options_point_at_the_option(mini):
     body = assert_error(mini.get("/api/v1/invalid-options"), 400, "invalid_options")
     assert body["errors"][0]["target"] == {"type": "field", "name": "options.quality"}
+
+
+@pytest.mark.parametrize("code", ["password_required", "wrong_password"])
+def test_pdf_password_errors_are_400(mini, code):
+    assert_error(mini.get(f"/api/v1/{code.replace('_', '-')}"), 400, code)
 
 
 def test_unsupported_conversion_is_400(mini):

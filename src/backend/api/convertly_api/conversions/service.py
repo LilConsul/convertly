@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
+    from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
 # request killed between claim and complete blocks retries this long, not a whole TTL.
@@ -47,16 +48,14 @@ _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
 def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> PairPlan[JsonValue]:
-    """Validate target and options against the converter, before anything is stored.
-
-    The plan keeps the options as given: they are stored and part of the reuse key.
-    """
+    """Validate target and options without checking tools on the API container."""
     try:
-        # Workers, not the API image, have the tools: `choose_queue` asks them who can run it.
         checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
-    return PairPlan(checked.target, checked.converter, checked.queue, options)
+    return PairPlan(
+        checked.target, checked.converter, checked.queue, checked.submitted_options, checked.secrets
+    )
 
 
 def _valid_key(key: str) -> str:
@@ -68,8 +67,8 @@ def _valid_key(key: str) -> str:
     return key
 
 
-def _hash_of(value: object) -> str:
-    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
+def _request_hash(body: BaseModel) -> str:
+    canonical = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -80,17 +79,20 @@ async def submit(
     owner: str,
     idempotency_key: str | None = None,
 ) -> ConversionRecord:
-    """Validate, pin the source file, store the conversion and queue it for the scheduler.
-
-    With an `idempotency_key`, a retry of the same request returns the original conversion;
-    the same key with another body is ``409``, and so is the key while its first request runs.
-    """
+    """Validate once. A request carrying credentials always starts a fresh conversion."""
+    source = await files.get_file(redis, body.file_id, owner=owner, now=now_ms())
+    if source is None:
+        raise NotFoundHttpError("File")
+    item = _check(source.format, body.targets[0], body.options)
+    create = partial(_create, redis, source, item, owner=owner)
+    if item.secrets:
+        return await create()
     return await idempotent(
         redis,
         owner,
         idempotency_key,
         body,
-        create=partial(_create, redis, body, owner=owner),
+        create=create,
         load=partial(repository.get_conversion, redis, owner=owner),
         ident=lambda record: record.id,
         namespace="conversion",
@@ -108,17 +110,14 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
     ident: Callable[[T], str],
     namespace: str,
 ) -> T:
-    """`create` once per `Idempotency-Key`: a retry with the same key and body gets the first T.
+    """Claim a public request once.
 
-    The same key with another body is ``409``, and so is the key while its first request runs.
-    `load` finds the T a finished request made by its id (`ident`); when it is gone, the request
-    runs again. `namespace` (``conversion``, ``batch``) keeps each resource's keys apart: the
-    same key on a conversion and on a batch are two keys, whatever characters it has.
+    A different body or a request in progress returns 409. Each namespace has its own keys.
     """
     if idempotency_key is None:
         return await create()
     key = f"{namespace}:{_valid_key(idempotency_key)}"
-    body_hash = _hash_of(body.model_dump(mode="json"))
+    body_hash = _request_hash(body)
     while True:
         outcome, made_id = await repository.claim_idempotency(
             redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
@@ -156,13 +155,11 @@ async def _create_claimed[T](
     return made
 
 
-async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
-    """Validate, pin the source file, store the conversion and queue it (one target)."""
+async def _create(
+    redis: Redis, source: FileRecord, item: PairPlan[JsonValue], *, owner: str
+) -> ConversionRecord:
+    """Reuse a result or pin the source and queue the validated conversion."""
     now = now_ms()
-    source = await files.get_file(redis, body.file_id, owner=owner, now=now)
-    if source is None:
-        raise NotFoundHttpError("File")
-    item = _check(source.format, body.targets[0], body.options)
     planned = await plan_item(
         redis,
         source,
@@ -178,7 +175,10 @@ async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> Conversion
         return planned.record
     record = planned.record
     match await repository.create_conversion(
-        redis, record, now=now, limit=settings.max_active_conversions
+        redis,
+        record,
+        now=now,
+        limit=settings.max_active_conversions,
     ):
         case CreateConversionOutcome.CREATED:
             return record

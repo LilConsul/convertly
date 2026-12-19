@@ -12,7 +12,7 @@ import functools
 from pathlib import Path
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from convertly_core.core_settings import DEFAULT_MAX_INPUT_SIZE, CoreSettings, get_settings
@@ -26,6 +26,7 @@ ENV_FILE = PROJECT_ROOT / ".env"
 # Signs session tokens when SESSION_SECRET is unset. Fine for local development only: the API
 # logs a warning when it is used, and docker-compose.prod.yml refuses to start without a secret.
 DEV_SESSION_SECRET = "convertly-dev-session-secret-change-me"  # noqa: S105 - a known dev default
+DEV_JOB_SECRET_KEY = "convertly-dev-job-secret-key-change-me"  # noqa: S105 - a known dev default
 
 # The generated error-codes page on GitHub; a self-hosted deployment may serve its own copy.
 DEFAULT_ERROR_DOCS_URL: Final = (
@@ -47,6 +48,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",  # the shared .env also holds variables for other services (e.g. VITE_*)
         frozen=True,
+        hide_input_in_errors=True,
     )
 
     redis_url: str = "redis://localhost:6379/0"
@@ -77,6 +79,8 @@ class Settings(BaseSettings):
     )
     # HMAC key for session tokens; at least 32 characters. Required in production.
     session_secret: SecretStr = Field(default=SecretStr(DEV_SESSION_SECRET), min_length=32)
+    # Shared by the API and workers to encrypt queued credentials. Required in production.
+    job_secret_key: SecretStr = Field(default=SecretStr(DEV_JOB_SECRET_KEY), min_length=32)
     # Send the session cookie with `Secure`. Turn off only for local testing over plain HTTP.
     cookie_secure: bool = True
     session_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)  # sliding: renewed on use
@@ -164,6 +168,21 @@ class Settings(BaseSettings):
     def uses_dev_session_secret(self) -> bool:
         """True when session tokens are signed with the public development default."""
         return self.session_secret.get_secret_value() == DEV_SESSION_SECRET
+
+    @field_validator("session_secret", "job_secret_key", mode="before")
+    @classmethod
+    def _masked_compose_secret(cls, value: object, info: ValidationInfo) -> object:
+        # Compose overrides secrets inherited via env_file with empty values in services
+        # that have no use for them.
+        if value == "":
+            return DEV_SESSION_SECRET if info.field_name == "session_secret" else DEV_JOB_SECRET_KEY
+        return value
+
+    @model_validator(mode="after")
+    def _separate_service_secrets(self) -> Self:
+        if self.job_secret_key == self.session_secret:
+            raise ValueError("JOB_SECRET_KEY must differ from SESSION_SECRET")
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod

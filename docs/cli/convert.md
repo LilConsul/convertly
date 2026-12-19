@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -20,6 +20,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Convert one file](#convert-one-file)
 - [Converter options](#converter-options)
 - [WebP](#webp)
+- [Unlock a PDF](#unlock-a-pdf)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
@@ -132,6 +133,28 @@ A file that is already well compressed can come out bigger: the line then shows 
 (`+8%`) instead of a saving, and the conversion still succeeds. Batch lines, the batch summary's
 per-item `report` in `--json`, and the single-file `--json` object carry the same report
 (`kind`, `mode`, `quality`, `ssim`, `saved_percent`).
+
+## Unlock a PDF
+
+Choose PDF as the target to write a decrypted copy. A PDF that already opens without a password
+can also be copied with its print and copy restrictions removed.
+
+```text
+> convertly locked.pdf --to pdf
+? Password for locked.pdf:
+locked.pdf -> locked-1.pdf  1.2 kB -> 629 B (-49%)  0.0 s
+```
+
+Convertly asks automatically when it needs a PDF password in an interactive terminal, including
+when run through the wizard or with `--replace`. The prompt hides the password as you type.
+`--dry-run` plans the output without asking for a password. With `--json` or without a terminal,
+an encrypted PDF that needs a password reports `password_required`. A missing or incorrect
+password exits with code 3, including in a batch with other failures. Batches report each
+file's error. Other batch failures use exit code 4.
+
+For multiple PDFs, use `--replace` to unlock them in place. Each successfully converted original
+moves to the trash. Ordinary batches skip files already in the target format. To keep the originals
+and write separate copies, run the single-file command for each PDF.
 
 ## Choose where the result goes
 
@@ -567,8 +590,8 @@ Error: missing.png not found
 | 0    | converted, or nothing left to do (files skipped because their result exists or is up to date) |
 | 1    | unexpected error                                                                              |
 | 2    | usage: unknown or unsupported format, invalid option, a folder without `-r`, a glob that matches nothing, a batch where every file is skipped as already in the target format or unable to become it |
-| 3    | input problem: missing, unreadable or too large, or the result exists (one file)              |
-| 4    | some files in a batch failed                                                                  |
+| 3    | input problem: missing, unreadable, too large, output exists, or password required or incorrect |
+| 4    | other batch failures |
 | 5    | a required tool is missing                                                                    |
 | 6    | the conversion failed or timed out                                                            |
 | 130  | interrupted (Ctrl+C, also at a question)                                                      |

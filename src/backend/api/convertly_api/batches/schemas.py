@@ -45,7 +45,7 @@ class BatchItemIn(BaseModel):
 
     file_id: str = Field(min_length=1, examples=["3f2b8c1d9e4a4b6f8a7d5c0e1b2a3c4d"])
     targets: list[str] | None = Field(None, min_length=1, examples=[["avif"]])
-    options: dict[str, JsonValue] | None = Field(None, examples=[{"quality": 60}])
+    options: dict[str, JsonValue] | None = Field(None, repr=False, examples=[{"quality": 60}])
 
 
 class BatchIn(BaseModel):
@@ -82,7 +82,10 @@ class BatchIn(BaseModel):
         examples=[["webp"]],
     )
     options: dict[str, JsonValue] | None = Field(
-        None, description="Default converter options.", examples=[{"quality": 80}]
+        None,
+        repr=False,
+        description="Default converter options. Use password to unlock PDF inputs, including PDFs inside a ZIP.",
+        examples=[{"quality": 80}],
     )
 
     @model_validator(mode="after")

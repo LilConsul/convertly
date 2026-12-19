@@ -306,7 +306,7 @@
                 "type": "null"
               }
             ],
-            "description": "Default converter options.",
+            "description": "Default converter options. Use password to unlock PDF inputs, including PDFs inside a ZIP.",
             "examples": [
               {
                 "quality": 80
@@ -1015,7 +1015,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
-            "description": "Converter options, validated before queuing.",
+            "description": "Converter options, validated before queuing. Use password to open an encrypted PDF.",
             "examples": [
               {
                 "quality": 80
@@ -1219,6 +1219,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
+            "description": "The submitted converter options with any secrets omitted.",
             "examples": [
               {
                 "quality": 80
@@ -1749,6 +1750,8 @@
           "unsupported",
           "batch_too_large",
           "invalid_input",
+          "password_required",
+          "wrong_password",
           "input_too_large",
           "storage_quota_exceeded",
           "missing_tool",
@@ -3542,7 +3545,7 @@
         "operationId": "create_batch",
         "parameters": [
           {
-            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -3555,7 +3558,7 @@
                   "type": "null"
                 }
               ],
-              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409.",
               "title": "Idempotency-Key"
             }
           }
@@ -5625,7 +5628,7 @@
         "operationId": "create_conversion",
         "parameters": [
           {
-            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+            "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -5638,7 +5641,7 @@
                   "type": "null"
                 }
               ],
-              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours.",
+              "description": "1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409.",
               "title": "Idempotency-Key"
             }
           }

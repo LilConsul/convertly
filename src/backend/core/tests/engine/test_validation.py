@@ -1,4 +1,5 @@
 import pytest
+from pydantic import Field, SecretStr
 
 from convertly_core import (
     InvalidOptionsError,
@@ -60,6 +61,27 @@ def test_checked_options_include_defaults():
 
     assert checked.options["quality"] == 80
     assert checked.options["strip_metadata"] is True
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_submitted_options_keep_public_aliases_and_raw_values(make_converter):
+    register(
+        make_converter(
+            "custom",
+            {"png"},
+            {"jpg"},
+            fields={
+                "quality": (int, Field(validation_alias="level")),
+                "access_key": (SecretStr, Field(validation_alias="token")),
+                "strip_metadata": (bool, True),
+            },
+        )
+    )
+    checked = validate_conversion("png", "jpg", {"level": "80", "token": "private"})
+
+    assert checked.submitted_options == {"level": "80"}
+    assert checked.options == {"quality": 80, "strip_metadata": True}
+    assert checked.secrets == {"access_key": SecretStr("private")}
 
 
 def test_checked_options_leave_out_unset_fields():

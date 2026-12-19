@@ -83,7 +83,7 @@ end
 local function finalize(conv, status, expires_at, session_ttl_ms, fields, done)
   record_finish(conv, status, fields)
   redis.call("HSET", conv.key, "status", status, "expires_at", expires_at, unpack(fields))
-  redis.call("HDEL", conv.key, "queue_position", "estimated_start")
+  redis.call("HDEL", conv.key, "queue_position", "estimated_start", "sealed_secrets")
   redis.call("SREM", conv.pins, conv.id)
   redis.call("ZREM", conv.running, conv.id)
   if conv.pending then

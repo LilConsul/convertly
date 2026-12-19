@@ -71,6 +71,16 @@ def test_create_pins_the_source_and_indexes_the_conversion(client, uploaded, red
     assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
 
 
+@pytest.mark.parametrize("key", ["strip-metadata", "strip_metadata"])
+def test_public_options_keep_submitted_spelling_and_values(client, uploaded, key):
+    options = {key: False, "quality": "80"}
+    response = convert(client, uploaded["id"], options=options)
+
+    assert response.status_code == 202
+    assert response.json()["options"] == options
+    assert client.get(response.headers["location"]).json()["options"] == options
+
+
 def test_target_aliases_are_canonical(client, uploaded):
     assert convert(client, uploaded["id"], targets=["JPEG"]).json()["target"] == "jpg"
 
@@ -425,6 +435,17 @@ def test_same_key_returns_the_same_conversion(client, uploaded, redis):
     assert run(redis.llen(f"pending:fast:{_idem_owner(redis, uploaded)}")) == 1
 
 
+def test_retry_after_source_expires_returns_404(client, uploaded, redis):
+    file_id = uploaded["id"]
+    first = convert(client, file_id, options={"quality": 50}, headers=_idem())
+    run(redis.delete(f"file:{file_id}"))
+
+    retry = convert(client, file_id, options={"quality": 50}, headers=_idem())
+
+    assert first.status_code == 202
+    assert retry.status_code == 404
+
+
 def test_same_key_other_body_is_409_reused(client, uploaded, redis):
     convert(client, uploaded["id"], headers=_idem())
     response = convert(client, uploaded["id"], options={"quality": 50}, headers=_idem())
@@ -514,9 +535,9 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
     real_create = service._create
     seen = []
 
-    async def create(client_redis, body, *, owner):
+    async def create(client_redis, source, item, *, owner):
         seen.append(await client_redis.pttl(f"idem:{owner}:conversion:k-1"))
-        return await real_create(client_redis, body, owner=owner)
+        return await real_create(client_redis, source, item, owner=owner)
 
     monkeypatch.setattr(service, "_create", create)
 

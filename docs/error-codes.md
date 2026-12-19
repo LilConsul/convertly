@@ -80,6 +80,22 @@ HTTP status: `415 Unsupported Media Type`.
 
 The file is not what its format says, or it is damaged, so it cannot be read. Check the file; another target will not help.
 
+### password_required
+
+HTTP status: `400 Bad Request`.
+
+> This PDF requires a password.
+
+This PDF needs a password. Submit a new conversion with `options.password`.
+
+### wrong_password
+
+HTTP status: `400 Bad Request`.
+
+> The password could not open this PDF.
+
+The supplied password could not open this PDF. Check it and submit a new conversion.
+
 ### input_too_large
 
 HTTP status: `413 Content Too Large`.

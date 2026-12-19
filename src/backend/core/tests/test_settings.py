@@ -100,6 +100,12 @@ def test_session_secret_must_be_long_enough():
         Settings(_env_file=None, session_secret="short")
 
 
+def test_job_secret_key_must_differ_from_session_secret():
+    secret = "x" * 40
+    with pytest.raises(ValidationError, match="JOB_SECRET_KEY must differ"):
+        Settings(_env_file=None, session_secret=secret, job_secret_key=secret)
+
+
 def test_worker_settings_defaults():
     s = Settings(_env_file=None)
     assert s.worker_concurrency == 2

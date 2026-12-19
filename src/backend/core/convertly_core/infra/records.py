@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Literal, Self, TypedDict
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     JsonValue,
     ValidationError,
     field_serializer,
@@ -165,6 +166,8 @@ class ConversionRecord(_Record):
     cancel: bool = False
     # Names reuse:{owner}:{reuse_key}, written on success.
     reuse_key: str | None = None
+    # Only the worker opens these options, and the terminal transition removes them.
+    sealed_secrets: str | None = Field(default=None, repr=False)
     queue_position: int | None = None
     # When it should start (epoch ms), written with `queue_position` by the scheduler; None
     # while unknown (no live worker, no run-time sample yet) or once it started.
@@ -293,6 +296,7 @@ class BatchRecord(_Record):
     source_archive: str | None = None
     targets: list[str] = []
     options: dict[str, JsonValue] = {}
+    sealed_secrets: str | None = Field(default=None, repr=False)
     # Zip entries that could not become items.
     unpack_errors: list[UnpackError] = []
     # Why the whole batch failed, if it did.

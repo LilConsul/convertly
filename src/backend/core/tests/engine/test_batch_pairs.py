@@ -3,7 +3,7 @@
 from typing import override
 
 import pytest
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 from convertly_core.engine.batch import (
     PairPlan,
@@ -38,12 +38,39 @@ def test_kept_options_are_as_given_not_coerced():
     assert png == PairPlan("webp", "img", "fast", {"quality": "70"})
 
 
+def test_secret_detection_uses_the_converter_for_each_pair(make_converter):
+    registry.register(make_converter("plain", {"bmp"}, {"webp"}, fields={"key": (str, "")}))
+    registry.register(
+        make_converter("private", {"tiff"}, {"webp"}, fields={"key": (SecretStr, "")})
+    )
+
+    [plain] = plan_pairs([("bmp", "webp")], {"key": "public-value"})
+    [private] = plan_pairs([("tiff", "webp")], {"key": "private-value"})
+
+    assert plain == PairPlan("webp", "plain", "fast", {"key": "public-value"})
+    assert private == PairPlan("webp", "private", "fast", {}, {"key": SecretStr("private-value")})
+
+
 def test_same_format_and_unsupported_pairs_are_skipped():
     same, unsupported = plan_pairs([("webp", "webp"), ("pdf", "webp")], {})
     assert same == SkippedPairPlan("webp", Skipped(SkipCode.SAME_FORMAT, "already webp"))
     assert unsupported == SkippedPairPlan(
         "webp", Skipped(SkipCode.UNSUPPORTED, "pdf -> webp is not supported")
     )
+
+
+def test_same_format_needs_a_validated_secret(make_converter):
+    registry.register(
+        make_converter("unlock", {"pdf"}, {"pdf"}, fields={"key": (SecretStr | None, None)})
+    )
+    pairs = [("pdf", "pdf")]
+    for options in ({}, {"key": None}):
+        assert plan_pairs(pairs, options) == [
+            SkippedPairPlan("pdf", Skipped(SkipCode.SAME_FORMAT, "already pdf"))
+        ]
+    assert plan_pairs(pairs, {"key": "secret"}) == [
+        PairPlan("pdf", "unlock", "fast", {}, {"key": SecretStr("secret")})
+    ]
 
 
 def test_a_value_rejected_by_every_holder_raises():

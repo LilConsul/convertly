@@ -65,6 +65,7 @@ services:
       # can reach it. Trust X-Forwarded-* from any of them.
       FORWARDED_ALLOW_IPS: "*"
       API_RELOAD: "true"
+      JOB_SECRET_KEY: &job-secret-key ${JOB_SECRET_KEY:-}
       # The dev stack is plain HTTP, so the session cookie must not be Secure-only.
       COOKIE_SECURE: "false"
     volumes:
@@ -126,6 +127,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: fast
+      # Override any signing key inherited from the shared env_file.
+      SESSION_SECRET: ""
+      JOB_SECRET_KEY: *job-secret-key
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_TOOL_MEMORY_LIMIT:-1GB}
     volumes:
       - storage:/data
@@ -172,6 +176,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       WORKER_QUEUE: slow
+      SESSION_SECRET: ""
+      JOB_SECRET_KEY: *job-secret-key
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
       CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_SLOW_TOOL_MEMORY_LIMIT:-2GB}
     volumes:
@@ -216,6 +222,8 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
+      SESSION_SECRET: ""
+      JOB_SECRET_KEY: ""
     volumes:
       - storage:/data
     depends_on:

@@ -11,6 +11,7 @@ import io
 import json
 import threading
 import zipfile
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import fakeredis
@@ -171,6 +172,67 @@ def stack(tmp_path, use_settings, monkeypatch):
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("source", ["files", "zip"])
+@pytest.mark.parametrize(
+    ("password", "error"), [("open-test-password", None), ("wrong-test-password", "wrong_password")]
+)
+def test_batch_pdf_passwords_stay_encrypted(stack, source, caplog, password, error):
+    pikepdf = pytest.importorskip("pikepdf")
+    client, server, storage, settings = stack
+    redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    sample = Path(__file__).parents[1] / "core/tests/converters/samples/user-password.pdf"
+    options = {"password": password}
+    client.get("/api/v1/session")
+    if source == "zip":
+        name, data = "locked.zip", make_zip([("locked.pdf", sample.read_bytes())])
+    else:
+        name, data = "locked.pdf", sample.read_bytes()
+    upload = client.post("/api/v1/files", files={"file": (name, data)})
+    assert upload.status_code == 201
+    file_id = upload.json()["id"]
+    body = (
+        {"archive_file_id": file_id, "targets": ["pdf"], "options": options}
+        if source == "zip"
+        else {"items": [{"file_id": file_id, "targets": ["pdf"], "options": options}] * 2}
+    )
+    headers = {"Idempotency-Key": "unlock-batch"}
+    created = client.post("/api/v1/batches", json=body, headers=headers)
+    assert created.status_code == 202, created.json()
+    batch_id = created.json()["id"]
+    assert not redis.keys("idem:*")
+    batch_key = keys.batch(batch_id)
+    if source == "zip":
+        assert redis.hexists(batch_key, "sealed_secrets")
+        payload = _kick_unpack(server, batch_id)
+        assert password not in json.dumps(payload)
+        _run_unpack(server, storage, payload)
+        assert not redis.hexists(batch_key, "sealed_secrets")
+    assert password not in str(redis.hgetall(batch_key))
+
+    [item_id] = redis.lrange(keys.batch_items(batch_id), 0, -1)
+    conv_key = keys.conv(str(item_id))
+    assert redis.hexists(conv_key, "sealed_secrets")
+    assert password not in str(redis.hgetall(conv_key))
+    _dispatch_and_run(server, storage, settings)
+    finished = client.get(created.headers["location"])
+    [item] = finished.json()["items"]["items"]
+    assert item["options"] == {}
+    assert not redis.hexists(conv_key, "sealed_secrets")
+    retry = client.post("/api/v1/batches", json=body, headers=headers)
+    assert retry.status_code == 202
+    assert retry.json()["id"] != batch_id
+    assert not redis.keys("idem:*")
+    assert password not in created.text + finished.text + caplog.text
+    if error is None:
+        assert finished.json()["status"] == "succeeded", finished.json()
+        download = client.get(f"{item['result']['href']}/content")
+        with pikepdf.Pdf.open(io.BytesIO(download.content)) as pdf:
+            assert not pdf.is_encrypted
+    else:
+        assert finished.json()["status"] == "failed"
+        assert item["errors"][0]["code"] == error
 
 
 def test_zip_of_50_images_becomes_an_archive_of_50_webps(stack):

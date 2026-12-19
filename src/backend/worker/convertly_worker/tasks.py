@@ -47,6 +47,7 @@ from convertly_core.infra.functions.conversions import (
     SUCCEED,
     StartOutcome,
 )
+from convertly_core.infra.job_secrets import JobSecretsError, open_options
 from convertly_core.infra.logs import conversion_id, request_id
 from convertly_core.infra.reads import load_conversion
 from convertly_core.infra.records import (
@@ -176,7 +177,10 @@ async def _convert(
     # conversion in progress with its source pinned.
     try:
         reporter = ProgressReporter(redis, conv, worker_id, asyncio.get_running_loop())
-        result = await _run_cancellable(job, redis, reporter)
+        secrets = (
+            open_options(conv.id, conv.sealed_secrets) if conv.sealed_secrets is not None else None
+        )
+        result = await _run_cancellable(job, redis, reporter, secrets=secrets)
         await reporter.packaging()
         await _succeed(redis, storage, conv, result, worker_id)
     except DeadlineError:
@@ -193,12 +197,17 @@ async def _convert(
         logger.info(f"Conversion {conv.id} failed: {exc.code}")
         error = StoredError(code=exc.code, message=_public_message(exc, job))
         await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[error])
+    except JobSecretsError as exc:
+        logger.error(f"Conversion {conv.id}: {exc}")  # noqa: TRY400 - log the fixed message only
+        await _finish(redis, conv, ConversionStatus.FAILED, worker=worker_id, errors=[UNEXPECTED])
     except Exception:
         logger.exception(f"Conversion {conv.id} crashed on attempt {conv.attempts}")
         await _crashed(redis, conv, worker_id)
 
 
-async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -> ConversionResult:
+async def _run_cancellable(
+    job: Job, redis: Redis, reporter: ProgressReporter, *, secrets: dict[str, str] | None
+) -> ConversionResult:
     """Run `job` in a thread while a poller watches its cancel flag; the core polls the event.
 
     Raises `DeadlineError` once the deadline has passed, whatever the thread did meanwhile.
@@ -210,7 +219,9 @@ async def _run_cancellable(job: Job, redis: Redis, reporter: ProgressReporter) -
     try:
         try:
             work = asyncio.ensure_future(
-                asyncio.to_thread(run_job, job, cancelled=cancelled.is_set, progress=reporter)
+                asyncio.to_thread(
+                    run_job, job, secrets=secrets, cancelled=cancelled.is_set, progress=reporter
+                )
             )
             work.add_done_callback(_consume)
             await asyncio.wait([work, deadline], return_when=asyncio.FIRST_COMPLETED)

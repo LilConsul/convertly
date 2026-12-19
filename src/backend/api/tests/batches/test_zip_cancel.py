@@ -63,12 +63,15 @@ def test_delete_while_unpacking_cancels(client, zip_batch, redis):
     batch, archive_id = zip_batch
     assert batch["status"] == "unpacking"
     assert batch["id"] in run(redis.smembers(keys.file_unpacking(archive_id)))
+    key = keys.batch(batch["id"])
+    run(redis.hset(key, "sealed_secrets", "encrypted-options"))
 
     response = client.delete(f"{API_V1}/batches/{batch['id']}")
 
     assert response.status_code == HTTPStatus.OK
     assert response.json()["status"] == "cancelled"
-    assert run(redis.hget(keys.batch(batch["id"]), "status")) == "cancelled"
+    assert run(redis.hget(key, "status")) == "cancelled"
+    assert not run(redis.hexists(key, "sealed_secrets"))
     assert run(redis.smembers(keys.file_unpacking(archive_id))) == set()
     assert batch["id"] not in run(redis.smembers(keys.BATCHES_OPEN))
     owner = run(redis.hget(keys.batch(batch["id"]), "owner"))

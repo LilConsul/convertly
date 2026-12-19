@@ -733,7 +733,7 @@ export interface components {
             items?: components["schemas"]["BatchItemIn"][] | null;
             /**
              * Options
-             * @description Default converter options.
+             * @description Default converter options. Use password to unlock PDF inputs, including PDFs inside a ZIP.
              * @example {
              *       "quality": 80
              *     }
@@ -1103,7 +1103,7 @@ export interface components {
             file_id: string;
             /**
              * Options
-             * @description Converter options, validated before queuing.
+             * @description Converter options, validated before queuing. Use password to open an encrypted PDF.
              * @example {
              *       "quality": 80
              *     }
@@ -1219,6 +1219,7 @@ export interface components {
             id: string;
             /**
              * Options
+             * @description The submitted converter options with any secrets omitted.
              * @example {
              *       "quality": 80
              *     }
@@ -1493,7 +1494,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_too_large" | "invalid_input" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "uri_too_long" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_too_large" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "uri_too_long" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -2417,7 +2418,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409. */
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
@@ -3072,7 +3073,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original conversion (same `Location`) instead of queuing another; keys are per session and kept 24 hours. */
+                /** @description 1 to 255 printable ASCII characters. A retry with the same key and body returns the original submission (same `Location`). Keys are per session and kept 24 hours. A missing or expired upload returns 404 even on retry. Conversions and batches using credentials ignore this header. Each retry creates a new submission. Option validation runs first, so invalid options can return 400 before a key conflict returns 409. */
                 "Idempotency-Key"?: string | null;
             };
             path?: never;

@@ -213,8 +213,8 @@ def test_unexpected_exception_prints_traceback_with_verbose(png, monkeypatch):
 
 
 @pytest.fixture
-def pdf(tmp_path):
-    """No converter here reads or writes PDF, so a PDF has no targets on this machine."""
+def pdf(tmp_path, isolated_registry):  # noqa: ARG001 - start with an empty registry
+    """A known format with no converter in the test registry."""
     p = tmp_path / "report.pdf"
     p.write_bytes(b"%PDF-1.4\n%test\n")
     return p

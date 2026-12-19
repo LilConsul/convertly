@@ -95,7 +95,7 @@ What the consumers use:
 |---|---|
 | CLI | `engine.convert` (with `options_are_strings=True`), `registry.supported/unavailable/describe`, `errors` (exit codes), `options.kebab` |
 | API | `registry.supported`, `Job` (built and queued; more to come: `describe`, error codes → HTTP status) |
-| Worker | `run_job` (with `cancelled=` and `progress=`, a throttled `ProgressReporter` that writes to Redis; `secrets=` is still planned, #26), `Progress` |
+| Worker | `run_job` (with `cancelled=`, `secrets=` and `progress=`, a throttled `ProgressReporter` that writes to Redis), `Progress` |
 
 ## The two registries
 
@@ -176,8 +176,9 @@ extension, could not be detected from it; `None` in version 1 messages, which de
 `target`, `options` (JSON values,
 validated by the converter only when the job runs), `out_dir` and an optional `request_id`
 for tracing. Unknown fields are rejected. Secrets such as passwords are **never** part of a
-`Job` (it is stored in the queue stream). *Planned (#26):* the worker will read them separately
-(`secret:{conv_id}`, see [redis-keys.md](redis-keys.md)) and pass them in; today it passes none.
+`Job` (it is stored in the queue stream). After acquiring the lease, the worker decrypts
+`sealed_secrets` from the conversion record and passes them to `run_job`. The shared PDF
+converter uses the password to open the input for reading. [Redis keys](redis-keys.md)
 
 ```python
 def run_job(

@@ -40,13 +40,14 @@ from convertly_api.common.pagination import Cursor, PageStart, Window, walk_inde
 from convertly_api.conversions import service as conversions
 from convertly_api.files import repository as files
 from convertly_core import InvalidOptionsError
-from convertly_core.engine.batch import number_clashes, plan_pairs
+from convertly_core.engine.batch import PairPlan, number_clashes, plan_pairs
 from convertly_core.formats.archive import Zip
 from convertly_core.framework.catalog import sources_for
 from convertly_core.infra import keys
 from convertly_core.infra.batches import summarize_batch
 from convertly_core.infra.functions.batches import CreateBatchOutcome
 from convertly_core.infra.items import options_key, plan_batch_items, worker_converters
+from convertly_core.infra.job_secrets import seal_options
 from convertly_core.infra.logs import request_id
 from convertly_core.infra.reads import load_conversions
 from convertly_core.infra.records import (
@@ -69,12 +70,12 @@ from convertly_core.settings import settings
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from pydantic import JsonValue
+    from pydantic import JsonValue, SecretStr
     from redis.asyncio import Redis
 
     from convertly_api.conversions.schemas import ConversionIn
     from convertly_api.sessions.service import Session
-    from convertly_core.engine.batch import PairPlan, SkippedPairPlan
+    from convertly_core.engine.batch import SkippedPairPlan
     from convertly_core.infra.records import FailedPair, FileRecord
 
 
@@ -183,17 +184,27 @@ async def create(
     With `archive_file_id`, store the batch ``unpacking`` instead; its items come later.
     """
     archive_id = body.archive_file_id
+    if archive_id is not None:
+        archive = await files.get_file(redis, archive_id, owner=owner, now=now_ms())
+        if archive is None:
+            raise NotFoundHttpError("File")
+        targets = body.targets or []
+        options, secrets = _zip_options(targets, body.options or {})
+        submit = partial(_create_from_zip, redis, archive, targets, options, secrets, owner=owner)
+        if secrets:
+            return await submit()
+    else:
+        fitted = await _plan_files(redis, body, owner=owner)
+        submit = partial(_store_files, redis, fitted, owner=owner)
+        if any(isinstance(plan, PairPlan) and plan.secrets for _, plan in fitted):
+            return await submit()
     return await conversions.idempotent(
         redis,
         owner,
         idempotency_key,
         body,
-        create=lambda: (
-            _create(redis, body, owner=owner)
-            if archive_id is None
-            else _create_from_zip(redis, body, archive_id, owner=owner)
-        ),
-        load=lambda batch_id: repository.get_batch(redis, batch_id, owner=owner),
+        create=submit,
+        load=partial(repository.get_batch, redis, owner=owner),
         ident=lambda record: record.id,
         namespace="batch",
     )
@@ -211,50 +222,54 @@ async def create_for_targets(
     return await create(redis, batch, owner=owner, idempotency_key=idempotency_key)
 
 
-async def _create_from_zip(
-    redis: Redis, body: BatchIn, archive_id: str, *, owner: str
+def _zip_options(
+    targets: list[str], options: dict[str, JsonValue]
+) -> tuple[dict[str, JsonValue], dict[str, SecretStr]]:
+    # The archive can contain any source supported by the requested targets.
+    pairs = []
+    for index, target in enumerate(targets):
+        sources = sources_for(target)
+        if not sources:
+            raise UnsupportedHttpError(
+                f"No format converts to {target!r}.",
+                target=ErrorTargetOut(type="field", name=f"targets[{index}]"),
+            )
+        pairs.extend((source.format, target) for source in sources)
+    plans = plan_pairs(pairs, options)
+    secrets = {
+        name: value
+        for plan in plans
+        if isinstance(plan, PairPlan)
+        for name, value in plan.secrets.items()
+    }
+    return {name: value for name, value in options.items() if name not in secrets}, secrets
+
+
+async def _create_from_zip(  # noqa: PLR0913 - validated archive options
+    redis: Redis,
+    archive: FileRecord,
+    targets: list[str],
+    options: dict[str, JsonValue],
+    secrets: dict[str, SecretStr],
+    *,
+    owner: str,
 ) -> BatchRecord:
-    """Validate the archive and targets, store the batch ``unpacking`` and pin the zip.
-
-    The scheduler queues the unpack task on its next tick (`convertly_scheduler.batches`).
-
-    Raises:
-        NotFoundHttpError: The file is gone or belongs to another session.
-        InvalidFieldHttpError: The file is not a zip.
-        UnsupportedHttpError: A target has no sources at all in the catalog.
-        InvalidOptionsError: An option no converter to the targets has, or a value every one
-            that has it rejects (answered ``400 invalid_options``).
-        OpenBatchesLimitHttpError: The session already has `max_open_batches` open batches.
-    """
     now = now_ms()
-    archive = await files.get_file(redis, archive_id, owner=owner, now=now)
-    if archive is None:
-        raise NotFoundHttpError("File")
     if archive.format != Zip.name:
         raise InvalidFieldHttpError(
             "The file is not a zip archive.",
             target=ErrorTargetOut(type="field", name="archive_file_id"),
         )
-    targets = body.targets or []
-    for index, target in enumerate(targets):
-        if not sources_for(target):
-            raise UnsupportedHttpError(
-                f"No format converts to {target!r}.",
-                target=ErrorTargetOut(type="field", name=f"targets[{index}]"),
-            )
-    options = dict(body.options or {})
-    # The zip may hold any source of the targets: its options are checked against all of them,
-    # by the file batch's rules, so an option nothing can use is refused now, not after unpacking.
-    pairs = [(source.format, target) for target in targets for source in sources_for(target)]
-    plan_pairs(pairs, options)
+    batch_id = new_id()
     batch = BatchRecord(
-        id=new_id(),
+        id=batch_id,
         owner=owner,
         status=BatchStatus.UNPACKING,
         created_at=now,
         source_archive=archive.id,
         targets=targets,
         options=options,
+        sealed_secrets=seal_options(batch_id, secrets) if secrets else None,
         request_id=request_id.get(),
     )
     outcome = await store_unpacking(redis, batch, now=now)
@@ -282,7 +297,9 @@ def _nothing_to_run(skipped: list[SkippedPair], failed: list[FailedPair]) -> Api
     )
 
 
-async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
+async def _plan_files(
+    redis: Redis, body: BatchIn, *, owner: str
+) -> list[tuple[FileRecord, PairPlan[JsonValue] | SkippedPairPlan]]:
     pairs = _unique(
         _pairs(body), lambda pair: (pair.file_id, pair.target, options_key(pair.options))
     )
@@ -292,10 +309,20 @@ async def _create(redis: Redis, body: BatchIn, *, owner: str) -> BatchRecord:
     sources = await _sources(redis, pairs, owner=owner, now=now)
     if sum(source.size for source in sources.values()) > settings.batch_bytes_limit:
         raise BatchTooLargeHttpError
+    return _fit(pairs, sources)
+
+
+async def _store_files(
+    redis: Redis,
+    fitted: list[tuple[FileRecord, PairPlan[JsonValue] | SkippedPairPlan]],
+    *,
+    owner: str,
+) -> BatchRecord:
+    now = now_ms()
     batch_id = new_id()
     items = await plan_batch_items(
         redis,
-        _fit(pairs, sources),
+        fitted,
         owner=owner,
         now=now,
         capable=await worker_converters(redis),

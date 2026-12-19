@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 from convertly_core import __version__
 from convertly_core.engine.batch import SkippedPairPlan
 from convertly_core.infra import keys
+from convertly_core.infra.job_secrets import seal_options
 from convertly_core.infra.reads import load_conversion, load_file
 from convertly_core.infra.records import (
     ConversionRecord,
@@ -27,7 +28,7 @@ from convertly_core.settings import settings
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from pydantic import JsonValue
+    from pydantic import JsonValue, SecretStr
     from redis.asyncio import Redis
 
     from convertly_core.engine.batch import PairPlan
@@ -126,7 +127,7 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
     owner: str,
     now: int,
     request_id: str | None,
-    key: str,
+    key: str | None,
     batch: str | None = None,
 ) -> ConversionRecord:
     """The conversion of `source` as `item` says, on `queue`, ready to store; nothing is stored.
@@ -135,14 +136,16 @@ def build_item(  # noqa: PLR0913 - keyword-only: the context of the item
     ``HELD`` when it belongs to a `batch` (the scheduler releases it, setting `queued_at`), else
     ``QUEUED`` since `now`.
     """
+    conv_id = uuid.uuid4().hex
     return ConversionRecord(
-        id=uuid.uuid4().hex,
+        id=conv_id,
         owner=owner,
         source_file=source.id,
         source_format=source.format,
         target=item.target,
         converter=item.converter,
         options=item.options,
+        sealed_secrets=seal_options(conv_id, item.secrets) if item.secrets else None,
         status=ConversionStatus.NOT_STARTED,
         stage=ProgressStage.QUEUED if batch is None else ProgressStage.HELD,
         queue=queue,
@@ -185,22 +188,24 @@ async def plan_item(  # noqa: PLR0913 - keyword-only: the context of the item
     """Converting `source` as `item` says: an earlier conversion to reuse, else a new one.
 
     `item` is already validated (the API's check for a single conversion, `plan_pairs` for a
-    batch's pairs); its options are stored as given and are part of the reuse key. The earlier
-    one is this owner's succeeded conversion of the same content, target, options and converter
-    whose result is still there; a new one is `build_item`'s on `choose_queue`'s queue. None
+    batch's pairs); its public options are stored as given. A conversion with secrets skips reuse.
+    A reusable result belongs to this owner and matches the content, target, options and converter.
+    A new item runs on `choose_queue`'s queue. None
     when no live worker can run the converter (and nothing can be reused): the caller decides
     what that means.
     """
-    key = reuse_key(
-        sha256=source.sha256,
-        target=item.target,
-        options=item.options,
-        converter=item.converter,
-        version=__version__,
-    )
-    earlier = await _reusable(redis, owner, key, now=now)
-    if earlier is not None:
-        return PlannedItem(earlier, reused=True)
+    key = None
+    if not item.secrets:
+        key = reuse_key(
+            sha256=source.sha256,
+            target=item.target,
+            options=item.options,
+            converter=item.converter,
+            version=__version__,
+        )
+        earlier = await _reusable(redis, owner, key, now=now)
+        if earlier is not None:
+            return PlannedItem(earlier, reused=True)
     queue = choose_queue(item, source.size, capable)
     if queue is None:
         return None
@@ -268,11 +273,12 @@ async def plan_batch_items(  # noqa: PLR0913 - keyword-only: the context of the 
     Items are ``HELD``.
     """
     planned = BatchItems(new=[], order=[], skipped=[], failed=[])
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, tuple[tuple[str, SecretStr], ...]]] = set()
     order: dict[str, None] = {}
     for source, plan in pairs:
         kept = {} if isinstance(plan, SkippedPairPlan) else plan.options
-        identity = (source.id, plan.target, options_key(kept))
+        secrets = () if isinstance(plan, SkippedPairPlan) else tuple(sorted(plan.secrets.items()))
+        identity = (source.id, plan.target, options_key(kept), secrets)
         if identity in seen:
             continue
         seen.add(identity)

@@ -61,7 +61,8 @@ class PdfToImageConverter(PdfConverter):
                 with _PDFIUM:
                     count = len(doc)
                 pages = _selection(self.pages, count)
-                files = _encode(self._render(doc, pages), target, work_dir, self.dpi)
+                frames = self._render(doc, pages)
+                files = _encode(frames, target, work_dir, self.dpi, len(str(count)))
         except PdfiumError as exc:
             if exc.err_code == raw.FPDF_ERR_PASSWORD:
                 error = self._password_error()
@@ -121,8 +122,9 @@ def _write_tiff(frames: Iterable[tuple[int, Image]], stream: BinaryIO, dpi: int)
 
 
 def _encode(
-    frames: Iterable[tuple[int, Image]], target: str, work_dir: Path, dpi: int
+    frames: Iterable[tuple[int, Image]], target: str, work_dir: Path, dpi: int, digits: int
 ) -> list[Path]:
+    """Write the frames. Page numbers in file names are padded to `digits`, so they sort."""
     if target == "tiff":
         out = work_dir / "out.tiff"
         with out.open("w+b") as stream:
@@ -131,7 +133,7 @@ def _encode(
 
     def save(item: tuple[int, Image]) -> Path:
         number, frame = item
-        path = work_dir / f"page-{number}.{target}"
+        path = work_dir / f"page-{number:0{digits}}.{target}"
         if target == "webp":
             from convertly_core.optimize.webp import Animation, optimize
 

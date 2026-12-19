@@ -43,6 +43,16 @@ def test_single_page(document, target):
         assert image.format == {"jpg": "JPEG", "webp": "WEBP"}[target]
 
 
+def test_page_names_sort_in_page_order(tmp_path):
+    src = tmp_path / "ten.pdf"
+    with pikepdf.Pdf.new() as pdf:
+        for _ in range(10):
+            pdf.add_blank_page(page_size=(72, 72))
+        pdf.save(src)
+    with ZipFile(convert(src, "png", {"dpi": 10}).output) as archive:
+        assert archive.namelist() == [f"page-{n:02}.png" for n in range(1, 11)]
+
+
 def test_tiff_selection(document):
     result = convert(document, "tiff", {"pages": "1-2,3"})
     with Image.open(result.output) as image:

@@ -32,7 +32,7 @@ class WebpConverter(RasterConverter):
 
     name = "webp"
     label = "WebP"
-    sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
+    sources = frozenset({"png", "jpg", "jp2", "gif", "bmp", "tiff", "webp"})
     targets = frozenset({"webp"})
     requires = (PILLOW, NUMPY)
 

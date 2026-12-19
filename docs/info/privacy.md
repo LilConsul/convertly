@@ -29,7 +29,7 @@ What Convertly keeps about the files you convert and about you, for how long, an
 
 ## Metadata in converted files
 
-The `image` converter (PNG, JPEG, GIF, BMP, TIFF and WebP in; PNG, JPEG, GIF, BMP and TIFF out) strips EXIF metadata, such as camera details and GPS position, by default. Its `strip_metadata` option set to `false` keeps the EXIF in PNG, JPEG and TIFF output. The colour profile is kept: it is colour data, not metadata. It is the only converter today; no other converter claims to strip metadata.
+The `image` converter (PNG, JPEG, JPEG 2000, GIF, BMP, TIFF and WebP in; PNG, JPEG, GIF, BMP and TIFF out) strips EXIF metadata, such as camera details and GPS position, by default. Its `strip_metadata` option set to `false` keeps the EXIF in PNG, JPEG and TIFF output. The colour profile is kept: it is colour data, not metadata. It is the only converter today; no other converter claims to strip metadata.
 
 ## What is logged
 

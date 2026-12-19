@@ -29,7 +29,7 @@ class ImageConverter(RasterConverter):
     """
 
     name = "image"
-    sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
+    sources = frozenset({"png", "jpg", "jp2", "gif", "bmp", "tiff", "webp"})
     targets = frozenset({"png", "jpg", "gif", "bmp", "tiff"})
     requires = (PILLOW,)
 

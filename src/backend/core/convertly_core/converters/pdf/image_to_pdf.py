@@ -58,7 +58,7 @@ class ImageToPdfConverter(Converter):
 
     name = "image_to_pdf"
     label = "Image to PDF"
-    sources = ImageConverter.sources | {"jp2"}
+    sources = ImageConverter.sources
     targets = frozenset({"pdf"})
     requires = (PILLOW, Module("img2pdf", extra="pdf"))
 

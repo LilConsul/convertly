@@ -84,7 +84,7 @@ def test_encrypted_pages(document):
         assert image.width == 300
 
 
-@pytest.mark.parametrize("source", sorted(ImageConverter.sources | {"jp2"}))
+@pytest.mark.parametrize("source", sorted(ImageConverter.sources))
 def test_image_to_pdf(tmp_path, source):
     src = tmp_path / f"image.{source}"
     Image.new("RGB", (96, 48), "red").save(src)

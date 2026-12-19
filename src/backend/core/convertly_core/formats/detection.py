@@ -77,6 +77,8 @@ def detect_format(path: Path, *, check_text: bool = True) -> str:
         raise InvalidInputError(f"Cannot tell what kind of file {path.name} is")
     if not check_text:
         return text_fmt.name
+    if text_fmt.any_encoding:
+        return text_fmt.name
     try:
         text_fmt.check_text(path.read_bytes().decode(encoding))
     except (

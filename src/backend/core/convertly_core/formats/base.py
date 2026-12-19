@@ -156,6 +156,7 @@ class TextFormat(Format, family="text"):
     """Base for text formats: chosen by extension, then confirmed by content."""
 
     compressed = False
+    any_encoding: ClassVar[bool] = False
 
     @override
     @classmethod

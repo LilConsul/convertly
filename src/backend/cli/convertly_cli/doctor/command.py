@@ -12,17 +12,14 @@ import rich_click
 from convertly_cli.common.exit_codes import exit_status
 from convertly_cli.common.output import Mode, choose_mode, show
 from convertly_cli.doctor import installation
+from convertly_cli.doctor.render import render_doctor
 from convertly_core.errors import ErrorCode
 from convertly_core.framework import registry
 from convertly_core.framework.requirements import Program, Requirement, check
-from convertly_core.install_hint import reinstall_command
 
 if TYPE_CHECKING:
     from convertly_cli.doctor.installation import Completion, Install, Package
     from convertly_core.framework.programs import Found
-
-
-_ORIGINS = {"setting": "from the settings", "path": "on PATH", "managed": "convertly install"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,74 +130,6 @@ def _json(findings: list[Finding], report: InstallReport) -> dict[str, object]:
     }
 
 
-def _install_lines(install: Install) -> list[str]:
-    source = (
-        f"editable from {install.editable_source}"
-        if install.editable_source is not None
-        else "installed package"
-    )
-    return [
-        f"Version: {install.version}",
-        f"Python: {install.python} ({install.executable})",
-        f"Environment: {install.environment}",
-        f"Source: {source}",
-    ]
-
-
-def _package_line(p: Package, good: str, bad: str) -> str:
-    optional = (
-        f"  optional, {p.required_by}[{p.optional_extra}]" if p.optional_extra is not None else ""
-    )
-    match p.problem:
-        case "missing":
-            return f"{bad} {p.name}  missing{optional}"
-        case "mismatch":
-            return f"{bad} {p.name}  installed {p.installed}, wants {p.pinned}{optional}"
-        case _:
-            return f"{good} {p.name} {p.installed}{optional}"
-
-
-def _completion_lines(report: InstallReport) -> list[str]:
-    lines = []
-    for c in report.shells:
-        if not c.installed:
-            lines.append(f"{c.shell}: not installed (convertly completion install)")
-            continue
-        profile = f", profile {c.hook_file}" if c.hook_file is not None else ""
-        lines.append(f"{c.shell}: installed, script {c.script}{profile}")
-    state = "exists" if report.cache_exists else "not created yet"
-    lines.append(f"Cache: {report.cache} ({state})")
-    return lines
-
-
-def _text(findings: list[Finding], mode: Mode, report: InstallReport) -> list[str]:
-    rich = mode is Mode.RICH
-    good, bad = ("✓", "✗") if rich else ("ok", "!!")
-    lines: list[str] = ["Convertly", *_install_lines(report.install), ""]
-    lines += ["Python packages", *(_package_line(p, good, bad) for p in report.packages)]
-    if report.broken:
-        lines.append(f"{report.broken} package(s) to fix: {reinstall_command()}.")
-    lines += ["", "Tab completion", *_completion_lines(report), "", "Requirements"]
-    for f in findings:
-        if f.found:
-            name = f"{f.req.label} {f.version}" if f.version is not None else f.req.label
-            where = (
-                f"  ({_ORIGINS[f.program.origin]}: {f.program.path})"
-                if f.program is not None
-                else ""
-            )
-            lines.append(f"{good} {name}  {', '.join(f.converters)}{where}")
-        else:
-            lines.append(f"{bad} {f.req.label}  missing: {f.reason}")
-            lines.append(f"  install: {f.req.install_hint()}")
-    missing = sum(not f.found for f in findings)
-    if missing:
-        lines.append(f"{missing} missing (pass --strict to fail on it).")
-    else:
-        lines.append("All requirements found.")
-    return lines
-
-
 @click.command(cls=rich_click.RichCommand)
 @click.option(
     "--strict", is_flag=True, help="Exit with status 5 when a requirement or package is missing."
@@ -224,6 +153,6 @@ def doctor(ctx: click.Context, *, strict: bool, as_json: bool, no_color: bool) -
     if mode is Mode.JSON:
         click.echo(json.dumps(_json(findings, report)))
     else:
-        show(_text(findings, mode, report), mode, soft_wrap=True)
+        show([render_doctor(findings, report, mode)], mode, soft_wrap=True)
     if strict and not _healthy(findings, report):
         ctx.exit(exit_status(ErrorCode.MISSING_TOOL))

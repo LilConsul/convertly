@@ -93,9 +93,17 @@ def test_image_to_pdf(tmp_path, source):
     Image.new("RGB", (96, 48), "red").save(src)
     with pikepdf.Pdf.open(convert(src, "pdf", {"strip_metadata": False}).output) as pdf:
         assert len(pdf.pages) == 1
-        if source in {"jpg", "jp2"}:
+        if source == "jpg":
             (image,) = pdf.pages[0].get_images().values()
             assert image.read_raw_bytes() == src.read_bytes()
+
+
+def test_jpeg_2000_in_any_colour_space(tmp_path):
+    src = tmp_path / "scan.jp2"
+    Image.new("CMYK", (16, 16), (0, 255, 255, 0)).save(src)  # img2pdf embeds only sRGB or grey
+    pdf = convert(src, "pdf", {"strip_metadata": False}).output
+    with Image.open(convert(pdf, "png", name="page.png").output) as page:
+        assert page.convert("RGB").getpixel((page.width // 2, page.height // 2)) == (255, 0, 0)
 
 
 def test_strip_metadata_from_jpeg(tmp_path):

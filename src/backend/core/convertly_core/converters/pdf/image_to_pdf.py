@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 
     from PIL.Image import Image
 
-_PASSTHROUGH = {"JPEG", "JPEG2000", "MPO"}
+# Not JPEG 2000: img2pdf embeds only an sRGB or grey one, and Pillow cannot tell those from
+# others (YCC, an ICC profile), so it becomes a lossless PNG like the other formats.
+_PASSTHROUGH = {"JPEG", "MPO"}
 # EXIF orientation -> the page rotation img2pdf applies. It cannot mirror (2, 4, 5, 7).
 _PAGE_ROTATIONS = {1: "0", 3: "180", 6: "90", 8: "270"}
 _PAGE_SIZES = {"a4": (210 * 72 / 25.4, 297 * 72 / 25.4), "letter": (612, 792)}
@@ -46,8 +48,7 @@ class _PageImage(NamedTuple):
 def _page_image(src: Path, *, strip: bool) -> _PageImage:
     """Copy a JPEG stream in when img2pdf can orient it, else make a PNG.
 
-    Stripping copies a JPEG without its metadata segments, and makes a PNG of a JPEG 2000,
-    whose metadata sits in file boxes this does not cut out.
+    Stripping copies the JPEG without its metadata segments.
     """
     from PIL.ExifTags import Base
 
@@ -58,9 +59,8 @@ def _page_image(src: Path, *, strip: bool) -> _PageImage:
         if rotation is not None:
             if not strip:
                 return _PageImage(src.read_bytes(), rotation)
-            if image.format != "JPEG2000":
-                # The EXIF goes, and with it the DPI Pillow may have read from there.
-                return _PageImage(_strip_jpeg(src.read_bytes()), rotation, image.info.get("dpi"))
+            # The EXIF goes, and with it the DPI Pillow may have read from there.
+            return _PageImage(_strip_jpeg(src.read_bytes()), rotation, image.info.get("dpi"))
     with open_image(src) as image:
         return _PageImage(_upright_png(image))
 

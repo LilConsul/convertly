@@ -46,7 +46,6 @@ The other `video/rabbit.*` files are the first 5 seconds of `rabbit.mp4`, and th
 |:--|:--|
 | `documents/password.pdf` without a password | It is encrypted; the password is `user` |
 | `structured/several-documents.yaml` to anything | It holds 6 YAML documents |
-| `structured/compose.yaml` and `pom.xml` to `toml` | TOML cannot hold their empty values (null) |
-| `structured/Cargo.toml` and `Info.plist` to `xml` | Some of their keys are not valid XML names |
+| `structured/compose.yaml` to `toml` or `plist` without `--null` | They cannot hold its empty value (null) |
 
 There is no `.ape` file: no complete, small one was found.

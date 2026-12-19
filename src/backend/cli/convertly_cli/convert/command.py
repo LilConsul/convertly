@@ -38,6 +38,7 @@ from convertly_cli.convert.options import (
     takes_value,
     user_set,
 )
+from convertly_cli.install import offer
 from convertly_core.core_settings import core_settings
 from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
@@ -447,7 +448,7 @@ def _try_target(
     except click.UsageError as err:
         return 2, suggest.from_click(err, cls)
     try:
-        validate_conversion(source, target, options)
+        validate_conversion(source, target, options, check_requirements=False)
     except ConvertlyError as err:
         rank = 0 if all(cls.applies(name, target) for name in options) else 1
         return rank, suggest.failure_from(err, file_name=file_name, typed=target, source=source)
@@ -455,14 +456,15 @@ def _try_target(
 
 
 def _fitting_targets(
-    args: Sequence[str], file_name: str, source: str, printer: Printer
+    args: Sequence[str], file_name: str, source: str, printer: Printer, *, can_install: bool
 ) -> list[str]:
     """Step 2a, with no target: the targets the typed options fit, checked before any question.
 
     When they fit none, the most telling failure is reported at once, so a bad `--resize` never
-    waits behind the picker.
+    waits behind the picker. With `can_install`, targets that need a download count as well.
     """
-    targets = suggest.available_targets(source)
+    find_targets = suggest.pickable_targets if can_install else suggest.available_targets
+    targets = find_targets(source)
     if not args:
         return targets
     fitting: list[str] = []
@@ -477,13 +479,23 @@ def _fitting_targets(
     return fitting
 
 
-def converter_for(
-    path: Path, target: str | None, printer: Printer, *, can_prompt: bool, args: Sequence[str]
+def converter_for(  # noqa: PLR0913 - everything after `printer` is keyword-only
+    path: Path,
+    target: str | None,
+    printer: Printer,
+    *,
+    can_prompt: bool,
+    args: Sequence[str],
+    can_install: bool = False,
 ) -> tuple[str, type[Converter]]:
-    """Step 2: a target must be given (or picked), and it must name a registered pair."""
+    """Step 2: a target must be given (or picked), and it must name a registered pair.
+
+    `can_install`: the caller goes on to `offer.ensure`, so the picker may offer targets that
+    need a download.
+    """
     source = _source(path, printer)
     if target is None or target == TARGET_MISSING:
-        fitting = _fitting_targets(args, path.name, source, printer)
+        fitting = _fitting_targets(args, path.name, source, printer, can_install=can_install)
         if not can_prompt or not fitting:
             printer.fail(suggest.missing_target(path.name, source))
         target = prompts.pick_target(path.name, source, fitting)
@@ -676,7 +688,10 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         else _download(ctx, link, printer, in_place=in_place)
     )
     no_strays(ctx, printer)
-    target, cls = converter_for(path, target, printer, can_prompt=can_prompt, args=ctx.args)
+    can_install = offer.allowed(printer, can_prompt=can_prompt) and not dry_run
+    target, cls = converter_for(
+        path, target, printer, can_prompt=can_prompt, args=ctx.args, can_install=can_install
+    )
     options = typed_options(ctx, cls, printer)
     file_name = render_file_name(name_template, path, target, printer)
     overwrite_output = _replace_output(
@@ -703,6 +718,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
         printer.plan(plan)
         return
+    offer.ensure([cls], printer, can_prompt=can_prompt)
     _notify_starting(path, target, output_dir or path.parent, tag=tag)
     logger.debug("converting %s to %s with %s", path, target, cls.__name__)
     outcome = convert_one(

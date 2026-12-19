@@ -50,3 +50,25 @@ class Flac(AudioFormat):
     extensions = (".flac",)
     mime = "audio/flac"
     magic = (b"fLaC",)
+
+
+class Opus(AudioFormat):
+    label = "Opus"
+    extensions = (".opus",)
+    mime = "audio/opus"
+    priority = 20  # before Ogg: both start with OggS, the first packet names the codec
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return head.startswith(b"OggS") and b"OpusHead" in head
+
+
+class M4a(AudioFormat):
+    extensions = (".m4a",)
+    mime = "audio/mp4"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return head[4:12] == b"ftypM4A "

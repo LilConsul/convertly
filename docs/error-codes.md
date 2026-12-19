@@ -102,7 +102,7 @@ HTTP status: `413 Content Too Large`.
 
 > The file is larger than the upload limit.
 
-The file, or the image inside it, is larger than this deployment accepts (`max_upload_size`, `max_input_size`, `max_image_pixels` in `GET /v1/limits`).
+The file, or the image inside it, is larger than this deployment accepts (`max_upload_size`, `max_input_size`, `max_image_pixels`, `max_media_duration` in `GET /v1/limits`).
 
 ### storage_quota_exceeded
 

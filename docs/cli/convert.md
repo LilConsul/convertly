@@ -21,6 +21,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Convert a link](#convert-a-link)
 - [Converter options](#converter-options)
 - [WebP](#webp)
+- [Video](#video)
 - [Unlock a PDF](#unlock-a-pdf)
 - [PDF to images](#pdf-to-images)
 - [Images to PDF](#images-to-pdf)
@@ -167,6 +168,38 @@ A file that is already well compressed can come out bigger: the line then shows 
 (`+8%`) instead of a saving, and the conversion still succeeds. Batch lines, the batch summary's
 per-item `report` in `--json`, and the single-file `--json` object carry the same report
 (`kind`, `mode`, `quality`, `ssim`, `saved_percent`).
+
+## Video
+
+A video becomes another video, a `gif` or animated `webp`, or only its sound (`mp3`, `m4a`, `opus`, ...);
+a `gif` becomes a video. It needs ffmpeg: when there is none, convertly offers to download it
+([`convertly install`](install.md)).
+
+```sh
+convertly "clip 1.mp4" -t webm
+```
+
+```text
+✓ clip 1.mp4 → clip 1.webm  2.4 MB → 2.6 MB (+10%)  3.4 s
+```
+
+- `--start` and `--duration` take a part of it: `--start 1:30 --duration 10`.
+- `--resize 1280x720` makes the picture smaller, never larger. Turned phone videos come out upright.
+- `--crf` sets the quality and `--preset fast` or `slow` trades time for size. `--mute` leaves the sound out.
+- The picture is always encoded again, so a long video takes a while, also from `mkv` to `mp4`. The first
+  video and the first audio stream are used; subtitles are left out.
+- A gif is at most 480 pixels wide at 12 frames a second unless `--resize` or `--fps` says otherwise; long
+  ones get very large.
+- Title, camera and GPS data are removed, like in images; `--no-strip-metadata` keeps them.
+
+At most one hour of a video is converted (`CONVERTLY_MAX_MEDIA_SECONDS`), for at most 15 minutes
+(`CONVERTLY_MEDIA_TIMEOUT_SECONDS`); of a longer file, take a part.
+
+```text
+Error: start is 99 s, but the file is 6 s long
+```
+
+[`convertly formats video`](formats.md) lists every pair and option.
 
 ## Unlock a PDF
 
@@ -592,7 +625,7 @@ skipped notes.txt  txt -> jpg is not supported
 photo.png -> photo.jpg  (image, strip_metadata=true)
 skipped photos/2025/trip_1.jpg  already jpg
 ...
-фото_日本.png -> фото_日本.jpg  (image, strip_metadata=true)
+日本_photo.png -> 日本_photo.jpg  (image, strip_metadata=true)
 ```
 
 A dry run exits like the real run would as far as planning can tell: `0` when the plan is fine, `4`
@@ -614,7 +647,7 @@ convertly "*.png" icons -r -t jpg -o out
 ✓ a.png            → a.jpg  +284%
 ✓ icons/home.png   → home.jpg  +126%
 ✓ icons/arrow.bmp  → arrow.jpg  -94%
-✓ фото_日本.png      → фото_日本.jpg  +79%
+✓ 日本_photo.png     → 日本_photo.jpg  +79%
 ✓ icons/logo.png   → logo.jpg  +106%
 ✓ icons/gear.png   → gear.jpg  +178%
 ✓ photo.png        → photo.jpg  +529%

@@ -1786,6 +1786,12 @@ export interface components {
              */
             max_input_size: number;
             /**
+             * Max Media Duration
+             * @description Longest part of a video one conversion may read, in seconds; of a longer file, a part can be converted with the `start` and `duration` options.
+             * @example 3600
+             */
+            max_media_duration: number;
+            /**
              * Max Open Batches
              * @description Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.
              * @example 5

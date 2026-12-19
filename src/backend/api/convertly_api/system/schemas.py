@@ -81,6 +81,11 @@ class LimitsOut(BaseModel):
     max_image_pixels: int = Field(
         description="Most pixels an image may have.", examples=[100_000_000]
     )
+    max_media_duration: float = Field(
+        description="Longest part of a video one conversion may read, in seconds; of a longer "
+        "file, a part can be converted with the `start` and `duration` options.",
+        examples=[3600.0],
+    )
     conversion_timeout_seconds: float = Field(
         description="Longest one conversion may run, in seconds.", examples=[900.0]
     )

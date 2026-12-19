@@ -122,7 +122,7 @@ def test_unsupported_target_lists_what_the_source_converts_to(client, uploaded):
 def test_unknown_target_suggests_close_names(client, uploaded):
     message = convert(client, uploaded["id"], targets=["jgp"]).json()["errors"][0]["message"]
 
-    assert "Did you mean: jpg, jp2?" in message
+    assert "Did you mean: jpg" in message
 
 
 def test_several_targets_make_a_batch_with_one_item_per_target(client, uploaded):

@@ -9,10 +9,23 @@ in convertly_core. Do not edit. -->
 |:--|:--|:--|:--|:--|
 | BMP | Image | `.bmp` | - | `image/bmp` |
 | GIF | Image | `.gif` | - | `image/gif` |
+| JPEG 2000 | Image | `.jp2` | - | `image/jp2` |
 | JPEG | Image | `.jpg`, `.jpeg`, `.jpe` | `jpeg`, `jpe` | `image/jpeg` |
 | PNG | Image | `.png` | - | `image/png` |
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
 | WebP | Image | `.webp` | - | `image/webp` |
+| 3GP | Video | `.3gp`, `.3g2` | - | `video/3gpp` |
+| AVI | Video | `.avi` | - | `video/x-msvideo` |
+| FLV | Video | `.flv` | - | `video/x-flv` |
+| M4V | Video | `.m4v` | - | `video/x-m4v` |
+| MKV | Video | `.mkv` | - | `video/x-matroska` |
+| MOV | Video | `.mov`, `.qt` | - | `video/quicktime` |
+| MP4 | Video | `.mp4` | - | `video/mp4` |
+| MPEG | Video | `.mpeg`, `.mpg` | `mpg` | `video/mpeg` |
+| OGV | Video | `.ogv` | - | `video/ogg` |
+| MPEG-TS | Video | `.ts`, `.mts`, `.m2ts` | - | `video/mp2t` |
+| WebM | Video | `.webm` | - | `video/webm` |
+| WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
 
 ## Conversions
@@ -22,40 +35,218 @@ in convertly_core. Do not edit. -->
 | `bmp` | `bmp` | `image` |
 | `bmp` | `gif` | `image` |
 | `bmp` | `jpg` | `image` |
+| `bmp` | `pdf` | `image_to_pdf` |
 | `bmp` | `png` | `image` |
 | `bmp` | `tiff` | `image` |
 | `bmp` | `webp` | `webp` |
+| `gif` | `avi` | `animation` |
 | `gif` | `bmp` | `image` |
 | `gif` | `gif` | `image` |
 | `gif` | `jpg` | `image` |
+| `gif` | `mkv` | `animation` |
+| `gif` | `mov` | `animation` |
+| `gif` | `mp4` | `animation` |
+| `gif` | `pdf` | `image_to_pdf` |
 | `gif` | `png` | `image` |
 | `gif` | `tiff` | `image` |
+| `gif` | `webm` | `animation` |
 | `gif` | `webp` | `webp` |
+| `jp2` | `bmp` | `image` |
+| `jp2` | `gif` | `image` |
+| `jp2` | `jpg` | `image` |
+| `jp2` | `pdf` | `image_to_pdf` |
+| `jp2` | `png` | `image` |
+| `jp2` | `tiff` | `image` |
+| `jp2` | `webp` | `webp` |
 | `jpg` | `bmp` | `image` |
 | `jpg` | `gif` | `image` |
 | `jpg` | `jpg` | `image` |
+| `jpg` | `pdf` | `image_to_pdf` |
 | `jpg` | `png` | `image` |
 | `jpg` | `tiff` | `image` |
 | `jpg` | `webp` | `webp` |
 | `png` | `bmp` | `image` |
 | `png` | `gif` | `image` |
 | `png` | `jpg` | `image` |
+| `png` | `pdf` | `image_to_pdf` |
 | `png` | `png` | `image` |
 | `png` | `tiff` | `image` |
 | `png` | `webp` | `webp` |
 | `tiff` | `bmp` | `image` |
 | `tiff` | `gif` | `image` |
 | `tiff` | `jpg` | `image` |
+| `tiff` | `pdf` | `image_to_pdf` |
 | `tiff` | `png` | `image` |
 | `tiff` | `tiff` | `image` |
 | `tiff` | `webp` | `webp` |
 | `webp` | `bmp` | `image` |
 | `webp` | `gif` | `image` |
 | `webp` | `jpg` | `image` |
+| `webp` | `pdf` | `image_to_pdf` |
 | `webp` | `png` | `image` |
 | `webp` | `tiff` | `image` |
 | `webp` | `webp` | `webp` |
+| `3gp` | `avi` | `video` |
+| `3gp` | `flac` | `soundtrack` |
+| `3gp` | `gif` | `video` |
+| `3gp` | `m4a` | `soundtrack` |
+| `3gp` | `mkv` | `video` |
+| `3gp` | `mov` | `video` |
+| `3gp` | `mp3` | `soundtrack` |
+| `3gp` | `mp4` | `video` |
+| `3gp` | `ogg` | `soundtrack` |
+| `3gp` | `opus` | `soundtrack` |
+| `3gp` | `wav` | `soundtrack` |
+| `3gp` | `webm` | `video` |
+| `3gp` | `webp` | `video` |
+| `avi` | `avi` | `video` |
+| `avi` | `flac` | `soundtrack` |
+| `avi` | `gif` | `video` |
+| `avi` | `m4a` | `soundtrack` |
+| `avi` | `mkv` | `video` |
+| `avi` | `mov` | `video` |
+| `avi` | `mp3` | `soundtrack` |
+| `avi` | `mp4` | `video` |
+| `avi` | `ogg` | `soundtrack` |
+| `avi` | `opus` | `soundtrack` |
+| `avi` | `wav` | `soundtrack` |
+| `avi` | `webm` | `video` |
+| `avi` | `webp` | `video` |
+| `flv` | `avi` | `video` |
+| `flv` | `flac` | `soundtrack` |
+| `flv` | `gif` | `video` |
+| `flv` | `m4a` | `soundtrack` |
+| `flv` | `mkv` | `video` |
+| `flv` | `mov` | `video` |
+| `flv` | `mp3` | `soundtrack` |
+| `flv` | `mp4` | `video` |
+| `flv` | `ogg` | `soundtrack` |
+| `flv` | `opus` | `soundtrack` |
+| `flv` | `wav` | `soundtrack` |
+| `flv` | `webm` | `video` |
+| `flv` | `webp` | `video` |
+| `m4v` | `avi` | `video` |
+| `m4v` | `flac` | `soundtrack` |
+| `m4v` | `gif` | `video` |
+| `m4v` | `m4a` | `soundtrack` |
+| `m4v` | `mkv` | `video` |
+| `m4v` | `mov` | `video` |
+| `m4v` | `mp3` | `soundtrack` |
+| `m4v` | `mp4` | `video` |
+| `m4v` | `ogg` | `soundtrack` |
+| `m4v` | `opus` | `soundtrack` |
+| `m4v` | `wav` | `soundtrack` |
+| `m4v` | `webm` | `video` |
+| `m4v` | `webp` | `video` |
+| `mkv` | `avi` | `video` |
+| `mkv` | `flac` | `soundtrack` |
+| `mkv` | `gif` | `video` |
+| `mkv` | `m4a` | `soundtrack` |
+| `mkv` | `mkv` | `video` |
+| `mkv` | `mov` | `video` |
+| `mkv` | `mp3` | `soundtrack` |
+| `mkv` | `mp4` | `video` |
+| `mkv` | `ogg` | `soundtrack` |
+| `mkv` | `opus` | `soundtrack` |
+| `mkv` | `wav` | `soundtrack` |
+| `mkv` | `webm` | `video` |
+| `mkv` | `webp` | `video` |
+| `mov` | `avi` | `video` |
+| `mov` | `flac` | `soundtrack` |
+| `mov` | `gif` | `video` |
+| `mov` | `m4a` | `soundtrack` |
+| `mov` | `mkv` | `video` |
+| `mov` | `mov` | `video` |
+| `mov` | `mp3` | `soundtrack` |
+| `mov` | `mp4` | `video` |
+| `mov` | `ogg` | `soundtrack` |
+| `mov` | `opus` | `soundtrack` |
+| `mov` | `wav` | `soundtrack` |
+| `mov` | `webm` | `video` |
+| `mov` | `webp` | `video` |
+| `mp4` | `avi` | `video` |
+| `mp4` | `flac` | `soundtrack` |
+| `mp4` | `gif` | `video` |
+| `mp4` | `m4a` | `soundtrack` |
+| `mp4` | `mkv` | `video` |
+| `mp4` | `mov` | `video` |
+| `mp4` | `mp3` | `soundtrack` |
+| `mp4` | `mp4` | `video` |
+| `mp4` | `ogg` | `soundtrack` |
+| `mp4` | `opus` | `soundtrack` |
+| `mp4` | `wav` | `soundtrack` |
+| `mp4` | `webm` | `video` |
+| `mp4` | `webp` | `video` |
+| `mpeg` | `avi` | `video` |
+| `mpeg` | `flac` | `soundtrack` |
+| `mpeg` | `gif` | `video` |
+| `mpeg` | `m4a` | `soundtrack` |
+| `mpeg` | `mkv` | `video` |
+| `mpeg` | `mov` | `video` |
+| `mpeg` | `mp3` | `soundtrack` |
+| `mpeg` | `mp4` | `video` |
+| `mpeg` | `ogg` | `soundtrack` |
+| `mpeg` | `opus` | `soundtrack` |
+| `mpeg` | `wav` | `soundtrack` |
+| `mpeg` | `webm` | `video` |
+| `mpeg` | `webp` | `video` |
+| `ogv` | `avi` | `video` |
+| `ogv` | `flac` | `soundtrack` |
+| `ogv` | `gif` | `video` |
+| `ogv` | `m4a` | `soundtrack` |
+| `ogv` | `mkv` | `video` |
+| `ogv` | `mov` | `video` |
+| `ogv` | `mp3` | `soundtrack` |
+| `ogv` | `mp4` | `video` |
+| `ogv` | `ogg` | `soundtrack` |
+| `ogv` | `opus` | `soundtrack` |
+| `ogv` | `wav` | `soundtrack` |
+| `ogv` | `webm` | `video` |
+| `ogv` | `webp` | `video` |
+| `ts` | `avi` | `video` |
+| `ts` | `flac` | `soundtrack` |
+| `ts` | `gif` | `video` |
+| `ts` | `m4a` | `soundtrack` |
+| `ts` | `mkv` | `video` |
+| `ts` | `mov` | `video` |
+| `ts` | `mp3` | `soundtrack` |
+| `ts` | `mp4` | `video` |
+| `ts` | `ogg` | `soundtrack` |
+| `ts` | `opus` | `soundtrack` |
+| `ts` | `wav` | `soundtrack` |
+| `ts` | `webm` | `video` |
+| `ts` | `webp` | `video` |
+| `webm` | `avi` | `video` |
+| `webm` | `flac` | `soundtrack` |
+| `webm` | `gif` | `video` |
+| `webm` | `m4a` | `soundtrack` |
+| `webm` | `mkv` | `video` |
+| `webm` | `mov` | `video` |
+| `webm` | `mp3` | `soundtrack` |
+| `webm` | `mp4` | `video` |
+| `webm` | `ogg` | `soundtrack` |
+| `webm` | `opus` | `soundtrack` |
+| `webm` | `wav` | `soundtrack` |
+| `webm` | `webm` | `video` |
+| `webm` | `webp` | `video` |
+| `wmv` | `avi` | `video` |
+| `wmv` | `flac` | `soundtrack` |
+| `wmv` | `gif` | `video` |
+| `wmv` | `m4a` | `soundtrack` |
+| `wmv` | `mkv` | `video` |
+| `wmv` | `mov` | `video` |
+| `wmv` | `mp3` | `soundtrack` |
+| `wmv` | `mp4` | `video` |
+| `wmv` | `ogg` | `soundtrack` |
+| `wmv` | `opus` | `soundtrack` |
+| `wmv` | `wav` | `soundtrack` |
+| `wmv` | `webm` | `video` |
+| `wmv` | `webp` | `video` |
+| `pdf` | `jpg` | `pdf_to_image` |
 | `pdf` | `pdf` | `pdf_unlock` |
+| `pdf` | `png` | `pdf_to_image` |
+| `pdf` | `tiff` | `pdf_to_image` |
+| `pdf` | `webp` | `pdf_to_image` |
 
 ## Converters
 
@@ -64,8 +255,56 @@ in convertly_core. Do not edit. -->
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `quality` | integer | - | `[1, 100]` | - | `jpg` | JPEG quality. Only for jpg output. |
+
+### Soundtrack (`soundtrack`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
+| `start` | text | - | - | - | all | Where to begin: seconds, or a time such as 1:30. |
+| `duration` | text | - | - | - | all | How much to convert: seconds, or a time such as 1:30. By default up to the end. |
+| `audio_bitrate` | text | - | - | - | `m4a`, `mp3`, `ogg`, `opus` | Audio bitrate in kbit/s, such as 192k. The default depends on the format. |
+
+### Video (`video`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `crf` | integer | - | `[0, 51]` | - | `mkv`, `mov`, `mp4`, `webm` | Quality, from 0 (best, largest file) to 51. The default is 23, and 32 for webm. |
+| `preset` | text | `"medium"` | - | - | `mkv`, `mov`, `mp4`, `webm` | Encoding speed: slow makes smaller files, fast larger ones. |
+| `fps` | number | - | `(0, 120]` | - | all | Frames per second. By default as in the input, but 12 for gif and 15 for webp. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
+| `start` | text | - | - | - | all | Where to begin: seconds, or a time such as 1:30. |
+| `duration` | text | - | - | - | all | How much to convert: seconds, or a time such as 1:30. By default up to the end. |
+| `mute` | boolean | `false` | - | - | `avi`, `mkv`, `mov`, `mp4`, `webm` | Leave the sound out. |
+| `audio_bitrate` | text | - | - | - | `avi`, `mkv`, `mov`, `mp4`, `webm` | Audio bitrate in kbit/s, such as 192k. The default depends on the format. |
+
+### Animation (`animation`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `crf` | integer | - | `[0, 51]` | - | `mkv`, `mov`, `mp4`, `webm` | Quality, from 0 (best, largest file) to 51. The default is 23, and 32 for webm. |
+| `preset` | text | `"medium"` | - | - | `mkv`, `mov`, `mp4`, `webm` | Encoding speed: slow makes smaller files, fast larger ones. |
+| `fps` | number | - | `(0, 120]` | - | all | Frames per second. By default as in the input, but 12 for gif and 15 for webp. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
+
+### Image to PDF (`image_to_pdf`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
+| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
+
+### PDF to image (`pdf_to_image`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `dpi` | integer | `150` | `(0, -]` | - | all | Rendering resolution in dots per inch. |
+| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
 
 ### Unlock PDF (`pdf_unlock`)
 
@@ -76,7 +315,7 @@ No options.
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
 | `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
 | `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |

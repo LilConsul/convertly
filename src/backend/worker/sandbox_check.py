@@ -2,19 +2,23 @@
 
     docker compose -f docker-compose.prod.yml run --rm --no-deps worker python /app/worker/sandbox_check.py
 
-Prints ``ok <check>`` per passed check and stops at the first failure with ``FAIL <check>: <reason>``
-(exit 1). Needs ``CONVERTLY_TOOL_MEMORY_LIMIT`` in the environment, like the compose files set it.
+Prints ``ok <check>`` per passed check, ``skip <check>: <reason>`` for one that does not apply, and stops at the first failure with ``FAIL <check>: <reason>``
+(exit 1). Needs ``CONVERTLY_TOOL_MEMORY_LIMIT`` and ``WORKER_QUEUE`` in the environment, like the
+compose files set them. The same for ``worker-slow``, which also converts a video.
 """
 
 import errno
 import os
+import shutil
 import socket
 import sys
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from convertly_core import convert
 from convertly_core.core_settings import core_settings
-from convertly_core.errors import ConversionFailedError, ToolTimeoutError
+from convertly_core.errors import ConversionFailedError, ConvertlyError, ToolTimeoutError
 from convertly_core.framework import run_tool
 
 if TYPE_CHECKING:
@@ -42,6 +46,10 @@ _CPU_HOG = (
 
 class CheckFailedError(Exception):
     """A sandbox check failed; the message says why."""
+
+
+class CheckSkippedError(Exception):
+    """A check does not apply to this worker; the message says why."""
 
 
 def check_user() -> None:
@@ -134,6 +142,24 @@ def check_cpu_limit() -> None:
     raise CheckFailedError("a CPU-bound tool was not stopped")
 
 
+def check_video() -> None:
+    """The slow worker converts 4K video within its limits; the fast one has no ffmpeg."""
+    if os.environ.get("WORKER_QUEUE") != "slow":
+        raise CheckSkippedError("only the slow worker has ffmpeg")
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise CheckFailedError("ffmpeg is not installed in the slow worker")
+    with tempfile.TemporaryDirectory(dir=_WORK_DIR) as folder:
+        sample = Path(folder) / "sample.mkv"
+        source = ("-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=30", "-t", "2")
+        run_tool([ffmpeg, "-v", "error", *source, "-threads", "1", "-c:v", "mpeg4", sample])
+        for target in ("mp4", "webm", "gif"):
+            try:
+                convert(sample, target, out_dir=Path(folder))
+            except ConvertlyError as exc:
+                raise CheckFailedError(f"4K to {target} failed: {exc}") from exc
+
+
 CHECKS: tuple[FunctionType, ...] = (
     check_user,
     check_read_only_root,
@@ -142,6 +168,7 @@ CHECKS: tuple[FunctionType, ...] = (
     check_memory_limit,
     check_tool_timeout,
     check_cpu_limit,
+    check_video,
 )
 
 
@@ -151,6 +178,9 @@ def main() -> int:
         name = check.__name__.removeprefix("check_")
         try:
             check()
+        except CheckSkippedError as exc:
+            print(f"skip {name}: {exc}")
+            continue
         except CheckFailedError as exc:
             print(f"FAIL {name}: {exc}")
             return 1

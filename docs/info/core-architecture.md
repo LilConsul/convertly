@@ -204,7 +204,7 @@ current `run()`; `ImageConverter` reports `decode` (0.1) and `encode` (0.5). The
 called synchronously and every time: throttling is the worker's job, not the core's.
 
 **External programs** (`framework/process.py`): converters call
-`run_tool(args, *, timeout=None, cwd=None) -> CompletedProcess[bytes]` instead of
+`run_tool(args, *, timeout, cwd, cpu_seconds, ok_codes, on_line) -> CompletedProcess[bytes]` instead of
 `subprocess`. It runs an argument list (never a shell) with no stdin and captured output, in a
 new process group. After `timeout` (default `tool_timeout_seconds`) it kills the whole
 process tree (`killpg` on POSIX, `taskkill /T` on Windows) and raises `ToolTimeoutError`. Each
@@ -212,10 +212,22 @@ call runs with a private `HOME` and `TMPDIR` inside a temporary directory under 
 system temp dir), removed afterwards. On Linux, when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the
 worker sets it), the program starts under `prlimit` with an address-space limit and a CPU limit
 equal to the timeout; the CPU limit counts all of the program's threads, so a multithreaded tool
-can hit it before the wall timeout. A tool killed for memory fails with a message naming the limit;
+can hit it before the wall timeout, unless it gets its own `cpu_seconds`. With `on_line` the lines of
+its stdout arrive while it runs. A tool killed for memory fails with a message naming the limit;
 elsewhere (Windows, macOS: the CLI) no limits apply. A
 program that is not installed raises `MissingToolError`; a non-zero exit raises
 `ConversionFailedError` with the end of its stderr.
+
+**Finding a program** (`framework/programs.py`): `locate("ffmpeg")` looks at its setting
+(`CONVERTLY_FFMPEG_PATH`; leading nowhere, it is an error, not a reason to look further), then PATH
+(never the current folder), then convertly's own copy, which `convertly install` makes in the user's data
+folder. Core holds no download code.
+
+**Video** (`converters/media/`): `video`, `animation` (from gif) and `soundtrack` share `MediaConverter`.
+The input is untrusted, so ffmpeg gets the demuxer of the detected format and may open only local files: a
+playlist that poses as a video reads nothing else. `CONVERTLY_MAX_MEDIA_SECONDS` limits the part that is
+converted and `CONVERTLY_MEDIA_TIMEOUT_SECONDS` each run. They are `slow` converters, so in the services
+they run on `worker-slow`.
 
 ## What the services share
 
@@ -284,7 +296,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `infra/logs.py` | `request_id` context variable, `configure_logging` |
 | `framework/progress.py` | `Progress`, `ProgressCallback` |
 | `errors.py` | Error family with stable codes |
-| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
+| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`, `max_media_seconds`, `media_timeout_seconds`, `ffmpeg_path`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
 | `settings.py` | The service `Settings` (API, worker, scheduler), which composes `CoreSettings` as `settings.core`, and its `settings` singleton, built on import; the engine never imports it |
 | `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, the option groups `Resizable` and `StripMetadata` |
@@ -295,6 +307,8 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
 | `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use; `catalog()` and `resolve()` for `convertly formats` |
 | `framework/catalog_schemas.py` | The Pydantic models of the public catalog shape (`Catalog`, `FormatRow`, `ConverterInfo`, `OptionInfo`), with no logic |
-| `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra) |
+| `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra), `Program` (an external program) |
+| `framework/programs.py` | `locate()`: where an external program is, from its setting, PATH or convertly's own copy |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
+| `converters/media/` | `VideoConverter`, `AnimationConverter`, `SoundtrackConverter` on `MediaConverter`: video, gif and soundtracks with ffmpeg |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

@@ -4,10 +4,12 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from convertly_core.framework.options import (
+    Bitrate,
     Dimensions,
     FormatName,
     PageRange,
     Quality,
+    Timestamp,
     choice_labels,
     sentence_case,
 )
@@ -111,3 +113,54 @@ def test_choice_labels_schema_extra():
     assert choice_labels({"fast": "Fast (lower quality)"}) == {
         "choice_labels": {"fast": "Fast (lower quality)"}
     }
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (2, 2.0),
+        (2.5, 2.5),
+        ("2", 2.0),
+        ("2.5", 2.5),
+        (" 90 ", 90.0),
+        ("1:30", 90.0),
+        ("0:01:30.5", 90.5),
+        ("1:00:00", 3600.0),
+    ],
+)
+def test_timestamp_parse(raw, expected):
+    assert ok(Timestamp, raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["", "abc", "-1", -1, "1:60", "1:2:3:4", "nan", "inf", float("inf"), "1:-5", ":30"]
+)
+def test_timestamp_reject(raw):
+    bad(Timestamp, raw)
+
+
+def test_timestamp_dump_and_schema():
+    ta = TypeAdapter(Timestamp)
+    assert ta.dump_python(90.0, mode="json") == "90"
+    assert ta.dump_python(90.25, mode="json") == "90.25"
+    schema = ta.json_schema()
+    assert schema["type"] == "string"
+    assert all(re.fullmatch(schema["pattern"], text) for text in ("2", "2.5", "1:30", "0:01:30.5"))
+
+
+@pytest.mark.parametrize("raw", [192, "192", "192k", " 192K "])
+def test_bitrate_parse(raw):
+    assert ok(Bitrate, raw) == 192
+
+
+@pytest.mark.parametrize("raw", ["", "31k", 31, "513k", "192kb", "1.5k", "-192"])
+def test_bitrate_reject(raw):
+    bad(Bitrate, raw)
+
+
+def test_bitrate_dump_and_schema():
+    ta = TypeAdapter(Bitrate)
+    assert ta.dump_python(192, mode="json") == "192k"
+    schema = ta.json_schema()
+    assert schema["examples"] == ["192k"]
+    assert re.fullmatch(schema["pattern"], "192k")

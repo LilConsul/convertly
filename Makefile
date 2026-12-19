@@ -53,7 +53,7 @@ Docker
   up-prod        Production stack on https://localhost/ (docker-compose.prod.yml)
   down           Stop all services (dev or prod)
   logs           Follow logs of all services (dev or prod)
-  sandbox-check  Build the prod worker and check its sandbox holds (user, read-only root, no egress, limits)
+  sandbox-check  Build both prod workers and check their sandbox holds (user, read-only root, no egress, limits)
 
 Quality
   check          Everything CI runs: lint, typecheck, test, docs-check
@@ -164,6 +164,7 @@ sandbox-check: export SESSION_SECRET := sandbox-check-not-a-secret-000000000000
 sandbox-check: export JOB_SECRET_KEY := sandbox-check-not-a-job-key-000000000000
 sandbox-check: check-docker env-file
 	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker python /app/worker/sandbox_check.py
+	docker compose -f docker-compose.prod.yml run --rm --no-deps --build worker-slow python /app/worker/sandbox_check.py
 
 # --- Quality ----------------------------------------------------------------------------------
 

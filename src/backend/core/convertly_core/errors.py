@@ -93,7 +93,7 @@ class ErrorCode(DocumentedCode):
         "input_too_large",
         (
             "The file, or the image inside it, is larger than this deployment accepts "
-            "(`max_upload_size`, `max_input_size`, `max_image_pixels` in `GET /v1/limits`)."
+            "(`max_upload_size`, `max_input_size`, `max_image_pixels`, `max_media_duration` in `GET /v1/limits`)."
         ),
     )
     STORAGE_QUOTA_EXCEEDED = (

@@ -182,3 +182,22 @@ def test_delimiter_reads_the_csv_and_writes_the_tsv(tmp_path, run):
     result = run(src, "tsv", {"delimiter": ";"})
     assert result.suffix == ".tsv"
     assert result.read_text(encoding="utf-8").split() == ["a;b", "1;2"]
+
+
+def test_file_names_drop_control_characters():
+    assert _file_names(["a\nb", "tab\tname", "\x00", "x\x1fy"]) == ["ab", "tabname", "sheet", "xy"]
+
+
+def test_file_names_are_cut_and_stay_unique():
+    names = _file_names(["a" * 300, "a" * 120, "A" * 101, "b" * 100])
+    assert names == ["a" * 100, "a" * 98 + "-2", "A" * 98 + "-3", "b" * 100]
+    assert len({name.lower() for name in names}) == 4
+
+
+def test_sheet_names_with_a_line_break_or_too_long_make_files(tmp_path, run):
+    book = tmp_path / "book.ods"
+    frame = pd.DataFrame({"x": [1]})
+    write_ods({"a\nb": frame, "n" * 300: frame, "N" * 300: frame}, book, header=True)
+    result = run(book, "csv", {"all_sheets": True})
+    with zipfile.ZipFile(result) as z:
+        assert sorted(z.namelist()) == sorted(["ab.csv", "n" * 100 + ".csv", "N" * 98 + "-2.csv"])

@@ -370,3 +370,73 @@ def test_one_table_only(tmp_path, target):
     sheets = {"One": _plain(), "Two": _plain()}
     with pytest.raises(ValueError, match="one table"):
         write_table(sheets, target, tmp_path / "out", DEFAULTS)
+
+
+FORMULA_LIKE = ["=1+2", "=== note ===", '=HYPERLINK("http://evil","x")', "=", "plain"]
+
+
+@pytest.mark.parametrize("header", [True, False])
+def test_xlsx_text_that_looks_like_a_formula_stays_text(tmp_path, header):
+    from openpyxl import load_workbook
+
+    frame = pd.DataFrame({"a": FORMULA_LIKE, "n": range(5)})
+    out = _write(tmp_path, frame, "xlsx", header=header)
+    sheet = load_workbook(out).active
+    first = 2 if header else 1
+    assert [sheet.cell(row=first + i, column=1).value for i in range(5)] == FORMULA_LIKE
+    assert {sheet.cell(row=first + i, column=1).data_type for i in range(5)} == {"s"}
+    back = read_table(out, "xlsx", replace(READ, header=header))["data"]
+    assert back.iloc[:, 0].tolist() == FORMULA_LIKE
+
+
+def test_xlsx_column_name_that_looks_like_a_formula_stays_text(tmp_path):
+    frame = pd.DataFrame({"=1+2": [1], "b": [2]})
+    assert list(_back(_write(tmp_path, frame, "xlsx"), "xlsx").columns) == ["=1+2", "b"]
+
+
+def test_xlsx_formula_text_in_a_string_column_and_among_other_values(tmp_path):
+    frame = pd.DataFrame(
+        {
+            "s": pd.array(["=a", None, "b"], dtype="string"),
+            "m": pd.Series(["=x", 5, None], dtype=object),
+        }
+    )
+    back = _back(_write(tmp_path, frame, "xlsx"), "xlsx")
+    assert back["s"].tolist()[0] == "=a"
+    assert back["m"].tolist()[0] == "=x"
+
+
+def test_html_nullable_missing_is_blank_not_na_text(tmp_path):
+    text = _write(tmp_path, _nullable(), "html").read_text(encoding="utf-8")
+    assert "NA" not in text
+    assert "None" not in text
+
+
+@pytest.mark.parametrize(
+    ("name", "element"),
+    [
+        ("\u00b5g", "c__g"),  # a micro sign is a letter, but no XML name character
+        ("\u00b5g/L", "c__g_L"),
+        ("a\u00aa", "a_"),  # a feminine ordinal indicator likewise
+        ("x\u00ba", "x_"),
+        ("\u00b5", "c__"),
+        ("a\u00b7b", "a\u00b7b"),  # a middle dot is a name character, but not a first one
+        ("\u00b7a", "c_\u00b7a"),
+        ("\u2070x", "\u2070x"),  # in a range that XML names take
+        ("\u0451\u0436", "\u0451\u0436"),
+    ],
+)
+def test_xml_names_are_valid_xml_names(tmp_path, name, element):
+    frame = pd.DataFrame({name: [1], "other": [2]})
+    out = _write(tmp_path, frame, "xml")
+    assert f"<{element}>1</{element}>" in out.read_text(encoding="utf-8")
+    assert list(_back(out, "xml").columns) == [element, "other"]
+
+
+def test_md_escapes_a_backslash_before_a_pipe(tmp_path):
+    frame = pd.DataFrame({"name": ["a\\|b", "c\\d", "e\\"], "n": [1, 2, 3]})
+    text = _write(tmp_path, frame, "md").read_text(encoding="utf-8")
+    rows = _md_rows(text)
+    assert len(rows) == 5
+    assert {len(row) for row in rows} == {2}
+    assert [row[0].strip() for row in rows[2:]] == ["a\\\\\\|b", "c\\\\d", "e\\\\"]

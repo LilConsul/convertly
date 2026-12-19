@@ -51,19 +51,26 @@ _SKIPPED = frozenset({("json", "xml"), ("xml", "json")}) | {(f, f) for f in _SOU
 _WORKBOOKS = frozenset({"xlsx", "ods"})  # hold every sheet in one file
 
 _UNSAFE_FILE_NAME = re.compile(r'[/\\:*?"<>|]')
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f]")
+_FILE_NAME_LENGTH = 100  # leaves room for the extension, and for the path, on any system
 
 
 def _file_names(names: Iterable[str]) -> list[str]:
-    """One file name stem for each sheet: safe on any system and unique, however the case."""
+    """One file name stem for each sheet: safe on any system, at most 100 characters and unique.
+
+    A suffix for a repeat is within the 100, and equal names are told apart whatever the case.
+    """
     used: set[str] = set()
     result: list[str] = []
     for name in names:
-        base = _UNSAFE_FILE_NAME.sub("_", name).strip() or "sheet"
+        safe = _CONTROL_CHARACTERS.sub("", _UNSAFE_FILE_NAME.sub("_", name))
+        base = safe[:_FILE_NAME_LENGTH].strip() or "sheet"
         candidate = base
         number = 1
         while candidate.lower() in used:
             number += 1
-            candidate = f"{base}-{number}"
+            suffix = f"-{number}"
+            candidate = base[: _FILE_NAME_LENGTH - len(suffix)] + suffix
         used.add(candidate.lower())
         result.append(candidate)
     return result
@@ -94,8 +101,7 @@ class DataConverter(Converter):
     (TSV) when writing."""
 
     encoding: str = "utf-8"
-    """Text encoding of CSV, TSV, JSON and JSON Lines input, such as cp1251. A byte-order mark in
-    the file wins."""
+    """Text encoding of CSV and TSV input, such as cp1251. A byte-order mark in the file wins."""
 
     sheet: str | None = None
     """The sheet to read from XLSX, XLS and ODS: its name, or its number counted from 0. Empty:

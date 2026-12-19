@@ -6,10 +6,12 @@ import io
 import json
 import re
 import warnings
+import zipfile
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn
 
 from convertly_core.converters.data import sqlite
+from convertly_core.converters.data.extents import check_extents
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import (
     ErrorDetail,
@@ -91,6 +93,7 @@ def _library_errors() -> tuple[type[BaseException], ...]:
         ValueError,  # and so pandas' ParserError, pyarrow's ArrowInvalid, JSON and Unicode errors
         pa.ArrowException,  # the rest of pyarrow's, such as ArrowNotImplementedError
         python_calamine.CalamineError,
+        zipfile.BadZipFile,
         etree.XMLSyntaxError,
         sqlite3.DatabaseError,
         RecursionError,  # JSON nested too deeply
@@ -181,11 +184,27 @@ def _read_jsonl(src: Path, opts: ReadOptions) -> dict[str, DataFrame]:
 def _read_spreadsheet(src: Path, opts: ReadOptions) -> dict[str, DataFrame]:
     import pandas as pd
 
+    # calamine builds the dense bounding box of a sheet's cells, so the limit is checked on the
+    # cells' extent first, in the file's XML. Not for an XLS: its BIFF is not parsed here (a gap).
+    check_extents(src, lambda names: _pick_sheets(src, names, opts), check_cells)
     with pd.ExcelFile(src, engine="calamine") as book:
         names = [str(name) for name in book.sheet_names]
-        wanted = names if opts.all_sheets else [_pick_sheet(src, names, opts.sheet)]
         header = 0 if opts.header else None
-        return {name: pd.read_excel(book, sheet_name=name, header=header) for name in wanted}
+        return {
+            name: pd.read_excel(
+                book,
+                sheet_name=name,
+                header=header,
+                keep_default_na=False,  # "NA" and "null" are text; only a blank cell is missing
+                na_values=[""],
+                dtype_backend="numpy_nullable",  # an integer column with a blank stays integer
+            )
+            for name in _pick_sheets(src, names, opts)
+        }
+
+
+def _pick_sheets(src: Path, names: list[str], opts: ReadOptions) -> list[str]:
+    return names if opts.all_sheets else [_pick_sheet(src, names, opts.sheet)]
 
 
 def _pick_sheet(src: Path, names: list[str], sheet: str | None) -> str:
@@ -216,10 +235,11 @@ def _read_feather(src: Path, _opts: ReadOptions) -> dict[str, DataFrame]:
     import pyarrow as pa
     from pyarrow import ipc
 
-    with pa.memory_map(str(src)) as mapped:  # the batches are not copied to count their rows
+    with pa.memory_map(str(src)) as mapped:
         reader = ipc.open_file(mapped)
-        rows = sum(reader.get_batch(i).num_rows for i in range(reader.num_record_batches))
-        check_cells(rows * len(reader.schema))
+        check_cells(
+            reader.count_rows() * len(reader.schema)
+        )  # from the footer, no batch is decoded
     return {"data": pd.read_feather(src)}
 
 
@@ -280,7 +300,14 @@ def _decode_xml(src: Path) -> str:
 def _read_html(src: Path, _opts: ReadOptions) -> dict[str, DataFrame]:
     import pandas as pd
 
-    return {"data": pd.read_html(io.BytesIO(src.read_bytes()), flavor="lxml")[0]}  # ty: ignore[invalid-argument-type]
+    tables = pd.read_html(
+        io.BytesIO(src.read_bytes()),  # ty: ignore[invalid-argument-type]
+        flavor="lxml",
+        keep_default_na=False,  # "NA" and "null" are text; only a blank cell is missing
+        na_values=[""],
+        dtype_backend="numpy_nullable",  # an integer column with a blank stays integer
+    )
+    return {"data": tables[0]}
 
 
 _READERS: dict[str, Reader] = {

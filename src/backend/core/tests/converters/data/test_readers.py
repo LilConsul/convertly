@@ -539,3 +539,61 @@ def test_garbage_binary_is_invalid_input(tmp_path, source):
     path = _bytes(tmp_path, b"\x00\x01\x02 not a database \xff\xfe" * 20)
     with pytest.raises(InvalidInputError, match=f"Cannot read in as {source}"):
         read_table(path, source, opts())
+
+
+def _xlsx_with(tmp_path: Path, rows: list[list[object]]) -> Path:
+    from openpyxl import Workbook
+
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    path = tmp_path / "words.xlsx"
+    book.save(path)
+    return path
+
+
+@pytest.mark.parametrize("word", ["NA", "None", "null", "NaN", "n/a"])
+def test_xlsx_na_words_are_not_missing(tmp_path, word):
+    path = _xlsx_with(tmp_path, [["a", "b"], [word, "x"], ["y", "z"]])
+    frame = read_table(path, "xlsx", opts())["Sheet"]
+    assert frame["a"].tolist() == [word, "y"]
+    assert not frame["a"].isna().any()
+
+
+def test_xlsx_blank_cell_is_missing_and_integers_stay_integers(tmp_path):
+    path = _xlsx_with(tmp_path, [["a", "b"], [1, "x"], [None, "y"], [3, "z"]])
+    frame = read_table(path, "xlsx", opts())["Sheet"]
+    assert frame["a"].isna().tolist() == [False, True, False]
+    assert pd.api.types.is_integer_dtype(frame["a"])
+    assert frame.to_csv(index=False, lineterminator="\n") == "a,b\n1,x\n,y\n3,z\n"
+
+
+def test_ods_na_words_and_integer_with_a_blank(tmp_path):
+    from convertly_core.converters.data.ods import write_ods
+
+    path = tmp_path / "sheet"
+    frame = pd.DataFrame({"a": pd.array([1, None, 3], dtype="Int64"), "b": ["NA", "null", "x"]})
+    write_ods({"S": frame}, path, header=True)
+    back = read_table(path, "ods", opts())["S"]
+    assert back["b"].tolist() == ["NA", "null", "x"]
+    assert back["a"].isna().tolist() == [False, True, False]
+    assert back.to_csv(index=False, lineterminator="\n") == "a,b\n1,NA\n,null\n3,x\n"
+
+
+def test_html_na_words_and_integer_with_a_blank(tmp_path):
+    text = (
+        "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>NA</td></tr>"
+        "<tr><td></td><td>null</td></tr><tr><td>3</td><td>x</td></tr></table>"
+    )
+    frame = read_table(_bytes(tmp_path, text.encode()), "html", opts())["data"]
+    assert frame["b"].tolist() == ["NA", "null", "x"]
+    assert frame["a"].isna().tolist() == [False, True, False]
+    assert frame.to_csv(index=False, lineterminator="\n") == "a,b\n1,NA\n,null\n3,x\n"
+
+
+def test_cell_limit_feather_counts_every_batch(tmp_path, use_core_settings):
+    path = tmp_path / "table"
+    pd.DataFrame({"a": [1, 2, 3, 4, 5], "b": [1, 2, 3, 4, 5]}).to_feather(path, chunksize=2)
+    use_core_settings(CoreSettings(max_table_cells=9))
+    with pytest.raises(InputTooLargeError, match="10 cells"):
+        read_table(path, "feather", opts())

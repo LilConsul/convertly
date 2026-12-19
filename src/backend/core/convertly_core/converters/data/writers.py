@@ -25,7 +25,13 @@ _XLSX_NAME_LENGTH = 31
 
 # What Excel refuses in a sheet name, plus what XML cannot hold (the ODS writer refuses it too)
 _UNSAFE_SHEET_NAME = re.compile(r"[\[\]*?:/\\\x00-\x1f\ud800-\udfff\ufffe\uffff]")
-_XML_NAME_CHARS = {"_", ".", "-"}
+# XML 1.0 names (fifth edition), without the colon: what may start one, and what else may follow
+_NAME_START = (
+    "A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c-\u200d"
+    "\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\U00010000-\U000effff"
+)
+_NOT_NAME_CHAR = re.compile(rf"[^{_NAME_START}0-9_.\-\u00b7\u0300-\u036f\u203f-\u2040]")
+_NAME_START_CHAR = re.compile(rf"[{_NAME_START}]")  # not `_`, which gets a letter before it
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
@@ -171,6 +177,35 @@ def _write_xlsx(sheets: Mapping[str, DataFrame], out: Path, opts: WriteOptions) 
     with pd.ExcelWriter(out, engine="openpyxl") as writer:
         for name, frame in zip(names, sheets.values(), strict=True):
             frame.to_excel(writer, sheet_name=name, index=False, header=opts.header)
+            sheet = writer.sheets[name]
+            for row, column in _formula_like(frame, header=opts.header):
+                sheet.cell(row=row, column=column).data_type = "s"  # openpyxl made it a formula
+
+
+def _formula_like(frame: DataFrame, *, header: bool) -> list[tuple[int, int]]:
+    """Where a sheet written from `frame` has text that openpyxl takes for a formula.
+
+    That is text that starts with `=`. Gives the (row, column) of each cell, counted from 1. Only
+    text columns are looked at.
+    """
+    import numpy as np
+    from pandas.api.types import is_object_dtype, is_string_dtype
+
+    found = [
+        (1, number) for number, name in enumerate(frame.columns, 1) if header and name[:1] == "="
+    ]
+    first_row = 2 if header else 1
+    for number, dtype in enumerate(frame.dtypes, 1):
+        column = frame.iloc[:, number - 1]
+        if is_object_dtype(dtype):
+            matches = column.map(lambda value: isinstance(value, str) and value.startswith("="))
+        elif is_string_dtype(dtype):
+            matches = column.str.startswith("=")
+        else:
+            continue
+        rows = np.flatnonzero(matches.fillna(value=False).to_numpy(dtype=bool))
+        found += [(first_row + int(row), number) for row in rows]
+    return found
 
 
 def _write_ods(sheets: Mapping[str, DataFrame], out: Path, opts: WriteOptions) -> None:
@@ -187,6 +222,14 @@ def _write_feather(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
 
 
 def _write_html(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
+    import numpy as np
+    from pandas.api.types import is_extension_array_dtype
+
+    for position, dtype in enumerate(frame.dtypes):
+        column = frame.iloc[:, position]
+        if is_extension_array_dtype(dtype) and column.isna().any():
+            # `na_rep` does not reach pandas' NA, which would be written as the text `<NA>`
+            frame.isetitem(position, column.astype(object).where(column.notna(), np.nan))
     table = frame.to_html(index=False, na_rep="")
     # A page, so that a reader that does not guess takes the table's text as UTF-8
     html = f'<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n{table}\n</body>\n</html>\n'
@@ -194,10 +237,10 @@ def _write_html(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
 
 
 def _md_text(value: object) -> object:
-    """A text safe in a table cell: `|` escaped, a line break shown as `<br>`."""
+    """A text safe in a table cell: backslash and `|` escaped, a line break shown as `<br>`."""
     if not isinstance(value, str):
         return value
-    return _LINE_BREAK.sub("<br>", value).replace("|", "\\|")
+    return _LINE_BREAK.sub("<br>", value).replace("\\", "\\\\").replace("|", "\\|")
 
 
 def _write_md(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
@@ -210,14 +253,12 @@ def _write_md(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
 
 
 def _xml_names(names: Iterable[str]) -> list[str]:
-    """Valid, unique XML element names: letters, digits and `_.-`, starting with a letter."""
+    """Valid, unique XML element names: what XML 1.0 allows, starting with a letter."""
     used: set[str] = set()
     result: list[str] = []
     for name in names:
-        base = "".join(
-            c if c.isalpha() or c.isdecimal() or c in _XML_NAME_CHARS else "_" for c in name
-        )
-        if not base[:1].isalpha():
+        base = _NOT_NAME_CHAR.sub("_", name)
+        if not _NAME_START_CHAR.match(base):
             base = f"c_{base}"
         candidate = base
         number = 1

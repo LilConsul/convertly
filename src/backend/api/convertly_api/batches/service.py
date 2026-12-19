@@ -69,7 +69,7 @@ from convertly_core.settings import settings
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from pydantic import JsonValue
+    from pydantic import JsonValue, SecretStr
     from redis.asyncio import Redis
 
     from convertly_api.batches.schemas import BatchIn
@@ -118,13 +118,12 @@ def _pairs(body: BatchIn) -> list[_Pair]:
     return pairs
 
 
-def _pair_groups(pairs: list[_Pair]) -> list[list[_Pair]]:
-    """Group identical pairs while retaining the paths of every submitted option."""
-    groups: dict[tuple[str, str, str], list[_Pair]] = {}
-    for pair in pairs:
-        key = (pair.file_id, pair.target, options_key(pair.options))
-        groups.setdefault(key, []).append(pair)
-    return list(groups.values())
+def _unique[T](entries: list[T], identity: Callable[[T], object]) -> list[T]:
+    """`entries` without repeats of the same identity; the first one stays."""
+    seen: dict[object, T] = {}
+    for entry in entries:
+        seen.setdefault(identity(entry), entry)
+    return list(seen.values())
 
 
 def _prefixed(errors: list[ErrorOut], path: str) -> list[ErrorOut]:
@@ -184,49 +183,68 @@ async def create(
     With `archive_file_id`, store the batch ``unpacking`` instead; its items come later.
     """
     archive_id = body.archive_file_id
-    # Defaults replaced by every item are unused and have no validated meaning.
-    if body.items is not None and all(item.options is not None for item in body.items):
-        body = body.model_copy(update={"options": None})
-    load = partial(repository.get_batch, redis, owner=owner)
-    submit: Callable[[], Awaitable[BatchRecord]]
-    try:
-        if archive_id is None:
-            fitted, body = await _plan_files(redis, body, owner=owner)
-            submit = partial(_store_files, redis, fitted, owner=owner)
-        else:
-            batch = await _plan_zip(redis, body, archive_id, owner=owner)
-            submit = partial(_store_zip, redis, batch)
-            if batch.sealed_secrets is not None:
-                body = body.model_copy(update={"options": batch.options})
-    except NotFoundHttpError:
-        original = await conversions.replay(
-            redis, owner, idempotency_key, body, load=load, namespace="batch"
+    submit: Callable[[], Awaitable[BatchRecord]] | None
+    if archive_id is not None:
+        targets = body.targets or []
+        options, secrets = _zip_options(targets, body.options or {})
+        submit = partial(
+            _create_from_zip, redis, archive_id, targets, options, secrets, owner=owner
         )
-        if original is None:
-            raise
-        return original
+        if secrets:
+            return await submit()
+    else:
+        try:
+            fitted = await _plan_files(redis, body, owner=owner)
+        except NotFoundHttpError:
+            submit = None
+        else:
+            submit = partial(_store_files, redis, fitted, owner=owner)
+            if any(isinstance(plan, PairPlan) and plan.secrets for _, plan in fitted):
+                return await submit()
     return await conversions.idempotent(
         redis,
         owner,
         idempotency_key,
         body,
         create=submit,
-        load=load,
+        load=partial(repository.get_batch, redis, owner=owner),
         ident=lambda record: record.id,
         namespace="batch",
     )
 
 
-async def _plan_zip(redis: Redis, body: BatchIn, archive_id: str, *, owner: str) -> BatchRecord:
-    """Validate the archive and targets and prepare the unpacking record.
+def _zip_options(
+    targets: list[str], options: dict[str, JsonValue]
+) -> tuple[dict[str, JsonValue], dict[str, SecretStr]]:
+    # The archive can contain any source supported by the requested targets.
+    pairs = []
+    for index, target in enumerate(targets):
+        sources = sources_for(target)
+        if not sources:
+            raise UnsupportedHttpError(
+                f"No format converts to {target!r}.",
+                target=ErrorTargetOut(type="field", name=f"targets[{index}]"),
+            )
+        pairs.extend((source.format, target) for source in sources)
+    plans = plan_pairs(pairs, options)
+    secrets = {
+        name: value
+        for plan in plans
+        if isinstance(plan, PairPlan)
+        for name, value in plan.secrets.items()
+    }
+    return {name: value for name, value in options.items() if name not in secrets}, secrets
 
-    Raises:
-        NotFoundHttpError: The file is gone or belongs to another session.
-        InvalidFieldHttpError: The file is not a zip.
-        UnsupportedHttpError: A target has no sources at all in the catalog.
-        InvalidOptionsError: An option no converter to the targets has, or a value every one
-            that has it rejects (answered ``400 invalid_options``).
-    """
+
+async def _create_from_zip(  # noqa: PLR0913 - validated archive options
+    redis: Redis,
+    archive_id: str,
+    targets: list[str],
+    options: dict[str, JsonValue],
+    secrets: dict[str, SecretStr],
+    *,
+    owner: str,
+) -> BatchRecord:
     now = now_ms()
     archive = await files.get_file(redis, archive_id, owner=owner, now=now)
     if archive is None:
@@ -236,40 +254,19 @@ async def _plan_zip(redis: Redis, body: BatchIn, archive_id: str, *, owner: str)
             "The file is not a zip archive.",
             target=ErrorTargetOut(type="field", name="archive_file_id"),
         )
-    targets = body.targets or []
-    for index, target in enumerate(targets):
-        if not sources_for(target):
-            raise UnsupportedHttpError(
-                f"No format converts to {target!r}.",
-                target=ErrorTargetOut(type="field", name=f"targets[{index}]"),
-            )
-    options = body.options or {}
-    # The zip may hold any source of the targets: its options are checked against all of them,
-    # by the file batch's rules, so an option nothing can use is refused now, not after unpacking.
-    pairs = [(source.format, target) for target in targets for source in sources_for(target)]
-    plans = plan_pairs(pairs, options)
-    secrets = {
-        name: value
-        for plan in plans
-        if isinstance(plan, PairPlan)
-        for name, value in plan.secrets.items()
-    }
     batch_id = new_id()
-    return BatchRecord(
+    batch = BatchRecord(
         id=batch_id,
         owner=owner,
         status=BatchStatus.UNPACKING,
         created_at=now,
         source_archive=archive.id,
         targets=targets,
-        options={name: value for name, value in options.items() if name not in secrets},
+        options=options,
         sealed_secrets=seal_options(batch_id, secrets) if secrets else None,
         request_id=request_id.get(),
     )
-
-
-async def _store_zip(redis: Redis, batch: BatchRecord) -> BatchRecord:
-    outcome = await store_unpacking(redis, batch, now=now_ms())
+    outcome = await store_unpacking(redis, batch, now=now)
     return _created(batch, outcome)
 
 
@@ -296,48 +293,17 @@ def _nothing_to_run(skipped: list[SkippedPair], failed: list[FailedPair]) -> Api
 
 async def _plan_files(
     redis: Redis, body: BatchIn, *, owner: str
-) -> tuple[list[tuple[FileRecord, PairPlan[JsonValue] | SkippedPairPlan]], BatchIn]:
-    groups = _pair_groups(_pairs(body))
-    if len(groups) > settings.max_batch_items:
+) -> list[tuple[FileRecord, PairPlan[JsonValue] | SkippedPairPlan]]:
+    pairs = _unique(
+        _pairs(body), lambda pair: (pair.file_id, pair.target, options_key(pair.options))
+    )
+    if len(pairs) > settings.max_batch_items:
         raise BatchTooLargeHttpError
     now = now_ms()
-    pairs = [group[0] for group in groups]
     sources = await _sources(redis, pairs, owner=owner, now=now)
     if sum(source.size for source in sources.values()) > settings.batch_bytes_limit:
         raise BatchTooLargeHttpError
-    fitted = _fit(pairs, sources)
-    excluded: dict[str, set[str]] = {}
-    for group, (_, plan) in zip(groups, fitted, strict=True):
-        if isinstance(plan, PairPlan) and plan.secrets:
-            for pair in group:
-                excluded.setdefault(pair.options_path, set()).update(plan.secrets)
-    return fitted, _public_request(body, excluded)
-
-
-def _public_request(body: BatchIn, excluded: dict[str, set[str]]) -> BatchIn:
-    """Remove validated credentials from shared defaults and per-file overrides."""
-    if not excluded:
-        return body
-    options = body.options
-    if options is not None:
-        options = {
-            name: value for name, value in options.items() if name not in excluded.get("", ())
-        }
-    items = body.items
-    if items is not None:
-        items = [
-            item.model_copy(
-                update={
-                    "options": {
-                        name: value for name, value in item.options.items() if name not in names
-                    }
-                }
-            )
-            if item.options is not None and (names := excluded.get(f"items[{index}]")) is not None
-            else item
-            for index, item in enumerate(items)
-        ]
-    return body.model_copy(update={"options": options, "items": items})
+    return _fit(pairs, sources)
 
 
 async def _store_files(

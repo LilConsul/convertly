@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-10 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-10 | 2026-12-19 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 How the frontend talks to the API, from opening the page to downloading a result. Every path is under `/api/v1`. The contract itself is [`docs/openapi.json`](../openapi.json); this page shows the order of the calls and why.
 
@@ -127,7 +127,7 @@ The hash check only saves bandwidth. It is never needed for correctness: uploadi
 ### Convert
 
 1. Show only targets of `file.format` that `/formats` marks `available`. An unavailable one carries a `reason` (no worker has the tool).
-2. `POST /conversions` with `{file_id, targets: [one target], options}`. One target per request; more answer `400 batch_not_supported`, whose message points to `POST /batches`. Send a fresh `Idempotency-Key` per user action so a retried request (network error) does not queue a second conversion.
+2. `POST /conversions` with `{file_id, targets: [one target], options}`. One target per request; more answer `400 batch_not_supported`, whose message points to `POST /batches`. For requests without credentials, send a fresh `Idempotency-Key` per user action so a retried request (network error) does not queue a second conversion.
 3. `202` with `ConversionOut` (`status: not_started`, its queue and position). The same `file_id` can be converted to any number of targets, each its own conversion.
 4. Follow progress on the session's `GET /events` stream (`progress`, then `done`), or one conversion's `GET /conversions/{id}/events`. Without SSE, poll `GET /conversions/{id}` every `Retry-After` seconds.
 5. Once `status` is `succeeded`, `result.file_id` is the converted file, a normal file of the session (it can be converted again). `failed` carries `errors`.
@@ -136,7 +136,9 @@ Several files, or several targets, go through `POST /batches` instead (`{file_id
 
 For password-protected PDFs in a batch, set `options.password` on the batch or on an item. PDF to PDF unlocks the file when a password is supplied. For ZIP batches, the password applies to the PDFs inside the archive.
 
-The idempotency key compares only public request fields for both conversions and batches. Send a new key when trying a different password.
+Conversions and batches that use a password ignore `Idempotency-Key`. Retrying one creates a new submission, even with the same key and password.
+
+The API validates converter options before checking the key. If you reuse a key and change an option to an invalid value, you can get `400 invalid_options` before the API checks for a `409 idempotency_key_reused` conflict.
 
 ### Download and clean up
 
@@ -159,4 +161,4 @@ Every error has the standard body (`status_code`, `trace`, and `errors[]` with `
 | Submit | `400 unsupported`, `400 invalid_options` | Target or options not valid for this file |
 | Submit | `501 missing_tool` | No worker can run this converter now |
 | Submit | `404 not_found` | The file expired or was deleted: upload again |
-| Submit | `409 idempotency_key_reused` / `409 request_in_progress` | Same key with different public request fields, or the first request is still running |
+| Submit | `409 idempotency_key_reused` / `409 request_in_progress` | Same key with a different body, or the first request is still running |

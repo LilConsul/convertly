@@ -481,9 +481,9 @@ def test_a_key_being_processed_expires_within_a_minute(client, uploaded, monkeyp
     real_create = service._create
     seen = []
 
-    async def create(client_redis, body, *, owner):
+    async def create(client_redis, source, item, *, owner):
         seen.append(await client_redis.pttl(f"idem:{owner}:conversion:k-1"))
-        return await real_create(client_redis, body, owner=owner)
+        return await real_create(client_redis, source, item, owner=owner)
 
     monkeypatch.setattr(service, "_create", create)
 

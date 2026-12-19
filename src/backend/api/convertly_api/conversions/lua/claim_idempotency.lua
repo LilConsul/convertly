@@ -5,6 +5,8 @@
 -- KEYS: idem:{owner}:{key}   ARGV: body hash, ttl in ms
 local f = redis.call('HMGET', KEYS[1], 'body_hash', 'state', 'conv_id')
 if not f[2] then
+  -- With no source left we can only replay an existing submission.
+  if ARGV[2] == '0' then return {'new', ''} end
   redis.call('HSET', KEYS[1], 'state', 'processing', 'body_hash', ARGV[1])
   redis.call('PEXPIRE', KEYS[1], ARGV[2])
   return {'new', ''}

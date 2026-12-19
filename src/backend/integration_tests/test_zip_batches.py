@@ -201,11 +201,7 @@ def test_batch_pdf_passwords_stay_encrypted(stack, source, caplog, password, err
     created = client.post("/api/v1/batches", json=body, headers=headers)
     assert created.status_code == 202, created.json()
     batch_id = created.json()["id"]
-    assert client.post("/api/v1/batches", json=body, headers=headers).json()["id"] == batch_id
-    options["password"] = "changed-test-password"
-    replayed = client.post("/api/v1/batches", json=body, headers=headers)
-    assert replayed.status_code == 202
-    assert replayed.json()["id"] == batch_id
+    assert not redis.keys("idem:*")
     batch_key = keys.batch(batch_id)
     if source == "zip":
         assert redis.hexists(batch_key, "sealed_secrets")
@@ -224,6 +220,10 @@ def test_batch_pdf_passwords_stay_encrypted(stack, source, caplog, password, err
     [item] = finished.json()["items"]["items"]
     assert item["options"] == {}
     assert not redis.hexists(conv_key, "sealed_secrets")
+    retry = client.post("/api/v1/batches", json=body, headers=headers)
+    assert retry.status_code == 202
+    assert retry.json()["id"] != batch_id
+    assert not redis.keys("idem:*")
     assert password not in created.text + finished.text + caplog.text
     if error is None:
         assert finished.json()["status"] == "succeeded", finished.json()

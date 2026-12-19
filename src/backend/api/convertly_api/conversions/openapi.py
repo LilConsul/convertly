@@ -48,9 +48,10 @@ type IdempotencyKeyHeader = Annotated[
     Header(
         alias="Idempotency-Key",
         description=(
-            "1 to 255 printable ASCII characters. A retry with the same key and public request "
-            "fields returns the original submission (same `Location`). Use a new key to try a "
-            "different password. Keys are per session and kept 24 hours."
+            "1 to 255 printable ASCII characters. A retry with the same key and body returns "
+            "the original submission (same `Location`). Keys are per session and kept 24 hours. "
+            "Conversions and batches using credentials ignore this header. Each retry creates a new submission. "
+            "Option validation runs first, so invalid options can return 400 before a key conflict returns 409."
         ),
     ),
 ]

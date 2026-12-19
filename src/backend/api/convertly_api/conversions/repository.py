@@ -45,20 +45,6 @@ _COMPLETE_IDEMPOTENCY: Final = load_lua("convertly_api.conversions", "complete_i
 type IdempotencyOutcome = Literal["new", "reused", "in_progress", "done"]
 
 
-async def idempotency_record(
-    redis: Redis, owner: str, key: str
-) -> tuple[str | None, str | None, str | None]:
-    """Read the request digest, state and resource id without claiming a key."""
-    digest, state, resource = await redis.hmget(
-        keys.idem(owner, key), ["body_hash", "state", "conv_id"]
-    )
-    return (
-        None if digest is None else str(digest),
-        None if state is None else str(state),
-        None if resource is None else str(resource),
-    )
-
-
 async def claim_idempotency(
     redis: Redis, owner: str, key: str, body_hash: str, *, ttl_ms: int
 ) -> tuple[IdempotencyOutcome, str | None]:

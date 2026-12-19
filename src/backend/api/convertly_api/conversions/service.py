@@ -22,7 +22,6 @@ from convertly_api.conversions import repository
 from convertly_api.files import repository as files
 from convertly_core import UnsupportedConversionError, validate_conversion
 from convertly_core.engine.batch import PairPlan
-from convertly_core.framework import registry
 from convertly_core.infra import keys
 from convertly_core.infra.items import plan_item, worker_converters
 from convertly_core.infra.logs import request_id
@@ -40,7 +39,6 @@ if TYPE_CHECKING:
 
     from convertly_api.conversions.schemas import ConversionIn, ConversionListQuery
     from convertly_api.sessions.service import Session
-    from convertly_core.engine.conversion import CheckedConversion
     from convertly_core.infra.records import FileRecord
 
 # How long a claimed Idempotency-Key stays `processing` before a retry may claim it again: a
@@ -49,12 +47,17 @@ IDEMPOTENCY_CLAIM_SECONDS: Final = 60
 _KEY_PATTERN: Final = re.compile(r"[\x20-\x7e]{1,255}")
 
 
-def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> CheckedConversion:
+def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> PairPlan[JsonValue]:
     """Validate target and options without checking tools on the API container."""
     try:
-        return validate_conversion(source_format, target, options, check_requirements=False)
+        checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
+    # Keep submitted values and spelling, including kebab-case aliases.
+    public = {
+        key: value for key, value in options.items() if key.replace("-", "_") in checked.options
+    }
+    return PairPlan(checked.target, checked.converter, checked.queue, public, checked.secrets)
 
 
 def _valid_key(key: str) -> str:
@@ -78,56 +81,26 @@ async def submit(
     owner: str,
     idempotency_key: str | None = None,
 ) -> ConversionRecord:
-    """Validate, pin the source file, store the conversion and queue it for the scheduler.
-
-    With an `idempotency_key`, a retry with the same public request returns the original
-    conversion. The same key with a different public request is ``409``, as is a key in use.
-    """
-    load = partial(repository.get_conversion, redis, owner=owner)
-    create: Callable[[], Awaitable[ConversionRecord]] = partial(_create, redis, body, owner=owner)
-    if idempotency_key is not None and body.options:
-        try:
-            source, item = await _prepare(redis, body, owner=owner)
-        except NotFoundHttpError:
-            original = await replay(
-                redis, owner, idempotency_key, body, load=load, namespace="conversion"
-            )
-            if original is None:
-                raise
-            return original
-        create = partial(_store, redis, source, item, owner=owner)
-        body = body.model_copy(update={"options": item.options})
+    """Validate once. A request carrying credentials always starts a fresh conversion."""
+    if len(body.targets) > 1:
+        raise BatchNotSupportedHttpError
+    source = await files.get_file(redis, body.file_id, owner=owner, now=now_ms())
+    create = None
+    if source is not None:
+        item = _check(source.format, body.targets[0], body.options)
+        create = partial(_create, redis, source, item, owner=owner)
+        if item.secrets:
+            return await create()
     return await idempotent(
         redis,
         owner,
         idempotency_key,
         body,
         create=create,
-        load=load,
+        load=partial(repository.get_conversion, redis, owner=owner),
         ident=lambda record: record.id,
         namespace="conversion",
     )
-
-
-async def replay[T](  # noqa: PLR0913 - shared by conversions and batches
-    redis: Redis,
-    owner: str,
-    idempotency_key: str | None,
-    body: BaseModel,
-    *,
-    load: Callable[[str], Awaitable[T | None]],
-    namespace: str,
-) -> T | None:
-    """Look up an earlier public submission if its source expired."""
-    if idempotency_key is None:
-        return None
-    key = f"{namespace}:{_valid_key(idempotency_key)}"
-    digest, state, resource = await repository.idempotency_record(redis, owner, key)
-    if digest is None or digest != _request_hash(body):
-        return None
-    if state == "processing":
-        raise RequestInProgressHttpError
-    return await load(resource) if state == "done" and resource is not None else None
 
 
 async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find and name a T
@@ -136,26 +109,24 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
     idempotency_key: str | None,
     body: BaseModel,
     *,
-    create: Callable[[], Awaitable[T]],
+    create: Callable[[], Awaitable[T]] | None,
     load: Callable[[str], Awaitable[T | None]],
     ident: Callable[[T], str],
     namespace: str,
 ) -> T:
-    """`create` once per `Idempotency-Key`: a retry with the same key and public body gets the first T.
+    """Claim a public request once. An expired upload allows replay only (create=None).
 
-    Callers pass the body with validated secrets removed. A different public body is ``409``,
-    as is a key while its first request runs.
-    `load` finds the T a finished request made by its id (`ident`); when it is gone, the request
-    runs again. `namespace` (``conversion``, ``batch``) keeps each resource's keys apart: the
-    same key on a conversion and on a batch are two keys, whatever characters it has.
+    A different body or a request in progress returns 409. Each namespace has its own keys.
     """
     if idempotency_key is None:
+        if create is None:
+            raise NotFoundHttpError("File")
         return await create()
     key = f"{namespace}:{_valid_key(idempotency_key)}"
     body_hash = _request_hash(body)
     while True:
         outcome, made_id = await repository.claim_idempotency(
-            redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000
+            redis, owner, key, body_hash, ttl_ms=IDEMPOTENCY_CLAIM_SECONDS * 1000 if create else 0
         )
         match outcome:
             case "reused":
@@ -168,6 +139,8 @@ async def idempotent[T](  # noqa: PLR0913 - keyword-only: how to create, find an
                     return original
                 await repository.release_idempotency(redis, owner, key)  # it expired: go again
             case "new":
+                if create is None:
+                    raise NotFoundHttpError("File")
                 return await _create_claimed(redis, owner, key, create, ident)
 
 
@@ -190,33 +163,7 @@ async def _create_claimed[T](
     return made
 
 
-async def _prepare(
-    redis: Redis, body: ConversionIn, *, owner: str
-) -> tuple[FileRecord, PairPlan[JsonValue]]:
-    """Load the source and validate the options against its converter."""
-    if len(body.targets) > 1:
-        raise BatchNotSupportedHttpError
-    source = await files.get_file(redis, body.file_id, owner=owner, now=now_ms())
-    if source is None:
-        raise NotFoundHttpError("File")
-    checked = _check(source.format, body.targets[0], body.options)
-    fields = registry.find(source.format, checked.target).model_fields
-    aliases = {
-        alias for name in checked.secrets if isinstance(alias := fields[name].validation_alias, str)
-    }
-    excluded = checked.secrets.keys() | aliases
-    options = {name: value for name, value in body.options.items() if name not in excluded}
-    return source, PairPlan(
-        checked.target, checked.converter, checked.queue, options, checked.secrets
-    )
-
-
-async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
-    source, item = await _prepare(redis, body, owner=owner)
-    return await _store(redis, source, item, owner=owner)
-
-
-async def _store(
+async def _create(
     redis: Redis, source: FileRecord, item: PairPlan[JsonValue], *, owner: str
 ) -> ConversionRecord:
     """Reuse a result or pin the source and queue the validated conversion."""

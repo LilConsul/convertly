@@ -152,15 +152,15 @@ def fit_mode(frame: Any, target: str) -> Any:
     """Convert `frame` to a pixel mode the target format can store, without losing tone.
 
     TIFF stores every mode. PNG keeps 16-bit gray. Other high-depth images (16/32-bit
-    integer, float) are scaled down to 8-bit gray rather than clipped to white. CMYK
-    becomes RGB except for JPEG. BMP has no gray+alpha, so LA/PA become RGBA.
+    integer, float) are scaled to 8-bit gray rather than clipped. YCbCr becomes RGB, and so does
+    CMYK except for JPEG. BMP has no gray+alpha, so LA/PA become RGBA.
     """
     mode = frame.mode
     if target == "tiff" or (target == "png" and mode.startswith("I;16")):
         return frame
     if mode in ("I", "F") or mode.startswith("I;16"):
         frame = _to_8bit(frame)
-    elif mode == "CMYK" and target != "jpg":
+    elif mode == "YCbCr" or (mode == "CMYK" and target != "jpg"):
         frame = frame.convert("RGB")
     elif target == "bmp" and mode in ("LA", "PA"):
         frame = frame.convert("RGBA")
@@ -169,8 +169,11 @@ def fit_mode(frame: Any, target: str) -> Any:
 
 def _to_8bit(frame: Any) -> Any:
     wide = frame.convert("I") if frame.mode.startswith("I;16") else frame
-    _, high = wide.getextrema()
-    scale = 1 / 256 if high > _MAX_8BIT else 1  # 16-bit range -> 8-bit; already-small values stay
+    low, high = wide.getextrema()
+    if frame.mode == "F" and low >= 0 and high <= 1:
+        scale = _MAX_8BIT  # float images usually run from 0 to 1
+    else:
+        scale = 1 / 256 if high > _MAX_8BIT else 1  # 16-bit range -> 8-bit; small values stay
     return wide.point(lambda v: v * scale).convert("L")
 
 

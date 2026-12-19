@@ -18,6 +18,7 @@ files, globs or folders for a batch that runs in parallel.
 The examples below were run in the demo folder described in the [CLI overview](README.md#the-examples).
 
 - [Convert one file](#convert-one-file)
+- [Convert a link](#convert-a-link)
 - [Converter options](#converter-options)
 - [WebP](#webp)
 - [Unlock a PDF](#unlock-a-pdf)
@@ -59,6 +60,37 @@ Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, 
 
 To find out what a file can become before converting it, use
 [`convertly formats photo.png`](formats.md#look-one-thing-up).
+
+## Convert a link
+
+Give a link instead of a file, and convertly downloads it first:
+
+```sh
+convertly "https://www.python.org/static/img/python-logo.png" -t jpg
+```
+
+```text
+python-logo.png -> python-logo.jpg  15.8 kB -> 5.8 kB (-63%)  0.0 s
+```
+
+Quote the link: most shells give `&` and `?` a meaning of their own. The result goes to the current
+folder, or to `-o DIR`, and takes its name from the server or the link. The download itself is
+temporary and always deleted.
+
+- Only `http` and `https` links work, one per command. A link cannot be combined with other files or with
+  `--replace`, and one with a user name or password in it is refused.
+- A file over `CONVERTLY_MAX_INPUT_SIZE` (200 MB by default) is refused before it is downloaded, or at
+  the limit when the server does not tell its size.
+- A server that does not answer for 30 seconds is an error. Every download problem exits `3`.
+- `--dry-run` downloads the file too: its format is in its content.
+
+A link to a page that shows a picture is not a link to the picture:
+
+```text
+Error: the link opens a web page, not a file; copy the file's own link
+```
+
+To convert an image you copied, use [`convertly clip`](clip.md).
 
 ## Converter options
 

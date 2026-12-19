@@ -10,6 +10,7 @@ import click
 import rich_click
 
 from convertly_cli.benchmark.command import benchmark
+from convertly_cli.clip.command import clip
 from convertly_cli.common.exit_codes import CliCode, epilog, exit_status
 from convertly_cli.common.output import Failure, Mode, Printer, choose_mode, close_logging
 from convertly_cli.compare.command import compare
@@ -104,6 +105,7 @@ cli.add_command(doctor)
 cli.add_command(docs)
 cli.add_command(info)
 cli.add_command(convert)
+cli.add_command(clip)
 cli.add_command(completion)
 cli.add_command(integrate)
 

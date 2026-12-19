@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue #43, "Other inputs". The right-click menu and `--notify` shipped earlier
 ([design](2026-12-15-cli-right-click-design.md)).

@@ -176,11 +176,11 @@ a `gif` becomes a video. It needs ffmpeg: when there is none, convertly offers t
 ([`convertly install`](install.md)).
 
 ```sh
-convertly "клип 1.mp4" -t webm
+convertly "clip 1.mp4" -t webm
 ```
 
 ```text
-✓ клип 1.mp4 → клип 1.webm  2.4 MB → 2.6 MB (+10%)  3.4 s
+✓ clip 1.mp4 → clip 1.webm  2.4 MB → 2.6 MB (+10%)  3.4 s
 ```
 
 - `--start` and `--duration` take a part of it: `--start 1:30 --duration 10`.
@@ -625,7 +625,7 @@ skipped notes.txt  txt -> jpg is not supported
 photo.png -> photo.jpg  (image, strip_metadata=true)
 skipped photos/2025/trip_1.jpg  already jpg
 ...
-фото_日本.png -> фото_日本.jpg  (image, strip_metadata=true)
+日本_photo.png -> 日本_photo.jpg  (image, strip_metadata=true)
 ```
 
 A dry run exits like the real run would as far as planning can tell: `0` when the plan is fine, `4`
@@ -647,7 +647,7 @@ convertly "*.png" icons -r -t jpg -o out
 ✓ a.png            → a.jpg  +284%
 ✓ icons/home.png   → home.jpg  +126%
 ✓ icons/arrow.bmp  → arrow.jpg  -94%
-✓ фото_日本.png      → фото_日本.jpg  +79%
+✓ 日本_photo.png     → 日本_photo.jpg  +79%
 ✓ icons/logo.png   → logo.jpg  +106%
 ✓ icons/gear.png   → gear.jpg  +178%
 ✓ photo.png        → photo.jpg  +529%

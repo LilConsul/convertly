@@ -298,7 +298,7 @@ def test_command_is_locked_down():   # run_tool patched to record
     assert input_options(args) >= {("-protocol_whitelist", "file,pipe"), ("-f", "mov")}
     assert args[args.index("-i") + 1] == f"file:{src.absolute()}"
 def test_playlist_posing_as_ts_reads_nothing():   # a ConvertlyError, and no output holds the other file
-@pytest.mark.parametrize("name", ["-i.mp4", "видео 1.mp4", "a%03d.mp4", "a'b.mp4"])
+@pytest.mark.parametrize("name", ["-i.mp4", "動画 1.mp4", "a%03d.mp4", "a'b.mp4"])
 def test_names(name):                 assert result.output.stat().st_size > 0
 def test_too_long_is_refused_before_encoding():   # max_media_seconds=3, 5 s input: InputTooLargeError
 def test_a_short_part_of_a_long_file_is_fine():   # the same limit with duration=2 converts
@@ -400,7 +400,7 @@ Map `0:V:0` (the capital V leaves out cover art) and `0:a:0?`. Scale to `min(W,i
 
 - [ ] **Step 1: Write the docs.** `install.md`: the command, where the copy lives, the lookup order, the GPL note, removal. `extend-core.md`: `managed` programs, `on_line`, `cpu_seconds`. `development.md`: updating the pin with `ffmpeg_builds.py`. The worker paragraph of `AGENTS.md`: video runs on `slow`.
 - [ ] **Step 2: Run the whole flow on Windows** in a real terminal with no ffmpeg on PATH, and record the results for the PR:
-  1. `convertly "D:\тест папка\клип 1.mp4" -t webm`, answer yes: it downloads, converts, and the result plays.
+  1. `convertly "D:\test 動画\clip 1.mp4" -t webm`, answer yes: it downloads, converts, and the result plays.
   2. The same file to mp3 and gif: no question.
   3. Ctrl+C during a long encode: no `ffmpeg.exe` is left running and no partial output.
   4. `convertly doctor` shows the path, and the right-click menu offers video targets.

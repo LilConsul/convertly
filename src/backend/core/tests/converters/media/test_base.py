@@ -98,7 +98,7 @@ def test_playlist_bytes_behind_ts_packets(make_video, tmp_path, work_dir):
     assert list(work_dir.iterdir()) == []
 
 
-@pytest.mark.parametrize("name", ["-i.mp4", "видео 1.mp4", "a%03d.mp4", "a'b.mp4"])
+@pytest.mark.parametrize("name", ["-i.mp4", "動画 1.mp4", "a%03d.mp4", "a'b.mp4"])
 def test_names(make_video, work_dir, name):
     (out,) = Encoder().run(make_video(name, seconds=1), "mkv", work_dir).files
     assert out.name == f"{name.removesuffix('.mp4')}.mkv"

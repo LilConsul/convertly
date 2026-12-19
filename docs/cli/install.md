@@ -19,7 +19,7 @@ You rarely have to type it: in a terminal, the first conversion that needs ffmpe
 then goes on.
 
 ```text
-PS> convertly "клип 1.mp4" -t webm
+PS> convertly "clip 1.mp4" -t webm
 ffmpeg is needed for video and was not found on PATH.
 ? Download it now (39 MB, GPL build from PyPI)? (Y/n)
 ```

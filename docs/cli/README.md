@@ -140,7 +140,7 @@ photos/2025/*.jpg      five jpgs
 icons/                 gear.png, home.png, logo.png, arrow.bmp, banner.gif
 a.png, A.bmp           two files whose results clash
 already.webp           a webp, which convertly reads but cannot write
-фото_日本.png          a non-ASCII name
+日本_photo.png         a non-ASCII name
 broken.png             not really an image, so it fails
 notes.txt              a file no converter reads
 .hidden.png, .cache/   hidden, left out of batches

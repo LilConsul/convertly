@@ -1,5 +1,6 @@
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -79,6 +80,17 @@ def test_a_failed_run_keeps_the_last_result_and_the_clipboard(board, kept):
     assert "no image on the clipboard" in r.stderr
     assert len(board.written) == 1
     assert files(kept) == ["clipboard.jpg"]
+
+
+@pytest.mark.parametrize("target", ["png", "jpg"])
+def test_open_shows_the_result(board, monkeypatch, target):
+    opened = []
+    monkeypatch.setattr("click.launch", lambda path: opened.append((path, Path(path).is_file())))
+    assert run("clip", "-t", target, "--open").exit_code == 0
+    assert opened == [(str(board.written[0][0]), True)]
+    board.copied = None
+    assert run("clip", "-t", target, "--open").exit_code == 3
+    assert len(opened) == 1
 
 
 def test_a_failed_copy_is_one_error(board, kept):

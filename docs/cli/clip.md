@@ -31,6 +31,9 @@ A copied file must exist until you paste it, so convertly keeps the last result 
 cache (`%LOCALAPPDATA%\convertly` on Windows, `~/Library/Caches/convertly` on macOS). The next successful
 `clip` deletes it.
 
+`--open` also shows the result in its default program. It opens that same cached file, so save a copy from
+the program if you want to keep it.
+
 The clipboard is changed only once the conversion worked. `clip` converts an image, not a file copied in
 Explorer or Finder; convert that one by its name:
 
@@ -47,6 +50,7 @@ The options of the converter for the target work as they do in [`convert`](conve
 | Flag              | What it does                          |
 | ----------------- | ------------------------------------- |
 | `-t`, `--to`      | Target format, e.g. png.              |
+| `--open`          | Open the result when the conversion is done. |
 | `-q`, `--quiet`   | Print nothing on success.             |
 | `-v`, `--verbose` | Show how long each stage took.        |
 | `--json`          | Print the result as JSON on stdout.   |

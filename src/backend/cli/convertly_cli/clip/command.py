@@ -71,12 +71,14 @@ class ClipCommand(ConvertCommand):
     shell_complete=values.targets,
     help="Target format, e.g. png.",
 )
+@click.option("--open", "open_", is_flag=True, help="Open the result when the conversion is done.")
 @output_options
 @click.pass_context
 def clip(  # noqa: PLR0913 - one parameter per flag
     ctx: click.Context,
     *,
     target: str | None,
+    open_: bool,
     quiet: bool,
     verbose: bool,
     json: bool,
@@ -121,6 +123,8 @@ def clip(  # noqa: PLR0913 - one parameter per flag
                 shutil.rmtree(old, ignore_errors=True)
     printer.success(outcome, verbose=verbose)
     printer.note(f"The result is on the clipboard, as {'an image' if as_image else 'a file'}.")
+    if open_:
+        click.launch(str(outcome.result.output))
 
 
 def _convert(

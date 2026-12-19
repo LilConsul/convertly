@@ -25,11 +25,7 @@ def converter_options(cls: type[Converter]) -> list[click.Option]:
     """
     schema = cls.model_json_schema(by_alias=False)
     panel = f"{cls.display_label()} options"
-    return [
-        _option(name, prop, panel)
-        for name, prop in schema.get("properties", {}).items()
-        if not any(branch.get("format") == "password" for branch in prop.get("anyOf", (prop,)))
-    ]
+    return [_option(name, prop, panel) for name, prop in schema.get("properties", {}).items()]
 
 
 def takes_value(flag: str) -> bool | None:

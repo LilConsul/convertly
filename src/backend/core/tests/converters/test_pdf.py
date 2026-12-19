@@ -131,7 +131,7 @@ def test_password_stays_out_of_dumps_errors_and_logs(tmp_path, caplog):
         ]
     )
     assert USER_PASSWORD not in rendered
-    assert converter.model_dump(mode="json") == {"password": "**********"}
+    assert converter.model_dump(mode="json") == {}
     assert checked.options == plan.options == {}
 
 

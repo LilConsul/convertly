@@ -31,6 +31,9 @@ def test_pdf_password_is_not_a_command_line_option(locked):
     result = run(locked, "--to", "pdf", "--help")
     assert result.exit_code == 0
     assert "--password" not in result.stdout
+    formats = run_main("formats", "pdf_unlock")
+    assert formats.exit_code == 0
+    assert "--password" not in formats.stdout
     assert "prompt for a password" in " ".join(result.stdout.split())
     assert run_main(locked, "--to", "pdf", "--password", _PASSWORD).exit_code == 2
 

@@ -106,6 +106,68 @@ def test_delimiters(tmp_path, source, text, delimiter):
         assert frame.iloc[0].tolist() == [1, 2]
 
 
+@pytest.mark.parametrize(
+    ("source", "text"),
+    [
+        ("csv", "a,b\n1,2,3\n4,5,6\n"),
+        ("csv", "a,b\n1,2\n4,5,6\n"),
+        ("tsv", "a\tb\n1\t2\t3\n4\t5\t6\n"),
+    ],
+)
+def test_row_wider_than_header_is_invalid_input(tmp_path, source, text):
+    with pytest.raises(InvalidInputError):
+        read_table(_bytes(tmp_path, text.encode()), source, opts())
+
+
+@pytest.mark.parametrize(("source", "text"), [("csv", "a,b\n1,2,3\n"), ("tsv", "a\tb\n1\t2\t3\n")])
+def test_first_row_wider_than_header_says_so(tmp_path, source, text):
+    with pytest.raises(InvalidInputError, match="more fields than the header"):
+        read_table(_bytes(tmp_path, text.encode()), source, opts())
+
+
+def test_row_narrower_than_header_is_missing(tmp_path):
+    frame = read_table(_bytes(tmp_path, b"a,b\n1,2\n3\n"), "csv", opts())["data"]
+    assert frame["a"].tolist() == [1, 3]
+    assert frame["b"].isna().tolist() == [False, True]
+
+
+def test_csv_na_words_stay_text_and_leading_zeros_follow_inference(tmp_path):
+    frame = read_table(_bytes(tmp_path, b"id,c\n007,NA\n010,null\n,x\n"), "csv", opts())["data"]
+    assert frame["c"].tolist() == ["NA", "null", "x"]
+    assert frame["id"].isna().tolist() == [False, False, True]
+    assert frame["id"].dropna().tolist() == [7, 10]  # leading zeros are lost, as accepted
+
+
+@pytest.mark.parametrize("word", ["NA", "null", "None", "NaN", "n/a"])
+def test_csv_na_words_are_not_missing(tmp_path, word):
+    frame = read_table(_bytes(tmp_path, f"a,b\n{word},1\n".encode()), "csv", opts())["data"]
+    assert frame["a"].tolist() == [word]
+    assert not frame["a"].isna().any()
+
+
+def test_csv_blank_cell_is_missing_and_integers_stay_integers(tmp_path):
+    frame = read_table(_bytes(tmp_path, b"a,b\n1,x\n,y\n3,z\n"), "csv", opts())["data"]
+    assert frame["a"].isna().tolist() == [False, True, False]
+    assert pd.api.types.is_integer_dtype(frame["a"])
+    assert frame.to_csv(index=False, lineterminator="\n") == "a,b\n1,x\n,y\n3,z\n"
+
+
+def test_tsv_blank_cell_keeps_integers(tmp_path):
+    frame = read_table(_bytes(tmp_path, b"a\tb\n1\tx\n\ty\n"), "tsv", opts())["data"]
+    assert frame.to_csv(index=False, lineterminator="\n") == "a,b\n1,x\n,y\n"
+
+
+def test_regex_special_delimiter_is_invalid_option(tmp_path):
+    with pytest.raises(InvalidOptionsError) as raised:
+        read_table(_bytes(tmp_path, b"a((b\n1((2\n"), "csv", opts(delimiter="(("))
+    assert raised.value.errors[0]["loc"] == ("delimiter",)
+
+
+def test_multi_character_delimiter(tmp_path):
+    frame = read_table(_bytes(tmp_path, b"a::b\n1::2\n"), "csv", opts(delimiter="::"))["data"]
+    assert list(frame.columns) == ["a", "b"]
+
+
 def test_single_column_csv_falls_back_to_comma(tmp_path):
     frame = read_table(_bytes(tmp_path, b"a\n1\n2\n"), "csv", opts())["data"]
     assert frame["a"].tolist() == [1, 2]
@@ -227,6 +289,52 @@ def test_sqlite_table_option(tmp_path):
     assert raised.value.errors[0]["loc"] == ("table",)
 
 
+def test_sqlite_table_named_like_the_internal_ones_is_listed(tmp_path):
+    path = _sqlite(
+        tmp_path,
+        "create table sqliteusers (id integer primary key autoincrement, a)",  # and sqlite_sequence
+        "insert into sqliteusers (a) values (1)",
+    )
+    conn = sqlite.open_readonly(path)
+    try:
+        assert sqlite.table_names(conn) == ["sqliteusers"]
+    finally:
+        conn.close()
+    assert read_table(path, "sqlite", opts())["data"]["a"].tolist() == [1]
+
+
+def test_sqlite_trigger_and_view_are_not_run(tmp_path):
+    path = _sqlite(
+        tmp_path,
+        "create table t (a)",
+        "create table audit (n)",
+        "create trigger tr after insert on t begin insert into audit values (new.a); end",
+        "create view v as select a from t",
+        "insert into t values (1), (2)",  # the trigger fires here, while the file is built
+    )
+    before = path.read_bytes()
+    frame = read_table(path, "sqlite", opts(table="t"))["data"]
+    assert frame["a"].tolist() == [1, 2]
+    assert read_table(path, "sqlite", opts(table="audit"))["data"]["n"].tolist() == [1, 2]
+    assert path.read_bytes() == before
+    with pytest.raises(InvalidInputError, match="t, audit"):
+        read_table(path, "sqlite", opts())
+
+
+def test_sqlite_view_and_trigger_only_has_no_tables(tmp_path):
+    path = _sqlite(
+        tmp_path,
+        "create table t (a)",
+        "create view v as select a from t",
+        "create trigger tr instead of insert on v begin insert into t values (new.a); end",
+        "drop table t",
+    )
+    before = path.read_bytes()
+    with pytest.raises(InvalidInputError, match="no tables"):
+        read_table(path, "sqlite", opts())
+    assert path.read_bytes() == before
+
+
 def test_sqlite_single_table(tmp_path):
     path = _sqlite(tmp_path, "create table t (a)", "insert into t values (1), (2)")
     assert read_table(path, "sqlite", opts())["data"]["a"].tolist() == [1, 2]
@@ -258,6 +366,37 @@ def test_sqlite_schema_is_not_trusted(tmp_path):
         assert conn.getconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE) is True
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize("source", ["parquet", "feather"])
+@pytest.mark.parametrize("error", ["ArrowNotImplementedError", "ArrowTypeError", "ArrowException"])
+def test_arrow_errors_are_invalid_input(tmp_path, monkeypatch, source, error):
+    import pyarrow as pa
+
+    path = tmp_path / "table"
+    getattr(pd.DataFrame({"a": [1]}), f"to_{source}")(path)
+
+    def fail(*_args, **_kwargs):
+        raise getattr(pa, error)("boom")
+
+    monkeypatch.setattr(pd, f"read_{source}", fail)
+    with pytest.raises(InvalidInputError, match=f"Cannot read table as {source}"):
+        read_table(path, source, opts())
+
+
+def test_arrow_metadata_error_is_invalid_input(tmp_path, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    path = tmp_path / "table"
+    pd.DataFrame({"a": [1]}).to_parquet(path)
+
+    def fail(*_args, **_kwargs):
+        raise pa.ArrowNotImplementedError("boom")
+
+    monkeypatch.setattr(pq, "ParquetFile", fail)
+    with pytest.raises(InvalidInputError, match="Cannot read table as parquet"):
+        read_table(path, "parquet", opts())
 
 
 def test_cell_limit_parquet_before_read(tmp_path, monkeypatch, use_core_settings):
@@ -312,19 +451,48 @@ def test_check_cells(use_core_settings):
         check_cells(6)
 
 
-def test_xml_xxe_blocked(tmp_path):
-    secret = tmp_path / "secret.xml"
-    secret.write_text("<s>TOPSECRET</s>")
-    text = (
+def _xxe_xml(tmp_path: Path) -> bytes:
+    secret = tmp_path / "secret.txt"  # plain text, so a resolved entity is the cell's text
+    secret.write_text("TOPSECRET")
+    return (
         '<?xml version="1.0"?>\n'
         f'<!DOCTYPE r [<!ENTITY x SYSTEM "{secret.as_uri()}">]>\n'
         "<r><row><a>&x;</a><b>1</b></row></r>"
-    )
+    ).encode()
+
+
+def test_xml_xxe_blocked(tmp_path):
+    data = _xxe_xml(tmp_path)
     try:
-        frames = read_table(_bytes(tmp_path, text.encode()), "xml", opts())
+        frames = read_table(_bytes(tmp_path, data), "xml", opts())
     except InvalidInputError:
         return
     assert "TOPSECRET" not in repr(frames)
+
+
+def test_xml_declared_windows_1251(tmp_path):
+    text = f'<?xml version="1.0" encoding="windows-1251"?><r><row><a>{HEDGEHOG}</a></row></r>'
+    frame = read_table(_bytes(tmp_path, text.encode("cp1251")), "xml", opts())["data"]
+    assert frame["a"].tolist() == [HEDGEHOG]
+
+
+def test_xml_utf16_bom(tmp_path):
+    text = f'<?xml version="1.0" encoding="UTF-16"?><r><row><a>{HEDGEHOG}</a></row></r>'
+    data = codecs.BOM_UTF16_LE + text.encode("utf-16-le")
+    frame = read_table(_bytes(tmp_path, data), "xml", opts())["data"]
+    assert frame["a"].tolist() == [HEDGEHOG]
+
+
+def test_xml_utf8_bom_and_declaration(tmp_path):
+    text = f'<?xml version="1.0" encoding="utf-8"?><r><row><a>{HEDGEHOG}</a></row></r>'
+    frame = read_table(_bytes(tmp_path, codecs.BOM_UTF8 + text.encode()), "xml", opts())["data"]
+    assert frame["a"].tolist() == [HEDGEHOG]
+
+
+def test_xml_unknown_declared_encoding(tmp_path):
+    text = b'<?xml version="1.0" encoding="no-such-codec"?><r><row><a>x</a></row></r>'
+    with pytest.raises(InvalidInputError, match="no-such-codec"):
+        read_table(_bytes(tmp_path, text), "xml", opts())
 
 
 def test_xml_rows(tmp_path):

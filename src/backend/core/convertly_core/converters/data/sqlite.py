@@ -26,7 +26,7 @@ def open_readonly(path: Path) -> sqlite3.Connection:
 def table_names(conn: sqlite3.Connection) -> list[str]:
     """The names of the tables, not the views, in the order they were created."""
     rows = conn.execute(
-        "select name from sqlite_master where type = 'table' and name not like 'sqlite_%' "
+        "select name from sqlite_master where type = 'table' and substr(name, 1, 7) != 'sqlite_' "
         "order by rowid"
     )
     return [name for (name,) in rows]

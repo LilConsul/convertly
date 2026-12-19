@@ -4,6 +4,8 @@ import codecs
 import csv
 import io
 import json
+import re
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn
 
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
     type Reader = Callable[[Path, ReadOptions], dict[str, DataFrame]]
 
 _SNIFF_SIZE = 64 * 1024
+_XML_DECLARED_ENCODING = re.compile(rb"""^<\?xml[^>]*?\sencoding\s*=\s*["']([^"']+)["']""")
 _NOT_RECORDS = "JSON must be a list of records; nested JSON is not tabular"
 _NOT_A_RECORD = "Every line of a JSON Lines file must be a JSON object"
 
@@ -80,11 +83,13 @@ def read_table(src: Path, source: str, opts: ReadOptions) -> dict[str, DataFrame
 def _library_errors() -> tuple[type[BaseException], ...]:
     import sqlite3
 
+    import pyarrow as pa
     import python_calamine
     from lxml import etree  # ty: ignore[missing-module-member]
 
     return (  # ty: ignore[unsound-return]
         ValueError,  # and so pandas' ParserError, pyarrow's ArrowInvalid, JSON and Unicode errors
+        pa.ArrowException,  # the rest of pyarrow's, such as ArrowNotImplementedError
         python_calamine.CalamineError,
         etree.XMLSyntaxError,
         sqlite3.DatabaseError,
@@ -116,10 +121,28 @@ def _decode(src: Path, opts: ReadOptions) -> str:
 
 def _read_delimited(src: Path, opts: ReadOptions, fallback: str) -> dict[str, DataFrame]:
     import pandas as pd
+    from pandas.errors import ParserWarning
 
     text = _decode(src, opts)
     delimiter = opts.delimiter or _sniff(text, fallback)
-    frame = pd.read_csv(io.StringIO(text), sep=delimiter, header=0 if opts.header else None)
+    try:
+        with warnings.catch_warnings():
+            # A first row wider than the header would shift the columns and make an index
+            warnings.simplefilter("error", ParserWarning)
+            frame = pd.read_csv(
+                io.StringIO(text),
+                sep=delimiter,
+                header=0 if opts.header else None,
+                index_col=False,
+                engine="c" if len(delimiter) == 1 else "python",  # a longer one is a regex
+                keep_default_na=False,  # "NA" and "null" are text; only a blank cell is missing
+                na_values=[""],
+                dtype_backend="numpy_nullable",  # an integer column with a blank stays integer
+            )
+    except ParserWarning as exc:
+        raise InvalidInputError("A row has more fields than the header") from exc
+    except re.error as exc:
+        _bad_option("delimiter", f"The delimiter {delimiter!r} is not valid: {exc}")
     return {"data": frame}
 
 
@@ -235,7 +258,23 @@ def _pick_table(conn: sqlite3.Connection, table: str | None) -> str:
 def _read_xml(src: Path, _opts: ReadOptions) -> dict[str, DataFrame]:
     import pandas as pd
 
-    return {"data": pd.read_xml(io.BytesIO(src.read_bytes()), parser="lxml")}
+    # pandas tells lxml the text is UTF-8, which wins over the file's own encoding, so decode here
+    return {"data": pd.read_xml(io.StringIO(_decode_xml(src)), parser="lxml")}
+
+
+def _decode_xml(src: Path) -> str:
+    """The file's text: its byte-order mark names the encoding, else its XML declaration does."""
+    data = src.read_bytes()
+    head = data[:HEAD_SIZE]
+    encoding = text_encoding(head)
+    if encoding == "utf-8-sig" and (declared := _XML_DECLARED_ENCODING.match(head)):
+        encoding = declared[1].decode("ascii", "replace")
+    try:
+        return data.decode(encoding).removeprefix("\ufeff")
+    except LookupError:
+        raise InvalidInputError(
+            f"Cannot read {src.name} as xml: unknown encoding {encoding!r}"
+        ) from None
 
 
 def _read_html(src: Path, _opts: ReadOptions) -> dict[str, DataFrame]:

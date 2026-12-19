@@ -176,6 +176,8 @@ class CheckedConversion:
         target: Canonical target format.
         converter: Name of the converter that will run it.
         queue: Queue the converter asks for (``fast`` or ``slow``).
+        options: Validated public options including defaults.
+        submitted_options: Public inputs with their original spelling and values.
     """
 
     target: str
@@ -183,6 +185,7 @@ class CheckedConversion:
     queue: str
     options: dict[str, object]
     secrets: dict[str, SecretStr] = field(default_factory=dict, repr=False)
+    submitted_options: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def _check_requirements(cls: type[Converter]) -> None:
@@ -223,14 +226,21 @@ def validate_conversion(
     if check_requirements:
         _check_requirements(cls)
     request = _Request(src=Path(), source=normalize_format(source), target=normalize_format(target))
-    converter = _build(cls, dict(options or {}), request, strings=False)
+    submitted = dict(options or {})
+    converter = _build(cls, submitted, request, strings=False)
     public, secrets = _split_options(converter)
+    public_keys = set(public)
+    for name in public:
+        alias = cls.model_fields[name].validation_alias
+        if isinstance(alias, str):
+            public_keys.add(alias)
     return CheckedConversion(
         target=request.target,
         converter=cls.name,
         queue=cls.queue,
         options=public,
         secrets=secrets,
+        submitted_options={key: value for key, value in submitted.items() if key in public_keys},
     )
 
 

@@ -71,6 +71,16 @@ def test_create_pins_the_source_and_indexes_the_conversion(client, uploaded, red
     assert run(redis.hget(f"conv:{conv['id']}", "status")) == "not_started"
 
 
+@pytest.mark.parametrize("key", ["strip-metadata", "strip_metadata"])
+def test_public_options_keep_submitted_spelling_and_values(client, uploaded, key):
+    options = {key: False, "quality": "80"}
+    response = convert(client, uploaded["id"], options=options)
+
+    assert response.status_code == 202
+    assert response.json()["options"] == options
+    assert client.get(response.headers["location"]).json()["options"] == options
+
+
 def test_target_aliases_are_canonical(client, uploaded):
     assert convert(client, uploaded["id"], targets=["JPEG"]).json()["target"] == "jpg"
 

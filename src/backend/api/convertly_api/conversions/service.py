@@ -53,11 +53,9 @@ def _check(source_format: str, target: str, options: dict[str, JsonValue]) -> Pa
         checked = validate_conversion(source_format, target, options, check_requirements=False)
     except UnsupportedConversionError as exc:
         raise UnsupportedHttpError.of(exc) from None
-    # Keep submitted values and spelling, including kebab-case aliases.
-    public = {
-        key: value for key, value in options.items() if key.replace("-", "_") in checked.options
-    }
-    return PairPlan(checked.target, checked.converter, checked.queue, public, checked.secrets)
+    return PairPlan(
+        checked.target, checked.converter, checked.queue, checked.submitted_options, checked.secrets
+    )
 
 
 def _valid_key(key: str) -> str:

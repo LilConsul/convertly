@@ -42,10 +42,15 @@ in convertly_core. Do not edit. -->
 | WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
 | ASS | Text | `.ass` | - | `text/x-ssa` |
+| JSON | Text | `.json` | - | `application/json` |
+| Property list | Text | `.plist` | - | `application/x-plist` |
 | SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
 | SSA | Text | `.ssa` | - | `text/x-ssa` |
 | MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
+| TOML | Text | `.toml` | - | `application/toml` |
 | WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
+| XML | Text | `.xml` | - | `application/xml` |
+| YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
 
 ## Conversions
 
@@ -397,6 +402,16 @@ in convertly_core. Do not edit. -->
 | `ass` | `ssa` | `subtitles` |
 | `ass` | `sub` | `subtitles` |
 | `ass` | `vtt` | `subtitles` |
+| `json` | `json` | `structured` |
+| `json` | `plist` | `structured` |
+| `json` | `toml` | `structured` |
+| `json` | `xml` | `structured` |
+| `json` | `yaml` | `structured` |
+| `plist` | `json` | `structured` |
+| `plist` | `plist` | `structured` |
+| `plist` | `toml` | `structured` |
+| `plist` | `xml` | `structured` |
+| `plist` | `yaml` | `structured` |
 | `srt` | `ass` | `subtitles` |
 | `srt` | `srt` | `subtitles` |
 | `srt` | `ssa` | `subtitles` |
@@ -412,11 +427,26 @@ in convertly_core. Do not edit. -->
 | `sub` | `ssa` | `subtitles` |
 | `sub` | `sub` | `subtitles` |
 | `sub` | `vtt` | `subtitles` |
+| `toml` | `json` | `structured` |
+| `toml` | `plist` | `structured` |
+| `toml` | `toml` | `structured` |
+| `toml` | `xml` | `structured` |
+| `toml` | `yaml` | `structured` |
 | `vtt` | `ass` | `subtitles` |
 | `vtt` | `srt` | `subtitles` |
 | `vtt` | `ssa` | `subtitles` |
 | `vtt` | `sub` | `subtitles` |
 | `vtt` | `vtt` | `subtitles` |
+| `xml` | `json` | `structured` |
+| `xml` | `plist` | `structured` |
+| `xml` | `toml` | `structured` |
+| `xml` | `xml` | `structured` |
+| `xml` | `yaml` | `structured` |
+| `yaml` | `json` | `structured` |
+| `yaml` | `plist` | `structured` |
+| `yaml` | `toml` | `structured` |
+| `yaml` | `xml` | `structured` |
+| `yaml` | `yaml` | `structured` |
 
 ## Converters
 
@@ -491,6 +521,15 @@ in convertly_core. Do not edit. -->
 ### Unlock PDF (`pdf_unlock`)
 
 No options.
+
+### Structured data (`structured`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `indent` | integer | `2` | `[1, 8]` | - | `json`, `toml`, `xml`, `yaml` | Spaces per level. |
+| `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
+| `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
+| `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
 
 ### Subtitles (`subtitles`)
 

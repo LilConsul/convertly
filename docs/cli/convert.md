@@ -23,6 +23,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [WebP](#webp)
 - [Video](#video)
 - [Audio](#audio)
+- [Structured data](#structured-data)
 - [Unlock a PDF](#unlock-a-pdf)
 - [PDF to images](#pdf-to-images)
 - [Images to PDF](#images-to-pdf)
@@ -225,6 +226,38 @@ convertly song.flac -t mp3 --bitrate 320k
 
 The limits on length and time are those of [video](#video). [`convertly formats audio`](formats.md) lists
 every pair and option.
+
+## Structured data
+
+`json`, `yaml`, `toml`, `xml` and `plist` (Apple property list) convert into each other:
+
+```sh
+convertly config.yaml -t toml
+```
+
+- `--indent 4` sets the spaces per level (not for `plist`), and `--sort-keys` sorts the keys.
+- What the target cannot hold fails and names the key, for example `null` in `toml` and `plist`:
+
+  ```text
+  Error: TOML cannot hold null (at server.port)
+  ```
+
+- `toml` also needs a table at the top level, not a list.
+- Comments are not kept, also when a file is converted to its own format.
+- Dates and binary data (as base64) become text where the target has no such type, and so do YAML keys that
+  are not text.
+- A YAML file with several documents is refused, and so are tags that ask for anything but plain data.
+
+XML has only elements, attributes and text, so it follows a few rules:
+
+- A key starting with `@` is an attribute, and `#text` is the text next to attributes or elements.
+  `--attribute-prefix` changes the `@`.
+- XML needs one root element. Data with a single top-level key uses that key; anything else goes into
+  `<root>`, or the name given with `--root`.
+- A list repeats its element. A list without a key of its own, at the top or directly in another list,
+  uses `<item>`. An empty list becomes an empty element.
+- From XML, every value is text (`"80"`, not `80`), an empty element is `null`, and an element that appears once
+  is not a list. Files that declare entities are refused.
 
 ## Unlock a PDF
 

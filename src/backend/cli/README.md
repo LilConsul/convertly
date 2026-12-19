@@ -78,10 +78,15 @@ right-click menu of Explorer.
 | Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | JSON | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | Property list | JSON, Property list, TOML, XML, YAML | Structured data |
 | Text | SubRip | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | SSA | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | MicroDVD | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | TOML | JSON, Property list, TOML, XML, YAML | Structured data |
 | Text | WebVTT | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | XML | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | YAML | JSON, Property list, TOML, XML, YAML | Structured data |
 
 <!-- formats:end -->
 

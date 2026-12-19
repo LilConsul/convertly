@@ -206,6 +206,14 @@ def test_text_starting_with_bm_is_not_bmp(tmp_path):
         ("t.ssa", b"\xef\xbb\xbf[Script Info]\n\n[V4 Styles]\n", "ssa"),
         ("t.sub", b"{1}{1}25\n{25}{50}Hi\n", "sub"),
         ("cyrillic.srt", "1\n00:00:01,000 --> 00:00:02,000\nЖизнь\n".encode("cp1251"), "srt"),
+        ("t.yaml", b"a: 1\n", "yaml"),
+        ("t.yml", b"a: 1\n---\nb: 2\n", "yaml"),  # several documents are valid YAML
+        ("t.toml", b"a = 1\n", "toml"),
+        ("t.xml", b"<a>1</a>", "xml"),
+        ("t.plist", b'<plist version="1.0"><true/></plist>', "plist"),
+        ("t.bin", b'<?xml version="1.0"?>\n<!DOCTYPE plist PUBLIC "x" "y">\n<plist/>', "plist"),
+        ("t.bin", b"bplist00\x00", "plist"),
+        ("notes.txt", b"the <!DOCTYPE plist line", "txt"),
     ],
 )
 def test_detect_text(tmp_path, name, data, fmt):
@@ -218,6 +226,14 @@ def test_detect_text(tmp_path, name, data, fmt):
     ("name", "data"),
     [
         ("bad.json", b"{not json"),
+        ("bad.yaml", b"a: [1"),
+        ("tag.yaml", b"!!python/object/apply:os.system ['x']"),
+        ("time.yaml", b"!!timestamp foo"),  # PyYAML raises AttributeError
+        ("bool.yaml", b"!!bool foo"),  # and KeyError
+        ("deep.yaml", b"[" * 100_000),
+        ("bad.toml", b"a = = 1"),
+        ("bad.xml", b"<a><b></a>"),
+        ("bad.plist", b"<a/>"),
         ("bad.txt", b"\xc3\x28\xa0"),
         ("cp1251.json", '"Жизнь"'.encode("cp1251")),
         ("x.xyz", b"hello"),

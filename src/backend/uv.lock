@@ -400,6 +400,9 @@ all = [
     { name = "pillow" },
     { name = "pypdfium2" },
     { name = "pysubs2" },
+    { name = "pyyaml" },
+    { name = "tomli-w" },
+    { name = "xmltodict" },
 ]
 image = [
     { name = "numpy" },
@@ -413,13 +416,18 @@ pdf = [
     { name = "pikepdf" },
     { name = "pypdfium2" },
 ]
+structured = [
+    { name = "pyyaml" },
+    { name = "tomli-w" },
+    { name = "xmltodict" },
+]
 subtitles = [
     { name = "pysubs2" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "convertly-core", extras = ["image", "pdf", "subtitles"], marker = "extra == 'all'", editable = "core" },
+    { name = "convertly-core", extras = ["image", "pdf", "structured", "subtitles"], marker = "extra == 'all'", editable = "core" },
     { name = "img2pdf", marker = "extra == 'pdf'", specifier = "==0.6.3" },
     { name = "numpy", marker = "extra == 'image'", specifier = "==2.5.5" },
     { name = "pikepdf", marker = "extra == 'pdf'", specifier = "==10.13.0.post1" },
@@ -429,8 +437,11 @@ requires-dist = [
     { name = "pynacl", marker = "extra == 'job-secrets'", specifier = "==1.6.2" },
     { name = "pypdfium2", marker = "extra == 'pdf'", specifier = "==5.15.2" },
     { name = "pysubs2", marker = "extra == 'subtitles'", specifier = "==1.9.1" },
+    { name = "pyyaml", marker = "extra == 'structured'", specifier = "==6.0.4" },
+    { name = "tomli-w", marker = "extra == 'structured'", specifier = "==1.2.0" },
+    { name = "xmltodict", marker = "extra == 'structured'", specifier = "==1.1.1" },
 ]
-provides-extras = ["image", "pdf", "subtitles", "job-secrets", "all"]
+provides-extras = ["image", "pdf", "subtitles", "job-secrets", "structured", "all"]
 
 [[package]]
 name = "convertly-lua-tools"
@@ -1979,6 +1990,15 @@ wheels = [
 ]
 
 [[package]]
+name = "tomli-w"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/75/241269d1da26b624c0d5e110e8149093c759b7a286138f4efd61a60e75fe/tomli_w-1.2.0.tar.gz", hash = "sha256:2dd14fac5a47c27be9cd4c976af5a12d87fb1f0b4512f81d69cce3b35ae25021", size = 7184, upload-time = "2025-01-15T12:07:24.262Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c7/18/c86eb8e0202e32dd3df50d43d7ff9854f8e0603945ff398974c1d91ac1ef/tomli_w-1.2.0-py3-none-any.whl", hash = "sha256:188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90", size = 6675, upload-time = "2025-01-15T12:07:22.074Z" },
+]
+
+[[package]]
 name = "truststore"
 version = "0.10.5"
 source = { registry = "https://pypi.org/simple" }
@@ -2231,6 +2251,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/11/56/b0b07917f9c85a4d24a37300f4ae888bfa7c20f08902dd6a5c61a0d1b26f/websockets-17.4-cp314-cp314t-win_amd64.whl", hash = "sha256:5ec906bb21b35e66cfdcc2ea0133f249f52b7d89e3e45ec8d2bd2d84a0255d7d", size = 219260, upload-time = "2026-10-30T15:09:10.832Z" },
     { url = "https://files.pythonhosted.org/packages/19/a6/a63113909ea602d3d22b0f32a7a9950d8d18b725cfdce735eab9b5f5d198/websockets-17.4-cp314-cp314t-win_arm64.whl", hash = "sha256:c00f0c45851a2c61efffd03dde8fb4d594026b5cc18196c94e15460f1225f2ed", size = 219176, upload-time = "2026-10-30T15:09:12.444Z" },
     { url = "https://files.pythonhosted.org/packages/eb/27/9db924cb0dbf22eade78d98fbae77790f9bf6bc729e6ab29aef9d68e4156/websockets-17.4-py3-none-any.whl", hash = "sha256:c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9", size = 212900, upload-time = "2026-10-30T15:10:34.482Z" },
+]
+
+[[package]]
+name = "xmltodict"
+version = "1.1.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/61/b6c2324063fb38759ba39902b4e534ed56aae81f19adc5a8c2cfe41dac86/xmltodict-1.1.1.tar.gz", hash = "sha256:3a039b00d42d599c1d558cfde30e53b803f3cb4328631b56cd2b154f86998445", size = 34043, upload-time = "2026-12-08T23:48:49.678Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/9d/7ebe9cb05267a65a8217f724aea0e50071a084402e6e0f76f51434d94c2e/xmltodict-1.1.1-py3-none-any.whl", hash = "sha256:6bf5d7f787c3faa3d6925421162bc403bc8bc8294a915cbf710b23f3b7beed96", size = 14959, upload-time = "2026-12-08T23:48:48.533Z" },
 ]
 
 [[package]]

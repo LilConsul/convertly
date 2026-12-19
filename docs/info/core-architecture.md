@@ -307,6 +307,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, the option groups `Resizable` and `StripMetadata` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
+| `formats/parsing.py` | Safe parsers for YAML, XML and property lists, shared by `check_text` and the structured converter |
 | `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
@@ -316,4 +317,5 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/programs.py` | `locate()`: where an external program is, from its setting, PATH or convertly's own copy |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
 | `converters/media/` | `VideoConverter`, `AnimationConverter`, `SoundtrackConverter`, `AudioConverter` on `MediaConverter`: video, gif, soundtracks and audio with ffmpeg |
+| `converters/structured.py` | `StructuredDataConverter`: JSON, YAML, TOML, XML and property lists through plain Python data (`[structured]` extra) |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

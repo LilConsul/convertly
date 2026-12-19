@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-14 | 2026-12-15 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `doctor` answers "why can't I convert this?" and "is convertly installed right?". It reports the
 installation (version, Python, environment, and the checkout of an editable install), checks every
@@ -42,9 +42,16 @@ Cache: /home/me/.cache/convertly/completion-1-0a1b2c3d4e5f.json (exists)
 
 Requirements
 ok Pillow 13.0.0  image, webp
-!! ffmpeg  missing: ffmpeg not found on PATH (install: winget install ffmpeg)
-  install: winget install ffmpeg
+!! ffmpeg  missing: ffmpeg not found on PATH (install: convertly install ffmpeg)
+  install: convertly install ffmpeg
 1 missing (pass --strict to fail on it).
+```
+
+A program that was found shows its version, the converters that use it, and where it is: on PATH, set by
+`CONVERTLY_FFMPEG_PATH`, or installed by [`convertly install`](install.md):
+
+```text
+ok ffmpeg 9.0.2-essentials_build-www.gyan.dev  animation, soundtrack, video  (convertly install: C:\Users\me\AppData\Local\convertly\tools\ffmpeg\ffmpeg.exe)
 ```
 
 An installed package shows `Source: installed package`. Versions are judged only for `==` pins;
@@ -70,7 +77,8 @@ uv, pipx, pip, or `make install-cli, or uv sync in src/backend` for a clone.
 `convertly doctor --json` prints one object. `ok` is false when a requirement is missing, a
 required package is missing, or a package differs from its pin. In `packages`, `problem` is
 `"missing"`, `"mismatch"` or `null`. In `requirements`, `install` is present only when `found` is
-false; `version` is `null` when unknown or missing.
+false; `version` is `null` when unknown or missing; a program that was found also has its `path`
+and `origin` (`setting`, `path` or `managed`).
 
 ```json
 {
@@ -93,7 +101,7 @@ false; `version` is `null` when unknown or missing.
     {"name": "Pillow", "kind": "module", "found": true, "version": "13.0.0",
      "converters": ["image", "webp"]},
     {"name": "ffmpeg", "kind": "program", "found": false, "version": null,
-     "converters": ["video"], "install": "winget install ffmpeg"}
+     "converters": ["animation", "soundtrack", "video"], "install": "convertly install ffmpeg"}
   ]
 }
 ```

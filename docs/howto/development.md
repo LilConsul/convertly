@@ -74,6 +74,20 @@ stay on Selene 0.26.1, the last release with an Intel macOS build; CI lints with
 `make lint-be` checks formatting and lint; `make format-be` applies StyLua formatting. The pre-commit
 hooks also format and lint Lua files.
 
+### The ffmpeg of `convertly install`
+
+`convertly install ffmpeg` downloads a pinned build: the wheel of
+[`imageio-ffmpeg`](https://pypi.org/project/imageio-ffmpeg/) for the system, which is only unpacked, never
+imported. Its links, sizes and SHA-256 are in `cli/convertly_cli/install/builds.py`. To move to a newer
+release, rewrite that file from PyPI, then install the new build and convert something with it:
+
+```sh
+uv run --no-project --python 3.14 python .github/scripts/ffmpeg_builds.py 0.8.2
+```
+
+The tests of the video converters need an ffmpeg, from PATH or from `uv run convertly install ffmpeg`;
+without one they skip. CI installs it.
+
 ## Frontend
 
 ```sh

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue: [#33](https://github.com/LilConsul/convertly/issues/33).
 

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Approved | 2026-12-19 | 2026-12-19 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Done | 2026-12-19 | 2026-12-19 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Refs #29.
 

@@ -10,6 +10,7 @@ from convertly_core.core_settings import CoreSettings
 from convertly_core.errors import (
     ConversionCancelledError,
     ConversionFailedError,
+    InputTooLargeError,
     MissingToolError,
     ToolTimeoutError,
 )
@@ -174,6 +175,108 @@ def test_cpu_limit_kill_is_a_timeout_not_out_of_memory(use_core_settings, monkey
     with pytest.raises(ToolTimeoutError, match="of CPU") as exc:
         run_tool([PY, "-c", "while True: pass"])
     assert "memory" not in str(exc.value)
+
+
+def test_lines_arrive_while_it_runs():
+    code = "import time; print('a', flush=True); time.sleep(1); print('b')"
+    seen: list[tuple[str, float]] = []
+    done = run_tool([PY, "-c", code], on_line=lambda line: seen.append((line, time.monotonic())))
+    assert [line for line, _ in seen] == ["a", "b"]
+    assert seen[1][1] - seen[0][1] > 0.5
+    assert done.stdout == b""
+
+
+def test_ok_codes():
+    argv = [PY, "-c", "import sys; sys.stderr.write('info'); sys.exit(1)"]
+    done = run_tool(argv, ok_codes=(0, 1))
+    assert (done.returncode, done.stderr) == (1, b"info")
+    with pytest.raises(ConversionFailedError):
+        run_tool(argv)
+
+
+def test_cpu_seconds_is_separate(monkeypatch):
+    recorded = []
+
+    def record(argv, *, memory, cpu_seconds):  # noqa: ARG001 - the signature of limited_argv
+        recorded.append(cpu_seconds)
+        return argv
+
+    monkeypatch.setattr(process, "limited_argv", record)
+    run_tool([PY, "-c", ""], timeout=10, cpu_seconds=40)
+    run_tool([PY, "-c", ""], timeout=10)
+    assert recorded == [40, 10]
+
+
+def _grows(path: Path) -> str:
+    """A program that prints a line and adds a byte to `path` every 0.1 s, for 30 s."""
+    return (
+        "import time\n"
+        "for _ in range(300):\n"
+        f"    open({str(path)!r}, 'ab').write(b'x')\n"
+        "    print('tick', flush=True)\n"
+        "    time.sleep(0.1)\n"
+    )
+
+
+def _assert_stopped(path: Path) -> None:
+    size = path.stat().st_size
+    time.sleep(1)
+    assert path.stat().st_size == size
+
+
+@pytest.mark.parametrize("error", [InputTooLargeError("too long"), KeyboardInterrupt()])
+def test_error_in_callback_kills_the_program(tmp_path, error):
+    log = tmp_path / "log"
+
+    def stop(_line: str) -> None:
+        raise error
+
+    with pytest.raises(type(error)):
+        run_tool([PY, "-c", _grows(log)], on_line=stop)
+    _assert_stopped(log)
+
+
+def test_ctrl_c_without_callback_kills_the_program(tmp_path):
+    log = tmp_path / "log"
+
+    def interrupted() -> bool:
+        if log.exists():
+            raise KeyboardInterrupt
+        return False
+
+    start = time.monotonic()
+    with cancel_scope(interrupted), pytest.raises(KeyboardInterrupt):
+        run_tool([PY, "-c", _grows(log)])
+    assert time.monotonic() - start < 15  # stopped, not waited for
+    _assert_stopped(log)
+
+
+def test_timeout_with_on_line_while_lines_keep_coming():
+    start = time.monotonic()
+    with pytest.raises(ToolTimeoutError, match=r"0\.5"):
+        run_tool([PY, "-c", "while True: print('x')"], timeout=0.5, on_line=lambda _: None)
+    assert time.monotonic() - start < 10
+
+
+def test_cancel_with_on_line(tmp_path):
+    log = tmp_path / "log"
+    with cancel_scope(log.exists), pytest.raises(ConversionCancelledError):
+        run_tool([PY, "-c", _grows(log)], on_line=lambda _: None)
+    _assert_stopped(log)
+
+
+def test_failure_with_on_line_keeps_stderr():
+    code = "import sys; print('x'); sys.stderr.write('bad input'); sys.exit(3)"
+    with pytest.raises(ConversionFailedError, match=r"exited with code 3.*bad input"):
+        run_tool([PY, "-c", code], on_line=lambda _: None)
+
+
+def test_large_stderr_with_on_line():
+    code = "import sys; sys.stderr.write('e' * 1_000_000); print('end')"
+    seen: list[str] = []
+    done = run_tool([PY, "-c", code], on_line=seen.append, timeout=30)
+    assert seen == ["end"]
+    assert len(done.stderr) == 1_000_000
 
 
 if sys.platform == "win32":  # the flags exist nowhere else

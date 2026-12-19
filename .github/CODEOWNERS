@@ -24,6 +24,7 @@
 /src/loadtest/                   @yehorkarabanov @LilConsul
 # How the edge nginx serves the frontend (dev proxy, static build rules): both sides review.
 /src/nginx/frontend-*.conf       @yehorkarabanov @LilConsul @valmtv @Gilgamesh15
+/test-files/                     @yehorkarabanov @LilConsul
 /docker-compose.yml              @yehorkarabanov @LilConsul
 /docker-compose.prod.yml         @yehorkarabanov @LilConsul
 /Makefile                        @yehorkarabanov @LilConsul

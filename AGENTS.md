@@ -15,6 +15,7 @@ src/frontend/   React + Vite + shadcn + Tailwind
 src/nginx/      edge reverse proxy (the only service published in Docker)
 src/monitoring/ Prometheus config and alert rules, Grafana provisioning and dashboard (compose profile `monitoring`)
 src/loadtest/   Locust scenarios that simulate visitors through the API (dev compose profile `loadtest`)
+test-files/     small sample files of every category for trying conversions by hand; sources and licenses in its README
 docs/           openapi.json: the API schema, and error-codes.md: what each error code means (the page
                 `more_info` links to), both generated from the backend (do not edit); formats.md: every
                 format, conversion and option, generated too

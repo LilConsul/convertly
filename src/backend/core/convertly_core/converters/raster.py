@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, override
 from convertly_core.core_settings import core_settings
 from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.framework import Converter
-from convertly_core.framework.options import Resizable
+from convertly_core.framework.options import Resizable, StripMetadata
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -51,11 +51,8 @@ def open_image(src: Path, *, passthrough: Collection[str] = ()) -> Any:
     return im
 
 
-class RasterConverter(Converter, Resizable, ABC):
+class RasterConverter(Converter, StripMetadata, Resizable, ABC):
     """Base of the converters that read raster images with Pillow. Not registered itself."""
-
-    strip_metadata: bool = True
-    """Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data."""
 
     @classmethod
     @override

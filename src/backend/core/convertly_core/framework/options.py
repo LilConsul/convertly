@@ -179,3 +179,10 @@ class Resizable(OptionGroup):
 
     resize: Dimensions | None = None
     """Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales."""
+
+
+class StripMetadata(OptionGroup):
+    """Adds a ``strip_metadata`` option, on by default, to converters that write images."""
+
+    strip_metadata: bool = True
+    """Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept."""

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -287,7 +287,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
 | `settings.py` | The service `Settings` (API, worker, scheduler), which composes `CoreSettings` as `settings.core`, and its `settings` singleton, built on import; the engine never imports it |
 | `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
-| `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
+| `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, the option groups `Resizable` and `StripMetadata` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
 | `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |

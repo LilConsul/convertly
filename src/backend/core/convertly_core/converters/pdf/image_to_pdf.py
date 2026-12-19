@@ -1,7 +1,8 @@
 """One raster image (its first frame) per PDF."""
 
+import re
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, Literal, Self, override
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Self, override
 
 from pydantic import Field, model_validator
 
@@ -10,7 +11,7 @@ from convertly_core.converters.raster import colour_space, fit_mode, open_image
 from convertly_core.errors import InvalidInputError
 from convertly_core.framework import Converter, Module, register
 from convertly_core.framework.models import ConverterOutput
-from convertly_core.framework.options import choice_labels
+from convertly_core.framework.options import StripMetadata, choice_labels
 from convertly_core.framework.requirements import PILLOW
 
 if TYPE_CHECKING:
@@ -19,24 +20,73 @@ if TYPE_CHECKING:
     from PIL.Image import Image
 
 _PASSTHROUGH = {"JPEG", "JPEG2000", "MPO"}
-# EXIF orientations img2pdf applies by rotating the page. It cannot mirror (2, 4, 5, 7).
-_PAGE_ROTATIONS = {1, 3, 6, 8}
+# EXIF orientation -> the page rotation img2pdf applies. It cannot mirror (2, 4, 5, 7).
+_PAGE_ROTATIONS = {1: "0", 3: "180", 6: "90", 8: "270"}
 _PAGE_SIZES = {"a4": (210 * 72 / 25.4, 297 * 72 / 25.4), "letter": (612, 792)}
 # A lower DPI is a placeholder, not a print size: Pillow reads 1 from a TIFF that has none.
 _MIN_DPI = 10
 
+# JPEG markers (ITU-T T.81, B.1.1.3). APP segments hold metadata (EXIF, XMP, IPTC, the MPO
+# index, thumbnails), except density (JFIF), the colour profile and Adobe's colour transform.
+_EOI, _SOS, _COM = 0xD9, 0xDA, 0xFE
+_APP = range(0xE0, 0xF0)
+_KEPT_APP = (b"JFIF\0", b"ICC_PROFILE\0", b"Adobe")
+_MARKER = re.compile(rb"\xff+([^\x00\xff])")  # 0xFF fill bytes may come before a marker
+# Scan data ends at the first marker that is not a stuffed 0xFF (0x00) or a restart (RST0-7).
+_SCAN_END = re.compile(rb"\xff+[^\x00\xd0-\xd7\xff]")
 
-def _image_bytes(src: Path) -> bytes:
-    """Pass JPEG streams through untouched when img2pdf can orient them, else make a PNG."""
+
+class _PageImage(NamedTuple):
+    data: bytes
+    rotation: str = "0"  # an img2pdf.Rotation name
+    dpi: tuple[float, float] | None = None  # the source's, when `data` lost it
+
+
+def _page_image(src: Path, *, strip: bool) -> _PageImage:
+    """Copy a JPEG stream in when img2pdf can orient it, else make a PNG.
+
+    Stripping copies a JPEG without its metadata segments, and makes a PNG of a JPEG 2000,
+    whose metadata sits in file boxes this does not cut out.
+    """
     from PIL.ExifTags import Base
 
     with open_image(src, passthrough=_PASSTHROUGH) as image:
         if image.format not in _PASSTHROUGH:
-            return _upright_png(image)
-        if image.getexif().get(Base.Orientation, 1) in _PAGE_ROTATIONS:
-            return src.read_bytes()
+            return _PageImage(_upright_png(image))
+        rotation = _PAGE_ROTATIONS.get(image.getexif().get(Base.Orientation, 1))
+        if rotation is not None:
+            if not strip:
+                return _PageImage(src.read_bytes(), rotation)
+            if image.format != "JPEG2000":
+                # The EXIF goes, and with it the DPI Pillow may have read from there.
+                return _PageImage(_strip_jpeg(src.read_bytes()), rotation, image.info.get("dpi"))
     with open_image(src) as image:
-        return _upright_png(image)
+        return _PageImage(_upright_png(image))
+
+
+def _strip_jpeg(data: bytes) -> bytes:
+    """The first JPEG image in `data`, with its compressed data unchanged and no metadata.
+
+    Stops at the first end of image: an MPO keeps its first frame, and data appended after
+    the image (a motion photo's video) is left out.
+    """
+    out = bytearray(data[:2])  # start of image
+    pos = 2
+    while match := _MARKER.match(data, pos):
+        marker, start, end = match[1][0], match.end() - 2, match.end()
+        if marker == _EOI:
+            out += data[start:end]
+            break
+        end += int.from_bytes(data[end : end + 2])  # the length counts itself, not the marker
+        if marker == _SOS:
+            scan_end = _SCAN_END.search(data, end)
+            end = scan_end.start() if scan_end else len(data)
+        segment = data[start:end]
+        metadata = marker == _COM or (marker in _APP and not segment[4:].startswith(_KEPT_APP))
+        if not metadata:
+            out += segment
+        pos = end
+    return bytes(out)
 
 
 def _upright_png(image: Image) -> bytes:
@@ -53,8 +103,8 @@ def _upright_png(image: Image) -> bytes:
 
 
 @register
-class ImageToPdfConverter(Converter):
-    """Place the first frame on one PDF page, preserving the original JPEG stream."""
+class ImageToPdfConverter(Converter, StripMetadata):
+    """Place the first frame on one PDF page, copying in a JPEG's compressed image data."""
 
     name = "image_to_pdf"
     label = "Image to PDF"
@@ -82,13 +132,14 @@ class ImageToPdfConverter(Converter):
         import img2pdf
 
         self.report_progress(0.1, "decode")
-        data = _image_bytes(src)
+        image = _page_image(src, strip=self.strip_metadata)
         self.report_progress(0.5, "encode")
         place = img2pdf.get_layout_fun(
             pagesize=_PAGE_SIZES.get(self.page_size), border=(self.margin, self.margin)
         )
 
         def layout(width: int, height: int, dpi: tuple[float, float]) -> Any:
+            dpi = image.dpi or dpi
             if min(dpi) < _MIN_DPI:
                 dpi = (img2pdf.default_dpi, img2pdf.default_dpi)
             return place(width, height, dpi)
@@ -96,10 +147,15 @@ class ImageToPdfConverter(Converter):
         out = work_dir / f"out.{target}"
         try:
             with out.open("wb") as stream:
-                img2pdf.convert(data, layout_fun=layout, first_frame_only=True, outputstream=stream)
+                img2pdf.convert(
+                    image.data,
+                    layout_fun=layout,
+                    rotation=img2pdf.Rotation[image.rotation],
+                    first_frame_only=True,
+                    outputstream=stream,
+                )
         except (
             img2pdf.AlphaChannelError,
-            img2pdf.ExifOrientationError,
             img2pdf.ImageOpenError,
             img2pdf.JpegColorspaceError,
             img2pdf.NegativeDimensionError,

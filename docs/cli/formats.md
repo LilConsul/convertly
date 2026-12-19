@@ -117,18 +117,23 @@ bmp, gif, jpg, png, tiff and webp can also be re-encoded to themselves (same for
 │ --resize                              TEXT                       Fit within WIDTHxHEIGHT,        │
 │                                                                  keeping aspect ratio. Never     │
 │                                                                  upscales.                       │
-│ --strip-metadata/--no-strip-metadata                             Remove EXIF metadata (camera,   │
-│                                                                  GPS). The colour profile is     │
-│                                                                  kept: it is colour data.        │
+│ --strip-metadata/--no-strip-metadata                             Remove EXIF (camera, GPS),      │
+│                                                                  comments and other metadata.    │
+│                                                                  The colour profile is kept.     │
 │                                                                  [default: on]                   │
 │ --quality                             INTEGER RANGE [1<=x<=100]  JPEG quality. Only for jpg      │
 │                                                                  output.                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Image to PDF options ───────────────────────────────────────────────────────────────────────────╮
-│ --page-size  [fit|a4|letter]      Fit the page to the image or center it proportionally on A4 or │
-│                                   Letter. [default: fit]                                         │
-│ --margin     NUMBER RANGE [x>=0]  Minimum margin on each side in PDF points (72 points per       │
-│                                   inch). [default: 0]                                            │
+│ --strip-metadata/--no-strip-metadata                       Remove EXIF (camera, GPS), comments   │
+│                                                            and other metadata. The colour        │
+│                                                            profile is kept. [default: on]        │
+│ --page-size                           [fit|a4|letter]      Fit the page to the image or center   │
+│                                                            it proportionally on A4 or Letter.    │
+│                                                            [default: fit]                        │
+│ --margin                              NUMBER RANGE [x>=0]  Minimum margin on each side in PDF    │
+│                                                            points (72 points per inch).          │
+│                                                            [default: 0]                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ...
 ```

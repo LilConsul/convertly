@@ -223,12 +223,15 @@ photo.png -> photo.pdf  116 kB -> 117 kB (+1%)  0.4 s
 
 Every image format convertly reads can become a PDF: bmp, gif, jp2, jpg, png, tiff and webp. Each
 image becomes its own one-page PDF, made from its first frame (of an animated GIF or WebP, or of a
-multi-page TIFF), and turned upright as its EXIF orientation asks. A JPEG or JPEG 2000 is copied in
-as it is, unless its EXIF asks for a mirror, so it loses no quality but keeps its metadata, a GPS
-location included. Other images are stored losslessly.
+multi-page TIFF), and turned upright as its EXIF orientation asks. A JPEG's compressed image is
+copied in as it is, unless its EXIF asks for a mirror, so it loses no quality. Other images, and a
+JPEG 2000 whose metadata is stripped, are stored losslessly.
 
 The options:
 
+- `--strip-metadata/--no-strip-metadata`: on by default, it leaves out the image's EXIF (camera
+  details, GPS location), XMP, comments and anything appended after a JPEG's image data; the colour
+  profile stays. `--no-strip-metadata` copies a JPEG or JPEG 2000 in whole, metadata included.
 - `--page-size fit|a4|letter`: `fit` (the default) makes the page the size of the image at its DPI,
   or at 96 DPI when the file names none. `a4` and `letter` scale the image to the largest size that
   fits the page and centre it.

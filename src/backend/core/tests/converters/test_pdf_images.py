@@ -1,3 +1,4 @@
+from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
@@ -19,6 +20,7 @@ Image = pytest.importorskip("PIL.Image")
 ImageOps = pytest.importorskip("PIL.ImageOps")
 
 EXIF_ORIENTATION = 0x0112
+EXIF_X_RESOLUTION, EXIF_Y_RESOLUTION, EXIF_RESOLUTION_UNIT = 0x011A, 0x011B, 0x0128
 
 
 @pytest.fixture
@@ -89,11 +91,31 @@ def test_encrypted_pages(document):
 def test_image_to_pdf(tmp_path, source):
     src = tmp_path / f"image.{source}"
     Image.new("RGB", (96, 48), "red").save(src)
-    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+    with pikepdf.Pdf.open(convert(src, "pdf", {"strip_metadata": False}).output) as pdf:
         assert len(pdf.pages) == 1
         if source in {"jpg", "jp2"}:
             (image,) = pdf.pages[0].get_images().values()
             assert image.read_raw_bytes() == src.read_bytes()
+
+
+def test_strip_metadata_from_jpeg(tmp_path):
+    src = tmp_path / "photo.jpg"
+    exif = Image.Exif()
+    exif.update({EXIF_ORIENTATION: 6, EXIF_X_RESOLUTION: 200, EXIF_Y_RESOLUTION: 200})
+    exif[EXIF_RESOLUTION_UNIT] = 2  # inches
+    Image.new("RGB", (96, 48), "red").save(src, exif=exif, comment=b"private", xmp=b"<xmp/>")
+    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+        page = pdf.pages[0]
+        (embedded,) = page.get_images().values()
+        assert embedded.Filter == "/DCTDecode"
+        assert page.Rotate == 90
+        # 96 x 48 px at the EXIF's 200 DPI, not at img2pdf's 96 DPI default
+        assert tuple(map(float, page.MediaBox))[2:] == pytest.approx((34.56, 17.28))
+        data = embedded.read_raw_bytes()
+    for metadata in (b"Exif", b"private", b"<xmp/>"):
+        assert metadata not in data
+    with Image.open(src) as source, Image.open(BytesIO(data)) as copy:
+        assert copy.tobytes() == source.tobytes()
 
 
 @pytest.mark.parametrize("orientation", range(1, 9))
@@ -107,8 +129,7 @@ def test_jpeg_orientation(tmp_path, orientation):
     pdf = convert(src, "pdf").output
     with pikepdf.Pdf.open(pdf) as document:
         (embedded,) = document.pages[0].get_images().values()
-        passed_through = embedded.read_raw_bytes() == src.read_bytes()
-        assert passed_through == (orientation in {1, 3, 6, 8})
+        assert (embedded.Filter == "/DCTDecode") == (orientation in {1, 3, 6, 8})
     with Image.open(src) as image:
         upright = ImageOps.exif_transpose(image)
     with Image.open(convert(pdf, "png", {"dpi": 72}, name="page.png").output) as page:
@@ -164,18 +185,32 @@ def test_first_frame_only(tmp_path):
         assert len(pdf.pages) == 1
 
 
-def test_mpo_first_jpeg_passes_through(tmp_path):
+@pytest.fixture
+def mpo(tmp_path):
     src = tmp_path / "phone.jpg"
     Image.new("RGB", (96, 48), "red").save(
         src, "MPO", save_all=True, append_images=[Image.new("RGB", (96, 48), "blue")]
     )
     with Image.open(src) as image:
         assert image.format == "MPO"
-    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+    return src
+
+
+def test_mpo_first_jpeg_passes_through(mpo):
+    with pikepdf.Pdf.open(convert(mpo, "pdf", {"strip_metadata": False}).output) as pdf:
         assert len(pdf.pages) == 1
         (embedded,) = pdf.pages[0].get_images().values()
         assert embedded.Filter == "/DCTDecode"
-        assert src.read_bytes().startswith(embedded.read_raw_bytes())
+        assert mpo.read_bytes().startswith(embedded.read_raw_bytes())
+
+
+def test_strip_metadata_keeps_first_mpo_frame(mpo):
+    with pikepdf.Pdf.open(convert(mpo, "pdf").output) as pdf:
+        (embedded,) = pdf.pages[0].get_images().values()
+        data = embedded.read_raw_bytes()
+    with Image.open(mpo) as source, Image.open(BytesIO(data)) as copy:
+        assert copy.format == "JPEG"  # the MPO index is gone
+        assert copy.tobytes() == source.tobytes()
 
 
 @pytest.mark.parametrize(("mode", "profile_kept"), [("RGB", True), ("CMYK", False)])
@@ -235,7 +270,7 @@ def test_img2pdf_errors_are_invalid_input(tmp_path, monkeypatch):
     img2pdf = pytest.importorskip("img2pdf")
 
     def reject(*_args, **_kwargs):
-        raise img2pdf.ExifOrientationError("Unsupported flipped rotation mode (2)")
+        raise img2pdf.ImageOpenError("cannot read input image")
 
     monkeypatch.setattr(img2pdf, "convert", reject)
     src = tmp_path / "image.png"

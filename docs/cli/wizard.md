@@ -45,7 +45,7 @@ Then it converts, and prints the command that does the same without questions:
 ? Change options? Yes
 ? resize - Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. 1600x1600
 ? quality - JPEG quality. Only for jpg output. 85
-? strip_metadata - Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. Yes
+? strip_metadata - Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. Yes
 ✓ photo.png → photo.jpg  102 kB → 397 kB (+290%)  0.1 s
 Next time: convertly photo.png -t jpg --resize 1600x1600 --quality 85
 ```

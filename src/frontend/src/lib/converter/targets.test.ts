@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@/lib/api/schema'
-import { sourceFormatOf, targetsOf } from './targets'
+import { convertibleTargets, sourceFormatOf, targetsOf } from './targets'
 
 type FormatRow = components['schemas']['FormatRow']
 
@@ -67,5 +67,15 @@ describe('targetsOf', () => {
     expect(targetsOf(undefined, rows)).toEqual([])
     expect(targetsOf('bmp', rows)).toEqual([])
     expect(targetsOf('png', undefined)).toEqual([])
+  })
+})
+
+describe('convertibleTargets', () => {
+  it('keeps the picks the source can convert to now, in pick order', () => {
+    expect(convertibleTargets(['webp', 'gif', 'png', 'jpg'], 'png', rows)).toEqual(['webp', 'jpg'])
+  })
+
+  it('keeps none for an unknown source', () => {
+    expect(convertibleTargets(['jpg'], undefined, rows)).toEqual([])
   })
 })

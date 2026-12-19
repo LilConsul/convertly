@@ -11,6 +11,8 @@ export const targetLabel = (target: string, rows: FormatRow[] | undefined) =>
 
 export function conversionStatusText(state: ConversionState) {
   switch (state.status) {
+    case 'waiting':
+      return 'Waiting for a free slot'
     case 'submitting':
       return 'Starting…'
     case 'queued':

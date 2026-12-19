@@ -40,6 +40,11 @@ export function isErrorResponse(value: unknown): value is ErrorResponseOut {
   return Array.isArray(errors) && errors.every(isErrorOut)
 }
 
+/** Whether `error` is an API error with `code` among its errors. */
+export function hasErrorCode(error: unknown, code: ErrorCode) {
+  return isErrorResponse(error) && error.errors.some((candidate) => candidate.code === code)
+}
+
 /** The HTTP status an error carries in `status_code`, `undefined` when it has none. */
 export function statusOf(error: unknown) {
   const status: unknown = isObject(error) ? Reflect.get(error, 'status_code') : undefined

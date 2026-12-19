@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { errorBody } from '@/test/stubApi'
-import { isErrorResponse, messageOf, statusOf } from './errors'
+import { hasErrorCode, isErrorResponse, messageOf, statusOf } from './errors'
 
 describe('messageOf', () => {
   it('takes the API’s message from an error body', () => {
@@ -42,5 +42,26 @@ describe('statusOf', () => {
   it('has none for an Error or a plain value', () => {
     expect(statusOf(new Error('Boom'))).toBeUndefined()
     expect(statusOf('x')).toBeUndefined()
+  })
+})
+
+describe('hasErrorCode', () => {
+  it('finds the code among the errors of an API error', () => {
+    const error = {
+      ...errorBody('rate_limited', 429, 'Slow down.'),
+      errors: [
+        { code: 'rate_limited', message: 'Slow down.', more_info: '' },
+        { code: 'active_conversions_limit', message: 'Too many.', more_info: '' },
+      ],
+    }
+    expect(hasErrorCode(error, 'active_conversions_limit')).toBe(true)
+  })
+
+  it('is false for an API error with other codes', () => {
+    expect(hasErrorCode(errorBody('not_found', 404, 'Gone.'), 'session_expired')).toBe(false)
+  })
+
+  it('is false for a value that is no API error', () => {
+    expect(hasErrorCode(new Error('session_expired'), 'session_expired')).toBe(false)
   })
 })

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@/lib/api/schema'
 import { conversionOut } from '@/test/conversionOut'
-import { stateOfConversion, stateOfDone, stateOfProgress } from './conversionState'
+import {
+  isCancellable,
+  isFinished,
+  stateOfConversion,
+  stateOfDone,
+  stateOfProgress,
+} from './conversionState'
 import type { ConversionState } from './types'
 
 type ConversionOut = components['schemas']['ConversionOut']
@@ -94,5 +100,36 @@ describe('stateOfConversion', () => {
     ],
   ] satisfies [ConversionOut, ConversionState][])('maps a %s conversion', (conversion, state) => {
     expect(stateOfConversion(conversion)).toEqual(state)
+  })
+})
+
+const states: [ConversionState | undefined, { finished: boolean; cancellable: boolean }][] = [
+  [undefined, { finished: false, cancellable: false }],
+  [{ status: 'waiting' }, { finished: false, cancellable: false }],
+  [{ status: 'submitting' }, { finished: false, cancellable: false }],
+  [
+    { status: 'queued', position: null },
+    { finished: false, cancellable: true },
+  ],
+  [
+    { status: 'running', percent: 40 },
+    { finished: false, cancellable: true },
+  ],
+  [{ status: 'cancelling' }, { finished: false, cancellable: false }],
+  [
+    { status: 'done', resultFileId: 'r1' },
+    { finished: true, cancellable: false },
+  ],
+  [
+    { status: 'failed', message: 'Boom' },
+    { finished: true, cancellable: false },
+  ],
+  [{ status: 'cancelled' }, { finished: true, cancellable: false }],
+]
+
+describe('isFinished and isCancellable', () => {
+  it.each(states)('read %j as %j', (state, { finished, cancellable }) => {
+    expect(isFinished(state)).toBe(finished)
+    expect(isCancellable(state)).toBe(cancellable)
   })
 })

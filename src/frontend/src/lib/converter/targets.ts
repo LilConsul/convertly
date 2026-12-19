@@ -19,3 +19,13 @@ export function targetsOf(format: string | undefined, rows: FormatRow[] | undefi
       .map((target) => ({ format: target.format, label: target.label })) ?? []
   )
 }
+
+/** The `picked` targets `source` converts to right now, in pick order. */
+export function convertibleTargets(
+  picked: string[],
+  source: string | undefined,
+  rows: FormatRow[] | undefined,
+) {
+  const available = new Set(targetsOf(source, rows).map(({ format }) => format))
+  return picked.filter((target) => available.has(target))
+}

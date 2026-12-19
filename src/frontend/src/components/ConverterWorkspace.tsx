@@ -72,7 +72,7 @@ function Workspace() {
           >
             {convertible === 0
               ? 'Convert'
-              : `Convert ${convertible} ${convertible === 1 ? 'file' : 'files'}`}
+              : `Convert ${convertible} ${convertible === 1 ? 'format' : 'formats'}`}
           </Button>
         </div>
       )}

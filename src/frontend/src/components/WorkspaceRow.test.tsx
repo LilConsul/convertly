@@ -50,6 +50,7 @@ beforeEach(() => {
   stubApi({
     '/api/v1/formats': () =>
       Response.json({
+        categories: [],
         formats: [
           {
             format: 'png',
@@ -59,7 +60,10 @@ beforeEach(() => {
           {
             format: 'jpg',
             extensions: ['.jpg'],
-            targets: [{ format: 'png', label: 'PNG', available: true }],
+            targets: [
+              { format: 'png', label: 'PNG', available: true },
+              { format: 'webp', label: 'WebP', available: true },
+            ],
           },
           {
             format: 'webp',
@@ -116,12 +120,24 @@ async function renderRow() {
   return { user, rerender: () => rerender(tree()) }
 }
 
-async function uploadedRow() {
+async function pick(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(await screen.findByRole('combobox', { name: 'Output formats for a.jpg' }))
+  await user.click(await screen.findByRole('option', { name: new RegExp(`^${label}`) }))
+  await user.keyboard('{Escape}')
+}
+
+async function uploadedRow(...labels: string[]) {
   upload.mockResolvedValue({ fileId: 'f1', format: 'jpg' })
   const rendered = await renderRow()
-  await rendered.user.click(await screen.findByRole('radio', { name: 'PNG' }))
+  for (const label of labels.length > 0 ? labels : ['PNG']) {
+    await pick(rendered.user, label)
+  }
   return rendered
 }
+
+const fileRow = () => screen.getAllByRole('listitem')[0] as HTMLElement
+const formatRows = () =>
+  within(screen.getByRole('list', { name: 'Formats for a.jpg' })).getAllByRole('listitem')
 
 describe('WorkspaceRow', () => {
   it('uploads a new file once and shows it ready', async () => {
@@ -148,12 +164,30 @@ describe('WorkspaceRow', () => {
       }),
     )
     const { user } = await renderRow()
-    await user.click(await screen.findByRole('radio', { name: 'PNG' }))
+    await pick(user, 'PNG')
+    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG • Will convert'])
 
     finish({ fileId: 'f1', format: 'webp' })
 
-    expect(await screen.findByRole('radio', { name: 'JPEG' })).not.toBeChecked()
-    expect(screen.queryByRole('radio', { name: 'PNG' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Formats for a.jpg' })).not.toBeInTheDocument(),
+    )
+    await user.click(screen.getByRole('combobox', { name: 'Output formats for a.jpg' }))
+    expect(screen.queryByRole('option', { name: /^PNG/ })).not.toBeInTheDocument()
+  })
+
+  it('shows one result row per started format and a "Will convert" row per pick', async () => {
+    liveState = { status: 'queued', position: null }
+    const { user } = await uploadedRow('PNG')
+    await user.click(screen.getByRole('button', { name: 'Go' }))
+    await pick(user, 'WebP')
+
+    await waitFor(() =>
+      expect(formatRows().map((row) => row.textContent)).toEqual([
+        'PNG • QueuedCancel',
+        'WebP • Will convert',
+      ]),
+    )
   })
 
   it('shows a failed start with a Retry that starts it again', async () => {
@@ -161,7 +195,7 @@ describe('WorkspaceRow', () => {
     const { user } = await uploadedRow()
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
-    expect(await screen.findByText(/Boom/)).toBeVisible()
+    expect(await screen.findByText('Boom')).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
@@ -170,14 +204,37 @@ describe('WorkspaceRow', () => {
     )
   })
 
-  it('shows a running conversion, locks the pick, and cancels it', async () => {
+  it('retries only the failed format', async () => {
+    vi.mocked(startConversion)
+      .mockResolvedValueOnce('c1')
+      .mockRejectedValueOnce(errorBody('unsupported', 400, 'Boom'))
+    liveState = { status: 'done', resultFileId: 'r1' }
+    const { user } = await uploadedRow('PNG', 'WebP')
+    await user.click(screen.getByRole('button', { name: 'Go' }))
+    await screen.findByText('Boom')
+
+    await user.click(within(formatRows()[1] as HTMLElement).getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(3))
+    expect(startConversion).toHaveBeenLastCalledWith(expect.objectContaining({ target: 'webp' }))
+    expect(
+      within(formatRows()[0] as HTMLElement).getByRole('link', { name: 'Download PNG' }),
+    ).toBeVisible()
+  })
+
+  it('shows a running conversion, keeps it in the picker, and cancels it', async () => {
     liveState = { status: 'running', percent: 40 }
     const { user } = await uploadedRow()
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
-    expect(await screen.findByText(/To PNG • Converting 40%/)).toBeVisible()
-    expect(screen.getByRole('radio', { name: 'PNG' })).toBeChecked()
-    expect(screen.getByRole('radiogroup')).toHaveAttribute('aria-readonly', 'true')
+    expect(await screen.findByText('Converting 40%')).toBeVisible()
+    expect(screen.getByRole('progressbar', { name: 'Converting a.jpg to PNG' })).toBeVisible()
+    await user.click(screen.getByRole('combobox', { name: 'Output formats for a.jpg' }))
+    expect(await screen.findByRole('option', { name: /^PNG/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.keyboard('{Escape}')
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(cancel).toHaveBeenCalledOnce()
@@ -191,59 +248,52 @@ describe('WorkspaceRow', () => {
     await user.click(screen.getByRole('button', { name: 'Go' }))
 
     expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toBeVisible()
-    expect(screen.getByText(/To PNG • Converting 40%/)).toBeVisible()
+    expect(screen.getByText('Converting 40%')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
   })
 
-  it('cancels a running conversion before removing its row', async () => {
-    liveState = { status: 'running', percent: 40 }
-    const { user } = await uploadedRow()
-    await user.click(screen.getByRole('button', { name: 'Go' }))
-    await screen.findByText(/Converting 40%/)
-
-    await user.click(screen.getByRole('button', { name: 'Remove a.jpg' }))
-
-    expect(cancel).toHaveBeenCalledOnce()
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
-  })
-
-  it('offers a download once the conversion is done', async () => {
+  it('offers a download named after the format once the conversion is done', async () => {
     liveState = { status: 'done', resultFileId: 'r1' }
     const { user } = await uploadedRow()
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
 
-    expect(await screen.findByRole('link', { name: 'Download' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Download PNG' })).toHaveAttribute(
       'href',
       '/api/v1/files/r1/content',
     )
   })
 
-  it('announces the outcome in the row', async () => {
+  it('announces the outcome in the format row', async () => {
     liveState = { status: 'running', percent: 40 }
     const { user, rerender } = await uploadedRow()
     await user.click(screen.getByRole('button', { name: 'Go' }))
-    await screen.findByText(/Converting 40%/)
+    await screen.findByText('Converting 40%')
 
     liveState = { status: 'done', resultFileId: 'r1' }
     rerender()
 
     await waitFor(() =>
       expect(
-        within(screen.getByRole('listitem')).getByText('a.jpg to PNG is done'),
+        within(formatRows()[0] as HTMLElement).getByText('a.jpg to PNG is done'),
       ).toBeInTheDocument(),
     )
   })
 
-  it('shows a restored conversion by name, without a remove button or targets', async () => {
-    restored = [{ conversionId: 'c9', name: 'old.png', target: 'jpg' }]
+  it('a restored item shows its conversions without a picker or remove button', async () => {
+    restored = [
+      { conversionId: 'c8', fileId: 'f9', name: 'old.png', target: 'jpg' },
+      { conversionId: 'c9', fileId: 'f9', name: 'old.png', target: 'webp' },
+    ]
     renderTree()
 
-    const row = await screen.findByRole('listitem')
-    expect(within(row).getByText('old.png')).toBeVisible()
-    expect(await within(row).findByText('To JPEG • Queued')).toBeVisible()
+    expect(await screen.findByText('old.png')).toBeVisible()
+    const row = fileRow()
+    const formats = within(row).getByRole('list', { name: 'Formats for old.png' })
+    expect(within(formats).getAllByRole('listitem')).toHaveLength(2)
     expect(within(row).queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument()
-    expect(within(row).queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(within(row).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(upload).not.toHaveBeenCalled()
   })
 })

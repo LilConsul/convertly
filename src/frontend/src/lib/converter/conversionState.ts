@@ -11,8 +11,13 @@ type ProgressEventOut = components['schemas']['ProgressEventOut']
 // The `Retry-After` the API sends when it queues a conversion or requests its cancel.
 const POLL_INTERVAL_MS = 1000
 
-const isFinished = (state: ConversionState | undefined) =>
+/** Whether the conversion ended: done, failed or cancelled. */
+export const isFinished = (state: ConversionState | undefined) =>
   state?.status === 'done' || state?.status === 'failed' || state?.status === 'cancelled'
+
+/** Whether the API takes a cancel for the conversion now: it is queued or running. */
+export const isCancellable = (state: ConversionState | undefined) =>
+  state?.status === 'queued' || state?.status === 'running'
 
 /**
  * Whether `error` ends the conversion for this tab: a 4xx other than 429 answers the same however

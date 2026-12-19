@@ -86,6 +86,12 @@ async function addFiles(user: ReturnType<typeof userEvent.setup>, ...names: stri
 
 const render = () => renderWithClient(<ConverterWorkspace />)
 
+async function pick(user: ReturnType<typeof userEvent.setup>, fileName: string, label: string) {
+  await user.click(await screen.findByRole('combobox', { name: `Output formats for ${fileName}` }))
+  await user.click(await screen.findByRole('option', { name: new RegExp(`^${label}`) }))
+  await user.keyboard('{Escape}')
+}
+
 describe('ConverterWorkspace', () => {
   it('starts with the drop zone only', () => {
     stubWorkspaceApi()
@@ -109,21 +115,19 @@ describe('ConverterWorkspace', () => {
     expect(upload).toHaveBeenCalledTimes(2)
   })
 
-  it('counts the uploaded files with a chosen target on the Convert button', async () => {
+  it('labels the button with the number of formats to convert', async () => {
     stubWorkspaceApi()
     const user = userEvent.setup()
     render()
     await addFiles(user, 'a.md', 'b.md')
-    const [first, second] = await screen.findAllByRole('radio', { name: 'HTML' })
+    await screen.findAllByRole('combobox')
     expect(screen.getByRole('button', { name: 'Convert' })).toBeDisabled()
 
-    if (!first || !second) {
-      throw new Error('Expected two HTML cards')
-    }
-    await user.click(first)
-    expect(await screen.findByRole('button', { name: 'Convert 1 file' })).toBeEnabled()
-    await user.click(second)
-    expect(screen.getByRole('button', { name: 'Convert 2 files' })).toBeEnabled()
+    await pick(user, 'a.md', 'HTML')
+    expect(await screen.findByRole('button', { name: 'Convert 1 format' })).toBeEnabled()
+    await pick(user, 'a.md', 'PDF')
+    await pick(user, 'b.md', 'HTML')
+    expect(screen.getByRole('button', { name: 'Convert 3 formats' })).toBeEnabled()
   })
 
   it('does not count a file whose upload has not finished', async () => {
@@ -133,7 +137,7 @@ describe('ConverterWorkspace', () => {
     render()
     await addFiles(user, 'a.md')
 
-    await user.click(await screen.findByRole('radio', { name: 'HTML' }))
+    await pick(user, 'a.md', 'HTML')
 
     expect(screen.getByRole('button', { name: 'Convert' })).toBeDisabled()
   })
@@ -143,14 +147,10 @@ describe('ConverterWorkspace', () => {
     const user = userEvent.setup()
     render()
     await addFiles(user, 'a.md', 'b.md')
-    const [first, second] = await screen.findAllByRole('radio', { name: 'PDF' })
-    if (!first || !second) {
-      throw new Error('Expected two PDF cards')
-    }
-    await user.click(first)
-    await user.click(second)
+    await pick(user, 'a.md', 'PDF')
+    await pick(user, 'b.md', 'PDF')
 
-    await user.dblClick(screen.getByRole('button', { name: 'Convert 2 files' }))
+    await user.dblClick(screen.getByRole('button', { name: 'Convert 2 formats' }))
 
     await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
     expect(startConversion).toHaveBeenCalledWith(
@@ -159,7 +159,7 @@ describe('ConverterWorkspace', () => {
     expect(startConversion).toHaveBeenCalledWith(
       expect.objectContaining({ fileId: 'id-b.md', target: 'pdf' }),
     )
-    expect(await screen.findAllByText(/To PDF • Queued/)).toHaveLength(2)
+    expect(await screen.findAllByText('Queued')).toHaveLength(2)
   })
 
   it('leaves the drop zone behind when the last file is removed', async () => {
@@ -240,18 +240,19 @@ describe('ConverterWorkspace', () => {
       new File(['x'], 'photo.avif', { type: 'application/octet-stream' }),
     )
 
-    expect(await screen.findByRole('radio', { name: 'JPEG XL' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('combobox', { name: 'Output formats for photo.avif' }))
+    expect(await screen.findByRole('option', { name: 'JPEG XL' })).toBeInTheDocument()
   })
 
   it('shows a conversion restored after a reload by name, with its download', async () => {
     stubWorkspaceApi()
-    restored = [{ conversionId: 'old', name: 'old.md', target: 'pdf' }]
+    restored = [{ conversionId: 'old', fileId: 'f-old', name: 'old.md', target: 'pdf' }]
     liveState = { status: 'done', resultFileId: 'out' }
     render()
 
     expect(await screen.findByText('old.md')).toBeInTheDocument()
-    expect(await screen.findByText(/To PDF • Done/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+    expect(await screen.findByText('Done')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
       'href',
       '/api/v1/files/out/content',
     )

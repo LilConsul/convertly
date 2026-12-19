@@ -41,6 +41,11 @@ in convertly_core. Do not edit. -->
 | WebM | Video | `.webm` | - | `video/webm` |
 | WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
+| JSON | Text | `.json` | - | `application/json` |
+| Property list | Text | `.plist` | - | `application/x-plist` |
+| TOML | Text | `.toml` | - | `application/toml` |
+| XML | Text | `.xml` | - | `application/xml` |
+| YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
 
 ## Conversions
 
@@ -387,6 +392,31 @@ in convertly_core. Do not edit. -->
 | `pdf` | `png` | `pdf_to_image` |
 | `pdf` | `tiff` | `pdf_to_image` |
 | `pdf` | `webp` | `pdf_to_image` |
+| `json` | `json` | `structured` |
+| `json` | `plist` | `structured` |
+| `json` | `toml` | `structured` |
+| `json` | `xml` | `structured` |
+| `json` | `yaml` | `structured` |
+| `plist` | `json` | `structured` |
+| `plist` | `plist` | `structured` |
+| `plist` | `toml` | `structured` |
+| `plist` | `xml` | `structured` |
+| `plist` | `yaml` | `structured` |
+| `toml` | `json` | `structured` |
+| `toml` | `plist` | `structured` |
+| `toml` | `toml` | `structured` |
+| `toml` | `xml` | `structured` |
+| `toml` | `yaml` | `structured` |
+| `xml` | `json` | `structured` |
+| `xml` | `plist` | `structured` |
+| `xml` | `toml` | `structured` |
+| `xml` | `xml` | `structured` |
+| `xml` | `yaml` | `structured` |
+| `yaml` | `json` | `structured` |
+| `yaml` | `plist` | `structured` |
+| `yaml` | `toml` | `structured` |
+| `yaml` | `xml` | `structured` |
+| `yaml` | `yaml` | `structured` |
 
 ## Converters
 
@@ -461,6 +491,15 @@ in convertly_core. Do not edit. -->
 ### Unlock PDF (`pdf_unlock`)
 
 No options.
+
+### Structured data (`structured`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `indent` | integer | `2` | `[1, 8]` | - | `json`, `toml`, `xml`, `yaml` | Spaces per level. |
+| `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
+| `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
+| `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
 
 ### WebP (`webp`)
 

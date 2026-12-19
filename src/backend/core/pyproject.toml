@@ -33,7 +33,12 @@ pdf = [
     "pypdfium2==5.15.2",
 ]
 job-secrets = ["pynacl==1.6.2"]
-all = ["convertly-core[image,pdf]"]
+structured = [
+    "pyyaml==6.0.4",
+    "tomli-w==1.2.0",
+    "xmltodict==1.1.1",
+]
+all = ["convertly-core[image,pdf,structured]"]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]

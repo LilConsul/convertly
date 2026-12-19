@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Done | 2026-11-30 | 2026-11-30 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Done | 2026-11-30 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Parent doc: `2026-11-30-convertly-design.md` (project design: formats, WebP optimizer, PDF fidelity)
 Scope: the shape of `convertly_core` only. It does not cover individual converter algorithms
@@ -409,7 +409,7 @@ class WebpReport(BaseModel):
 class FidelityReport(BaseModel):
     kind: Literal["fidelity"] = "fidelity"
     text_match: float
-    structure: dict[str, tuple[int, int]]      # e.g. {"tables": (5, 4)}
+    structure: dict[str, StructureCount]   # e.g. {"tables": {"source": 5, "result": 4}}
     order_ok: bool
     warnings: list[str]
     disclaimer: str = "Similarity estimate, not a guarantee."

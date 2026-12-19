@@ -1237,7 +1237,21 @@
           "report": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/WebpReport"
+                "discriminator": {
+                  "mapping": {
+                    "fidelity": "#/components/schemas/FidelityReport",
+                    "webp": "#/components/schemas/WebpReport"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WebpReport"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FidelityReport"
+                  }
+                ]
               },
               {
                 "type": "null"
@@ -1246,7 +1260,8 @@
             "description": "What the converter reports about the result, e.g. a WebP's savings and SSIM; null when it reports nothing.",
             "examples": [
               null
-            ]
+            ],
+            "title": "Report"
           },
           "result": {
             "anyOf": [
@@ -1914,6 +1929,60 @@
         ],
         "description": "The `data` of one Server-Sent Event; the SSE `event:` field names which one it is.\n\n`snapshot` (`SnapshotOut`, with `retry: 3000`; `BatchEventOut` on a batch's stream) comes\nfirst, unless a `Last-Event-ID` the stream still holds resumes it right after that event;\nthen, each with the `id:` to resume from: `progress` (`ProgressEventOut`) and `done`\n(`DoneEventOut`) of conversions, `batch` (`BatchEventOut`) when a batch's counts change, and\na batch's end: `done` (`BatchDoneEventOut`) on its own stream, `batch_done` on the session's.\nUpload progress is not here: the browser measures it while it sends the file.",
         "title": "EventOut"
+      },
+      "FidelityReport": {
+        "description": "How close extracted text is to the PDF it came from. An estimate, not a guarantee.",
+        "properties": {
+          "disclaimer": {
+            "default": "Similarity estimate, not a guarantee.",
+            "description": "A reminder that the scores are heuristics.",
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "kind": {
+            "const": "fidelity",
+            "default": "fidelity",
+            "description": "Which report this is; the tag that tells reports apart once there are several.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "order_ok": {
+            "description": "Whether the text keeps the reading order of the PDF.",
+            "title": "Order Ok",
+            "type": "boolean"
+          },
+          "structure": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StructureCount"
+            },
+            "description": "Counts in the PDF and in the result, by kind: `words`, `tables`, `images`.",
+            "title": "Structure",
+            "type": "object"
+          },
+          "text_match": {
+            "description": "Similarity of the result's words to the PDF's words, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Text Match",
+            "type": "number"
+          },
+          "warnings": {
+            "description": "What looks lost or out of place, one phrase each.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "text_match",
+          "structure",
+          "order_ok",
+          "warnings"
+        ],
+        "title": "FidelityReport",
+        "type": "object"
       },
       "FileListOut": {
         "description": "One page of this session's files.",
@@ -3154,6 +3223,29 @@
         ],
         "title": "StageOut",
         "type": "string"
+      },
+      "StructureCount": {
+        "description": "How many of one kind of element the source had, and how many the result kept.",
+        "properties": {
+          "result": {
+            "description": "How many the result has.",
+            "minimum": 0.0,
+            "title": "Result",
+            "type": "integer"
+          },
+          "source": {
+            "description": "How many the source has.",
+            "minimum": 0.0,
+            "title": "Source",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "result"
+        ],
+        "title": "StructureCount",
+        "type": "object"
       },
       "TargetInfo": {
         "description": "A format one source converts to.",

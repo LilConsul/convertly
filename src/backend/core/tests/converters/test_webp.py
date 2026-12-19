@@ -10,7 +10,7 @@ from PIL import Image
 from convertly_core import errors
 from convertly_core.core_settings import CoreSettings
 from convertly_core.engine import conversion as engine
-from convertly_core.framework import registry
+from convertly_core.framework import WebpReport, registry
 
 if TYPE_CHECKING:
     from convertly_core.framework.progress import Progress
@@ -32,7 +32,7 @@ def test_jpg_to_webp_meets_min_ssim_and_reports(tmp_path):
     src = _photo("in.jpg", tmp_path)
     result = engine.convert(src, "webp", out_dir=tmp_path / "out")
     report = result.report
-    assert report is not None
+    assert isinstance(report, WebpReport)
     assert report.ssim >= 0.97
     assert report.original_size == src.stat().st_size
     assert report.new_size == result.output.stat().st_size
@@ -129,7 +129,7 @@ def test_webp_to_webp_may_grow(tmp_path):
     Image.open(_photo("raw.png", tmp_path)).save(src, quality=1)
     result = engine.convert(src, "webp", out_dir=tmp_path / "out")
     report = result.report
-    assert report is not None
+    assert isinstance(report, WebpReport)
     assert report.original_size == src.stat().st_size
     assert report.new_size == result.output.stat().st_size
     expected = (report.original_size - report.new_size) / report.original_size * 100
@@ -161,7 +161,7 @@ def test_min_ssim_with_target_size_rejected(tmp_path):
 def test_min_ssim_defaults_from_settings(tmp_path, use_core_settings):
     use_core_settings(CoreSettings(default_min_ssim=0.99))
     result = engine.convert(_photo("in.jpg", tmp_path), "webp", out_dir=tmp_path / "out")
-    assert result.report is not None
+    assert isinstance(result.report, WebpReport)
     assert result.report.ssim >= 0.99
 
 

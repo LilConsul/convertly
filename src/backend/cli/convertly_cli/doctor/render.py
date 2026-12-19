@@ -129,9 +129,8 @@ def _requirements(findings: list[Finding]) -> RenderableType:
             grid.add_row(
                 Text("✗", style="red"),
                 Text(f.req.label),
-                Text(f"missing: {f.req.missing_problem() or f.reason}", style="red"),
+                Text(f"missing: {f.reason}", style="red"),
             )
-            grid.add_row(Text(""), Text(""), Text(f"install: {f.req.install_hint()}"))
     return _panel(grid, "Requirements")
 
 
@@ -182,8 +181,7 @@ def _plain(findings: list[Finding], report: InstallReport) -> list[str]:
             where = f"  ({_where(f)})" if f.program is not None else ""
             lines.append(f"{good} {_found_name(f)}  {', '.join(f.converters)}{where}")
         else:
-            lines.append(f"{bad} {f.req.label}  missing: {f.req.missing_problem() or f.reason}")
-            lines.append(f"  install: {f.req.install_hint()}")
+            lines.append(f"{bad} {f.req.label}  missing: {f.reason}")
     missing = sum(not f.found for f in findings)
     if missing:
         lines.append(f"{missing} missing (pass --strict to fail on it).")

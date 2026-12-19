@@ -20,7 +20,6 @@ def test_module_missing_uses_package_name():
         req.missing_reason()
         == "Pillow not installed (install: make install-cli, or uv sync in src/backend)"
     )
-    assert req.missing_problem() == "Pillow not installed"
 
 
 def test_dotted_module_missing_does_not_raise():
@@ -72,7 +71,6 @@ def test_program_missing_reason_has_install_command_for_this_os(monkeypatch, os_
         "ffmpeg", install=(("windows", "winget install ffmpeg"), ("macos", "brew install ffmpeg"))
     )
     assert req.missing_reason() == reason
-    assert req.missing_problem() == "ffmpeg not found on PATH"
 
 
 def test_program_describes_itself(monkeypatch):

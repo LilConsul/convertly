@@ -54,7 +54,9 @@ def found_ffmpeg():
 
 
 def missing_ffmpeg():
-    return Finding(FFMPEG, ["a"], "ffmpeg not found", None)
+    return Finding(
+        FFMPEG, ["a"], "ffmpeg not found on PATH (install: convertly install ffmpeg)", None
+    )
 
 
 def test_rich_is_a_group_of_four_panels_in_order():
@@ -195,8 +197,7 @@ def test_plain_matches_legacy_text():
         "",
         "Requirements",
         f"ok ffmpeg 7.0  a, b  (on PATH: {FFMPEG_PATH})",
-        "!! ffmpeg  missing: ffmpeg not found on PATH",
-        "  install: convertly install ffmpeg",
+        "!! ffmpeg  missing: ffmpeg not found on PATH (install: convertly install ffmpeg)",
         "ok json 2  x",
         "1 missing (pass --strict to fail on it).",
     ]

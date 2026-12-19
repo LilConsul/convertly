@@ -141,7 +141,7 @@ sequenceDiagram
     Engine->>Registry: find("png", "jpg")
     Registry-->>Engine: ImageConverter
     Engine->>Conv: validate options (context: source, target)
-    Engine->>Conv: run(src, "jpg", work_dir)
+    Engine->>Conv: run(src, "png", "jpg", work_dir)
     Conv->>Conv: requirements met? → else MissingToolError
     Conv->>Conv: _convert() → ConverterOutput(files)
     Conv->>Conv: crash → ConversionFailedError · empty output → ConversionFailedError

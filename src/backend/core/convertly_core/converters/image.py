@@ -37,7 +37,7 @@ class ImageConverter(RasterConverter):
     """JPEG quality. Only for jpg output."""
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         frames, info, source_mode = self._read(src, all_frames=target in _ANIMATED_TARGETS)
 
         self.report_progress(0.5, "encode")

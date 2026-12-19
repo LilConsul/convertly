@@ -105,7 +105,7 @@ def make_converter():
 
         class Made(Converter):
             @override
-            def _convert(self, src, target, work_dir):
+            def _convert(self, src, source, target, work_dir):
                 return run_body(self, src, target, work_dir)
 
         cls = create_model(name, __base__=Made, **(fields or {}))

@@ -53,7 +53,7 @@ class WebpConverter(RasterConverter):
         return self
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         from convertly_core.optimize.webp import Animation, optimize
 
         frames, info, source_mode = self._read(src, all_frames=True, frames_from=_ANIMATED_SOURCES)

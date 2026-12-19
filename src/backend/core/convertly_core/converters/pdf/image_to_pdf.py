@@ -129,7 +129,7 @@ class ImageToPdfConverter(Converter, StripMetadata):
         return self
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         import img2pdf
 
         self.report_progress(0.1, "decode")

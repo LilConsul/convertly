@@ -43,7 +43,7 @@ class PdfUnlockConverter(PdfConverter):
         raise error
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         from pikepdf import PdfError
 
         out = work_dir / f"out.{target}"

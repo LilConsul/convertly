@@ -108,8 +108,9 @@ convertly photo.png -t jpg --resize 1600x1600 --quality 85
 ✓ photo.png → photo.jpg  102 kB → 397 kB (+290%)  0.1 s
 ```
 
-To list them, ask `--help` with a file and a target: the options of that converter show up in their
-own panel, `Image options` here.
+To list them, ask `--help` with a file and a target: the options of that converter come first, in
+their own panel, `Image options (only for PNG → JPG)` here. With a file and no target, `--help`
+shows how to ask for them.
 
 ```sh
 convertly photo.png -t jpg --help
@@ -770,25 +771,42 @@ Error: missing.png not found
 
 ## All flags
 
-From `convertly convert --help`:
+From `convertly convert --help`, in the same groups:
+
+### Output
 
 | Flag                    | Value                  | Description                                                                        |
 | ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
 | `-t`, `--to`            | TEXT                   | Target format, e.g. jpg.                                                           |
 | `-o`, `--output-dir`    | PATH                   | Where to write.                                                                    |
+| `--name`                | TEMPLATE               | Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added. |
 | `--overwrite`           |                        | Replace an existing output file.                                                   |
 | `--skip-existing`       |                        | Leave a file alone when its output exists.                                         |
 | `--update`              |                        | Convert a file only when it is newer than its output.                              |
+| `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
+| `--keep-times`          |                        | Give the result the source's access and modification times.                        |
+
+### Several files
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
 | `-r`, `--recursive`     |                        | Convert the files in folders, and in their folders.                                |
 | `-j`, `--jobs`          | INTEGER RANGE [x>=1]   | How many files to convert at once. Default: one per CPU.                           |
-| `--name`                | TEMPLATE               | Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added. |
 | `--fail-fast`           |                        | Stop starting files after the first failure.                                       |
-| `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
-| `--dry-run`             |                        | Show what would be written, without writing it.                                    |
-| `--keep-times`          |                        | Give the result the source's access and modification times.                        |
+
+### When done
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
 | `--open`                |                        | Open the result when the conversion is done.                                       |
 | `--reveal`              |                        | Show the result in the file manager when done.                                     |
 | `--notify`              |                        | Show desktop notifications when the conversion starts and ends.                    |
+
+### General
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
+| `--dry-run`             |                        | Show what would be written, without writing it.                                    |
 | `-q`, `--quiet`         |                        | Print nothing on success.                                                          |
 | `-v`, `--verbose`       |                        | Show how long each stage took.                                                     |
 | `--json`                |                        | Print the result as JSON on stdout.                                                |
@@ -796,4 +814,6 @@ From `convertly convert --help`:
 | `--no-color`            |                        | Print without colour or escapes.                                                   |
 | `-h`, `--help`          |                        | Show this message and exit.                                                        |
 
-Converter options come on top; `convertly FILE -t FORMAT --help` lists the ones for that pair.
+### The converter's own
+
+`convertly FILE -t FORMAT --help` lists the options for that pair above these groups.

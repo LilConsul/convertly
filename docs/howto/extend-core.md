@@ -247,7 +247,8 @@ same kind of option in every converter: a flag in one converter cannot take a va
 because the CLI reads `--name` before it knows which converter runs.
 
 **Help.** The attribute docstring of each field is its help text. The options of a converter
-are listed in their own panel, titled after the converter's label (`Image options`).
+are listed in their own panel, titled after the converter's label and the conversion
+(`Image options (only for PNG → JPG)`).
 
 **Labels.** An option's display label is its JSON-schema title, generated in sentence case
 (`strip_metadata` → `Strip metadata`, `min_ssim` → `Min SSIM`); give `Field(title=...)` to

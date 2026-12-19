@@ -58,7 +58,7 @@ next `clip` deletes.
 ## Flags
 
 The options of the converter for the target work as they do in [`convert`](convert.md#converter-options);
-`convertly clip -t jpg --help` lists them. Without `-t`, a terminal asks for the target.
+`convertly clip -t jpg --help` lists them first, in their own panel. Without `-t`, a terminal asks for the target.
 
 | Flag              | What it does                          |
 | ----------------- | ------------------------------------- |

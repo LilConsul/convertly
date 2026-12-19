@@ -285,17 +285,15 @@ def _find_converter(
 ) -> type[Converter] | Skipped:
     """The converter for `source` -> `target`, or why the pair is skipped."""
     same = source == target and not in_place
-    if same and not check_same_format:
-        return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
     try:
         cls = registry.find(source, target)
     except UnsupportedConversionError:
-        if same:
-            return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
-        return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
-    if same and not cls.allow_same_format:
-        return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
-    return cls
+        if not same:
+            return Skipped(SkipCode.UNSUPPORTED, f"{source} -> {target} is not supported")
+    else:
+        if not same or (check_same_format and cls.allow_same_format):
+            return cls
+    return Skipped(SkipCode.SAME_FORMAT, f"already {target}")
 
 
 @dataclass(frozen=True, slots=True)

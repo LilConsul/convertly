@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -151,6 +151,10 @@ when run through the wizard or with `--replace`. The prompt hides the password a
 an encrypted PDF that needs a password reports `password_required`. A missing or incorrect
 password exits with code 3, including in a batch with other failures. Batches report each
 file's error. Other batch failures use exit code 4.
+
+For multiple PDFs, use `--replace` to unlock them in place. Each successfully converted original
+moves to the trash. Ordinary batches skip files already in the target format. To keep the originals
+and write separate copies, run the single-file command for each PDF.
 
 ## Choose where the result goes
 

@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, Any, cast, override
 
 import click
 import rich_click
@@ -31,6 +31,7 @@ from convertly_cli.common.output import (
 from convertly_cli.completion import values
 from convertly_cli.convert import notices, prompts, runner, suggest, undo
 from convertly_cli.convert.download import fetch, is_url, url_name
+from convertly_cli.convert.help import option_panels, write_options
 from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
@@ -58,6 +59,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
+SOURCE_KEY = "convertly.source"  # the format of the one FILE, when it can be told
+TARGET_KEY = "convertly.target"  # the target as typed
 FILE_KEY = "convertly.file"
 BATCH_KEY = "convertly.batch"
 LINK_KEY = "convertly.link"  # the files as typed, when one of them is a link
@@ -228,6 +231,10 @@ def converter_class(source: str | None, target: str | None) -> type[Converter] |
 class ConvertCommand(rich_click.RichCommand):
     """Pre-scans the arguments so the converter's options are known before parsing."""
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.panels = option_panels()
+
     @override
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         """One plain FILE gets its converter's options; anything else parses leniently.
@@ -252,7 +259,10 @@ class ConvertCommand(rich_click.RichCommand):
             and (in_place or is_batch(scan.files, recursive=recursive, literal=literal))
         )
         one = None if batch or not scan.files else scan.files[0]
-        cls = converter_class(detect_source(one), scan.target)
+        source = detect_source(one)
+        cls = converter_class(source, scan.target)
+        ctx.meta[SOURCE_KEY] = source
+        ctx.meta[TARGET_KEY] = scan.target
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch
         ctx.meta[LINK_KEY] = scan.files if link else None
@@ -311,6 +321,18 @@ class ConvertCommand(rich_click.RichCommand):
         if cls is None:
             return params
         return [*params, *converter_options(cls)]
+
+    @override
+    def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        write_options(
+            self,
+            cast("rich_click.RichContext", ctx),
+            cast("rich_click.RichHelpFormatter", formatter),
+            cls=converter_of(ctx),
+            source=ctx.meta.get(SOURCE_KEY),
+            target=ctx.meta.get(TARGET_KEY),
+            file=ctx.meta.get(FILE_KEY),
+        )
 
 
 def converter_of(ctx: click.Context) -> type[Converter] | None:
@@ -618,7 +640,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     """Convert FILE to another format; several files, globs or folders (-r) make a batch.
 
     FILE may be a link (http or https); its result goes to the current folder.
-    Converter options are listed under their own heading.
+    Add FILE and -t to --help to see the options of that conversion.
     Encrypted PDFs prompt for a password in an interactive terminal.
     """
     mode = choose_mode(

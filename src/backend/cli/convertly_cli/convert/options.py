@@ -18,13 +18,18 @@ if TYPE_CHECKING:
 _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 
 
+def converter_panel(cls: type[Converter]) -> str:
+    """The title of the help panel with the converter's options, e.g. "Image options"."""
+    return f"{cls.display_label()} options"
+
+
 def converter_options(cls: type[Converter]) -> list[click.Option]:
     """One Click option per public converter field, named after the field (snake_case).
 
-    The options share a help panel titled with the converter's label, e.g. "Image options".
+    The options share a help panel, see `converter_panel`.
     """
     schema = cls.model_json_schema(by_alias=False)
-    panel = f"{cls.display_label()} options"
+    panel = converter_panel(cls)
     return [_option(name, prop, panel) for name, prop in registry.public_properties(schema).items()]
 
 

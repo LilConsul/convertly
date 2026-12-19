@@ -15,6 +15,11 @@ in convertly_core. Do not edit. -->
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
 | WebP | Image | `.webp` | - | `image/webp` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
+| ASS | Text | `.ass` | - | `text/x-ssa` |
+| SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
+| SSA | Text | `.ssa` | - | `text/x-ssa` |
+| MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
+| WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
 
 ## Conversions
 
@@ -74,6 +79,31 @@ in convertly_core. Do not edit. -->
 | `pdf` | `png` | `pdf_to_image` |
 | `pdf` | `tiff` | `pdf_to_image` |
 | `pdf` | `webp` | `pdf_to_image` |
+| `ass` | `ass` | `subtitles` |
+| `ass` | `srt` | `subtitles` |
+| `ass` | `ssa` | `subtitles` |
+| `ass` | `sub` | `subtitles` |
+| `ass` | `vtt` | `subtitles` |
+| `srt` | `ass` | `subtitles` |
+| `srt` | `srt` | `subtitles` |
+| `srt` | `ssa` | `subtitles` |
+| `srt` | `sub` | `subtitles` |
+| `srt` | `vtt` | `subtitles` |
+| `ssa` | `ass` | `subtitles` |
+| `ssa` | `srt` | `subtitles` |
+| `ssa` | `ssa` | `subtitles` |
+| `ssa` | `sub` | `subtitles` |
+| `ssa` | `vtt` | `subtitles` |
+| `sub` | `ass` | `subtitles` |
+| `sub` | `srt` | `subtitles` |
+| `sub` | `ssa` | `subtitles` |
+| `sub` | `sub` | `subtitles` |
+| `sub` | `vtt` | `subtitles` |
+| `vtt` | `ass` | `subtitles` |
+| `vtt` | `srt` | `subtitles` |
+| `vtt` | `ssa` | `subtitles` |
+| `vtt` | `sub` | `subtitles` |
+| `vtt` | `vtt` | `subtitles` |
 
 ## Converters
 
@@ -103,6 +133,14 @@ in convertly_core. Do not edit. -->
 ### Unlock PDF (`pdf_unlock`)
 
 No options.
+
+### Subtitles (`subtitles`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `encoding` | text | `"utf-8"` | - | - | all | Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files. |
+| `fps` | number | - | `(0, -]` | - | all | MicroDVD frame rate. Needed for sub output, and for sub input that does not state it. |
+| `shift` | number | `0.0` | - | - | all | Seconds to move every subtitle by; negative is earlier. |
 
 ### WebP (`webp`)
 

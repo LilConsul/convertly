@@ -50,6 +50,11 @@ right-click menu of Explorer.
 | Image | TIFF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | WebP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
+| Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | SubRip | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | SSA | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | MicroDVD | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | WebVTT | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 
 <!-- formats:end -->
 

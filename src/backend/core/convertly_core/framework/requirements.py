@@ -189,7 +189,14 @@ class Program(Requirement):
         except OSError, subprocess.SubprocessError:
             return None
         lines = (done.stdout or done.stderr).strip().splitlines()
-        return lines[0].strip() if lines else None
+        if not lines:
+            return None
+        # "ffmpeg version 9.0.2 Copyright ..." names the program again and more; keep the version.
+        match lines[0].split():
+            case [name, "version", version, *_] if name == self.program:
+                return version
+            case _:
+                return lines[0].strip()
 
     @override
     def install_hint(self) -> str:

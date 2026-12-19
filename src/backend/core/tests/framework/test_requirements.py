@@ -92,11 +92,13 @@ def test_program_version_first_line(monkeypatch):
 
     def run(cmd, **kwargs):
         calls.append((cmd, kwargs["timeout"]))
-        return subprocess.CompletedProcess(cmd, 0, stdout="ffmpeg version 7.1\nbuilt with gcc\n")
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout="ffmpeg version 7.1-full Copyright (c) the developers\nbuilt with gcc\n"
+        )
 
     monkeypatch.setattr(r, "locate", lambda _: Found(Path("/bin/ffmpeg"), "path"))
     monkeypatch.setattr(r.subprocess, "run", run)
-    assert r.Program("ffmpeg", version_args=("-version",)).version() == "ffmpeg version 7.1"
+    assert r.Program("ffmpeg", version_args=("-version",)).version() == "7.1-full"
     assert calls == [([str(Path("/bin/ffmpeg")), "-version"], 5)]
 
 

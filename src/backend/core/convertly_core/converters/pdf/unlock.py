@@ -1,14 +1,18 @@
 """Write an unencrypted copy of a PDF."""
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, override
 
 from convertly_core.converters.pdf.base import PdfConverter
-from convertly_core.errors import ConversionFailedError
-from convertly_core.framework import register
+from convertly_core.errors import ConversionFailedError, InvalidInputError
+from convertly_core.framework import Module, register
 from convertly_core.framework.models import ConverterOutput
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
+
+    from pikepdf import Pdf
 
 
 @register
@@ -18,6 +22,25 @@ class PdfUnlockConverter(PdfConverter):
     name = "pdf_unlock"
     label = "Unlock PDF"
     targets = frozenset({"pdf"})
+    requires = (Module("pikepdf", extra="pdf"),)
+
+    @contextmanager
+    def open_pdf(self, src: Path) -> Generator[Pdf]:
+        """Open the input for reading and close it when the caller finishes."""
+        from pikepdf import PasswordError, Pdf, PdfError
+
+        try:
+            pdf = Pdf.open(src, password=self._password_value())
+        except PasswordError:
+            error = self._password_error()
+        except PdfError, OSError, UnicodeError:
+            error = InvalidInputError("Cannot read this PDF.")
+        else:
+            with pdf:
+                yield pdf
+            return
+        # Library errors stay out of public errors and tracebacks.
+        raise error
 
     @override
     def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:

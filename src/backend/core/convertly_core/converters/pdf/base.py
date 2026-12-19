@@ -1,23 +1,11 @@
-"""Shared PDF opening and validation."""
+"""The PDF password option and its errors, shared by every PDF reader whatever its library."""
 
-from contextlib import contextmanager
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 from pydantic import AfterValidator, ConfigDict, Field, SecretStr
 
-from convertly_core.errors import (
-    InvalidInputError,
-    PasswordRequired,
-    WrongPassword,
-)
+from convertly_core.errors import PasswordRequired, WrongPassword
 from convertly_core.framework.converter import Converter
-from convertly_core.framework.requirements import Module
-
-if TYPE_CHECKING:
-    from collections.abc import Generator
-    from pathlib import Path
-
-    from pikepdf import Pdf
 
 
 def _validate_password(value: SecretStr) -> SecretStr:
@@ -37,7 +25,6 @@ class PdfConverter(Converter):
     model_config = ConfigDict(hide_input_in_errors=True)
 
     sources = frozenset({"pdf"})
-    requires = (Module("pikepdf", extra="pdf"),)
 
     password: Password | None = Field(default=None, exclude=True)
     """Password for opening an encrypted PDF. Leave blank if the PDF opens without one."""
@@ -53,21 +40,3 @@ class PdfConverter(Converter):
         if self.password is None:
             return PasswordRequired("This PDF requires a password.")
         return WrongPassword("The password could not open this PDF.")
-
-    @contextmanager
-    def open_pdf(self, src: Path) -> Generator[Pdf]:
-        """Open the input for reading and close it when the caller finishes."""
-        from pikepdf import PasswordError, Pdf, PdfError
-
-        try:
-            pdf = Pdf.open(src, password=self._password_value())
-        except PasswordError:
-            error = self._password_error()
-        except PdfError, OSError, UnicodeError:
-            error = InvalidInputError("Cannot read this PDF.")
-        else:
-            with pdf:
-                yield pdf
-            return
-        # Library errors stay out of public errors and tracebacks.
-        raise error

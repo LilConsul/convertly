@@ -64,14 +64,10 @@ When there is no build for a system, the command says how to install ffmpeg by h
 ## Remove it
 
 ```sh
-convertly install ffmpeg --remove
+convertly uninstall ffmpeg
 ```
 
-```text
-ffmpeg removed
-```
-
-Do this before you uninstall convertly: uv, pipx and pip leave the copy behind.
+See [`convertly uninstall`](uninstall.md). Do this before you uninstall convertly: uv, pipx and pip leave the copy behind.
 
 ## JSON
 
@@ -91,9 +87,9 @@ convertly install ffmpeg --json
 
 | Exit | Meaning                                                                      |
 | ---- | ---------------------------------------------------------------------------- |
-| 0    | installed, removed, or nothing to do                                         |
-| 2    | usage: an unknown program, or `--force` and `--remove` together              |
-| 5    | it could not be downloaded, checked, placed or removed; or no build for this system |
+| 0    | installed, or nothing to do                                                  |
+| 2    | usage: an unknown program, or `--force` without one                          |
+| 5    | it could not be downloaded, checked or placed; or no build for this system    |
 | 130  | interrupted                                                                  |
 
 ## All flags
@@ -103,6 +99,5 @@ From `convertly install --help`:
 | Flag           | Value | Description                                           |
 | -------------- | ----- | ----------------------------------------------------- |
 | `--force`      |       | Install it even if it is on PATH or installed already. |
-| `--remove`     |       | Delete the copy convertly installed.                  |
 | `--json`       |       | Print the result as JSON on stdout.                   |
 | `-h`, `--help` |       | Show this message and exit.                           |

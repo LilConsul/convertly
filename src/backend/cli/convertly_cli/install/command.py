@@ -1,4 +1,4 @@
-"""`convertly install`: download a program the converters need, list them, or remove one."""
+"""`convertly install` and `uninstall`: download a program the converters need, or delete it."""
 
 import json
 from typing import TYPE_CHECKING
@@ -21,32 +21,43 @@ if TYPE_CHECKING:
 @click.option(
     "--force", is_flag=True, help="Install it even if it is on PATH or installed already."
 )
-@click.option("--remove", is_flag=True, help="Delete the copy convertly installed.")
 @click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
-def install(program: str | None, *, force: bool, remove: bool, as_json: bool) -> None:
+def install(program: str | None, *, force: bool, as_json: bool) -> None:
     """Install PROGRAM for convertly; without PROGRAM, list what can be installed.
 
     ffmpeg converts video. It is downloaded from PyPI into convertly's own folder, checked
     against a fixed checksum, and used only when there is none on PATH. PATH is not changed.
+    `convertly uninstall ffmpeg` deletes it again.
     """
-    if program is None and (force or remove):
-        raise click.UsageError(f"--force and --remove need a program: {PROGRAM}")
-    if force and remove:
-        raise click.UsageError("--force installs ffmpeg and --remove deletes it; use one of them")
+    if program is None and force:
+        raise click.UsageError(f"--force needs a program: {PROGRAM}")
     printer = printer_for(as_json=as_json)
     if program is None:
         _list(printer)
         return
     try:
-        if remove:
-            changed = installer.remove()
-            if changed:
-                _load_converters()
-            _report(printer, "ffmpeg removed" if changed else "nothing to remove", None, changed)
-        else:
-            _install(printer, force=force)
+        _install(printer, force=force)
     except InstallError as err:
         printer.fail(Failure(ErrorCode.MISSING_TOOL, str(err), [], [], None))
+
+
+@click.command(cls=rich_click.RichCommand)
+@click.argument("program", type=click.Choice([PROGRAM]))
+@click.option("--json", "as_json", is_flag=True, help="Print the result as JSON on stdout.")
+def uninstall(program: str, *, as_json: bool) -> None:
+    """Delete the PROGRAM that `convertly install` downloaded.
+
+    One that you installed yourself, on PATH or elsewhere, is never touched.
+    """
+    printer = printer_for(as_json=as_json)
+    try:
+        changed = installer.remove()
+    except InstallError as err:
+        printer.fail(Failure(ErrorCode.MISSING_TOOL, str(err), [], [], None))
+    if changed:
+        _load_converters()
+    text = f"{program} uninstalled" if changed else "nothing to uninstall"
+    _report(printer, text, None, changed)
 
 
 def download(printer: Printer) -> Path:

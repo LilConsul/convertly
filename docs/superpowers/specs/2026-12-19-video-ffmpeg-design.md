@@ -87,7 +87,7 @@ leaves the previous state. The download code lives in the CLI; core only knows w
 | `convertly install` | lists what can be installed and what is there |
 | `convertly install ffmpeg` | installs it without asking; if ffmpeg is on PATH, says so and stops |
 | `convertly install ffmpeg --force` | installs or replaces our copy anyway |
-| `convertly install ffmpeg --remove` | deletes our copy |
+| `convertly uninstall ffmpeg` | deletes our copy |
 
 `--json` works as in the other commands.
 

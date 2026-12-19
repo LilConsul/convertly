@@ -125,6 +125,8 @@ def check(
     version = run([str(convertly), "--version"], work, env).strip()
     if version != wanted:
         raise SmokeError(f"convertly --version prints {version!r}, the wheel is {wanted}")
+    # A real download, so this also checks the pinned link and its SHA-256 on this system.
+    run([str(convertly), "install", "ffmpeg", "--force"], work, env)
     report = json.loads(run([str(convertly), "doctor", "--strict", "--json"], work, env))
     if not report["convertly"]["python"].startswith(f"{python}."):
         raise SmokeError(f"installed on Python {report['convertly']['python']}, not {python}")
@@ -139,6 +141,13 @@ def check(
         if not (is_jpg if target == "jpg" else is_webp):
             raise SmokeError(f"{output.name} is missing or not a {target} file")
 
+    run([str(convertly), "convert", "in.png", "-t", "gif"], work, env)
+    run([str(convertly), "convert", "in.gif", "-t", "mp4"], work, env)
+    video = work / "in.mp4"
+    if not video.is_file() or video.read_bytes()[4:8] != b"ftyp":
+        raise SmokeError("in.mp4 is missing or not an mp4 file")
+    run([str(convertly), "uninstall", "ffmpeg"], work, env)
+
 
 def smoke(dist: Path, installer: str, python: str) -> None:
     cli, core = find_wheels(dist)
@@ -148,6 +157,7 @@ def smoke(dist: Path, installer: str, python: str) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CONVERTLY_", "PYTHON"))}
         env |= {
             "CONVERTLY_CACHE_DIR": str(work / "cache"),
+            "CONVERTLY_TOOLS_DIR": str(work / "tools"),
             "UV_TOOL_DIR": str(work / "env"),
             "UV_TOOL_BIN_DIR": str(work / "bin"),
             "PIPX_HOME": str(work / "env"),

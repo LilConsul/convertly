@@ -6,6 +6,7 @@ from cli.tests.conftest import run_main
 from cli.tests.install.conftest import wheel
 from convertly_cli import app
 from convertly_cli.install import installer
+from convertly_cli.install.installer import InstallError
 from convertly_core.framework.programs import managed_path
 
 pytestmark = pytest.mark.usefixtures("empty_path", "runs")
@@ -72,18 +73,51 @@ def test_another_version_is_replaced(build):  # noqa: ARG001
     assert path.read_bytes() != b"old"
 
 
-def test_remove(build):  # noqa: ARG001
+def test_uninstall(build):  # noqa: ARG001
     run_main("install", "ffmpeg")
-    assert run_main("install", "ffmpeg", "--remove").stdout == "ffmpeg removed\n"
-    r = run_main("install", "ffmpeg", "--remove")
-    assert (r.exit_code, r.stdout) == (0, "nothing to remove\n")
+    r = run_main("uninstall", "ffmpeg")
+    assert (r.exit_code, r.stdout) == (0, "ffmpeg uninstalled\n")
+    assert not managed_path("ffmpeg").exists()
+    r = run_main("uninstall", "ffmpeg")
+    assert (r.exit_code, r.stdout) == (0, "nothing to uninstall\n")
+
+
+def test_uninstall_leaves_the_one_on_path(build, on_path):  # noqa: ARG001
+    run_main("install", "ffmpeg", "--force")
+    r = run_main("uninstall", "ffmpeg")
+    assert (r.exit_code, r.stdout) == (0, "ffmpeg uninstalled\n")
+    assert on_path.exists()
+
+
+def test_uninstall_json(build):  # noqa: ARG001
+    run_main("install", "ffmpeg")
+    body = {"program": "ffmpeg", "version": None, "path": None, "changed": True}
+    assert json.loads(run_main("uninstall", "ffmpeg", "--json").stdout) == body
+    again = json.loads(run_main("uninstall", "ffmpeg", "--json").stdout)
+    assert again == body | {"changed": False}
+
+
+def test_uninstall_error(build, monkeypatch):  # noqa: ARG001
+    def in_use():
+        raise InstallError("ffmpeg is in use; stop running conversions and try again")
+
+    monkeypatch.setattr(installer, "remove", in_use)
+    r = run_main("uninstall", "ffmpeg")
+    assert (r.exit_code, r.stdout) == (5, "")
+    assert "ffmpeg is in use" in r.stderr
 
 
 @pytest.mark.parametrize(
-    "args", [["--remove"], ["--force"], ["pandoc"], ["ffmpeg", "--force", "--remove"]]
+    "args",
+    [
+        ["install", "--force"],
+        ["install", "pandoc"],
+        ["uninstall"],
+        ["uninstall", "pandoc"],
+    ],
 )
 def test_usage_errors(args):
-    r = run_main("install", *args)
+    r = run_main(*args)
     assert r.exit_code == 2
     assert "ffmpeg" in r.stderr
 
@@ -166,5 +200,5 @@ def refreshes(monkeypatch):
 def test_a_change_refreshes_completion_and_the_menu(build, refreshes):  # noqa: ARG001
     assert refreshes("install", "ffmpeg") == ["completion", "menu"]
     assert refreshes("install", "ffmpeg") == []  # nothing changed
-    assert refreshes("install", "ffmpeg", "--remove") == ["completion", "menu"]
+    assert refreshes("uninstall", "ffmpeg") == ["completion", "menu"]
     assert refreshes("install") == []

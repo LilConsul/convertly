@@ -38,7 +38,7 @@ offers to download when you first convert one ([`convertly install`](install.md)
 
 Before uninstalling, run `convertly completion uninstall` if you installed Tab completion, and
 `convertly integrate uninstall` if you added the [right-click menu](integrate.md): uv, pipx and pip leave
-both behind. `convertly install ffmpeg --remove` deletes the ffmpeg convertly downloaded.
+both behind. `convertly uninstall ffmpeg` deletes the ffmpeg convertly downloaded.
 
 ### From a clone
 
@@ -49,7 +49,7 @@ convertly completion install
 
 `make install-cli` installs the command from this checkout, so code changes are live. Rerun it when
 dependencies or the entry points in `src/backend/{cli,core}/pyproject.toml` change; `make
-uninstall-cli` removes it with its tab completion and right-click menu. Without a global install, run
+uninstall-cli` removes it with its tab completion, right-click menu and ffmpeg. Without a global install, run
 it from `src/backend` as `uv run convertly`.
 
 ## Commands
@@ -64,6 +64,7 @@ it from `src/backend` as `uv run convertly`.
 | [`convertly benchmark`](benchmark.md)          | measure the WebP optimizer against one fixed quality              |
 | [`convertly doctor`](doctor.md)                | check the tools and modules the converters need, and how to install them |
 | [`convertly install`](install.md)              | download ffmpeg, which video conversions need                     |
+| [`convertly uninstall`](uninstall.md)          | delete the ffmpeg that `install` downloaded                       |
 | [`convertly docs`](docs.md)                    | print every format, conversion and option as Markdown             |
 | [`convertly completion`](completion.md)        | set up Tab completion for bash, zsh, fish and PowerShell          |
 | [`convertly integrate`](integrate.md)          | convert from the right-click menu of Windows Explorer             |

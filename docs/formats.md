@@ -14,6 +14,20 @@ in convertly_core. Do not edit. -->
 | PNG | Image | `.png` | - | `image/png` |
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
 | WebP | Image | `.webp` | - | `image/webp` |
+| AAC | Audio | `.aac` | - | `audio/aac` |
+| AC3 | Audio | `.ac3` | - | `audio/ac3` |
+| AIFF | Audio | `.aiff`, `.aif`, `.aifc` | `aif` | `audio/aiff` |
+| ALAC | Audio | `.alac` | - | `audio/mp4` |
+| AMR | Audio | `.amr`, `.awb` | - | `audio/amr` |
+| APE | Audio | `.ape` | - | `audio/x-ape` |
+| FLAC | Audio | `.flac` | - | `audio/flac` |
+| M4A | Audio | `.m4a` | - | `audio/mp4` |
+| MKA | Audio | `.mka` | - | `audio/x-matroska` |
+| MP3 | Audio | `.mp3` | - | `audio/mpeg` |
+| Ogg | Audio | `.ogg` | - | `audio/ogg` |
+| Opus | Audio | `.opus` | - | `audio/opus` |
+| WAV | Audio | `.wav` | - | `audio/wav` |
+| WMA | Audio | `.wma` | - | `audio/x-ms-wma` |
 | 3GP | Video | `.3gp`, `.3g2` | - | `video/3gpp` |
 | AVI | Video | `.avi` | - | `video/x-msvideo` |
 | FLV | Video | `.flv` | - | `video/x-flv` |
@@ -86,6 +100,132 @@ in convertly_core. Do not edit. -->
 | `webp` | `png` | `image` |
 | `webp` | `tiff` | `image` |
 | `webp` | `webp` | `webp` |
+| `aac` | `aac` | `audio` |
+| `aac` | `aiff` | `audio` |
+| `aac` | `alac` | `audio` |
+| `aac` | `flac` | `audio` |
+| `aac` | `m4a` | `audio` |
+| `aac` | `mp3` | `audio` |
+| `aac` | `ogg` | `audio` |
+| `aac` | `opus` | `audio` |
+| `aac` | `wav` | `audio` |
+| `ac3` | `aac` | `audio` |
+| `ac3` | `aiff` | `audio` |
+| `ac3` | `alac` | `audio` |
+| `ac3` | `flac` | `audio` |
+| `ac3` | `m4a` | `audio` |
+| `ac3` | `mp3` | `audio` |
+| `ac3` | `ogg` | `audio` |
+| `ac3` | `opus` | `audio` |
+| `ac3` | `wav` | `audio` |
+| `aiff` | `aac` | `audio` |
+| `aiff` | `aiff` | `audio` |
+| `aiff` | `alac` | `audio` |
+| `aiff` | `flac` | `audio` |
+| `aiff` | `m4a` | `audio` |
+| `aiff` | `mp3` | `audio` |
+| `aiff` | `ogg` | `audio` |
+| `aiff` | `opus` | `audio` |
+| `aiff` | `wav` | `audio` |
+| `alac` | `aac` | `audio` |
+| `alac` | `aiff` | `audio` |
+| `alac` | `alac` | `audio` |
+| `alac` | `flac` | `audio` |
+| `alac` | `m4a` | `audio` |
+| `alac` | `mp3` | `audio` |
+| `alac` | `ogg` | `audio` |
+| `alac` | `opus` | `audio` |
+| `alac` | `wav` | `audio` |
+| `amr` | `aac` | `audio` |
+| `amr` | `aiff` | `audio` |
+| `amr` | `alac` | `audio` |
+| `amr` | `flac` | `audio` |
+| `amr` | `m4a` | `audio` |
+| `amr` | `mp3` | `audio` |
+| `amr` | `ogg` | `audio` |
+| `amr` | `opus` | `audio` |
+| `amr` | `wav` | `audio` |
+| `ape` | `aac` | `audio` |
+| `ape` | `aiff` | `audio` |
+| `ape` | `alac` | `audio` |
+| `ape` | `flac` | `audio` |
+| `ape` | `m4a` | `audio` |
+| `ape` | `mp3` | `audio` |
+| `ape` | `ogg` | `audio` |
+| `ape` | `opus` | `audio` |
+| `ape` | `wav` | `audio` |
+| `flac` | `aac` | `audio` |
+| `flac` | `aiff` | `audio` |
+| `flac` | `alac` | `audio` |
+| `flac` | `flac` | `audio` |
+| `flac` | `m4a` | `audio` |
+| `flac` | `mp3` | `audio` |
+| `flac` | `ogg` | `audio` |
+| `flac` | `opus` | `audio` |
+| `flac` | `wav` | `audio` |
+| `m4a` | `aac` | `audio` |
+| `m4a` | `aiff` | `audio` |
+| `m4a` | `alac` | `audio` |
+| `m4a` | `flac` | `audio` |
+| `m4a` | `m4a` | `audio` |
+| `m4a` | `mp3` | `audio` |
+| `m4a` | `ogg` | `audio` |
+| `m4a` | `opus` | `audio` |
+| `m4a` | `wav` | `audio` |
+| `mka` | `aac` | `audio` |
+| `mka` | `aiff` | `audio` |
+| `mka` | `alac` | `audio` |
+| `mka` | `flac` | `audio` |
+| `mka` | `m4a` | `audio` |
+| `mka` | `mp3` | `audio` |
+| `mka` | `ogg` | `audio` |
+| `mka` | `opus` | `audio` |
+| `mka` | `wav` | `audio` |
+| `mp3` | `aac` | `audio` |
+| `mp3` | `aiff` | `audio` |
+| `mp3` | `alac` | `audio` |
+| `mp3` | `flac` | `audio` |
+| `mp3` | `m4a` | `audio` |
+| `mp3` | `mp3` | `audio` |
+| `mp3` | `ogg` | `audio` |
+| `mp3` | `opus` | `audio` |
+| `mp3` | `wav` | `audio` |
+| `ogg` | `aac` | `audio` |
+| `ogg` | `aiff` | `audio` |
+| `ogg` | `alac` | `audio` |
+| `ogg` | `flac` | `audio` |
+| `ogg` | `m4a` | `audio` |
+| `ogg` | `mp3` | `audio` |
+| `ogg` | `ogg` | `audio` |
+| `ogg` | `opus` | `audio` |
+| `ogg` | `wav` | `audio` |
+| `opus` | `aac` | `audio` |
+| `opus` | `aiff` | `audio` |
+| `opus` | `alac` | `audio` |
+| `opus` | `flac` | `audio` |
+| `opus` | `m4a` | `audio` |
+| `opus` | `mp3` | `audio` |
+| `opus` | `ogg` | `audio` |
+| `opus` | `opus` | `audio` |
+| `opus` | `wav` | `audio` |
+| `wav` | `aac` | `audio` |
+| `wav` | `aiff` | `audio` |
+| `wav` | `alac` | `audio` |
+| `wav` | `flac` | `audio` |
+| `wav` | `m4a` | `audio` |
+| `wav` | `mp3` | `audio` |
+| `wav` | `ogg` | `audio` |
+| `wav` | `opus` | `audio` |
+| `wav` | `wav` | `audio` |
+| `wma` | `aac` | `audio` |
+| `wma` | `aiff` | `audio` |
+| `wma` | `alac` | `audio` |
+| `wma` | `flac` | `audio` |
+| `wma` | `m4a` | `audio` |
+| `wma` | `mp3` | `audio` |
+| `wma` | `ogg` | `audio` |
+| `wma` | `opus` | `audio` |
+| `wma` | `wav` | `audio` |
 | `3gp` | `avi` | `video` |
 | `3gp` | `flac` | `soundtrack` |
 | `3gp` | `gif` | `video` |
@@ -257,6 +397,18 @@ in convertly_core. Do not edit. -->
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
 | `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `quality` | integer | - | `[1, 100]` | - | `jpg` | JPEG quality. Only for jpg output. |
+
+### Audio (`audio`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `false` | - | - | all | Remove the tags (title, artist, album) and the cover picture. |
+| `bitrate` | text | - | - | - | `aac`, `m4a`, `mp3`, `ogg`, `opus` | Audio bitrate in kbit/s, such as 192k. The default depends on the format. |
+| `sample_rate` | integer | - | `[8000, 192000]` | - | all | Samples per second, such as 44100. By default as in the input, if the format has that rate. |
+| `channels` | integer | - | `[1, 2]` | - | all | 1 for mono, 2 for stereo. By default as in the input; ogg is always stereo then. |
+| `normalize` | boolean | `false` | - | - | all | Bring the loudness to the broadcast level (EBU R128, -23 LUFS). |
+| `start` | text | - | - | - | all | Where to begin: seconds, or a time such as 1:30. |
+| `duration` | text | - | - | - | all | How much to convert: seconds, or a time such as 1:30. By default up to the end. |
 
 ### Soundtrack (`soundtrack`)
 

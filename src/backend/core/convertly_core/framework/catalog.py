@@ -67,21 +67,15 @@ def _canonical(name: str) -> str | None:
 
 def _collect(name: str, *, forward: bool) -> list[Target]:
     """Targets of source `name` when `forward`, else sources of target `name`."""
-    found = [
-        Target(c.target if forward else c.source, c.converter)
-        for c in registry.supported()
-        if (c.source if forward else c.target) == name
-    ]
-    found += [
-        Target(
-            u.target if forward else u.source,
-            u.converter,
-            u.reason,
-            None if (p := installable(registry.find(u.source, u.target))) is None else p.program,
-        )
-        for u in registry.unavailable()
-        if (u.source if forward else u.target) == name
-    ]
+    found: list[Target] = []
+    for cls in registry.classes():  # not every pair: this runs once per format for completion
+        near, far = (cls.sources, cls.targets) if forward else (cls.targets, cls.sources)
+        if name not in near:
+            continue
+        reason = local_availability(cls)
+        program = None if reason is None else installable(cls)
+        install = None if program is None else program.program
+        found += [Target(fmt, cls.name, reason, install) for fmt in far]
     return sorted(found, key=lambda t: (not t.available, t.format))
 
 

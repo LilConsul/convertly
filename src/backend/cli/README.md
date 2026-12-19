@@ -50,6 +50,20 @@ right-click menu of Explorer.
 | Image | PNG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | TIFF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
 | Image | WebP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Audio | AAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AC3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AIFF | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | ALAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AMR | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | APE | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | FLAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | M4A | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | MKA | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | MP3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | Ogg | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | Opus | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | WAV | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | WMA | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
 | Video | 3GP | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | AVI | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | FLV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |

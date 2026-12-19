@@ -44,12 +44,18 @@ _DEMUXERS: Final = {
     "wmv": "asf",
     "ts": "mpegts",
     "ogv": "ogg",
+    "opus": "ogg",
+    "m4a": "mov",
+    "alac": "mov",
+    "mka": "matroska",
+    "wma": "asf",
 }
 
 # Every thread reserves address space, so a memory limit needs a cap on them.
 _MAX_LIMITED_THREADS: Final = 4
 _SLACK_SECONDS: Final = 1.0  # a container may end a little after its streams
 _MICROSECONDS: Final = 1_000_000
+COVER_SHARE: Final = 0.95  # of the progress: what is done when only the cover is missing
 
 _EXITED = re.compile(r"exited with code -?\d+: (.*)\Z", re.DOTALL)
 _NO_ENCODER = re.compile(r"Unknown encoder '([\w-]+)'")
@@ -175,6 +181,38 @@ class MediaConverter(Converter, ABC):
         if not wrote:
             raise empty
         self.report_progress(span[1], "encode")
+
+    def _attach_cover(
+        self, sound: Path, src: Path, out: Path, *, cover: int, args: Sequence[str]
+    ) -> None:
+        """Write `sound` to `out` with the picture in stream `cover` of `src`, encoding nothing.
+
+        A run of its own: next to a cover, ffmpeg 7 tells no time, so `_encode` could not check
+        the length or report progress.
+
+        Args:
+            sound: An audio file from `_encode`, with its tags.
+            src: The file that has the cover.
+            out: The file to write.
+            cover: The index of the cover's stream.
+            args: Output arguments: the muxer and its options.
+
+        Raises:
+            ConversionFailedError: ffmpeg failed.
+        """
+        self.report_progress(COVER_SHARE, "cover")
+        command = [
+            _ffmpeg(),
+            *("-hide_banner", "-nostdin", "-nostats", "-y", "-loglevel", "error"),
+            *_input(sound),
+            *_input(src),
+            *("-map", "0:a:0", "-map", f"1:{cover}", "-c", "copy"),
+            *("-disposition:v", "attached_pic", *args, _url(out)),
+        ]
+        try:
+            run_tool(command, timeout=core_settings.media_timeout_seconds)
+        except ConversionFailedError as err:
+            raise _failure(err, src, out) from None
 
     def _metadata_args(self) -> tuple[str, ...]:
         if self.strip_metadata:

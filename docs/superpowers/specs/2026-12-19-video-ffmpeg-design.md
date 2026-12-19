@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Draft | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Approved | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 Issue: [#33](https://github.com/LilConsul/convertly/issues/33).
 
@@ -191,8 +191,8 @@ conversion that proves it.
 
 ## Delivery
 
-Two PRs: first finding and installing ffmpeg, with no converter using it yet; then the formats, converters, worker
-image, `/limits` and docs (`docs/cli/install.md`, `doctor.md`, `extend-core.md`, `.env.example`, `AGENTS.md`).
+One PR, built in this order: finding and installing ffmpeg, then the formats, converters, worker image, `/limits`
+and docs (`docs/cli/install.md`, `doctor.md`, `extend-core.md`, `.env.example`, `AGENTS.md`).
 
 ## Left to the builder
 

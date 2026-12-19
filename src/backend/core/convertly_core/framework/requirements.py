@@ -41,6 +41,10 @@ class Requirement(ABC):
             None when available, otherwise a one-line reason that says how to fix it.
         """
 
+    def missing_problem(self) -> str | None:
+        """The problem without an install hint; used where the install hint is shown separately."""
+        return self.missing_reason()
+
     @property
     @abstractmethod
     def label(self) -> str:
@@ -79,14 +83,20 @@ class Module(Requirement):
     package: str | None = None
 
     @override
-    def missing_reason(self) -> str | None:
+    def missing_problem(self) -> str | None:
         try:
             found = importlib.util.find_spec(self.module) is not None
         except ModuleNotFoundError:
             found = False
         if found:
             return None
-        return f"{self.package or self.module} not installed (install: {self.install_hint()})"
+        return f"{self.package or self.module} not installed"
+
+    @override
+    def missing_reason(self) -> str | None:
+        if (problem := self.missing_problem()) is None:
+            return None
+        return f"{problem} (install: {self.install_hint()})"
 
     @property
     @override
@@ -147,6 +157,15 @@ class Program(Requirement):
         if self.managed:
             return f"convertly install {self.program}"
         return dict(self.install).get(current_os())
+
+    @override
+    def missing_problem(self) -> str | None:
+        try:
+            if self.locate() is not None:
+                return None
+        except ProgramPathError as exc:
+            return str(exc)
+        return f"{self.program} not found on PATH"
 
     @override
     def missing_reason(self) -> str | None:

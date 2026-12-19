@@ -195,7 +195,7 @@ def test_plain_matches_legacy_text():
         "",
         "Requirements",
         f"ok ffmpeg 7.0  a, b  (on PATH: {FFMPEG_PATH})",
-        "!! ffmpeg  missing: ffmpeg not found",
+        "!! ffmpeg  missing: ffmpeg not found on PATH",
         "  install: convertly install ffmpeg",
         "ok json 2  x",
         "1 missing (pass --strict to fail on it).",

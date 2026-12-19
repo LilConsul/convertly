@@ -138,7 +138,7 @@ def test_to_on_a_huge_invalid_text_file_is_quiet_and_quick(tmp_path, monkeypatch
     }
     r = CliRunner().invoke(cli, [], prog_name="convertly", env=env)
     assert r.exception is None or isinstance(r.exception, SystemExit), r.exception
-    assert {line.split(",")[1] for line in r.stdout.splitlines()} >= {"html", "pdf", "yaml"}
+    assert {line.split(",")[1] for line in r.stdout.splitlines()} >= {"html", "csv", "yaml"}
     assert r.stderr == ""
 
 

@@ -47,6 +47,7 @@ class Converter(BaseModel, ABC):
             of `name`; read it with `display_label()`.
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
+        skip_pairs: (source, target) pairs of `sources` x `targets` it leaves to others.
         requires: What it needs (Python modules); missing ones make it unavailable.
         queue: ``slow`` for converters that run long or need heavy system tools; the rest
             run on ``fast``.
@@ -60,10 +61,16 @@ class Converter(BaseModel, ABC):
     label: ClassVar[str] = ""
     sources: ClassVar[frozenset[str]]
     targets: ClassVar[frozenset[str]]
+    skip_pairs: ClassVar[frozenset[tuple[str, str]]] = frozenset()
     requires: ClassVar[tuple[Requirement, ...]] = ()
     queue: ClassVar[Literal["fast", "slow"]] = "fast"
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
+
+    @classmethod
+    def pairs(cls) -> frozenset[tuple[str, str]]:
+        """Every (source, target) pair it converts: `sources` x `targets` without `skip_pairs`."""
+        return frozenset((s, t) for s in cls.sources for t in cls.targets) - cls.skip_pairs
 
     @classmethod
     def display_label(cls) -> str:

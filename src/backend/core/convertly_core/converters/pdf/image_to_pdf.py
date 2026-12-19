@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from PIL.Image import Image
 
-_PASSTHROUGH = {"JPEG", "JPEG2000"}
+_PASSTHROUGH = {"JPEG", "JPEG2000", "MPO"}
 # EXIF orientations img2pdf applies by rotating the page. It cannot mirror (2, 4, 5, 7).
 _PAGE_ROTATIONS = {1, 3, 6, 8}
 _PAGE_SIZES = {"a4": (210 * 72 / 25.4, 297 * 72 / 25.4), "letter": (612, 792)}
@@ -85,7 +85,7 @@ class ImageToPdfConverter(Converter):
         out = work_dir / f"out.{target}"
         try:
             with out.open("wb") as stream:
-                img2pdf.convert(data, layout_fun=layout, outputstream=stream)
+                img2pdf.convert(data, layout_fun=layout, first_frame_only=True, outputstream=stream)
         except (
             img2pdf.AlphaChannelError,
             img2pdf.ExifOrientationError,

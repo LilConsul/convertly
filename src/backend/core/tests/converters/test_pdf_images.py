@@ -148,6 +148,20 @@ def test_first_frame_only(tmp_path):
         assert len(pdf.pages) == 1
 
 
+def test_mpo_first_jpeg_passes_through(tmp_path):
+    src = tmp_path / "phone.jpg"
+    Image.new("RGB", (96, 48), "red").save(
+        src, "MPO", save_all=True, append_images=[Image.new("RGB", (96, 48), "blue")]
+    )
+    with Image.open(src) as image:
+        assert image.format == "MPO"
+    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+        assert len(pdf.pages) == 1
+        (embedded,) = pdf.pages[0].get_images().values()
+        assert embedded.Filter == "/DCTDecode"
+        assert src.read_bytes().startswith(embedded.read_raw_bytes())
+
+
 def test_pixel_limit_before_render(document):
     with pytest.raises(InputTooLargeError):
         convert(document, "png", {"dpi": 20000})

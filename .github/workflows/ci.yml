@@ -53,6 +53,7 @@ jobs:
               - src/backend/**
               - .env.example
               - .github/scripts/** # smoke_cli.py and bump_version.py
+              - test-files/structured/** # converted by test_structured.py
             frontend:
               - *ci
               - src/frontend/**

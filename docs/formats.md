@@ -530,6 +530,7 @@ No options.
 | `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
 | `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
 | `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
+| `null` | text | `"error"` | - | - | `plist`, `toml` | What to do with null, which the target does not have. Empty XML elements become empty text unless this is omit. |
 
 ### Subtitles (`subtitles`)
 

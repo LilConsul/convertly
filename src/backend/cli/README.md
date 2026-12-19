@@ -26,6 +26,7 @@ different tool.
 ```sh
 convertly photo.png -t jpg                              # one file
 convertly photos -r -t jpg -o thumbs --resize 320x320   # a whole folder
+convertly clip.mov -t mp4                               # a video; offers to download ffmpeg
 convertly "https://example.com/photo.png" -t jpg        # download and convert
 convertly clip -t png                                   # the copied image
 convertly formats photo.png                             # what can this file become?
@@ -43,11 +44,23 @@ right-click menu of Explorer.
 | Category | From | To | Converter |
 |:--|:--|:--|:--|
 | Image | BMP | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | GIF | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
+| Image | GIF | AVI, BMP, GIF, JPEG, MKV, MOV, MP4, PNG, TIFF, WebM, WebP | Animation, Image, WebP |
 | Image | JPEG | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
 | Image | PNG | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
 | Image | TIFF | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
 | Image | WebP | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
+| Video | 3GP | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | AVI | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | FLV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | M4V | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MKV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MOV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MP4 | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MPEG | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | OGV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MPEG-TS | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Document | PDF | PDF | Unlock PDF |
 
 <!-- formats:end -->

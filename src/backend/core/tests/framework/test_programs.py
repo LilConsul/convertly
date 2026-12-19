@@ -66,6 +66,16 @@ def test_current_folder_is_never_searched(tmp_path):
     assert locate("ffmpeg") is None
 
 
+def test_a_copy_in_the_current_folder_does_not_hide_path(on_path, tmp_path, monkeypatch):
+    # Some shells set this, and then Windows skips the current folder by itself.
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    make_program(tmp_path)
+    program = make_program(on_path)
+    found = locate("ffmpeg")
+    assert found is not None
+    assert os.path.normcase(found.path) == os.path.normcase(program)
+
+
 @pytest.mark.usefixtures("on_path")
 def test_relative_path_entries_are_skipped(tmp_path, monkeypatch):
     make_program(tmp_path)

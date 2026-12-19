@@ -9,6 +9,7 @@ import contextlib
 import math
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -37,6 +38,8 @@ _REAP_SECONDS = 5  # how long to wait for a killed tree to release its pipes
 _CPU_HARD_MARGIN = 5  # seconds between the CPU soft limit (SIGXCPU) and the hard one (SIGKILL)
 _REMOVE_SECONDS = 2  # how long a folder may stay locked before it is left behind
 _POLL_SECONDS = 0.25  # how often a running program's cancel check is polled
+# How programs say that an allocation failed. ffmpeg adds many lines after it.
+_NO_MEMORY = re.compile(r"memory allocation error|malloc of size \d+ failed", re.IGNORECASE)
 # A console program started by a program without a console (`convertlyw`) would open a window.
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 _NEW_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
@@ -90,7 +93,7 @@ def run_tool(  # noqa: PLR0913 - one keyword per way to run a program
         raise MissingToolError(f"{name} is not installed (not found on PATH)")
     home = Path(tempfile.mkdtemp(prefix="tool-", dir=cwd))
     try:
-        proc = _start(prefixed, name, cwd, _private_env(home))
+        proc = _start(prefixed, name, cwd, _private_env(home, limited=memory is not None))
         with proc:
             try:
                 if on_line is None:
@@ -154,11 +157,16 @@ def _on_path(program: str, cwd: Path | None) -> bool:
     return shutil.which(program) is not None
 
 
-def _private_env(home: Path) -> dict[str, str]:
-    """The environment with a throwaway home and temp dir, so a tool never writes elsewhere."""
+def _private_env(home: Path, *, limited: bool) -> dict[str, str]:
+    """The environment with a throwaway home and temp dir, so a tool never writes elsewhere.
+
+    `limited`: there is a memory limit. It counts reserved addresses, and glibc reserves 64 MB or
+    more for every thread that allocates, used or not, unless they share one arena.
+    """
+    env = {**os.environ, **({"MALLOC_ARENA_MAX": "1"} if limited else {})}
     if sys.platform == "win32":
-        return {**os.environ, "TMP": str(home), "TEMP": str(home)}
-    return {**os.environ, "HOME": str(home), "TMPDIR": str(home)}
+        return {**env, "TMP": str(home), "TEMP": str(home)}
+    return {**env, "HOME": str(home), "TMPDIR": str(home)}
 
 
 def _start(
@@ -186,8 +194,11 @@ def _raise_exit(
     """Raise the error that fits a failed program's exit status."""
     if sys.platform != "win32" and returncode == -signal.SIGXCPU:
         raise ToolTimeoutError(f"{name} used more than {math.ceil(limit)} s of CPU and was stopped")
-    tail = stderr.decode(errors="replace").strip()[-_STDERR_TAIL:]
-    if memory is not None and (returncode < 0 or "memory" in tail.lower()):
+    text = stderr.decode(errors="replace").strip()
+    tail = text[-_STDERR_TAIL:]
+    if memory is not None and (
+        returncode < 0 or "memory" in tail.lower() or _NO_MEMORY.search(text) is not None
+    ):
         raise ConversionFailedError(f"{name} ran out of memory (memory limit {memory} bytes)")
     raise ConversionFailedError(f"{name} exited with code {returncode}: {tail}")
 

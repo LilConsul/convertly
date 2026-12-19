@@ -107,6 +107,7 @@ class MediaConverter(Converter, ABC):
         duration: float | None = None,
         extra_inputs: Sequence[Path] = (),
         span: tuple[float, float] = (0.0, 1.0),
+        picture: bool = True,
     ) -> None:
         """Run ffmpeg once, from `src` to `out`.
 
@@ -119,9 +120,10 @@ class MediaConverter(Converter, ABC):
             duration: How many seconds of it to read.
             extra_inputs: PNG files that follow `src` as inputs 1, 2, ...
             span: The part of the whole conversion's progress this run covers.
+            picture: The output is a picture, with or without sound; False for sound alone.
 
         Raises:
-            InvalidInputError: `start` is past the end of the file.
+            InvalidInputError: `start` is past the end of the file, or of its picture or sound.
             InputTooLargeError: The part to convert is longer than `max_media_seconds`.
             MissingToolError: This ffmpeg lacks an encoder that `args` name.
             ConversionFailedError: ffmpeg failed.
@@ -144,16 +146,34 @@ class MediaConverter(Converter, ABC):
             *self._metadata_args(),
             *("-threads", str(threads), _url(out)),
         ]
+        report = self._reader(src.name, length=length, span=span)
+        wrote = False
+
+        def on_line(line: str) -> None:
+            nonlocal wrote
+            wrote = wrote or _shows_output(line, picture=picture)
+            report(line)
+
+        # The length may be unknown, and the picture may end before the sound: then ffmpeg reads
+        # nothing from `start` on and still ends well, with an empty file.
+        what = "picture" if picture else "sound"
+        since = "" if start is None else f" from {_seconds(start)} on"
+        empty = InvalidInputError(f"{src.name} has no {what}{since}")
         self.report_progress(span[0], "encode")
         try:
             run_tool(
                 command,
                 timeout=timeout,
                 cpu_seconds=timeout * threads,
-                on_line=self._reader(src.name, length=length, span=span),
+                on_line=on_line,
             )
         except ConversionFailedError as err:
+            # Some encoders fail when they get nothing, with a message about something else.
+            if not wrote and picture and start is not None and not _has_picture(src, start):
+                raise empty from None
             raise _failure(err, src, out) from None
+        if not wrote:
+            raise empty
         self.report_progress(span[1], "encode")
 
     def _metadata_args(self) -> tuple[str, ...]:
@@ -182,6 +202,37 @@ class MediaConverter(Converter, ABC):
             self.report_progress(low + (high - low) * done, "encode")
 
         return on_line
+
+
+def _shows_output(line: str, *, picture: bool) -> bool:
+    """Whether this `-progress` line says that a frame, or any sound, was encoded."""
+    key, _, value = line.partition("=")
+    return (
+        key == ("frame" if picture else "out_time_us")
+        and value.strip().isdecimal()
+        and int(value) > 0
+    )
+
+
+def _has_picture(src: Path, start: float) -> bool:
+    """Whether a frame can be read from `start` on; True when that cannot be told."""
+    seen = False
+
+    def on_line(line: str) -> None:
+        nonlocal seen
+        seen = seen or _shows_output(line, picture=True)
+
+    command = [
+        _ffmpeg(),
+        *("-hide_banner", "-nostdin", "-nostats", "-loglevel", "error", "-progress", "pipe:1"),
+        *("-ss", f"{start:.3f}", *_input(src, threads=_threads())),
+        *("-map", "0:V:0", "-frames:v", "1", "-f", "null", "-"),
+    ]
+    try:
+        run_tool(command, on_line=on_line)
+    except ConversionFailedError:
+        return True
+    return seen
 
 
 def _ffmpeg() -> str:

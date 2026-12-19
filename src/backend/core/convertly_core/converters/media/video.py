@@ -6,6 +6,7 @@ from pydantic import Field
 
 from convertly_core.converters.media.base import VIDEO_SOURCES, MediaConverter
 from convertly_core.converters.media.sound import AUDIO_MAP, encode_audio
+from convertly_core.core_settings import core_settings
 from convertly_core.errors import InvalidInputError
 from convertly_core.framework import register
 from convertly_core.framework.models import ConverterOutput
@@ -24,6 +25,9 @@ _X264_PRESETS: Final[dict[Preset, str]] = {"fast": "veryfast", "medium": "medium
 _VP9_SPEEDS: Final[dict[Preset, str]] = {"fast": "5", "medium": "3", "slow": "1"}
 _X264_CRF: Final = 23
 _VP9_CRF: Final = 32
+# Frames x264 keeps to plan ahead (40 and more by default). At 4K each takes 12 MB or more, so under a
+# memory limit it keeps fewer; "fast" keeps only 10 anyway.
+_LIMITED_LOOKAHEAD: Final = ("-rc-lookahead", "20")
 
 _MUXERS: Final = {"mkv": "matroska"}  # the others share the format's name
 _AUDIO: Final = {"mp4": "aac", "mov": "aac", "mkv": "aac", "webm": "libopus", "avi": "libmp3lame"}
@@ -92,6 +96,8 @@ class _VideoEncoder(MediaConverter, VideoOptions, Resizable):
                     *("-c:v", "libx264", "-crf", str(_X264_CRF if self.crf is None else self.crf)),
                     *("-preset", _X264_PRESETS[self.preset]),
                 )
+                if core_settings.tool_memory_limit is not None and self.preset != "fast":
+                    codec += _LIMITED_LOOKAHEAD
         muxer = ("-f", _MUXERS.get(target, target))
         if target in ("mp4", "mov"):
             muxer += ("-movflags", "+faststart")  # playable while it still downloads

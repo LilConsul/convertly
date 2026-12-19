@@ -40,6 +40,8 @@ def install(program: str | None, *, force: bool, remove: bool, as_json: bool) ->
     try:
         if remove:
             changed = installer.remove()
+            if changed:
+                _load_converters()
             _report(printer, "ffmpeg removed" if changed else "nothing to remove", None, changed)
         else:
             _install(printer, force=force)
@@ -66,6 +68,14 @@ def no_build() -> Failure:
     return Failure(ErrorCode.MISSING_TOOL, message, [], [], installer.manual_hint())
 
 
+def _load_converters() -> None:
+    """Load the converters, so the end of the run refreshes Tab's catalog and the right-click menu.
+
+    Both list only what can run here, and that just changed; see `app.after_run`.
+    """
+    import convertly_core.converters  # noqa: F401 - slow, and only a change needs it
+
+
 def _located(printer: Printer) -> Found | None:
     try:
         return locate(PROGRAM)
@@ -87,6 +97,7 @@ def _install(printer: Printer, *, force: bool) -> None:
         _report(printer, text, managed_path(PROGRAM), changed=False)
         return
     path = download(printer)
+    _load_converters()
     _report(printer, f"ffmpeg {installer.installed_version()} installed", path, changed=True)
     if found is not None and found.origin == "path":
         printer.note(

@@ -5,6 +5,7 @@ from PIL import Image
 
 from convertly_core.converters.media.base import VIDEO_SOURCES
 from convertly_core.converters.media.video import VideoConverter
+from convertly_core.core_settings import CoreSettings
 from convertly_core.errors import InvalidInputError
 from convertly_core.formats import detect_format
 
@@ -51,6 +52,35 @@ def test_trim(make_video, convert_to, measure):
 def test_trimmed_gif(make_video, convert_to):
     with Image.open(convert_to(make_video(), "gif", start="0:04", duration=0.5)) as im:
         assert getattr(im, "n_frames", 1) == pytest.approx(6, abs=1)  # 12 fps
+
+
+@pytest.fixture
+def short_picture(run_ffmpeg, tmp_path):
+    """A file of 6 s whose picture ends after 2 s."""
+    path = tmp_path / "short.mp4"
+    run_ffmpeg(
+        *("-f", "lavfi", "-i", "testsrc2=size=64x64:rate=10:duration=2"),
+        *("-f", "lavfi", "-i", "sine=duration=6", path),
+    )
+    return path
+
+
+@pytest.mark.parametrize("target", ["mp4", "webm", "gif", "webp"])
+def test_start_after_the_picture_ended(short_picture, convert_to, target):
+    with pytest.raises(InvalidInputError, match=r"short\.mp4 has no picture from 4 s on"):
+        convert_to(short_picture, target, start=4)
+
+
+@pytest.mark.parametrize(
+    ("target", "what"), [("mp4", "picture"), ("gif", "picture"), ("mp3", "sound")]
+)
+def test_start_past_an_unknown_end(make_video, run_ffmpeg, convert_to, tmp_path, target, what):
+    """Browsers record webm files that do not say how long they are."""
+    live = tmp_path / "live.webm"
+    source = make_video("in.webm", seconds=2, size="64x64")
+    run_ffmpeg("-i", source, "-c", "copy", "-live", "1", "-f", "webm", live)
+    with pytest.raises(InvalidInputError, match=f"has no {what} from 60 s on"):
+        convert_to(live, target, start=60)
 
 
 def test_resize_never_upscales(make_video, convert_to, measure):
@@ -163,3 +193,19 @@ def test_surround_sound(run_ffmpeg, convert_to, measure, tmp_path, target):
     run_ffmpeg(*inputs, "-t", "1", "-c:a", "ac3", src)
     assert "5.1(side)" in measure(src).text
     assert measure(convert_to(src, target)).audio
+
+
+@pytest.mark.parametrize(
+    ("memory", "preset", "lookahead"),
+    [
+        ("3GB", "medium", True),
+        ("3GB", "slow", True),
+        ("3GB", "fast", False),
+        (None, "medium", False),
+    ],
+)
+def test_x264_holds_fewer_frames_under_a_memory_limit(use_core_settings, memory, preset, lookahead):
+    """At 4K the frames it looks ahead at take most of the memory."""
+    use_core_settings(CoreSettings(tool_memory_limit=memory))
+    args = VideoConverter(preset=preset)._video_args("mp4")
+    assert ("-rc-lookahead" in args) is lookahead

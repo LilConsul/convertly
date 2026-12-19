@@ -52,5 +52,13 @@ class SoundtrackConverter(MediaConverter):
         encoder, default, muxer = _AUDIO[target]
         kbits = None if default is None else self.audio_bitrate or default
         args = (*AUDIO_MAP, *encode_audio(encoder, kbits), "-f", muxer)
-        self._encode(src, out, args, info=info, start=self.start, duration=self.duration)
+        self._encode(
+            src,
+            out,
+            args,
+            info=info,
+            start=self.start,
+            duration=self.duration,
+            picture=False,
+        )
         return ConverterOutput(files=[out])

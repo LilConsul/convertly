@@ -12,6 +12,16 @@ def test_jpg_offers_the_other_images_and_pdf():
     assert Entry("webp", "WebP") in menu[".jpg"]
 
 
+@pytest.mark.usefixtures("isolated_registry")
+def test_typescript_files_get_no_video_menu(make_converter):
+    from convertly_core.framework import registry
+
+    registry.register(make_converter("fake", {"ts"}, {"mp4"}))
+    menu = build_menu()
+    assert ".ts" not in menu
+    assert ".mts" in menu  # what cameras write
+
+
 def test_a_format_is_never_offered_to_itself():
     assert all(e.target != "png" for e in build_menu()[".png"])
 

@@ -143,7 +143,7 @@ def check_cpu_limit() -> None:
 
 
 def check_video() -> None:
-    """The slow worker converts 1080p video within its limits; the fast one has no ffmpeg."""
+    """The slow worker converts 4K video within its limits; the fast one has no ffmpeg."""
     if os.environ.get("WORKER_QUEUE") != "slow":
         raise CheckSkippedError("only the slow worker has ffmpeg")
     ffmpeg = shutil.which("ffmpeg")
@@ -151,13 +151,13 @@ def check_video() -> None:
         raise CheckFailedError("ffmpeg is not installed in the slow worker")
     with tempfile.TemporaryDirectory(dir=_WORK_DIR) as folder:
         sample = Path(folder) / "sample.mkv"
-        source = ("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-t", "2")
+        source = ("-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=30", "-t", "2")
         run_tool([ffmpeg, "-v", "error", *source, "-threads", "1", "-c:v", "mpeg4", sample])
         for target in ("mp4", "webm", "gif"):
             try:
                 convert(sample, target, out_dir=Path(folder))
             except ConvertlyError as exc:
-                raise CheckFailedError(f"1080p to {target} failed: {exc}") from exc
+                raise CheckFailedError(f"4K to {target} failed: {exc}") from exc
 
 
 CHECKS: tuple[FunctionType, ...] = (

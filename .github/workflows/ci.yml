@@ -312,5 +312,5 @@ jobs:
         if: matrix.image == 'worker'
         run: >
           docker run --rm --read-only --tmpfs /tmp --network none --memory 4g --pids-limit 512
-          -e WORKER_QUEUE=slow -e CONVERTLY_TOOL_MEMORY_LIMIT=2GB -v sandbox-data:/data
+          -e WORKER_QUEUE=slow -e CONVERTLY_TOOL_MEMORY_LIMIT=3GB -v sandbox-data:/data
           convertly-worker:ci python /app/worker/sandbox_check.py

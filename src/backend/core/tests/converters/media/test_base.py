@@ -220,6 +220,7 @@ def test_threads_and_limits(
 
     def record(args, **kwargs):
         calls.append((list(args), kwargs))
+        kwargs["on_line"]("frame=1")
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
     monkeypatch.setattr(base, "run_tool", record)

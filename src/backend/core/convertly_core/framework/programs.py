@@ -82,8 +82,8 @@ def _is_program(path: Path) -> bool:
 def _on_path(name: str) -> Path | None:
     """`name` in an absolute PATH folder.
 
-    Folder by folder, because on Windows `shutil.which` also tries the current folder, where a
-    downloaded file could pose as the program.
+    Folder by folder and by full path, because on Windows `shutil.which` tries the current folder
+    first for a bare name, and a downloaded file there could pose as the program.
     """
     if Path(name).is_absolute():
         return Path(name) if _is_program(Path(name)) else None
@@ -91,7 +91,6 @@ def _on_path(name: str) -> Path | None:
         folder = Path(entry.strip('"'))
         if not folder.is_absolute():
             continue
-        found = shutil.which(name, path=str(folder))
-        if found is not None and Path(found).parent == folder:
+        if (found := shutil.which(folder / name)) is not None:
             return Path(found)
     return None

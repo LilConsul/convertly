@@ -57,6 +57,8 @@ anyway, but the one on PATH still comes first. [`convertly doctor`](doctor.md) s
 - These builds of ffmpeg are under the GPL, not under convertly's own license. convertly only runs the
   program.
 
+After an install or a removal, Tab completion and the [right-click menu](integrate.md) offer what can run now.
+
 When there is no build for a system, the command says how to install ffmpeg by hand.
 
 ## Remove it

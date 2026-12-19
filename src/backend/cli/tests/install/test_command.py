@@ -4,6 +4,7 @@ import pytest
 
 from cli.tests.conftest import run_main
 from cli.tests.install.conftest import wheel
+from convertly_cli import app
 from convertly_cli.install import installer
 from convertly_core.framework.programs import managed_path
 
@@ -144,3 +145,26 @@ def test_broken_setting_is_reported(tmp_path, monkeypatch):
     r = run_main("install")
     assert r.exit_code == 0
     assert "CONVERTLY_FFMPEG_PATH points to" in r.stdout
+
+
+@pytest.fixture
+def refreshes(monkeypatch):
+    """What a run refreshed at its end, when no earlier run loaded the converters."""
+    calls = []
+    monkeypatch.setattr(app.catalog, "refresh", lambda _root: calls.append("completion"))
+    monkeypatch.setattr(app.installed, "refresh", lambda: calls.append("menu"))
+
+    def run(*args):
+        calls.clear()
+        monkeypatch.delitem(app.sys.modules, app._CONVERTERS, raising=False)
+        assert run_main(*args).exit_code == 0
+        return list(calls)
+
+    return run
+
+
+def test_a_change_refreshes_completion_and_the_menu(build, refreshes):  # noqa: ARG001
+    assert refreshes("install", "ffmpeg") == ["completion", "menu"]
+    assert refreshes("install", "ffmpeg") == []  # nothing changed
+    assert refreshes("install", "ffmpeg", "--remove") == ["completion", "menu"]
+    assert refreshes("install") == []

@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from convertly_core.framework.catalog_schemas import FormatRow
 
 MAX_TARGETS = 8
+# A TypeScript source far more often than a video. Converting such a video by name still works.
+_NOT_OURS = frozenset({".ts"})
 ICONS = Path(__file__).parent / "icons"
 """The menu's icons, made from the favicon: `convertly.ico` (Windows) and a template PNG (macOS)."""
 
@@ -54,7 +56,8 @@ def build_menu() -> Menu:
         ordered = sorted(available, key=lambda target: _rank(row.format, target))
         entries = tuple(Entry(t, available[t]) for t in ordered[:MAX_TARGETS])
         for extension in row.extensions:
-            menu.setdefault(extension.lower(), entries)
+            if extension.lower() not in _NOT_OURS:
+                menu.setdefault(extension.lower(), entries)
     return menu
 
 

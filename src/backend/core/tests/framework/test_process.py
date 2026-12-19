@@ -324,3 +324,23 @@ def test_remove_tree_gives_up_quietly(tmp_path, monkeypatch):
 
 def test_remove_tree_of_a_missing_folder(tmp_path):
     remove_tree(tmp_path / "gone")
+
+
+@pytest.mark.parametrize("limited", [True, False])
+def test_one_malloc_arena_under_a_memory_limit(use_core_settings, monkeypatch, limited):
+    """glibc reserves address space per thread, which `prlimit --as` counts."""
+    monkeypatch.delenv("MALLOC_ARENA_MAX", raising=False)
+    use_core_settings(CoreSettings(tool_memory_limit=ByteSize(2_000_000_000) if limited else None))
+    code = "import os; print(os.environ.get('MALLOC_ARENA_MAX'))"
+    assert run_tool([PY, "-c", code]).stdout.split() == [b"1" if limited else b"None"]
+
+
+def test_memory_error_far_from_the_end_of_stderr(use_core_settings):
+    """x264 says it ran out of memory first, then ffmpeg adds a page of other errors."""
+    use_core_settings(CoreSettings(tool_memory_limit=ByteSize(2_000_000_000)))
+    code = (
+        "import sys; sys.exit('x264 [error]: malloc of size 26453440 failed' "
+        "+ chr(10) + 'Generic error in an external library ' * 50)"
+    )
+    with pytest.raises(ConversionFailedError, match="ran out of memory"):
+        run_tool([PY, "-c", code])

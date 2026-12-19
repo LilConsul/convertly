@@ -11,6 +11,17 @@ location @rate_limited {
     return 429 '{"trace": "$request_id", "status_code": 429, "errors": [{"code": "rate_limited", "message": "Too many requests; slow down.", "more_info": "${ERROR_DOCS_URL}#rate_limited", "target": null}]}';
 }
 
+# A request line over nginx's 8 KiB buffer is refused here, before the API sees it (the API refuses
+# a URI over 8000 bytes itself, with the same body).
+# (A named location cannot take over here: nginx has no URI for a request line it could not read.)
+error_page 414 /_errors/uri_too_long;
+location = /_errors/uri_too_long {
+    internal;
+    default_type application/json;
+    add_header X-Request-ID $request_id always;
+    return 414 '{"trace": "$request_id", "status_code": 414, "errors": [{"code": "uri_too_long", "message": "The request URI is longer than 8000 bytes.", "more_info": "${ERROR_DOCS_URL}#uri_too_long", "target": null}]}';
+}
+
 # Health probes are never limited.
 location = /api/v1/health {
     proxy_pass http://api;

@@ -5,8 +5,8 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from convertly_api.common import ratelimit
-from convertly_api.common.ratelimit import bucket_of, client_key, limit_for
+from convertly_api.common.middleware import rate_limit as ratelimit
+from convertly_api.common.middleware.rate_limit import bucket_of, client_key, limit_for
 from convertly_api.main import app
 from convertly_core.infra.records import now_ms
 from convertly_core.settings import Settings

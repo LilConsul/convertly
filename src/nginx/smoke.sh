@@ -48,3 +48,10 @@ if echo "$logs" | grep -F "$token" >/dev/null; then
     exit 1
 fi
 echo "ok: share token masked in the access log"
+
+# A request line over nginx's buffer is refused with the API's error body, not nginx's HTML page.
+long="$(head -c 9000 /dev/zero | tr '\0' a)"
+body="$(curl -s -w '\n%{http_code}' "$base/api/v1/formats?x=$long")"
+[ "$(echo "$body" | tail -n 1)" = 414 ] || { echo "FAIL: a 9000-byte URI was not refused with 414" >&2; exit 1; }
+echo "$body" | grep -q '"code": "uri_too_long"' || { echo "FAIL: 414 body lacks uri_too_long" >&2; exit 1; }
+echo "ok: 414 with uri_too_long body"

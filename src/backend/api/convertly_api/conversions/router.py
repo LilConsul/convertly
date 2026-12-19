@@ -5,6 +5,8 @@ from typing import Annotated, Final
 
 from fastapi import APIRouter, Query, Request, Response
 
+from convertly_api.batches import service as batches
+from convertly_api.batches.schemas import FIRST_PAGE, BatchOut, batch_href
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import error_responses
 from convertly_api.conversions import service
@@ -35,13 +37,24 @@ async def create_conversion(
     session: SessionDep,
     redis: RedisDep,
     idempotency_key: IdempotencyKeyHeader = None,
-) -> ConversionOut:
-    """Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``."""
+) -> ConversionOut | BatchOut:
+    """Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.
+
+    With one target the answer is the conversion. With several it is a batch (one item per
+    target, the same as ``POST /batches``), and ``Location`` is the batch.
+    """
+    response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
+    if len(submitted.targets) > 1:
+        batch = await batches.create_for_targets(
+            redis, submitted, owner=session.owner, idempotency_key=idempotency_key
+        )
+        view = await batches.view(redis, batch, limit=FIRST_PAGE)
+        response.headers["Location"] = batch_href(batch.id)
+        return BatchOut.with_items(batch, view.summary, view.window)
     record = await service.submit(
         redis, submitted, owner=session.owner, idempotency_key=idempotency_key
     )
     response.headers["Location"] = conversion_href(record.id)
-    response.headers["Retry-After"] = str(POLL_AFTER_SECONDS)
     return ConversionOut.of(record)
 
 

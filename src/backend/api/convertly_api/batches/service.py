@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from convertly_api.batches import repository
 from convertly_api.batches.archive import Entry
+from convertly_api.batches.schemas import BatchIn
 from convertly_api.common.errors import (
     ApiError,
     BatchNotFinishedHttpError,
@@ -71,7 +72,7 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from redis.asyncio import Redis
 
-    from convertly_api.batches.schemas import BatchIn
+    from convertly_api.conversions.schemas import ConversionIn
     from convertly_api.sessions.service import Session
     from convertly_core.engine.batch import PairPlan, SkippedPairPlan
     from convertly_core.infra.records import FailedPair, FileRecord
@@ -196,6 +197,18 @@ async def create(
         ident=lambda record: record.id,
         namespace="batch",
     )
+
+
+async def create_for_targets(
+    redis: Redis, body: ConversionIn, *, owner: str, idempotency_key: str | None = None
+) -> BatchRecord:
+    """A conversion that asks for several targets, as a batch with one item per target.
+
+    The same as ``POST /batches`` with `file_ids` of this one file, so it is planned, limited,
+    held and idempotent the same way.
+    """
+    batch = BatchIn(file_ids=[body.file_id], targets=body.targets, options=body.options)
+    return await create(redis, batch, owner=owner, idempotency_key=idempotency_key)
 
 
 async def _create_from_zip(

@@ -1,7 +1,7 @@
 """``/api/docs``: FastAPI's Swagger UI, with the CSRF header its requests need.
 
 A write that authenticates by the session cookie must carry ``X-Requested-With``
-(`common.csrf`). Swagger UI sends no such header, so "Try it out" on a ``POST``/``DELETE``
+(`common.middleware.csrf`). Swagger UI sends no such header, so "Try it out" on a ``POST``/``DELETE``
 would get ``403 csrf_header_missing``; this page adds it to every request. The header is not
 auth, so it is no security scheme. ``/api/redoc`` and ``/api/openapi.json`` stay FastAPI's own.
 """
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
-from convertly_api.common.csrf import CSRF_HEADER
+from convertly_api.common.middleware.csrf import CSRF_HEADER
 from convertly_api.common.urls import DOCS_URL
 
 if TYPE_CHECKING:

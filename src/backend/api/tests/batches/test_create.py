@@ -228,11 +228,14 @@ def test_idempotent_retry_returns_the_same_batch(uploaded_many, submit):
     assert again["id"] == first["id"]
 
 
-def test_several_targets_on_conversions_point_to_batches(uploaded_many, client):
+def test_several_targets_on_conversions_make_the_same_batch_as_post_batches(uploaded_many, client):
     [first_file] = uploaded_many(1)
     body = {"file_id": first_file, "targets": ["jpg", "webp"]}
     response = client.post(f"{API_V1}/conversions", json=body)
-    assert "POST /api/v1/batches" in response.json()["errors"][0]["message"]
+    assert response.status_code == HTTPStatus.ACCEPTED
+    batch = response.json()
+    assert response.headers["Location"] == f"{API_V1}/batches/{batch['id']}"
+    assert batch["counts"] == counts(total=2, queued=2)
 
 
 def test_an_item_without_any_target_is_400_naming_it(uploaded_many, submit, redis):

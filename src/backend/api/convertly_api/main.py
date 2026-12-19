@@ -10,9 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from convertly_api.common import docs, handlers, logfilter, openapi
-from convertly_api.common.csrf import CsrfMiddleware
-from convertly_api.common.middleware import RequestIdMiddleware
-from convertly_api.common.ratelimit import RateLimitMiddleware
+from convertly_api.common.middleware.csrf import CsrfMiddleware
+from convertly_api.common.middleware.rate_limit import RateLimitMiddleware
+from convertly_api.common.middleware.request_id import RequestIdMiddleware
+from convertly_api.common.middleware.uri_length import UriLengthMiddleware
 from convertly_api.common.urls import OPENAPI_URL, REDOC_URL
 from convertly_api.events.reader import StreamReader
 from convertly_api.metrics.router import router as metrics_router
@@ -100,6 +101,7 @@ def create_app() -> FastAPI:
     handlers.install(application)
     application.add_middleware(RateLimitMiddleware)  # inside the CSRF guard: its 403 is not counted
     application.add_middleware(CsrfMiddleware)
+    application.add_middleware(UriLengthMiddleware)  # inside CORS: its 414 carries CORS headers
     application.add_middleware(  # outside the CSRF guard, so its 403 carries the CORS headers
         CORSMiddleware,
         allow_origins=settings.cors_origins,

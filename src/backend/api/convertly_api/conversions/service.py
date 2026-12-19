@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import (
     ActiveConversionsLimitHttpError,
-    BatchNotSupportedHttpError,
     ErrorTargetOut,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
@@ -158,9 +157,7 @@ async def _create_claimed[T](
 
 
 async def _create(redis: Redis, body: ConversionIn, *, owner: str) -> ConversionRecord:
-    """Validate, pin the source file, store the conversion and queue it."""
-    if len(body.targets) > 1:
-        raise BatchNotSupportedHttpError
+    """Validate, pin the source file, store the conversion and queue it (one target)."""
     now = now_ms()
     source = await files.get_file(redis, body.file_id, owner=owner, now=now)
     if source is None:

@@ -34,9 +34,7 @@ def needs(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001 - reg
     def register(req):
         registry.register(make_converter("fake", {"txt"}, {"md"}, requires=(req,)))
         if isinstance(req, Program):
-            monkeypatch.setattr(
-                "convertly_core.framework.requirements.shutil.which", lambda _: None
-            )
+            monkeypatch.setattr("convertly_core.framework.requirements.locate", lambda _: None)
 
     return register
 

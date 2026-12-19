@@ -1,10 +1,13 @@
 import subprocess
 import sys
+from pathlib import Path
 from typing import override
 
 import pytest
 
+from convertly_core.core_settings import CoreSettings
 from convertly_core.framework import requirements as r
+from convertly_core.framework.programs import Found
 
 
 def test_module_present():
@@ -49,7 +52,7 @@ def test_check_is_cached():
 
 
 def test_program_found_on_path(monkeypatch):
-    monkeypatch.setattr(r.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(r, "locate", lambda _: Found(Path("/usr/bin/ffmpeg"), "path"))
     assert r.Program("ffmpeg").missing_reason() is None
 
 
@@ -62,7 +65,7 @@ def test_program_found_on_path(monkeypatch):
     ],
 )
 def test_program_missing_reason_has_install_command_for_this_os(monkeypatch, os_name, reason):
-    monkeypatch.setattr(r.shutil, "which", lambda _: None)
+    monkeypatch.setattr(r, "locate", lambda _: None)
     monkeypatch.setattr(r, "current_os", lambda: os_name)
     req = r.Program(
         "ffmpeg", install=(("windows", "winget install ffmpeg"), ("macos", "brew install ffmpeg"))
@@ -91,20 +94,20 @@ def test_program_version_first_line(monkeypatch):
         calls.append((cmd, kwargs["timeout"]))
         return subprocess.CompletedProcess(cmd, 0, stdout="ffmpeg version 7.1\nbuilt with gcc\n")
 
-    monkeypatch.setattr(r.shutil, "which", lambda _: "/bin/ffmpeg")
+    monkeypatch.setattr(r, "locate", lambda _: Found(Path("/bin/ffmpeg"), "path"))
     monkeypatch.setattr(r.subprocess, "run", run)
     assert r.Program("ffmpeg", version_args=("-version",)).version() == "ffmpeg version 7.1"
-    assert calls == [(["/bin/ffmpeg", "-version"], 5)]
+    assert calls == [([str(Path("/bin/ffmpeg")), "-version"], 5)]
 
 
 def test_program_version_none_on_error(monkeypatch):
     def run(cmd, **_):
         raise subprocess.TimeoutExpired(cmd, 5)
 
-    monkeypatch.setattr(r.shutil, "which", lambda _: "/bin/ffmpeg")
+    monkeypatch.setattr(r, "locate", lambda _: Found(Path("/bin/ffmpeg"), "path"))
     monkeypatch.setattr(r.subprocess, "run", run)
     assert r.Program("ffmpeg").version() is None
-    monkeypatch.setattr(r.shutil, "which", lambda _: None)
+    monkeypatch.setattr(r, "locate", lambda _: None)
     assert r.Program("ffmpeg").version() is None
 
 
@@ -125,3 +128,20 @@ def test_program_version_survives_undecodable_output():
     version = r.Program(sys.executable, version_args=("-c", code)).version()
     assert version is not None
     assert version.endswith("v1")
+
+
+def test_managed_program_names_our_command(monkeypatch):
+    monkeypatch.setattr(r, "locate", lambda _: None)
+    assert r.Program("ffmpeg", managed=True).missing_reason() == (
+        "ffmpeg not found on PATH (install: convertly install ffmpeg)"
+    )
+
+
+def test_broken_setting_reason(tmp_path, use_core_settings):
+    path = tmp_path / "gone"
+    use_core_settings(CoreSettings(ffmpeg_path=path))
+    req = r.Program("ffmpeg", managed=True)
+    assert req.missing_reason() == (
+        f"CONVERTLY_FFMPEG_PATH points to {path}, which is not a program"
+    )
+    assert req.version() is None

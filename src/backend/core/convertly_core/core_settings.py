@@ -46,6 +46,8 @@ class CoreSettings(BaseSettings):
         tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
         tool_memory_limit: Address-space limit per external program (accepts "1GB"); unset
             means none. Applied on Linux only, through ``prlimit``.
+        ffmpeg_path: The ffmpeg to run; unset means the one on PATH, else the copy
+            ``convertly install ffmpeg`` made.
         default_min_ssim: How close to the original a WebP must look (SSIM, 0.5-1.0) when no
             ``min_ssim`` is given.
     """
@@ -59,6 +61,7 @@ class CoreSettings(BaseSettings):
     max_image_pixels: int = 100_000_000
     tool_timeout_seconds: float = Field(default=300, gt=0)
     tool_memory_limit: ByteSize | None = None
+    ffmpeg_path: Path | None = None
     default_min_ssim: float = Field(default=0.97, ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)
 
     @classmethod

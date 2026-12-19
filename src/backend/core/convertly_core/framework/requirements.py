@@ -7,13 +7,13 @@ for display only (`convertly doctor`) and are never computed on the conversion p
 import functools
 import importlib.metadata
 import importlib.util
-import shutil
 import subprocess
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, override
 
+from convertly_core.framework.programs import Found, ProgramPathError, locate
 from convertly_core.install_hint import reinstall_command
 
 type OsName = Literal["windows", "macos", "linux"]
@@ -116,7 +116,7 @@ NUMPY = Module("numpy", extra="image")
 
 @dataclass(frozen=True)
 class Program(Requirement):
-    """An external program found on PATH.
+    """An external program: from its setting, PATH or convertly's own copy (see `programs`).
 
     Example:
         ``Program("ffmpeg", install=(("windows", "winget install ffmpeg"),))``
@@ -127,19 +127,34 @@ class Program(Requirement):
         version_args: Arguments that make it print its version.
         install: Pairs of ``("windows" | "macos" | "linux", command)``; a tuple so the
             requirement stays hashable for `check`'s cache.
+        managed: ``convertly install`` can install it, so that is the command to suggest.
     """
 
     program: str
     version_args: tuple[str, ...] = ("--version",)
     install: tuple[tuple[str, str], ...] = ()
+    managed: bool = False
+
+    def locate(self) -> Found | None:
+        """The program this machine would run, or None when there is none.
+
+        Raises:
+            ProgramPathError: Its setting leads to no program.
+        """
+        return locate(self.program)
 
     def _command(self) -> str | None:
+        if self.managed:
+            return f"convertly install {self.program}"
         return dict(self.install).get(current_os())
 
     @override
     def missing_reason(self) -> str | None:
-        if shutil.which(self.program) is not None:
-            return None
+        try:
+            if self.locate() is not None:
+                return None
+        except ProgramPathError as exc:
+            return str(exc)
         command = self._command()
         suffix = "" if command is None else f" (install: {command})"
         return f"{self.program} not found on PATH{suffix}"
@@ -156,12 +171,15 @@ class Program(Requirement):
 
     @override
     def version(self) -> str | None:
-        path = shutil.which(self.program)
-        if path is None:
+        try:
+            found = self.locate()
+        except ProgramPathError:
+            return None
+        if found is None:
             return None
         try:
             done = subprocess.run(  # noqa: S603
-                [path, *self.version_args],
+                [str(found.path), *self.version_args],
                 capture_output=True,
                 text=True,
                 errors="replace",

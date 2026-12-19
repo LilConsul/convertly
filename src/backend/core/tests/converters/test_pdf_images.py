@@ -49,6 +49,7 @@ def test_tiff_selection(document):
         assert getattr(image, "n_frames", 1) == 3
         image.seek(2)
         assert image.size == (600, 150)
+        assert image.info["compression"] == "tiff_adobe_deflate"
 
 
 def test_range_checked_against_document_before_expansion(document):

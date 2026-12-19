@@ -116,7 +116,7 @@ def _write_tiff(frames: Iterable[tuple[int, Image]], stream: BinaryIO, dpi: int)
     # Pillow's save_all materializes append_images before writing the first page.
     with AppendingTiffWriter(stream) as writer:
         for _, frame in frames:
-            frame.save(writer, "TIFF", dpi=(dpi, dpi))
+            frame.save(writer, "TIFF", dpi=(dpi, dpi), compression="tiff_adobe_deflate")
             writer.newFrame()
 
 

@@ -1,4 +1,5 @@
 import codecs
+import time
 
 import pytest
 
@@ -111,6 +112,61 @@ def test_other_formats_get_only_the_markup_they_understand(tmp_path):
     assert "\n<i>Hi</i>\n" in convert(src, "vtt").output.read_text("utf-8")
 
 
+@pytest.mark.parametrize("target", ["ass", "vtt"])
+def test_windows_line_ends_leave_no_carriage_return(tmp_path, target):
+    src = tmp_path / "in.srt"
+    src.write_bytes(b"1\r\n00:00:01,000 --> 00:00:02,000\r\nfirst line\r\nsecond line\r\n\r\n")
+    out = convert(src, target).output.read_bytes()
+    assert b"first line" in out
+    assert b"\r" not in out
+
+
+KARAOKE = "<i.loud>two</i><00:03.500><c> three</c><00:03.800><c> four</c>"
+VTT = (
+    "WEBVTT\n\nintro\n00:01.000 --> 00:02.000\none\n\nNOTE secret comment\n\n"
+    f"scene-2\n00:03.000 --> 00:04.000 align:start\n{KARAOKE}\n\n"
+    "00:05.000 --> 00:06.000\nTom &amp; Jerry &lt;3\n"
+)
+
+
+def test_webvtt_gives_other_formats_only_the_cue_text(tmp_path):
+    """Cue names and notes are left out, inline timestamps dropped and &amp; and the like read."""
+    out = convert(_write(tmp_path / "in.vtt", VTT), "ass").output
+    subs = pysubs2.SSAFile.from_string(out.read_text("utf-8"), format_="ass")
+    assert [(event.start, event.end, event.text) for event in subs] == [
+        (1000, 2000, "one"),
+        (3000, 4000, "{\\i1}two{\\i0} three four"),
+        (5000, 6000, "Tom & Jerry <3"),
+    ]
+
+
+def test_webvtt_to_webvtt_keeps_the_cue_text_but_not_notes_or_names(tmp_path):
+    out = convert(_write(tmp_path / "in.vtt", VTT), "vtt", {"shift": 1}).output
+    text = out.read_text("utf-8")
+    assert f"00:00:04.000 --> 00:00:05.000\n{KARAOKE}\n" in text
+    assert "\nTom &amp; Jerry &lt;3\n" in text
+    assert text.count("-->") == 3
+    assert not any(word in text for word in ("intro", "NOTE", "scene-2"))
+
+
+@pytest.mark.parametrize(
+    "block",
+    [f"NOTE {'x' * 100_000}", f"00:03.000 --> 00:04.000\n{'<' * 5_000}"],
+    ids=["long-note", "unclosed-tags"],
+)
+def test_long_webvtt_lines_are_read_quickly(tmp_path, block):
+    """The patterns must not backtrack over a long line: these took seconds to minutes."""
+    src = _write(tmp_path / "in.vtt", f"WEBVTT\n\n{block}\n\n00:01.000 --> 00:02.000\nHi\n")
+    start = time.perf_counter()
+    convert(src, "srt")
+    assert time.perf_counter() - start < 1.5
+
+
+def test_text_is_escaped_for_webvtt(tmp_path):
+    src = _write(tmp_path / "in.srt", "1\n00:00:01,000 --> 00:00:02,000\nTom & Jerry <3\n")
+    assert "\nTom &amp; Jerry &lt;3\n" in convert(src, "vtt").output.read_text("utf-8")
+
+
 @pytest.mark.parametrize(
     ("source", "target", "options"),
     [("srt", "sub", {}), ("srt", "vtt", {"fps": 25}), ("ass", "srt", {"fps": 25})],
@@ -147,7 +203,12 @@ BAD_TIMESTAMP_ASS = (
 
 
 @pytest.mark.parametrize(
-    ("name", "text"), [("bad.ass", BAD_TIMESTAMP_ASS), ("empty.vtt", "WEBVTT\n")]
+    ("name", "text"),
+    [
+        ("bad.ass", BAD_TIMESTAMP_ASS),
+        ("bad.vtt", "WEBVTT\n\n00:01 --> 00:02\nHi\n"),
+        ("empty.vtt", "WEBVTT\n"),
+    ],
 )
 def test_rejects_unreadable_or_empty_input(tmp_path, name, text):
     with pytest.raises(InvalidInputError):

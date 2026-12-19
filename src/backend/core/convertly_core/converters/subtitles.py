@@ -1,6 +1,8 @@
 """Subtitle conversion with pysubs2."""
 
 import codecs
+import html
+import re
 from typing import TYPE_CHECKING, Annotated, override
 
 from pydantic import AfterValidator, Field, FiniteFloat, ValidationInfo, field_validator
@@ -20,6 +22,10 @@ _PYSUBS2_FORMATS = {"srt": "srt", "vtt": "vtt", "ass": "ass", "ssa": "ssa", "sub
 _HTML_FORMATS = frozenset({"srt", "vtt"})
 """Formats with HTML-like cue markup, which pysubs2 maps to SubStation tags and back, keeping
 only italic, underline and strikeout."""
+_VTT_TAG = re.compile(r"<(/?)([^\s./<>]*+)[^<>]*+>")
+"""A WebVTT tag such as `<i>`, `</c>`, `<v Bob>` or the inline timestamp `<00:03.500>`.
+
+Possessive and without `<` inside, so text full of unclosed `<` takes linear time."""
 
 
 def _text_codec(name: str) -> str:
@@ -41,7 +47,7 @@ class SubtitleConverter(Converter):
     Timings carry over to the millisecond (ASS and SSA store hundredths). The same format as
     target keeps the text of every subtitle as it is. Going from another format to srt or vtt
     keeps italic, underline and strikeout but drops bold, colours, styles and positions. WebVTT
-    cue settings, notes and style blocks are not kept. The output is always UTF-8.
+    cue settings, cue names, notes and style blocks are not kept. The output is always UTF-8.
     """
 
     name = "subtitles"
@@ -87,18 +93,24 @@ class SubtitleConverter(Converter):
         elif keep_markup:
             text = subs.to_string(target, keep_ssa_tags=True)
         else:
+            if target == "vtt":
+                for event in subs:
+                    event.text = html.escape(event.text, quote=False)
             text = subs.to_string(_PYSUBS2_FORMATS[target])
         out = work_dir / f"{src.stem}.{target}"
         out.write_bytes(text.encode("utf-8"))  # bytes: no newline translation on Windows
         return ConverterOutput(files=[out])
 
     def _decode(self, data: bytes) -> str:
-        """Decode by byte-order mark, or with the `encoding` option when there is none."""
+        """Decode by byte-order mark, or with the `encoding` option when there is none.
+
+        Line ends become LF, the only one the parsers split on.
+        """
         encoding = text_encoding(data)
         if encoding == "utf-8-sig" and not data.startswith(codecs.BOM_UTF8):
             encoding = self.encoding
         try:
-            return data.decode(encoding)
+            return data.decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
         except UnicodeDecodeError:
             message = (
                 f"The file is not valid {encoding} text; set the encoding option, such as cp1251."
@@ -144,6 +156,8 @@ def _parse(
     try:
         if source == "sub":
             return pysubs2.SSAFile.from_string(text, format_="microdvd", fps=fps)
+        if source == "vtt":
+            return _parse_webvtt(text, keep_markup=keep_markup)
         if keep_markup:
             return pysubs2.SSAFile.from_string(text, format_=source, keep_html_tags=True)
         return pysubs2.SSAFile.from_string(text, format_=_PYSUBS2_FORMATS[source])
@@ -151,6 +165,36 @@ def _parse(
         raise
     except pysubs2.Pysubs2Error, ValueError:  # bad timestamps raise a plain ValueError
         raise InvalidInputError(f"Cannot read this {source} file.") from None
+
+
+def _parse_webvtt(text: str, *, keep_markup: bool) -> SSAFile:
+    """Read WebVTT cue by cue: only the timing line of each cue and the text under it.
+
+    pysubs2 reads WebVTT as SRT, so a cue name or NOTE block ends up in the text of the cue before,
+    and a line with two inline timestamps reads as a new cue.
+    """
+    import pysubs2
+    from pysubs2.formats import WebVTTFormat
+
+    subs = pysubs2.SSAFile()
+    for block in re.split(r"\n[ \t]*\n", text):
+        # Anchored, so a long line is scanned once. The cue name, if any, is the line before.
+        timing = re.search(r"^.*-->.*", block, re.MULTILINE)
+        if timing is None:  # the header, or a NOTE, STYLE or REGION block
+            continue
+        # Not exactly two timestamps raises ValueError, which _parse reports as unreadable.
+        start, end = map(WebVTTFormat.timestamp_to_ms, WebVTTFormat.TIMESTAMP.findall(timing[0]))
+        cue = block[timing.end() :].strip()
+        if not keep_markup:
+            cue = html.unescape(_VTT_TAG.sub(_ssa_tag, cue))
+        subs.append(pysubs2.SSAEvent(start=start, end=end, text=cue.replace("\n", "\\N")))
+    return subs
+
+
+def _ssa_tag(tag: re.Match[str]) -> str:
+    """The SubStation tag for a WebVTT `<i>`, `<b>`, `<u>` or `<s>` (classes allowed), or nothing."""
+    closing, name = tag.groups()
+    return f"{{\\{name}{0 if closing else 1}}}" if name in {"i", "b", "u", "s"} else ""
 
 
 def _option_error(name: str, message: str) -> InvalidOptionsError:

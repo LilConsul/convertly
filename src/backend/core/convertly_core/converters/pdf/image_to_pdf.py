@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from convertly_core.converters.image import ImageConverter
 from convertly_core.converters.raster import fit_mode, open_image
+from convertly_core.errors import InvalidInputError
 from convertly_core.framework import Converter, Module, register
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.options import choice_labels
@@ -82,6 +83,17 @@ class ImageToPdfConverter(Converter):
             pagesize=_PAGE_SIZES.get(self.page_size), border=(self.margin, self.margin)
         )
         out = work_dir / f"out.{target}"
-        with out.open("wb") as stream:
-            img2pdf.convert(data, layout_fun=layout, outputstream=stream)
+        try:
+            with out.open("wb") as stream:
+                img2pdf.convert(data, layout_fun=layout, outputstream=stream)
+        except (
+            img2pdf.AlphaChannelError,
+            img2pdf.ExifOrientationError,
+            img2pdf.ImageOpenError,
+            img2pdf.JpegColorspaceError,
+            img2pdf.NegativeDimensionError,
+            img2pdf.PdfTooLargeError,
+            img2pdf.UnsupportedColorspaceError,
+        ):
+            raise InvalidInputError(f"{src.name} cannot be placed in a PDF") from None
         return ConverterOutput(files=[out])

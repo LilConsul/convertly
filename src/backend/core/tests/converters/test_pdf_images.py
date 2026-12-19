@@ -4,6 +4,7 @@ import pytest
 
 from convertly_core import (
     InputTooLargeError,
+    InvalidInputError,
     InvalidOptionsError,
     PasswordRequired,
     WrongPassword,
@@ -174,6 +175,19 @@ def test_margins_must_leave_space(tmp_path):
     Image.new("RGB", (72, 72)).save(src)
     with pytest.raises(InvalidOptionsError):
         convert(src, "pdf", {"page_size": "letter", "margin": 306})
+
+
+def test_img2pdf_errors_are_invalid_input(tmp_path, monkeypatch):
+    img2pdf = pytest.importorskip("img2pdf")
+
+    def reject(*_args, **_kwargs):
+        raise img2pdf.ExifOrientationError("Unsupported flipped rotation mode (2)")
+
+    monkeypatch.setattr(img2pdf, "convert", reject)
+    src = tmp_path / "image.png"
+    Image.new("RGB", (16, 16)).save(src)
+    with pytest.raises(InvalidInputError, match=r"image\.png cannot be placed in a PDF"):
+        convert(src, "pdf")
 
 
 def test_render_image_content(tmp_path):

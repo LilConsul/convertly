@@ -26,6 +26,7 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Structured data](#structured-data)
 - [Unlock a PDF](#unlock-a-pdf)
 - [PDF to images](#pdf-to-images)
+- [PDF to text and Markdown](#pdf-to-text-and-markdown)
 - [Images to PDF](#images-to-pdf)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
@@ -331,6 +332,35 @@ Error: Invalid options for pdf_to_image
 
 An encrypted PDF asks for its password as in [Unlock a PDF](#unlock-a-pdf), and with `--json` or
 without a terminal it reports `password_required`.
+
+## PDF to text and Markdown
+
+Choose `md` or `txt` as the target to extract the text of a PDF. This run used
+`test-files/documents/basic.pdf` from the repository:
+
+```sh
+convertly basic.pdf -t md
+```
+
+```text
+basic.pdf -> basic.md  106 kB -> 263 B (-100%)  0.3 s, text match 100%, structure OK (Similarity estimate, not a guarantee.)
+```
+
+Markdown keeps the headings (from larger fonts), bulleted and numbered lists, and tables drawn with
+ruling lines, as pipe tables. Plain text keeps the same blocks without markup, with table cells
+separated by tabs. Words split across lines by a hyphen are joined, and two-column pages are read
+column by column. Images are dropped, and there is no OCR: a scanned PDF, whose pages are pictures
+of text, fails with `invalid_input`.
+
+The options:
+
+- `--pages LIST`: the one-based pages to extract, as in [PDF to images](#pdf-to-images).
+- `--check-fidelity` / `--no-check-fidelity` (`md` only, on by default): compare the Markdown with
+  the PDF's text and add a report to the summary: how many of the words match, and warnings for
+  a page whose text is mostly missing, tables or images not kept, text out of order and characters
+  that could not be decoded. It is an estimate, not a guarantee.
+
+An encrypted PDF asks for its password as in [Unlock a PDF](#unlock-a-pdf).
 
 ## Images to PDF
 

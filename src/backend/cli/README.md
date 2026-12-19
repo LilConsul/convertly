@@ -76,7 +76,7 @@ right-click menu of Explorer.
 | Video | MPEG-TS | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
-| Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
+| Document | PDF | JPEG, Markdown, PDF, PNG, TIFF, TXT, WebP | PDF to image, PDF to text, Unlock PDF |
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | JSON | JSON, Property list, TOML, XML, YAML | Structured data |
 | Text | Property list | JSON, Property list, TOML, XML, YAML | Structured data |

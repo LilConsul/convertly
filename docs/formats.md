@@ -9,6 +9,7 @@ in convertly_core. Do not edit. -->
 |:--|:--|:--|:--|:--|
 | BMP | Image | `.bmp` | - | `image/bmp` |
 | GIF | Image | `.gif` | - | `image/gif` |
+| JPEG 2000 | Image | `.jp2` | - | `image/jp2` |
 | JPEG | Image | `.jpg`, `.jpeg`, `.jpe` | `jpeg`, `jpe` | `image/jpeg` |
 | PNG | Image | `.png` | - | `image/png` |
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
@@ -34,6 +35,7 @@ in convertly_core. Do not edit. -->
 | `bmp` | `bmp` | `image` |
 | `bmp` | `gif` | `image` |
 | `bmp` | `jpg` | `image` |
+| `bmp` | `pdf` | `image_to_pdf` |
 | `bmp` | `png` | `image` |
 | `bmp` | `tiff` | `image` |
 | `bmp` | `webp` | `webp` |
@@ -44,31 +46,43 @@ in convertly_core. Do not edit. -->
 | `gif` | `mkv` | `animation` |
 | `gif` | `mov` | `animation` |
 | `gif` | `mp4` | `animation` |
+| `gif` | `pdf` | `image_to_pdf` |
 | `gif` | `png` | `image` |
 | `gif` | `tiff` | `image` |
 | `gif` | `webm` | `animation` |
 | `gif` | `webp` | `webp` |
+| `jp2` | `bmp` | `image` |
+| `jp2` | `gif` | `image` |
+| `jp2` | `jpg` | `image` |
+| `jp2` | `pdf` | `image_to_pdf` |
+| `jp2` | `png` | `image` |
+| `jp2` | `tiff` | `image` |
+| `jp2` | `webp` | `webp` |
 | `jpg` | `bmp` | `image` |
 | `jpg` | `gif` | `image` |
 | `jpg` | `jpg` | `image` |
+| `jpg` | `pdf` | `image_to_pdf` |
 | `jpg` | `png` | `image` |
 | `jpg` | `tiff` | `image` |
 | `jpg` | `webp` | `webp` |
 | `png` | `bmp` | `image` |
 | `png` | `gif` | `image` |
 | `png` | `jpg` | `image` |
+| `png` | `pdf` | `image_to_pdf` |
 | `png` | `png` | `image` |
 | `png` | `tiff` | `image` |
 | `png` | `webp` | `webp` |
 | `tiff` | `bmp` | `image` |
 | `tiff` | `gif` | `image` |
 | `tiff` | `jpg` | `image` |
+| `tiff` | `pdf` | `image_to_pdf` |
 | `tiff` | `png` | `image` |
 | `tiff` | `tiff` | `image` |
 | `tiff` | `webp` | `webp` |
 | `webp` | `bmp` | `image` |
 | `webp` | `gif` | `image` |
 | `webp` | `jpg` | `image` |
+| `webp` | `pdf` | `image_to_pdf` |
 | `webp` | `png` | `image` |
 | `webp` | `tiff` | `image` |
 | `webp` | `webp` | `webp` |
@@ -228,7 +242,11 @@ in convertly_core. Do not edit. -->
 | `wmv` | `wav` | `soundtrack` |
 | `wmv` | `webm` | `video` |
 | `wmv` | `webp` | `video` |
+| `pdf` | `jpg` | `pdf_to_image` |
 | `pdf` | `pdf` | `pdf_unlock` |
+| `pdf` | `png` | `pdf_to_image` |
+| `pdf` | `tiff` | `pdf_to_image` |
+| `pdf` | `webp` | `pdf_to_image` |
 
 ## Converters
 
@@ -237,7 +255,7 @@ in convertly_core. Do not edit. -->
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `quality` | integer | - | `[1, 100]` | - | `jpg` | JPEG quality. Only for jpg output. |
 
 ### Soundtrack (`soundtrack`)
@@ -273,6 +291,21 @@ in convertly_core. Do not edit. -->
 | `fps` | number | - | `(0, 120]` | - | all | Frames per second. By default as in the input, but 12 for gif and 15 for webp. |
 | `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
 
+### Image to PDF (`image_to_pdf`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
+| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
+
+### PDF to image (`pdf_to_image`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `dpi` | integer | `150` | `(0, -]` | - | all | Rendering resolution in dots per inch. |
+| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
+
 ### Unlock PDF (`pdf_unlock`)
 
 No options.
@@ -282,7 +315,7 @@ No options.
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
 | `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
 | `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |

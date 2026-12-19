@@ -183,7 +183,6 @@ Bitrate = Annotated[
 ]
 """An audio bitrate in kbit/s, 32 to 512: 192 or "192k"."""
 
-
 _PAGE_SPAN = r"[1-9][0-9]*(?:-[1-9][0-9]*)?"
 _PAGES_PATTERN = rf"^\s*{_PAGE_SPAN}(?:\s*,\s*{_PAGE_SPAN})*\s*$"
 

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `formats` answers "what can this become?". With no arguments it lists every conversion this
 machine can run. With a QUERY it looks one thing up: a file, a format, an extension, a MIME type,
@@ -22,18 +22,23 @@ convertly formats
 
 ```text
 ╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ bmp   →  gif jpg png tiff                                                                        │
-│ gif   →  bmp jpg png tiff                                                                        │
-│ jpg   →  bmp gif png tiff                                                                        │
-│ png   →  bmp gif jpg tiff                                                                        │
-│ tiff  →  bmp gif jpg png                                                                         │
-│ webp  →  bmp gif jpg png tiff                                                                    │
+│ bmp   →  gif jpg pdf png tiff webp                                                               │
+│ gif   →  bmp jpg pdf png tiff webp                                                               │
+│ jp2   →  bmp gif jpg pdf png tiff webp                                                           │
+│ jpg   →  bmp gif pdf png tiff webp                                                               │
+│ png   →  bmp gif jpg pdf tiff webp                                                               │
+│ tiff  →  bmp gif jpg pdf png webp                                                                │
+│ webp  →  bmp gif jpg pdf png tiff                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+╭─ Document ───────────────────────────────────────────────────────────────────────────────────────╮
+│ pdf  →  jpg png tiff webp                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+bmp, gif, jpg, png, tiff, webp and pdf can also be re-encoded to themselves (same format, new
+options).
 ```
 
 Each panel is a category. The left column is the source format, the right one what it can become.
-`webp` can be read but not written, so it has a row but never shows up as a target.
+`jp2` can be read but not written, so it has a row but never shows up as a target.
 
 ## Look one thing up
 
@@ -57,10 +62,10 @@ convertly formats photo.png
 ```text
 photo.png: png (image)
 ╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ png  →  bmp gif jpg tiff                                                                         │
+│ png  →  bmp gif jpg pdf tiff webp                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 png can also be re-encoded to itself (same format, new options).
-These convert to png: bmp gif jpg tiff webp
+These convert to png: bmp gif jp2 jpg tiff webp pdf
 ```
 
 An extension or MIME type says which format it is first:
@@ -72,10 +77,10 @@ convertly formats .tif
 ```text
 .tif is tiff (image)
 ╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ tiff  →  bmp gif jpg png                                                                         │
+│ tiff  →  bmp gif jpg pdf png webp                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 tiff can also be re-encoded to itself (same format, new options).
-These convert to tiff: bmp gif jpg png webp
+These convert to tiff: bmp gif jp2 jpg png webp pdf
 ```
 
 A known format with nothing to convert it to says so, and still exits `0`:
@@ -104,24 +109,38 @@ convertly formats image
 
 ```text
 ╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ bmp   →  gif jpg png tiff                                                                        │
+│ bmp   →  gif jpg pdf png tiff webp                                                               │
 ...
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+bmp, gif, jpg, png, tiff and webp can also be re-encoded to themselves (same format, new options).
 ╭─ Image options ──────────────────────────────────────────────────────────────────────────────────╮
 │ --resize                              TEXT                       Fit within WIDTHxHEIGHT,        │
 │                                                                  keeping aspect ratio. Never     │
 │                                                                  upscales.                       │
+│ --strip-metadata/--no-strip-metadata                             Remove EXIF (camera, GPS),      │
+│                                                                  comments and other metadata.    │
+│                                                                  The colour profile is kept.     │
+│                                                                  [default: on]                   │
 │ --quality                             INTEGER RANGE [1<=x<=100]  JPEG quality. Only for jpg      │
 │                                                                  output.                         │
-│ --strip-metadata/--no-strip-metadata                             Remove EXIF metadata (camera,   │
-│                                                                  GPS). The colour profile is     │
-│                                                                  kept: it is colour data.        │
-│                                                                  [default: on]                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Image to PDF options ───────────────────────────────────────────────────────────────────────────╮
+│ --strip-metadata/--no-strip-metadata                       Remove EXIF (camera, GPS), comments   │
+│                                                            and other metadata. The colour        │
+│                                                            profile is kept. [default: on]        │
+│ --page-size                           [fit|a4|letter]      Fit the page to the image or center   │
+│                                                            it proportionally on A4 or Letter.    │
+│                                                            [default: fit]                        │
+│ --margin                              NUMBER RANGE [x>=0]  Minimum margin on each side in PDF    │
+│                                                            points (72 points per inch).          │
+│                                                            [default: 0]                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+...
 ```
 
-`--converter NAME` does the same without the QUERY.
+A category also brings the options of every other converter that reads it, here
+`Image to PDF options` and `WebP options`. `--converter NAME` shows one converter alone: its rows
+and its options.
 
 ## Filter with flags
 
@@ -143,7 +162,8 @@ convertly formats --all
 
 ```text
 ...
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+bmp, gif, jpg, png, tiff, webp and pdf can also be re-encoded to themselves (same format, new
+options).
 Missing tools: none, every conversion can run here.
 ```
 
@@ -157,14 +177,17 @@ convertly formats --no-color
 ```
 
 ```text
-From  To                    Group
-bmp   gif jpg png tiff      image
-gif   bmp jpg png tiff      image
-jpg   bmp gif png tiff      image
-png   bmp gif jpg tiff      image
-tiff  bmp gif jpg png       image
-webp  bmp gif jpg png tiff  image
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+From  To                             Group
+bmp   gif jpg pdf png tiff webp      image
+gif   bmp jpg pdf png tiff webp      image
+jp2   bmp gif jpg pdf png tiff webp  image
+jpg   bmp gif pdf png tiff webp      image
+png   bmp gif jpg pdf tiff webp      image
+tiff  bmp gif jpg pdf png webp       image
+webp  bmp gif jpg pdf png tiff       image
+pdf   jpg png tiff webp              document
+bmp, gif, jpg, png, tiff, webp and pdf can also be re-encoded to themselves (same format, new
+options).
 ```
 
 `--json` prints one object for scripts. It is the same shape the API returns from its formats
@@ -177,7 +200,7 @@ convertly formats --from webp --json
 ```
 
 ```json
-{"query": null, "categories": [{"name": "image", "label": "Image"}, {"name": "audio", "label": "Audio"}, {"name": "video", "label": "Video"}, {"name": "document", "label": "Document"}, {"name": "archive", "label": "Archive"}, {"name": "text", "label": "Text"}], "formats": [{"format": "webp", "label": "WebP", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "label": "BMP", "converter": "image", "available": true, "reason": null}, {"format": "gif", "label": "GIF", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "label": "JPEG", "converter": "image", "available": true, "reason": null}, {"format": "png", "label": "PNG", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "label": "TIFF", "converter": "image", "available": true, "reason": null}]}], "converters": []}
+{"query": null, "categories": [{"name": "image", "label": "Image"}, {"name": "audio", "label": "Audio"}, {"name": "video", "label": "Video"}, {"name": "document", "label": "Document"}, {"name": "archive", "label": "Archive"}, {"name": "text", "label": "Text"}], "formats": [{"format": "webp", "label": "WebP", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "label": "BMP", "converter": "image", "available": true, "reason": null}, {"format": "gif", "label": "GIF", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "label": "JPEG", "converter": "image", "available": true, "reason": null}, {"format": "pdf", "label": "PDF", "converter": "image_to_pdf", "available": true, "reason": null}, {"format": "png", "label": "PNG", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "label": "TIFF", "converter": "image", "available": true, "reason": null}, {"format": "webp", "label": "WebP", "converter": "webp", "available": true, "reason": null}]}], "converters": []}
 ```
 
 `formats` has no quiet mode.

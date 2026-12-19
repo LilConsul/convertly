@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-14 | 2026-12-14 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `info` shows what a file really is: its format, size, details such as dimensions, colour mode and
 EXIF, and the formats it can become on this machine.
@@ -22,7 +22,7 @@ photo.jpg
   Orientation     rotated 90 deg (EXIF 6)
   GPS             present
   Colour profile  sRGB IEC61966-2.1
-  Can become      bmp, gif, png, tiff, webp
+  Can become      bmp, gif, pdf, png, tiff, webp
 ```
 
 The format comes from the content, never the extension. When they disagree (a `photo.png` that is
@@ -50,7 +50,7 @@ The output has no colour. In a terminal it uses `×` and `°`; piped, with `--no
   "extension_format": "jpg",
   "extension_matches": true,
   "details": {"Dimensions": "4032 × 3024", "Colour mode": "RGB"},
-  "can_become": ["bmp", "gif", "png", "tiff", "webp"]
+  "can_become": ["bmp", "gif", "pdf", "png", "tiff", "webp"]
 }
 ```
 

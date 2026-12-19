@@ -22,6 +22,8 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Converter options](#converter-options)
 - [WebP](#webp)
 - [Unlock a PDF](#unlock-a-pdf)
+- [PDF to images](#pdf-to-images)
+- [Images to PDF](#images-to-pdf)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
@@ -55,7 +57,7 @@ Leave `-t` out in a terminal and convertly asks for the target: see
 it stops with the list of targets instead:
 
 ```text
-Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
+Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, pdf, tiff, webp
 ```
 
 To find out what a file can become before converting it, use
@@ -187,6 +189,103 @@ file's error. Other batch failures use exit code 4.
 For multiple PDFs, use `--replace` to unlock them in place. Each successfully converted original
 moves to the trash. Ordinary batches skip files already in the target format. To keep the originals
 and write separate copies, run the single-file command for each PDF.
+
+## PDF to images
+
+Choose `png`, `jpg`, `webp` or `tiff` as the target to render the pages of a PDF:
+
+```sh
+convertly report.pdf -t png
+```
+
+```text
+report.pdf -> report.zip  1.1 MB -> 482 kB (-57%)  0.8 s, 12 files zipped
+```
+
+Each page becomes one image, and several pages come back as one ZIP. The page numbers in the names
+are padded to the same width, so they sort in page order: `page-01.png` to `page-12.png`. A single
+page is written as it is (`report.png`), and `tiff` puts every page into one multi-page TIFF
+(`report.tiff`) instead of a ZIP. Each `webp` page is the smallest WebP that keeps the
+`CONVERTLY_DEFAULT_MIN_SSIM` similarity, as in [WebP](#webp); the WebP options do not apply here.
+
+The options:
+
+- `--dpi N`: the rendering resolution, 150 by default. An A4 page at 150 DPI is 1240 × 1754 pixels.
+  A page that would have more pixels than `CONVERTLY_MAX_IMAGE_PIXELS` (100 million by default)
+  fails as too large, and so do selected pages that together have more than five times that
+  (500 million, about 230 A4 pages at 150 DPI). Both are checked before any page is rendered.
+- `--pages LIST`: the one-based pages to render, such as `1-3,5`, each once. Spaces around the
+  commas are fine. Without it, every page is rendered.
+
+```sh
+convertly report.pdf -t jpg --pages "1-3, 12" --dpi 72 -o small
+```
+
+```text
+report.pdf -> report.zip  1.1 MB -> 112 kB (-90%)  0.3 s, 4 files zipped
+```
+
+The ZIP holds `page-01.jpg`, `page-02.jpg`, `page-03.jpg` and `page-12.jpg`: the padding follows the
+document's page count, not the selection's. A page the document does not have, or a range that runs
+backwards, is a usage error (exit `2`):
+
+```text
+PS> convertly report.pdf -t png --pages 13
+Error: Page numbers must be between 1 and 12.
+
+PS> convertly report.pdf -t png --pages 3-1
+Error: Invalid options for pdf_to_image
+  --pages: Value error, Page ranges must be ascending
+```
+
+An encrypted PDF asks for its password as in [Unlock a PDF](#unlock-a-pdf), and with `--json` or
+without a terminal it reports `password_required`.
+
+## Images to PDF
+
+Choose `pdf` as the target to place an image on a PDF page:
+
+```sh
+convertly photo.png -t pdf
+```
+
+```text
+photo.png -> photo.pdf  116 kB -> 117 kB (+1%)  0.4 s
+```
+
+Every image format convertly reads can become a PDF: bmp, gif, jp2, jpg, png, tiff and webp. Each
+image becomes its own one-page PDF, made from its first frame (of an animated GIF or WebP, or of a
+multi-page TIFF), and turned upright as its EXIF orientation asks. A JPEG's compressed image is
+copied in as it is, unless its EXIF asks for a mirror, so it loses no quality. Other images, JPEG
+2000 included, are stored losslessly.
+
+The options:
+
+- `--strip-metadata/--no-strip-metadata`: on by default, it leaves out the image's EXIF (camera
+  details, GPS location), XMP, comments and anything appended after a JPEG's image data; the colour
+  profile stays. `--no-strip-metadata` copies a JPEG in whole, metadata included.
+- `--page-size fit|a4|letter`: `fit` (the default) makes the page the size of the image at its DPI,
+  or at 96 DPI when the file names none. `a4` and `letter` scale the image to the largest size that
+  fits the page and centre it. A PDF page is at least 3 points (about 1 mm) on each side, so a
+  tiny image, such as an icon saved at 300 DPI, needs `a4` or `letter`.
+- `--margin POINTS`: the smallest space left on each side, in PDF points (72 per inch, so `36` is
+  half an inch); 0 by default. With `fit` it adds a border around the image.
+
+```sh
+convertly photo.jpg -t pdf --page-size a4 --margin 36 -o a4
+```
+
+```text
+photo.jpg -> photo.pdf  155 kB -> 157 kB (+1%)  0.3 s
+```
+
+On A4 or Letter, margins that leave no room for the image are a usage error (exit `2`):
+
+```text
+PS> convertly photo.png -t pdf --page-size letter --margin 400
+Error: Invalid options for image_to_pdf
+  Value error, Margins must leave room for the image
+```
 
 ## Choose where the result goes
 
@@ -586,7 +685,7 @@ A skipped file adds `"skipped": true` and a `reason` (`exists` or `up_to_date`).
 object with a code, the message, field errors and suggestions:
 
 ```json
-{"error": {"code": "unsupported", "message": "No conversion from png to webp", "errors": [], "suggestions": ["png", "bmp", "gif", "jpg", "tiff"]}}
+{"error": {"code": "unsupported", "message": "No conversion from png to mp4", "errors": [], "suggestions": ["png", "bmp", "gif", "jpg", "pdf", "tiff", "webp"]}}
 ```
 
 For a batch it is one object with every file and a summary. `status` is `converted`, `skipped`,
@@ -617,9 +716,9 @@ a file.
 Every error says what went wrong and, when it can, what would work:
 
 ```text
-PS> convertly photo.png -t pdf
-Error: No conversion from png to pdf
-photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
+PS> convertly photo.png -t mp4
+Error: No conversion from png to mp4
+photo.png (png) can become: png (keep format), bmp, gif, jpg, pdf, tiff, webp
 
 PS> convertly missing.png -t jpg
 Error: missing.png not found

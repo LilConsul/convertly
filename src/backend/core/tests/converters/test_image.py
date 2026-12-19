@@ -24,6 +24,13 @@ def test_webp_source(make_image):
     assert engine.convert(make_image("in.webp"), "png").output.suffix == ".png"
 
 
+@pytest.mark.parametrize("target", [*PIL_NAMES, "webp"])
+def test_jp2_source(make_image, tmp_path, target):
+    out = engine.convert(make_image("in.jp2"), target, out_dir=tmp_path / "out").output
+    with Image.open(out) as im:
+        assert im.size == (8, 8)
+
+
 def test_rgba_to_jpg_flattens_on_white(make_image):
     src = make_image("in.png", mode="RGBA", color=(0, 0, 0, 0))
     with Image.open(engine.convert(src, "jpg").output) as im:
@@ -91,6 +98,17 @@ def test_strip_metadata_default_and_keep(make_image, tmp_path):
     with Image.open(stripped) as a, Image.open(kept) as b:
         assert 0x010E not in a.getexif()
         assert b.getexif()[0x010E] == "hi"
+
+
+@pytest.mark.parametrize(("source", "target"), [("jpg", "jpg"), ("gif", "gif"), ("jp2", "jpg")])
+def test_strip_metadata_drops_comment(tmp_path, source, target):
+    src = tmp_path / f"in.{source}"
+    Image.new("RGB", (8, 8)).save(src, comment=b"private")
+    stripped = engine.convert(src, target, out_dir=tmp_path / "a").output
+    kept = engine.convert(src, target, {"strip_metadata": False}, out_dir=tmp_path / "b").output
+    with Image.open(stripped) as a, Image.open(kept) as b:
+        assert "comment" not in a.info
+        assert b.info["comment"] == b"private"
 
 
 def test_exif_orientation_applied(make_image):

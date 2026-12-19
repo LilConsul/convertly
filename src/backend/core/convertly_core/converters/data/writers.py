@@ -26,6 +26,7 @@ _XLSX_NAME_LENGTH = 31
 # What Excel refuses in a sheet name, plus what XML cannot hold (the ODS writer refuses it too)
 _UNSAFE_SHEET_NAME = re.compile(r"[\[\]*?:/\\\x00-\x1f\ud800-\udfff\ufffe\uffff]")
 _XML_NAME_CHARS = {"_", ".", "-"}
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +53,8 @@ def write_table(
         ValueError: `sheets` has several frames and `target` is no spreadsheet.
         InvalidInputError: A sheet is over the limits of an XLSX file, or a sqlite table has no
             columns.
-        InvalidOptionsError: The delimiter is not one character that a csv file can use.
+        InvalidOptionsError: The delimiter is not one character that a csv file can use, or the
+            sqlite table name is empty.
     """
     if target in _SPREADSHEET_WRITERS:
         frames = {name: _prepare(frame, target) for name, frame in sheets.items()}
@@ -191,9 +193,17 @@ def _write_html(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
     out.write_text(html, encoding="utf-8", newline="\n")
 
 
+def _md_text(value: object) -> object:
+    """A text safe in a table cell: `|` escaped, a line break shown as `<br>`."""
+    if not isinstance(value, str):
+        return value
+    return _LINE_BREAK.sub("<br>", value).replace("|", "\\|")
+
+
 def _write_md(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
     # tabulate shows pandas' NA as `<NA>` and NaN as `nan`; only None is an empty cell
-    shown = frame.astype(object).where(frame.notna(), None)
+    shown = frame.astype(object).map(_md_text).astype(object).where(frame.notna(), None)
+    shown = shown.set_axis([_md_text(name) for name in shown.columns], axis=1)
     # and it would reformat a text that looks like a number ("007", "1e3")
     markdown = shown.to_markdown(index=False, disable_numparse=True)
     out.write_text(markdown + "\n", encoding="utf-8", newline="\n")
@@ -224,6 +234,11 @@ def _write_xml(frame: DataFrame, out: Path, _opts: WriteOptions) -> None:
 
 
 def _write_sqlite(frame: DataFrame, out: Path, opts: WriteOptions) -> None:
+    if not opts.table.strip():
+        message = "The table name must not be empty"
+        raise InvalidOptionsError(
+            message, errors=[ErrorDetail(loc=("table",), msg=message, type="value_error")]
+        )
     if frame.columns.empty:
         raise InvalidInputError("The table has no columns, so a database table cannot be made")
     with closing(sqlite3.connect(out)) as conn:

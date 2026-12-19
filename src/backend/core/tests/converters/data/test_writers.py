@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -115,6 +116,38 @@ def test_write_nullable_md(tmp_path):
     assert "| name" in text
     assert "<NA>" not in text
     assert "nan" not in text
+
+
+def _md_rows(text: str) -> list[list[str]]:
+    """Each table line split into cells on unescaped pipes, without the outer empty parts."""
+    return [re.split(r"(?<!\\)\|", line)[1:-1] for line in text.splitlines()]
+
+
+def test_md_escapes_pipe_in_cell(tmp_path):
+    frame = pd.DataFrame({"name": ["a|b", "c"], "n": [1, 2]})
+    text = _write(tmp_path, frame, "md").read_text(encoding="utf-8")
+    rows = _md_rows(text)
+    assert len(rows) == 4
+    assert {len(row) for row in rows} == {2}
+    assert "a\\|b" in rows[2][0]
+
+
+def test_md_turns_line_break_into_br(tmp_path):
+    frame = pd.DataFrame({"name": ["x\ny", "p\r\nq", "r\rs"], "n": [1, 2, 3]})
+    text = _write(tmp_path, frame, "md").read_text(encoding="utf-8")
+    rows = _md_rows(text)
+    assert len(text.splitlines()) == 5
+    assert {len(row) for row in rows} == {2}
+    assert [row[0].strip() for row in rows[2:]] == ["x<br>y", "p<br>q", "r<br>s"]
+
+
+def test_md_escapes_pipe_and_line_break_in_column_name(tmp_path):
+    frame = pd.DataFrame({"p|q": ["a"], "r\ns": ["b"]})
+    text = _write(tmp_path, frame, "md").read_text(encoding="utf-8")
+    rows = _md_rows(text)
+    assert len(rows) == 3
+    assert {len(row) for row in rows} == {2}
+    assert [cell.strip() for cell in rows[0]] == ["p\\|q", "r<br>s"]
 
 
 @pytest.mark.parametrize("target", TARGETS)
@@ -285,6 +318,13 @@ def test_sqlite_table_name(tmp_path):
         rows = conn.execute("select count(*) from people").fetchone()
     conn.close()
     assert rows == (3,)
+
+
+@pytest.mark.parametrize("table", ["", " ", "\t\n"])
+def test_sqlite_empty_table_name(tmp_path, table):
+    with pytest.raises(InvalidOptionsError) as caught:
+        _write(tmp_path, _plain(), "sqlite", table=table)
+    assert caught.value.errors[0]["loc"] == ("table",)
 
 
 def _sheets(path: Path) -> list[str]:

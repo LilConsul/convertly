@@ -154,6 +154,9 @@ export interface paths {
         /**
          * Create Conversion
          * @description Queue a conversion of a file uploaded before with ``POST /files``. Poll ``Location``.
+         *
+         *     With one target the answer is the conversion. With several it is a batch (one item per
+         *     target, the same as ``POST /batches``), and ``Location`` is the batch.
          */
         post: operations["create_conversion"];
         delete?: never;
@@ -1089,7 +1092,7 @@ export interface components {
         };
         /**
          * ConversionIn
-         * @description Convert an uploaded file.
+         * @description Convert an uploaded file to one target, or to several as a batch.
          */
         ConversionIn: {
             /**
@@ -1110,7 +1113,7 @@ export interface components {
             };
             /**
              * Targets
-             * @description Target formats, e.g. ["webp"]. One target for now.
+             * @description Target formats, e.g. ["webp"]. Several make a batch, one item per target: the answer is that batch, as from `POST /batches`.
              * @example [
              *       "webp"
              *     ]
@@ -1491,7 +1494,7 @@ export interface components {
          * @description Stable machine-readable reasons. Adding one is a breaking change to the contract.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_not_supported" | "batch_too_large" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
+        ErrorCode: "invalid_request" | "missing_field" | "invalid_field" | "digest_mismatch" | "invalid_options" | "unsupported" | "batch_too_large" | "invalid_input" | "password_required" | "wrong_password" | "input_too_large" | "storage_quota_exceeded" | "missing_tool" | "timeout" | "output_exists" | "conversion_failed" | "session_expired" | "csrf_header_missing" | "not_found" | "method_not_allowed" | "uri_too_long" | "file_in_use" | "idempotency_key_reused" | "request_in_progress" | "result_not_ready" | "batch_not_finished" | "rate_limited" | "active_conversions_limit" | "open_batches_limit" | "service_unavailable" | "storage_full" | "storage_unavailable" | "internal_error";
         /**
          * ErrorOut
          * @description One problem with the request.
@@ -3088,10 +3091,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversionOut"];
+                    "application/json": components["schemas"]["ConversionOut"] | components["schemas"]["BatchOut"];
                 };
             };
-            /** @description `batch_not_supported`: Only one target per conversion; for several, use `POST /api/v1/batches`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
+            /** @description `batch_too_large`: The batch is too large; see `max_batch_items` and `max_batch_bytes` in `GET /api/v1/limits`.<br>`unsupported`: This conversion is not supported.<br>`invalid_options`: The options are not valid for this converter.<br>`missing_field`: A required field is missing.<br>`invalid_field`: A field has an invalid value.<br>`invalid_request`: The request is not valid. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3136,7 +3139,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseOut"];
                 };
             };
-            /** @description `active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`rate_limited`: Too many requests; slow down. */
+            /** @description `active_conversions_limit`: Too many conversions are queued or running; wait for one to finish.<br>`open_batches_limit`: Too many batches are unfinished; wait for one to finish. See `max_open_batches` in `GET /api/v1/limits`.<br>`rate_limited`: Too many requests; slow down. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

@@ -222,14 +222,6 @@ class UnsupportedHttpError(BadRequestHttpError):
         return cls(f"{sentence(str(exc))}{hint}")
 
 
-class BatchNotSupportedHttpError(BadRequestHttpError):
-    """``400``: more than one target in one conversion."""
-
-    code = ErrorCode.BATCH_NOT_SUPPORTED
-    message = f"Only one target per conversion; for several, use `POST {API_V1}/batches`."
-    target = ErrorTargetOut(type="field", name="targets")
-
-
 class BatchTooLargeHttpError(BadRequestHttpError):
     """``400``: the batch has more items or source bytes than its limits allow."""
 
@@ -272,6 +264,14 @@ class CsrfHeaderMissingHttpError(ApiError):
     code = ErrorCode.CSRF_HEADER_MISSING
     message = "State-changing requests need the `X-Requested-With` header."
     target = ErrorTargetOut(type="header", name="X-Requested-With")
+
+
+class UriTooLongHttpError(ApiError):
+    """``414``: the request URI (path and query) is longer than 8000 bytes."""
+
+    status_code = HTTPStatus.REQUEST_URI_TOO_LONG
+    code = ErrorCode.URI_TOO_LONG
+    message = "The request URI is longer than 8000 bytes."
 
 
 class NotFoundHttpError(ApiError):

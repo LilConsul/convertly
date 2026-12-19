@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Final
 
 from convertly_api.common.errors import (
     ActiveConversionsLimitHttpError,
-    BatchNotSupportedHttpError,
     ErrorTargetOut,
     IdempotencyKeyReusedHttpError,
     InvalidFieldHttpError,
@@ -83,8 +82,6 @@ async def submit(
     idempotency_key: str | None = None,
 ) -> ConversionRecord:
     """Validate once. A request carrying credentials always starts a fresh conversion."""
-    if len(body.targets) > 1:
-        raise BatchNotSupportedHttpError
     source = await files.get_file(redis, body.file_id, owner=owner, now=now_ms())
     if source is None:
         raise NotFoundHttpError("File")

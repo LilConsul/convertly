@@ -21,7 +21,7 @@ from convertly_api.common.cookies import (
 )
 from convertly_api.common.dependencies import RedisDep
 from convertly_api.common.errors import SessionExpiredHttpError
-from convertly_api.common.ratelimit import count_new_session
+from convertly_api.common.middleware.rate_limit import count_new_session
 from convertly_api.sessions.service import Session, create_session, resume_session
 from convertly_core.settings import settings
 

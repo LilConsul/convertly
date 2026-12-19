@@ -67,13 +67,6 @@ class ErrorCode(DocumentedCode):
             "/v1/formats?source=...` lists the targets a format has."
         ),
     )
-    BATCH_NOT_SUPPORTED = (
-        "batch_not_supported",
-        (
-            "A single conversion takes one target. For several targets or files, submit a batch "
-            "(`POST /v1/batches`)."
-        ),
-    )
     BATCH_TOO_LARGE = (
         "batch_too_large",
         (
@@ -161,6 +154,13 @@ class ErrorCode(DocumentedCode):
     METHOD_NOT_ALLOWED = (
         "method_not_allowed",
         "The path exists but not with this HTTP method.",
+    )
+    URI_TOO_LONG = (
+        "uri_too_long",
+        (
+            "The request URI (path and query string together) is longer than 8000 bytes. Send "
+            "less in the query string; a long list belongs in a request body."
+        ),
     )
     FILE_IN_USE = (
         "file_in_use",

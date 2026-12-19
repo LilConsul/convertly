@@ -64,14 +64,6 @@ HTTP status: `400 Bad Request`.
 
 No converter turns this source format into the requested target. `GET /v1/formats?source=...` lists the targets a format has.
 
-### batch_not_supported
-
-HTTP status: `400 Bad Request`.
-
-> Only one target per conversion; for several, use `POST /api/v1/batches`.
-
-A single conversion takes one target. For several targets or files, submit a batch (`POST /v1/batches`).
-
 ### batch_too_large
 
 HTTP status: `400 Bad Request`.
@@ -179,6 +171,14 @@ Nothing with this id exists for this session: it never existed, expired, or belo
 ### method_not_allowed
 
 The path exists but not with this HTTP method.
+
+### uri_too_long
+
+HTTP status: `414 URI Too Long`.
+
+> The request URI is longer than 8000 bytes.
+
+The request URI (path and query string together) is longer than 8000 bytes. Send less in the query string; a long list belongs in a request body.
 
 ### file_in_use
 

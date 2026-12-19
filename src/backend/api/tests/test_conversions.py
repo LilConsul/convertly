@@ -115,14 +115,43 @@ def test_unknown_target_suggests_close_names(client, uploaded):
     assert "Did you mean: jpg?" in message
 
 
-def test_several_targets_are_not_supported_yet(client, uploaded, redis):
-    response = convert(client, uploaded["id"], targets=["jpg", "gif"])
+def test_several_targets_make_a_batch_with_one_item_per_target(client, uploaded):
+    response = convert(client, uploaded["id"], targets=["jpg", "gif"], options={"quality": 80})
+
+    assert response.status_code == 202
+    body = response.json()
+    assert response.headers["location"] == f"/api/v1/batches/{body['id']}"
+    assert body["href"] == response.headers["location"]
+    assert int(response.headers["retry-after"]) >= 1
+    assert body["counts"]["total"] == 2
+    assert sorted(item["target"] for item in body["items"]["items"]) == ["gif", "jpg"]
+    assert client.get(response.headers["location"]).json()["counts"]["total"] == 2
+
+
+def test_several_targets_retried_with_the_same_key_return_the_same_batch(client, uploaded):
+    first = convert(
+        client, uploaded["id"], targets=["jpg", "gif"], headers={"Idempotency-Key": "k"}
+    )
+    again = convert(
+        client, uploaded["id"], targets=["jpg", "gif"], headers={"Idempotency-Key": "k"}
+    )
+
+    assert again.status_code == 202
+    assert again.json()["id"] == first.json()["id"]
+
+
+def test_several_targets_of_a_missing_file_is_404(client):
+    response = convert(client, "0" * 32, targets=["jpg", "gif"])
+
+    assert response.status_code == 404
+    assert response.json()["errors"][0]["code"] == "not_found"
+
+
+def test_several_targets_with_a_bad_option_is_400(client, uploaded):
+    response = convert(client, uploaded["id"], targets=["jpg", "gif"], options={"nope": 1})
 
     assert response.status_code == 400
-    error = response.json()["errors"][0]
-    assert error["code"] == "batch_not_supported"
-    assert error["target"] == {"type": "field", "name": "targets"}
-    _nothing_created(redis)
+    assert response.json()["errors"][0]["code"] == "invalid_options"
 
 
 def test_no_targets_is_400(client, uploaded):

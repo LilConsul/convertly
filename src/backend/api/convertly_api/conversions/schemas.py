@@ -30,7 +30,7 @@ def conversion_href(conv_id: str) -> str:
 
 
 class ConversionIn(BaseModel):
-    """Convert an uploaded file."""
+    """Convert an uploaded file to one target, or to several as a batch."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -41,7 +41,10 @@ class ConversionIn(BaseModel):
     )
     targets: list[str] = Field(
         min_length=1,
-        description='Target formats, e.g. ["webp"]. One target for now.',
+        description=(
+            'Target formats, e.g. ["webp"]. Several make a batch, one item per target: the '
+            "answer is that batch, as from `POST /batches`."
+        ),
         examples=[["webp"]],
     )
     options: dict[str, JsonValue] = Field(

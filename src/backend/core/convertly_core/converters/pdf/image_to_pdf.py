@@ -1,7 +1,7 @@
 """One raster image (its first frame) per PDF."""
 
 from io import BytesIO
-from typing import TYPE_CHECKING, Literal, Self, override
+from typing import TYPE_CHECKING, Any, Literal, Self, override
 
 from pydantic import Field, model_validator
 
@@ -22,6 +22,8 @@ _PASSTHROUGH = {"JPEG", "JPEG2000", "MPO"}
 # EXIF orientations img2pdf applies by rotating the page. It cannot mirror (2, 4, 5, 7).
 _PAGE_ROTATIONS = {1, 3, 6, 8}
 _PAGE_SIZES = {"a4": (210 * 72 / 25.4, 297 * 72 / 25.4), "letter": (612, 792)}
+# A lower DPI is a placeholder, not a print size: Pillow reads 1 from a TIFF that has none.
+_MIN_DPI = 10
 
 
 def _image_bytes(src: Path) -> bytes:
@@ -82,9 +84,15 @@ class ImageToPdfConverter(Converter):
         self.report_progress(0.1, "decode")
         data = _image_bytes(src)
         self.report_progress(0.5, "encode")
-        layout = img2pdf.get_layout_fun(
+        place = img2pdf.get_layout_fun(
             pagesize=_PAGE_SIZES.get(self.page_size), border=(self.margin, self.margin)
         )
+
+        def layout(width: int, height: int, dpi: tuple[float, float]) -> Any:
+            if min(dpi) < _MIN_DPI:
+                dpi = (img2pdf.default_dpi, img2pdf.default_dpi)
+            return place(width, height, dpi)
+
         out = work_dir / f"out.{target}"
         try:
             with out.open("wb") as stream:

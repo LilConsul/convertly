@@ -122,6 +122,21 @@ def _blue_quarters(image):
 
 
 @pytest.mark.parametrize(
+    ("name", "dpi", "page"),
+    [("scan.tiff", None, (30, 15)), ("photo.jpg", 1, (30, 15)), ("scan.tiff", 72, (40, 20))],
+)
+def test_placeholder_dpi_ignored(tmp_path, name, dpi, page):
+    src = tmp_path / name
+    image = Image.new("RGB", (40, 20))
+    if dpi:
+        image.save(src, dpi=(dpi, dpi))
+    else:
+        image.save(src)  # Pillow's own TIFF without a DPI reads back as 1 DPI
+    with pikepdf.Pdf.open(convert(src, "pdf").output) as pdf:
+        assert tuple(map(float, pdf.pages[0].MediaBox))[2:] == pytest.approx(page)
+
+
+@pytest.mark.parametrize(
     ("size", "expected"), [("fit", (108, 72)), ("a4", (595.28, 841.89)), ("letter", (612, 792))]
 )
 def test_layout(tmp_path, size, expected):

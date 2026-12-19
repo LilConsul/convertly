@@ -25,6 +25,7 @@ _PAGE_ROTATIONS = {1: "0", 3: "180", 6: "90", 8: "270"}
 _PAGE_SIZES = {"a4": (210 * 72 / 25.4, 297 * 72 / 25.4), "letter": (612, 792)}
 # A lower DPI is a placeholder, not a print size: Pillow reads 1 from a TIFF that has none.
 _MIN_DPI = 10
+_MIN_PAGE_SIZE = 3  # points per side; PDF's smallest page (ISO 32000-1, Annex C)
 
 # JPEG markers (ITU-T T.81, B.1.1.3). APP segments hold metadata (EXIF, XMP, IPTC, the MPO
 # index, thumbnails), except density (JFIF), the colour profile and Adobe's colour transform.
@@ -142,7 +143,12 @@ class ImageToPdfConverter(Converter, StripMetadata):
             dpi = image.dpi or dpi
             if min(dpi) < _MIN_DPI:
                 dpi = (img2pdf.default_dpi, img2pdf.default_dpi)
-            return place(width, height, dpi)
+            page = place(width, height, dpi)  # page width and height, then the image's
+            if min(page[:2]) < _MIN_PAGE_SIZE:
+                raise InvalidInputError(
+                    f"{src.name} makes a page smaller than PDF allows; choose A4 or Letter"
+                )
+            return page
 
         out = work_dir / f"out.{target}"
         try:

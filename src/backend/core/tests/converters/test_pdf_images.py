@@ -266,6 +266,14 @@ def test_margins_must_leave_space(tmp_path):
         convert(src, "pdf", {"page_size": "letter", "margin": 306})
 
 
+def test_page_smaller_than_pdf_allows(tmp_path):
+    src = tmp_path / "icon.png"
+    Image.new("RGB", (10, 10)).save(src, dpi=(300, 300))  # 2.4 points wide
+    with pytest.raises(InvalidInputError, match=r"icon\.png makes a page smaller than PDF"):
+        convert(src, "pdf")
+    assert convert(src, "pdf", {"page_size": "a4"}).output.exists()
+
+
 def test_img2pdf_errors_are_invalid_input(tmp_path, monkeypatch):
     img2pdf = pytest.importorskip("img2pdf")
 

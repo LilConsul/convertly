@@ -234,7 +234,8 @@ The options:
   profile stays. `--no-strip-metadata` copies a JPEG or JPEG 2000 in whole, metadata included.
 - `--page-size fit|a4|letter`: `fit` (the default) makes the page the size of the image at its DPI,
   or at 96 DPI when the file names none. `a4` and `letter` scale the image to the largest size that
-  fits the page and centre it.
+  fits the page and centre it. A PDF page is at least 3 points (about 1 mm) on each side, so a
+  tiny image, such as an icon saved at 300 DPI, needs `a4` or `letter`.
 - `--margin POINTS`: the smallest space left on each side, in PDF points (72 per inch, so `36` is
   half an inch); 0 by default. With `fit` it adds a border around the image.
 

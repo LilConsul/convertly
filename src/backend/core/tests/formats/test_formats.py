@@ -34,7 +34,19 @@ def test_normalize_unknown():
         normalize_format("xyz")
 
 
+def test_json_true_is_not_a_legacy_font(tmp_path):
+    path = tmp_path / "flag.json"
+    path.write_bytes(b"true")
+    assert detect_format(path) == "json"
+
+
 HEADS = [
+    ("ttf", b"\x00\x01\x00\x00"),
+    ("ttf", b"true"),
+    ("otf", b"OTTO"),
+    ("ttc", b"ttcf"),
+    ("woff", b"wOFF"),
+    ("woff2", b"wOF2"),
     ("png", b"\x89PNG\r\n\x1a\n"),
     ("jpg", b"\xff\xd8\xff\xe0"),
     ("gif", b"GIF89a"),
@@ -502,4 +514,5 @@ def test_category_labels():
         "archive": "Archive",
         "text": "Text",
         "data": "Data",
+        "font": "Font",
     }

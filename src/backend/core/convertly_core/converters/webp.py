@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, override
 
 from pydantic import MISSING, ByteSize, model_validator
 
+from convertly_core.converters.image import ImageConverter
 from convertly_core.converters.raster import RasterConverter, colour_space, fit_mode
 from convertly_core.core_settings import core_settings
 from convertly_core.framework import register
@@ -32,7 +33,7 @@ class WebpConverter(RasterConverter):
 
     name = "webp"
     label = "WebP"
-    sources = frozenset({"png", "jpg", "jp2", "gif", "bmp", "tiff", "webp"})
+    sources = ImageConverter.sources
     targets = frozenset({"webp"})
     requires = (PILLOW, NUMPY)
 
@@ -107,9 +108,7 @@ class WebpConverter(RasterConverter):
 
 def webp_frame(frame: Any) -> Any:
     """A frame WebP can store: RGBA when it has transparency (a palette's too), else RGB."""
-    frame = fit_mode(frame, "webp")
-    has_alpha = "A" in frame.getbands() or "transparency" in frame.info
-    return frame.convert("RGBA" if has_alpha else "RGB")
+    return fit_mode(frame, "webp")
 
 
 def _webp_loop(info: dict[Any, Any], frame_count: int) -> int | None:

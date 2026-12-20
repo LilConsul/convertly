@@ -22,8 +22,16 @@ def menu(registry: MemoryRegistry) -> WindowsMenu:
     return WindowsMenu(registry, PROGRAM)
 
 
-def test_entries_use_the_submenu_form_that_works_on_windows_11(registry):
-    values = menu(registry).entries()
+@pytest.fixture
+def jpeg_menu(registry, make_converter, isolated_registry):  # noqa: ARG001 - start with an empty registry
+    from convertly_core.framework import registry as converters
+
+    converters.register(make_converter("test_image", {"jpg"}, {"bmp", "gif", "png"}))
+    return menu(registry)
+
+
+def test_entries_use_the_submenu_form_that_works_on_windows_11(jpeg_menu):
+    values = jpeg_menu.entries()
     assert values[BASE] == {
         "Icon": str(ICONS / "convertly.ico"),
         "MUIVerb": "Convert with Convertly",
@@ -64,8 +72,8 @@ def test_writing_twice_leaves_the_same_state(registry):
     assert first[BASE]["SubCommands"] == ""
 
 
-def test_a_smaller_menu_deletes_the_stale_keys_and_values(registry):
-    m = menu(registry)
+def test_a_smaller_menu_deletes_the_stale_keys_and_values(registry, jpeg_menu):
+    m = jpeg_menu
     values = m.entries()
     m.write(values)
     smaller = {k: dict(v) for k, v in values.items() if not k.startswith(BASE + r"\shell\03png")}

@@ -2,10 +2,13 @@ import pytest
 
 PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
+from PIL.IcoImagePlugin import IcoImageFile  # noqa: E402
 
 from convertly_core import errors  # noqa: E402
+from convertly_core.converters.image import ImageConverter  # noqa: E402
 from convertly_core.core_settings import CoreSettings  # noqa: E402
 from convertly_core.engine import conversion as engine  # noqa: E402
+from convertly_core.formats import detect_format  # noqa: E402
 from convertly_core.framework import registry  # noqa: E402
 from convertly_core.framework.requirements import clear_cache  # noqa: E402
 
@@ -18,6 +21,105 @@ def test_png_to_each_target(make_image, target, tmp_path):
     out = engine.convert(src, target, out_dir=tmp_path / "out").output
     with Image.open(out) as im:
         assert (im.format, im.size) == (PIL_NAMES[target], (8, 8))
+
+
+@pytest.mark.parametrize(
+    ("target", "pil_name"),
+    [
+        ("avif", "AVIF"),
+        ("ico", "ICO"),
+        ("tga", "TGA"),
+        ("pbm", "PPM"),
+        ("pgm", "PPM"),
+        ("ppm", "PPM"),
+        ("jp2", "JPEG2000"),
+        ("j2k", "JPEG2000"),
+        ("pcx", "PCX"),
+        ("qoi", "QOI"),
+    ],
+)
+def test_new_raster_formats_round_trip(make_image, tmp_path, target, pil_name):
+    src = make_image("in.png", size=(64, 64), mode="RGBA", color=(255, 0, 0, 150))
+    out = engine.convert(src, target, out_dir=tmp_path / "encoded").output
+    with Image.open(out) as image:
+        image.load()
+        assert (image.format, image.size) == (pil_name, (64, 64))
+    # Detection and both image converters work on stored uploads without an extension.
+    stored = out.rename(tmp_path / "stored")
+    assert detect_format(stored) == target
+    for converted, expected in (("png", "PNG"), ("webp", "WEBP")):
+        result = engine.convert(stored, converted).output
+        with Image.open(result) as image:
+            assert (image.format, image.size) == (expected, (64, 64))
+
+
+@pytest.mark.parametrize("source", ["psd", "dds"])
+def test_read_only_raster_sources(make_image, make_psd, source):
+    src = make_psd if source == "psd" else make_image("image.dds", size=(2, 2))
+    assert detect_format(src) == source
+    for target in ("png", "webp"):
+        with Image.open(engine.convert(src, target).output) as image:
+            assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+    with pytest.raises(errors.UnsupportedConversionError):
+        registry.find("png", source)
+
+
+@pytest.mark.parametrize("target", ["gif", "tiff"])
+def test_psd_exports_only_the_flattened_composite(make_psd, target):
+    with Image.open(make_psd) as source:
+        assert getattr(source, "n_frames", 1) == 2
+        source.seek(2)
+        assert source.getpixel((0, 0)) == (0, 0, 255)
+    with Image.open(engine.convert(make_psd, target).output) as result:
+        assert getattr(result, "n_frames", 1) == 1
+        assert result.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+
+
+@pytest.mark.parametrize("target", ["jp2", "j2k"])
+def test_jpeg2000_preserves_big_endian_16_bit_values(tmp_path, target):
+    src = tmp_path / "gray.tiff"
+    pixels = (128, 20000, 65535)
+    data = b"".join(value.to_bytes(2, "big") for value in pixels)
+    Image.frombytes("I;16B", (3, 1), data).save(src)
+    with Image.open(engine.convert(src, target).output) as result:
+        assert [result.getpixel((x, 0)) for x in range(3)] == list(pixels)
+
+
+def test_16_bit_pgm_round_trip_keeps_precision(make_image, tmp_path):
+    src = make_image("gray.png", mode="I;16", color=20000)
+    pgm = engine.convert(src, "pgm").output
+    with Image.open(engine.convert(pgm, "png", out_dir=tmp_path / "decoded").output) as result:
+        assert result.mode.startswith("I;16")
+        assert result.getpixel((0, 0)) == 20000
+
+
+def test_ico_has_standard_square_sizes(make_image):
+    src = make_image(size=(300, 180))
+    with Image.open(engine.convert(src, "ico").output) as image:
+        assert isinstance(image, IcoImageFile)
+        assert image.ico.sizes() == {(side, side) for side in (16, 24, 32, 48, 64, 128, 256)}
+        assert image.getchannel("A").getpixel((0, 0)) == 0
+
+
+def test_ico_padding_respects_resize_box(make_image):
+    src = make_image(size=(64, 16))
+    with Image.open(engine.convert(src, "ico", {"resize": "24x8"}).output) as image:
+        assert image.size == (8, 8)
+
+
+@pytest.mark.parametrize("target", ["avif", "tga", "jp2", "j2k"])
+def test_encoders_keep_png_transparent_color(tmp_path, target):
+    src = tmp_path / "input.png"
+    Image.new("RGB", (32, 32), "red").save(src, transparency=(255, 0, 0))
+    with Image.open(engine.convert(src, target).output) as image:
+        assert image.getchannel("A").getextrema() == (0, 0)
+
+
+def test_cmyk_to_j2k_keeps_color(make_image):
+    src = make_image("input.jpg", size=(16, 16), mode="CMYK", color=(0, 255, 255, 0))
+    with Image.open(engine.convert(src, "j2k").output) as image:
+        assert image.mode == "RGB"
+        assert image.getpixel((0, 0)) == (255, 0, 0)
 
 
 def test_webp_source(make_image):
@@ -50,7 +152,7 @@ MODE_SAMPLES = [
 ]
 
 
-@pytest.mark.parametrize("target", PIL_NAMES)
+@pytest.mark.parametrize("target", sorted(ImageConverter.targets))
 @pytest.mark.parametrize(("name", "mode", "fill"), MODE_SAMPLES)
 def test_every_mode_converts_to_every_target(make_image, tmp_path, name, mode, fill, target):
     src = make_image(name, mode=mode, color=fill)
@@ -71,10 +173,15 @@ def test_palette_gif_to_jpg(make_image):
     assert engine.convert(make_image("in.gif", mode="P", color=1), "jpg").output.exists()
 
 
-def test_quality_changes_size(make_image, tmp_path):
-    src = make_image("in.png", size=(64, 64))
-    low = engine.convert(src, "jpg", {"quality": 10}, out_dir=tmp_path / "a").output
-    high = engine.convert(src, "jpg", {"quality": 95}, out_dir=tmp_path / "b").output
+@pytest.mark.parametrize("target", ["jpg", "avif", "heic"])
+def test_quality_changes_size(tmp_path, target):
+    if target == "heic":
+        pytest.importorskip("pillow_heif")
+    src = tmp_path / "in.png"
+    pixels = bytes((i ^ (i >> 3) ^ (i >> 7)) & 255 for i in range(64 * 64 * 3))
+    Image.frombytes("RGB", (64, 64), pixels).save(src)
+    low = engine.convert(src, target, {"quality": 10}, out_dir=tmp_path / "a").output
+    high = engine.convert(src, target, {"quality": 95}, out_dir=tmp_path / "b").output
     assert low.stat().st_size < high.stat().st_size
 
 

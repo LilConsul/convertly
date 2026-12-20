@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 You do not need to remember any flags to convert a file. In a terminal, convertly asks for what you
 left out:
@@ -44,7 +44,7 @@ Then it converts, and prints the command that does the same without questions:
 ? Convert photo.png (png) to: jpg
 ? Change options? Yes
 ? resize - Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. 1600x1600
-? quality - JPEG quality. Only for jpg output. 85
+? quality - Encoding quality for JPEG and AVIF. 85
 ? strip_metadata - Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. Yes
 ✓ photo.png → photo.jpg  102 kB → 397 kB (+290%)  0.1 s
 Next time: convertly photo.png -t jpg --resize 1600x1600 --quality 85
@@ -68,7 +68,7 @@ convertly photo.png
 ```
 
 Options you typed narrow the list to the targets they fit. `convertly photo.png --quality 85` offers
-only `jpg`, because `--quality` only applies to jpg output. When the options fit no target, the
+`avif`, `heic` and `jpg` when their encoders are available. When the options fit no target, the
 error comes at once, before any question.
 
 A bare `-t` with no format asks too: `convertly photo.png -t`.
@@ -76,7 +76,7 @@ A bare `-t` with no format asks too: `convertly photo.png -t`.
 Outside a terminal, a missing target is an error that lists the choices (exit `2`):
 
 ```text
-Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, pdf, tiff, webp
+Error: --to needs a format. photo.png (png) can become: png (keep format), avif, bmp, gif, heic, ico, j2k, jp2, jpg, pbm, pcx, pdf, pgm, ppm, qoi, tga, tiff, webp
 ```
 
 ### For a batch

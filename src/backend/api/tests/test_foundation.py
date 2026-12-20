@@ -132,7 +132,7 @@ def test_formats_list_every_converter_with_its_options(client):
     quality = next(o for o in image["options"] if o["name"] == "quality")
     assert quality["type"] == "integer"
     assert quality["description"]
-    assert quality["targets"] == ["jpg"]
+    assert quality["targets"] == ["avif", "jpg"]
     assert image["label"] == "Image"
     assert all("label" in o for c in converters for o in c["options"])
 

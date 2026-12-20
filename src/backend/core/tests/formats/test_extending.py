@@ -39,17 +39,17 @@ def restore_formats():
 
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
-    class Qoi(ImageFormat):
-        extensions = (".qoi",)
-        mime = "image/qoi"
-        aliases = ("quiteok",)
-        magic = (b"qoif",)
+    class Farbfeld(ImageFormat):
+        extensions = (".ff",)
+        mime = "image/x-farbfeld"
+        aliases = ("ff",)
+        magic = (b"farbfeld",)
 
-    assert FORMATS["qoi"] is Qoi
-    assert normalize_format("QuiteOK") == "qoi"
+    assert FORMATS["farbfeld"] is Farbfeld
+    assert normalize_format("FF") == "farbfeld"
     p = tmp_path / "a.bin"
-    p.write_bytes(b"qoif" + b"\x00" * 16)
-    assert detect_format(p) == "qoi"
+    p.write_bytes(b"farbfeld" + b"\x00" * 16)
+    assert detect_format(p) == "farbfeld"
 
 
 def test_custom_sniff_overrides_magic(tmp_path):
@@ -181,17 +181,17 @@ def test_format_outside_a_family_is_rejected():
 
 
 def test_label_defaults_to_upper_name():
-    class Heic(ImageFormat):
-        extensions = (".heic",)
+    class Pict(ImageFormat):
+        extensions = (".pict",)
 
-    assert Heic.label == "HEIC"
+    assert Pict.label == "PICT"
 
 
 def test_label_override():
-    class Avif(ImageFormat):
-        label = "AVIF image"
+    class Sgi(ImageFormat):
+        label = "Silicon Graphics"
 
-    assert Avif.label == "AVIF image"
+    assert Sgi.label == "Silicon Graphics"
 
 
 def test_label_is_not_inherited_from_a_concrete_format():

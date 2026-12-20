@@ -375,17 +375,53 @@ def test_ogg_by_its_first_packet(tmp_path, fmt, packet):
 
 
 @pytest.mark.parametrize(
-    "head",
+    ("fmt", "head"),
     [
-        _ftyp(b"avif", b"avif", b"mif1", b"miaf"),
-        _ftyp(b"heic", b"mif1", b"heic"),
+        ("avif", _ftyp(b"avif", b"avif", b"mif1", b"miaf", b"isom")),
+        ("avif", _ftyp(b"avis", b"avis", b"msf1", b"iso8")),
+        ("avif", _ftyp(b"mif1", b"mif1", b"avif", b"isom")),
+        ("heic", _ftyp(b"heic", b"mif1", b"heic", b"isom")),
+        ("heic", _ftyp(b"heix", b"mif1", b"heix", b"isom")),
+        ("heic", _ftyp(b"hevm", b"hevm", b"isom")),
+        ("heic", _ftyp(b"hevs", b"hevs", b"isom")),
+        ("heic", _ftyp(b"mif1", b"mif1", b"isom")),
     ],
 )
-def test_other_iso_media_is_not_mp4(tmp_path, head):
-    p = tmp_path / "x.bin"
+def test_iso_media_images_are_detected_by_brand(tmp_path, fmt, head):
+    p = tmp_path / "x.mp4"
     p.write_bytes(head)
-    with pytest.raises(InvalidInputError):  # not mp4; their own formats arrive in #24
+    assert detect_format(p) == fmt
+
+
+@pytest.mark.parametrize(("major", "fmt"), [(b"isom", "mp4"), (b"heic", "heic"), (b"avif", "avif")])
+def test_iso_box_size_that_matches_ico_header(tmp_path, major, fmt):
+    p = tmp_path / "image.ico"
+    # A 256-byte ftyp box starts with the same four bytes as an ICO.
+    p.write_bytes(_ftyp(major, *([b"isom"] * 60)))
+    assert detect_format(p) == fmt
+
+
+@pytest.mark.parametrize(("offset", "value"), [(1, 2), (2, 0), (12, 0), (16, 8)])
+def test_tga_rejects_malformed_headers_even_with_footer(tmp_path, offset, value):
+    head = bytearray(b"\x00\x00\x02" + bytes(9) + b"\x01\x00\x01\x00\x18\x00")
+    head[offset] = value
+    p = tmp_path / "image.tga"
+    p.write_bytes(head + bytes(11) + b"TRUEVISION-XFILE.\x00")
+    with pytest.raises(InvalidInputError):
         detect_format(p)
+
+
+@pytest.mark.parametrize(("magic", "fmt"), [(b"P1", "pbm"), (b"P2", "pgm"), (b"P3", "ppm")])
+def test_plain_netpbm_with_comments(tmp_path, magic, fmt):
+    p = tmp_path / "image"
+    p.write_bytes(magic + b"\n# width and height\n2 1\n")
+    assert detect_format(p) == fmt
+
+
+def test_netpbm_prefix_in_plain_text(tmp_path):
+    p = tmp_path / "image.txt"
+    p.write_text("P3 is the third paragraph.")
+    assert detect_format(p) == "txt"
 
 
 def test_every_format_has_a_category():

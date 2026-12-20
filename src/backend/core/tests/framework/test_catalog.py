@@ -131,7 +131,7 @@ def test_converter_options_image():
 
 def test_converter_options_carry_the_targets_an_option_is_limited_to():
     opts = {o.name: o for o in catalog.converter_options("image")}
-    assert opts["quality"].targets == ["jpg"]
+    assert opts["quality"].targets == ["avif", "jpg"]
     assert opts["strip_metadata"].targets is None
 
 

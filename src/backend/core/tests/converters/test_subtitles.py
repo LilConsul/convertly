@@ -141,12 +141,26 @@ def test_webvtt_gives_other_formats_only_the_cue_text(tmp_path):
 
 
 def test_webvtt_to_webvtt_keeps_the_cue_text_but_not_notes_or_names(tmp_path):
+    """The text stays as it is, but for its timestamps, which move with the shift."""
     out = convert(_write(tmp_path / "in.vtt", VTT), "vtt", {"shift": 1}).output
     text = out.read_text("utf-8")
-    assert f"00:00:04.000 --> 00:00:05.000\n{KARAOKE}\n" in text
+    assert (
+        "00:00:04.000 --> 00:00:05.000\n"
+        "<i.loud>two</i><00:00:04.500><c> three</c><00:00:04.800><c> four</c>\n"
+    ) in text
     assert "\nTom &amp; Jerry &lt;3\n" in text
     assert text.count("-->") == 3
     assert not any(word in text for word in ("intro", "NOTE", "scene-2"))
+
+
+@pytest.mark.filterwarnings("error")  # pysubs2 warns when it has to clip a timestamp itself
+def test_shift_keeps_inline_timestamps_from_going_before_the_start(tmp_path):
+    src = _write(tmp_path / "in.vtt", f"WEBVTT\n\n00:03.000 --> 00:04.000\n{KARAOKE}\n")
+    text = convert(src, "vtt", {"shift": -3.6}).output.read_text("utf-8")
+    assert (
+        "00:00:00.000 --> 00:00:00.400\n"
+        "<i.loud>two</i><00:00:00.000><c> three</c><00:00:00.200><c> four</c>\n"
+    ) in text
 
 
 def test_webvtt_cues_are_read_as_a_browser_reads_them(tmp_path):

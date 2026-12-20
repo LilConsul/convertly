@@ -26,6 +26,8 @@ _VTT_TAG = re.compile(r"<(/?)([^\s./<>]*+)[^<>]*+>")
 """A WebVTT tag such as `<i>`, `</c>`, `<v Bob>` or the inline timestamp `<00:03.500>`.
 
 Possessive and without `<` inside, so text full of unclosed `<` takes linear time."""
+_VTT_TIMESTAMP = re.compile(r"<(\d+:)?([0-5]\d):([0-5]\d)\.(\d{3})>")
+"""A WebVTT inline timestamp such as `<00:03.500>`, in the form a browser reads."""
 
 
 def _text_codec(name: str) -> str:
@@ -82,11 +84,12 @@ class SubtitleConverter(Converter):
 
     @override
     def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
-        # Shifting or re-encoding must not touch the text, so its markup passes through as is.
+        # Shifting or re-encoding must not touch the text, so its markup passes through as is;
+        # only the timestamps inside WebVTT text move with a shift.
         keep_markup = source == target and source in _HTML_FORMATS
         subs = self._read(self._decode(src.read_bytes()), source, keep_markup=keep_markup)
         if self.shift:
-            self._shift(subs)
+            self._shift(subs, inline=keep_markup and source == "vtt")
 
         self.report_progress(0.5, "write")
         if target == "sub" and self.fps is not None:
@@ -134,12 +137,18 @@ class SubtitleConverter(Converter):
             raise InvalidInputError("The file holds no subtitles.")
         return subs
 
-    def _shift(self, subs: SSAFile) -> None:
-        """Move every subtitle; drop those that end up before the start, clip the rest to it."""
-        subs.shift(ms=round(self.shift * 1000))
+    def _shift(self, subs: SSAFile, *, inline: bool) -> None:
+        """Move every subtitle; drop those that end up before the start, clip the rest to it.
+
+        `inline` moves the timestamps inside WebVTT text too, such as `<00:03.500>`.
+        """
+        delta = round(self.shift * 1000)
+        subs.shift(ms=delta)
         subs.events = [event for event in subs if event.end > 0]
         for event in subs:
             event.start = max(event.start, 0)
+            if inline:
+                event.text = _shift_inline_timestamps(event.text, delta)
         if not any(event.is_text for event in subs):
             raise _option_error("shift", "The shift moves every subtitle before the start.")
 
@@ -201,6 +210,17 @@ def _ssa_tag(tag: re.Match[str]) -> str:
     """The SubStation tag for a WebVTT `<i>`, `<b>`, `<u>` or `<s>` (classes allowed), or nothing."""
     closing, name = tag.groups()
     return f"{{\\{name}{0 if closing else 1}}}" if name in {"i", "b", "u", "s"} else ""
+
+
+def _shift_inline_timestamps(text: str, delta: int) -> str:
+    """Move the inline timestamps of WebVTT text by `delta` ms, but not before 0."""
+    from pysubs2.formats import WebVTTFormat
+
+    def shifted(tag: re.Match[str]) -> str:
+        ms = WebVTTFormat.timestamp_to_ms(tag.groups()) + delta
+        return f"<{WebVTTFormat.ms_to_timestamp(max(ms, 0))}>"
+
+    return _VTT_TIMESTAMP.sub(shifted, text)
 
 
 def _option_error(name: str, message: str) -> InvalidOptionsError:

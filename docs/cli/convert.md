@@ -418,7 +418,8 @@ The options:
   files are often in an 8-bit encoding such as `cp1251` (Cyrillic) or `cp1250` (Central European);
   a file that is not valid in the chosen encoding fails. A byte-order mark always wins.
 - `--shift SECONDS`: moves every subtitle, such as `-1.5` for one and a half seconds earlier.
-  Subtitles that would end before the start are dropped and the rest start at `0` at the earliest.
+  Timestamps inside WebVTT text, such as `<00:03.500>`, move with it. Subtitles that would end
+  before the start are dropped and the rest start at `0` at the earliest.
 - `--fps N`: the frame rate of MicroDVD files, which count frames instead of time. It is needed for
   `sub` output, and for `sub` input that does not state its rate on its first line; a rate the file
   states wins. It applies only when one side is `sub`.

@@ -150,6 +150,13 @@ TTC collections are input only. Convertly takes the first font by default.
 Use `--index 1` for the second font. The same outline restriction applies to
 the selected font.
 
+Use `--subset` to keep the characters you need. Pass literal text such as
+`"Café"`, a comma-separated list such as `U+0041-005A,U+00E9`, or `latin` for
+Basic Latin and Latin-1 Supplement (U+0000–00FF). The font can also keep glyphs
+needed to draw those characters. Use `--drop-hinting` to remove instructions
+that adjust rendering at small sizes. Both options work with the original
+format as the target.
+
 ## WebP
 
 Converting to `webp` does not use a fixed quality. The converter searches for the smallest WebP

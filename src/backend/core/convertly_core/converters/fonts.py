@@ -1,8 +1,10 @@
 """Font containers and collection extraction."""
 
+import re
+import sys
 from typing import TYPE_CHECKING, override
 
-from pydantic import NonNegativeInt, ValidationInfo, field_validator
+from pydantic import Field, NonNegativeInt, ValidationInfo, field_validator
 
 from convertly_core.errors import InvalidInputError, InvalidOptionsError, UnsupportedConversionError
 from convertly_core.framework import Module, register
@@ -12,7 +14,30 @@ from convertly_core.framework.models import ConverterOutput
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from fontTools.ttLib import TTFont
+
 _WEB = frozenset({"woff", "woff2"})
+
+
+def _ranges(value: str) -> list[range]:
+    """Parse ranges without expanding them. An empty list means literal text."""
+    if value.lower() == "latin":
+        return [range(256)]
+    if not value.upper().startswith("U+"):
+        return []
+    ranges = []
+    for item in value.split(","):
+        match = re.fullmatch(
+            r"U\+([0-9A-F]{1,6})(?:-([0-9A-F]{1,6}))?", item.strip(), re.IGNORECASE
+        )
+        if not match:
+            raise ValueError("Use Unicode ranges such as U+0041-005A,U+00E9")
+        start = int(match[1], 16)
+        end = int(match[2], 16) if match[2] else start
+        if not start <= end <= sys.maxunicode:
+            raise ValueError("Unicode ranges must be ascending and end at or below U+10FFFF")
+        ranges.append(range(start, end + 1))
+    return ranges
 
 
 @register
@@ -30,8 +55,19 @@ class FontConverter(Converter):
     skip_pairs = frozenset({("ttf", "otf"), ("otf", "ttf")})
     requires = (Module("fontTools", extra="fonts"), Module("brotli", extra="fonts"))
 
+    subset: str | None = Field(default=None, min_length=1)
+    """Keep literal characters, comma-separated ranges like U+0041-005A,U+00E9 or latin (U+0000-00FF)."""
+    drop_hinting: bool = False
+    """Remove glyph hints used for rendering at small sizes."""
     index: NonNegativeInt = 0
     """Zero-based font index in a TTC collection. Defaults to the first font."""
+
+    @field_validator("subset")
+    @classmethod
+    def _valid_subset(cls, value: str | None) -> str | None:
+        if value is not None:
+            _ranges(value)
+        return value
 
     @field_validator("index")
     @classmethod
@@ -55,6 +91,8 @@ class FontConverter(Converter):
                         target=target,
                         possible=tuple(sorted(_WEB | {desktop})),
                     )
+                if self.subset is not None or self.drop_hinting:
+                    self._subset(font)
                 self.report_progress(0.5, "write")
                 font.flavor = target if target in _WEB else None
                 font.save(out)
@@ -66,3 +104,17 @@ class FontConverter(Converter):
         except TTLibError:
             raise InvalidInputError(f"Cannot read this {source} font.") from None
         return ConverterOutput(files=[out])
+
+    def _subset(self, font: TTFont) -> None:
+        from fontTools.subset import Options, Subsetter
+
+        options = Options(hinting=not self.drop_hinting, glyph_names=True, notdef_outline=True)
+        subsetter = Subsetter(options)
+        if self.subset is None:
+            subsetter.populate(glyphs=font.getGlyphOrder())
+        elif ranges := _ranges(self.subset):
+            cmap = font.getBestCmap() or {}
+            subsetter.populate(unicodes=[c for c in cmap if any(c in r for r in ranges)])
+        else:
+            subsetter.populate(text=self.subset)
+        subsetter.subset(font)

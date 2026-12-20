@@ -936,6 +936,8 @@ in convertly_core. Do not edit. -->
 
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
+| `subset` | text | - | - | - | all | Keep literal characters, comma-separated ranges like U+0041-005A,U+00E9 or latin (U+0000-00FF). |
+| `drop_hinting` | boolean | `false` | - | - | all | Remove glyph hints used for rendering at small sizes. |
 | `index` | integer | `0` | `[0, -]` | - | all | Zero-based font index in a TTC collection. Defaults to the first font. |
 
 ### Image (`image`)

@@ -13,6 +13,7 @@ from convertly_core.formats import detect_format
 
 pytest.importorskip("brotli")
 ttlib = pytest.importorskip("fontTools.ttLib")
+Program = pytest.importorskip("fontTools.ttLib.tables.ttProgram").Program
 FontBuilder = pytest.importorskip("fontTools.fontBuilder").FontBuilder
 TTGlyphPen = pytest.importorskip("fontTools.pens.ttGlyphPen").TTGlyphPen
 T2CharStringPen = pytest.importorskip("fontTools.pens.t2CharStringPen").T2CharStringPen
@@ -34,6 +35,9 @@ def _font(path):
         pen.closePath()
         glyphs[name] = pen.glyph() if isinstance(pen, TTGlyphPen) else pen.getCharString()
     if ttf:
+        program = glyphs["uni0041"].program
+        assert isinstance(program, Program)
+        program.fromBytecode(b"\x00")
         builder.setupGlyf(glyphs)
     else:
         builder.setupCFF("Sample", {}, glyphs, {})
@@ -106,3 +110,38 @@ def test_web_to_web(tmp_path, source, target):
     wrapped = convert(_font(tmp_path / "sample.ttf"), source).output
     result = convert(wrapped, target).output
     assert detect_format(result) == target
+
+
+def test_latin_web_font_is_smaller(tmp_path):
+    src = _font(tmp_path / "sample.ttf")
+    full = convert(src, "woff2").output
+    latin = convert(src, "woff2", {"subset": "latin"}, out_dir=tmp_path / "latin").output
+    assert latin.stat().st_size < full.stat().st_size / 2
+    with ttlib.TTFont(latin) as font:
+        assert set(font.getBestCmap() or {}) == {65, 66, 233}
+
+
+@pytest.mark.parametrize(
+    ("subset", "expected"),
+    [("Aé", {65, 233}), ("U+0041-0042,U+0400", {65, 66, 1024}), ("U+0000-00FF", {65, 66, 233})],
+)
+def test_subset_characters_and_ranges(tmp_path, subset, expected):
+    src = _font(tmp_path / "sample.otf")
+    out = convert(src, "woff", {"subset": subset}).output
+    with ttlib.TTFont(out) as font:
+        assert set(font.getBestCmap() or {}) == expected
+
+
+@pytest.mark.parametrize("subset", ["", "U+FFFF-0001", "U+110000", "U+xyz"])
+def test_invalid_subset(subset):
+    with pytest.raises(InvalidOptionsError):
+        validate_conversion("ttf", "woff", {"subset": subset})
+
+
+@pytest.mark.parametrize("drop", [True, False])
+def test_hinting_without_subsetting_keeps_every_glyph(tmp_path, drop):
+    src = _font(tmp_path / "sample.ttf")
+    out = convert(src, "woff", {"drop_hinting": drop}).output
+    with ttlib.TTFont(src) as original, ttlib.TTFont(out) as font:
+        assert font.getGlyphOrder() == original.getGlyphOrder()
+        assert bool(font["glyf"]["uni0041"].program.getBytecode()) is not drop

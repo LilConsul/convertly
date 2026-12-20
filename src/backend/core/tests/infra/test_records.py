@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from convertly_core.framework import WebpReport
+from convertly_core.framework import FidelityReport, WebpReport
 from convertly_core.infra.records import (
     ConversionRecord,
     ConversionStatus,
@@ -68,8 +68,20 @@ def test_conversion_record_round_trips_through_a_redis_hash():
     assert ConversionRecord.from_hash("c1", done.to_hash()) == done
 
 
-def test_record_decodes_report():
-    report = WebpReport(original_size=1_000, new_size=400, mode="lossless", ssim=1.0)
+@pytest.mark.parametrize(
+    "report",
+    [
+        WebpReport(original_size=1_000, new_size=400, mode="lossless", ssim=1.0),
+        FidelityReport(
+            text_match=0.96,
+            structure={"tables": {"source": 2, "result": 1}},
+            order_ok=True,
+            warnings=["x"],
+        ),
+    ],
+    ids=["webp", "fidelity"],
+)
+def test_record_decodes_report(report):
     done = CONV.model_copy(update={"status": ConversionStatus.SUCCEEDED, "report": report})
 
     fields = done.to_hash()

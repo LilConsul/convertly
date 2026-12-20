@@ -10,14 +10,9 @@ from typing import TYPE_CHECKING, cast, override
 from pydantic import PositiveInt  # noqa: TC002 - Pydantic reads the annotation
 
 from convertly_core.converters.image import PIL_NAMES
-from convertly_core.converters.pdf.base import PdfConverter
+from convertly_core.converters.pdf.base import PdfConverter, select_pages
 from convertly_core.core_settings import core_settings
-from convertly_core.errors import (
-    ErrorDetail,
-    InputTooLargeError,
-    InvalidInputError,
-    InvalidOptionsError,
-)
+from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.framework import Module, register
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.options import PageRange  # noqa: TC001 - Pydantic reads the annotation
@@ -65,7 +60,7 @@ class PdfToImageConverter(PdfConverter):
             with _document(src, self._password_value()) as doc:
                 with _PDFIUM:
                     count = len(doc)
-                pages = _selection(self.pages, count)
+                pages = select_pages(self.pages, count)
                 self._check_pixels(doc, pages)
                 frames = self._render(doc, pages)
                 files = _encode(frames, target, work_dir, self.dpi, len(str(count)))
@@ -120,19 +115,6 @@ def _document(src: Path, password: str) -> Generator[PdfDocument]:
     finally:
         with _PDFIUM:
             doc.close()
-
-
-def _selection(pages: PageRange | None, count: int) -> Sequence[int]:
-    if not count:
-        raise InvalidInputError("This PDF has no pages.")
-    if pages is None:
-        return range(1, count + 1)
-    if any(end > count for _, end in pages):
-        message = f"Page numbers must be between 1 and {count}."
-        raise InvalidOptionsError(
-            message, errors=[ErrorDetail(loc=("pages",), msg=message, type="value_error")]
-        )
-    return list(dict.fromkeys(n for start, end in pages for n in range(start, end + 1)))
 
 
 def _write_tiff(frames: Iterable[tuple[int, Image]], stream: BinaryIO, dpi: int) -> None:

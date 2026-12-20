@@ -6,6 +6,8 @@ Small real files for trying convertly by hand, sorted by category. From the repo
 convertly test-files/images/red-panda.jpg -t webp
 convertly test-files/images/* -t png -o out
 convertly test-files/subtitles/example.srt -t vtt
+convertly test-files/documents/garden-guide.pdf -t md -o out
+convertly test-files/documents/garden-guide.pdf -t txt -o out
 ```
 
 ## Downloaded
@@ -38,6 +40,7 @@ The other `video/rabbit.*` files are the first 5 seconds of `rabbit.mp4`, and th
 
 | File | Notes |
 |:--|:--|
+| [`documents/garden-guide.pdf`](documents/garden-guide.pdf) | One-page PDF with headings, a bulleted list and a ruled table for trying Markdown and plain-text extraction |
 | `subtitles/example.srt`, `example.vtt`, `example.ass`, `example.ssa`, `example.sub` | Small English subtitle samples for each supported format; the MicroDVD file states its frame rate |
 
 ## Files that fail on purpose

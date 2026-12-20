@@ -48,6 +48,12 @@ def open_image(src: Path, *, passthrough: Collection[str] = ()) -> Any:
             im = Image.open(src)
             if im.format not in passthrough:
                 im.load()
+                if im.format == "PPM" and im.mode == "I":
+                    # Pillow exposes 16-bit PGM samples as 32-bit integers.
+                    with im:
+                        pgm = im.convert("I;16")
+                        pgm.format = im.format
+                    return pgm
         except Image.DecompressionBombWarning, Image.DecompressionBombError:
             raise InputTooLargeError(f"{src.name} has too many pixels") from None
         except OSError, SyntaxError:
@@ -94,6 +100,7 @@ class RasterConverter(Converter, StripMetadata, Resizable, ABC):
             source_mode = im.mode
             keep_frames = (
                 all_frames
+                and im.format != "PSD"  # Pillow exposes layers as frames after the composite
                 and getattr(im, "n_frames", 1) > 1
                 and (frames_from is None or im.format in frames_from)
             )
@@ -162,7 +169,8 @@ def fit_mode(frame: Any, target: str) -> Any:
     if target == "tiff":
         return frame
     if mode.startswith("I;16") and target in ("png", "pgm", "jp2", "j2k"):
-        return frame.convert("I;16") if target == "pgm" else frame
+        # JPEG 2000 expects little-endian samples. Pillow clips a direct I;16B -> I;16 conversion.
+        return frame if mode == "I;16" else frame.convert("I").convert("I;16")
     if mode in ("I", "F") or mode.startswith("I;16"):
         frame = _to_8bit(frame)
     # The raw JPEG 2000 codestream has no colour-space box to identify CMYK.

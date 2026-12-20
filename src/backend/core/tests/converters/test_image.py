@@ -64,6 +64,35 @@ def test_read_only_raster_sources(make_image, make_psd, source):
         registry.find("png", source)
 
 
+@pytest.mark.parametrize("target", ["gif", "tiff"])
+def test_psd_exports_only_the_flattened_composite(make_psd, target):
+    with Image.open(make_psd) as source:
+        assert getattr(source, "n_frames", 1) == 2
+        source.seek(2)
+        assert source.getpixel((0, 0)) == (0, 0, 255)
+    with Image.open(engine.convert(make_psd, target).output) as result:
+        assert getattr(result, "n_frames", 1) == 1
+        assert result.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+
+
+@pytest.mark.parametrize("target", ["jp2", "j2k"])
+def test_jpeg2000_preserves_big_endian_16_bit_values(tmp_path, target):
+    src = tmp_path / "gray.tiff"
+    pixels = (128, 20000, 65535)
+    data = b"".join(value.to_bytes(2, "big") for value in pixels)
+    Image.frombytes("I;16B", (3, 1), data).save(src)
+    with Image.open(engine.convert(src, target).output) as result:
+        assert [result.getpixel((x, 0)) for x in range(3)] == list(pixels)
+
+
+def test_16_bit_pgm_round_trip_keeps_precision(make_image, tmp_path):
+    src = make_image("gray.png", mode="I;16", color=20000)
+    pgm = engine.convert(src, "pgm").output
+    with Image.open(engine.convert(pgm, "png", out_dir=tmp_path / "decoded").output) as result:
+        assert result.mode.startswith("I;16")
+        assert result.getpixel((0, 0)) == 20000
+
+
 def test_ico_has_standard_square_sizes(make_image):
     src = make_image(size=(300, 180))
     with Image.open(engine.convert(src, "ico").output) as image:

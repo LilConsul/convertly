@@ -3,7 +3,7 @@
 _FTYP_HEADER_SIZE = 12  # box size (4) + "ftyp" (4) + major brand (4)
 _AVIF_BRANDS = {b"avif", b"avis"}
 _HEIF_BRANDS = {b"mif1", b"msf1"}
-_HEIC_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx"}
+_HEIC_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs"}
 
 
 def ftyp_brands(head: bytes) -> list[bytes]:

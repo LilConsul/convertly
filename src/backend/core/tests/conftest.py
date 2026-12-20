@@ -97,11 +97,34 @@ def make_image(tmp_path):
 
 @pytest.fixture
 def make_psd(tmp_path):
-    """A flattened 8x8 RGB PSD with uncompressed planar pixels."""
+    """An 8x8 PSD with a red composite and a hidden blue layer."""
+    plane = bytes(64)
+    full = b"\xff" * 64
+    records = []
+    for flags, name in ((0, b"Red"), (2, b"Blue")):
+        channels = b"".join(struct.pack(">HI", channel, 66) for channel in range(3))
+        extra = bytes(8) + bytes((len(name),)) + name  # empty mask and blending ranges
+        extra += bytes(-len(extra) % 4)  # layer name padded to a multiple of four bytes
+        records.append(
+            struct.pack(">4iH", 0, 0, 8, 8, 3)
+            + channels
+            + struct.pack(">8s4BI", b"8BIMnorm", 255, 0, flags, 0, len(extra))
+            + extra
+        )
+    pixels = b"".join(b"\x00\x00" + band for band in (full, plane, plane, plane, plane, full))
+    layers = struct.pack(">h", len(records)) + b"".join(records) + pixels
+    layer_and_mask = struct.pack(">I", len(layers)) + layers + bytes(4)
     header = struct.pack(">4sH6xHIIHH", b"8BPS", 1, 3, 8, 8, 8, 3)
-    sections = struct.pack(">IIIH", 0, 0, 0, 0)  # empty sections; raw compression
     path = tmp_path / "image.psd"
-    path.write_bytes(header + sections + bytes((255,)) * 64 + bytes(128))
+    path.write_bytes(
+        header
+        + struct.pack(">III", 0, 0, len(layer_and_mask))
+        + layer_and_mask
+        + b"\x00\x00"
+        + full
+        + plane
+        + plane
+    )
     return path
 
 

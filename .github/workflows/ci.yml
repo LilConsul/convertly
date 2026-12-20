@@ -134,7 +134,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: src/backend/uv.lock
       - run: uv sync --locked --all-extras
-      # Without ffmpeg the tests of the video converters would skip.
+      # Video and SVG tests skip when their native dependencies are missing.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libcairo2
       # pytest runs in parallel (xdist, see pyproject.toml). The coverage table goes to the
       # run's summary page.
@@ -159,6 +159,7 @@ jobs:
         run: |
           uv build --package convertly-core -o "$RUNNER_TEMP/dist"
           uv build --package convertly-cli -o "$RUNNER_TEMP/dist"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2
       - name: Install and convert a file
         run: |
           for python in 3.14 3.15; do

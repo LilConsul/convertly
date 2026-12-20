@@ -330,5 +330,6 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `converters/structured.py` | `StructuredDataConverter`: JSON, YAML, TOML, XML and property lists through plain Python data (`[structured]` extra) |
 | `converters/data/` | `DataConverter`: tables between CSV, TSV, JSON, JSON Lines, XLSX, XLS, ODS, Parquet, Feather, HTML, Markdown, XML and SQLite, through pandas DataFrames (`[data]` extra); `ods.py` is our own ODS writer, `extents.py` counts a spreadsheet's cells from its XML so that `max_table_cells` is checked before calamine reads it |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |
+| `converters/svg.py` | `SvgConverter` renders SVG and SVGZ through CairoSVG (`[svg]` extra). Both worker queues include native Cairo so large inputs can run on the slow queue. PDF keeps vector paths and WebP uses the same optimizer as PDF pages. |
 | `converters/raster.py` | Shared Pillow decoding, orientation, resize and pixel mode handling |
 | `converters/heic.py` | HEIC conversion to and from raster formats, plus WebP and PDF output (`[heif]` extra) |

@@ -110,6 +110,25 @@ class Module(Requirement):
         return reinstall_command()
 
 
+class _CairoSvg(Module):
+    """CairoSVG can be installed even when its native Cairo library is missing."""
+
+    @override
+    def missing_reason(self) -> str | None:
+        try:
+            importlib.import_module(self.module)
+        except ImportError:
+            return f"Cannot import {self.label} (install: {super().install_hint()})"
+        except OSError:
+            return "Install the native Cairo library for SVG rendering"
+        return None
+
+    @override
+    def install_hint(self) -> str:
+        return f"{super().install_hint()} and install the native Cairo library"
+
+
+CAIROSVG = _CairoSvg("cairosvg", extra="svg", package="CairoSVG")
 PILLOW = Module("PIL", extra="image", package="Pillow")
 NUMPY = Module("numpy", extra="image")
 PANDAS = Module("pandas", extra="data")

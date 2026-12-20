@@ -26,6 +26,15 @@ def test_dotted_module_missing_does_not_raise():
     assert r.Module("no_such_pkg_xyz.sub", extra="x").missing_reason() is not None
 
 
+def test_cairosvg_needs_native_cairo(monkeypatch):
+    def missing_cairo(_name):
+        raise OSError("no library called cairo")
+
+    monkeypatch.setattr("importlib.import_module", missing_cairo)
+    assert r.CAIROSVG.missing_reason() == "Install the native Cairo library for SVG rendering"
+    assert "native Cairo" in r.CAIROSVG.install_hint()
+
+
 def test_check_is_cached():
     calls = []
 

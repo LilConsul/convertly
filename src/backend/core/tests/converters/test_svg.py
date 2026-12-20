@@ -1,10 +1,16 @@
 import gzip
 
 import pytest
-from PIL import Image
 
 from convertly_core import convert, errors
 from convertly_core.core_settings import CoreSettings
+from convertly_core.framework.requirements import CAIROSVG
+
+if (reason := CAIROSVG.missing_reason()) is not None:
+    pytest.skip(reason, allow_module_level=True)
+
+Image = pytest.importorskip("PIL.Image")
+pytest.importorskip("numpy")
 
 _LOGO = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40">
     <circle cx="40" cy="20" r="15" fill="red"/>
@@ -50,7 +56,7 @@ def test_jpeg_background(logo, tmp_path, options, expected):
 
 
 def test_pdf_keeps_vector_paths(logo, tmp_path):
-    import pikepdf
+    pikepdf = pytest.importorskip("pikepdf")
 
     path = convert(logo, "pdf", {"width": 160}, out_dir=tmp_path).output
     with pikepdf.open(path) as pdf:

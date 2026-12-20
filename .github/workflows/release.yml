@@ -89,6 +89,15 @@ jobs:
         with:
           name: dist
           path: dist
+      # The installed CLI checks native Cairo in doctor --strict.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2
+      - if: runner.os == 'macOS'
+        run: brew install cairo
+      - if: runner.os == 'Windows'
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-cairo"
+          "CAIROCFFI_DLL_DIRECTORIES=C:\msys64\ucrt64\bin" >> $env:GITHUB_ENV
       - name: Install with uv and convert a file
         run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py dist --installer uv --target-python ${{ matrix.python }}
       - name: Install with pipx and convert a file

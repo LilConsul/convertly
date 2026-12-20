@@ -9,12 +9,12 @@ from xml.etree.ElementTree import ParseError
 from pydantic import Field, PositiveInt, model_validator
 
 from convertly_core.core_settings import core_settings
-from convertly_core.errors import InputTooLargeError, InvalidInputError, MissingToolError
+from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.formats.detection import decode_text
 from convertly_core.formats.image import Svg
-from convertly_core.framework import Converter, Module, register
+from convertly_core.framework import Converter, register
 from convertly_core.framework.models import ConverterOutput
-from convertly_core.framework.requirements import NUMPY, PILLOW
+from convertly_core.framework.requirements import CAIROSVG, NUMPY, PILLOW
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,7 +45,7 @@ class SvgConverter(Converter):
     label = "SVG"
     sources = frozenset({"svg", "svgz"})
     targets = frozenset({"png", "jpg", "webp", "pdf"})
-    requires = (Module("cairosvg", extra="svg", package="CairoSVG"), PILLOW, NUMPY)
+    requires = (CAIROSVG, PILLOW, NUMPY)
 
     width: PositiveInt | None = None
     """Output width in pixels. Omit height to keep the aspect ratio."""
@@ -84,10 +84,7 @@ class SvgConverter(Converter):
         return ConverterOutput(files=[out])
 
     def _render(self, data: bytes, target: str) -> bytes:
-        try:
-            from cairosvg.surface import PDFSurface, PNGSurface
-        except OSError as exc:
-            raise MissingToolError("SVG rendering needs the native Cairo library") from exc
+        from cairosvg.surface import PDFSurface, PNGSurface
 
         class LimitedPNGSurface(PNGSurface):
             # CairoSVG has resolved units, viewBox and scale here, before allocating pixels.

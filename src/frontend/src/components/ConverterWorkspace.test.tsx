@@ -8,7 +8,7 @@ import { startConversion } from '@/lib/converter/startConversion'
 import type { ConversionState, RestoredConversion, UploadResult } from '@/lib/converter/types'
 import { fileList, fileOut } from '@/test/fileOut'
 import { renderWithClient } from '@/test/queryClient'
-import { stubApi } from '@/test/stubApi'
+import { errorBody, stubApi } from '@/test/stubApi'
 import { ConverterWorkspace } from './ConverterWorkspace'
 
 vi.mock('@/hooks/useUpload', () => ({ useUpload: vi.fn() }))
@@ -65,9 +65,11 @@ function stubWorkspaceApi(
   health = () => Response.json({ status: 'ok' }),
   maxUploadSize = 50_000_000,
   formats: object = formatsBody,
+  ready = () => Response.json({ status: 'ready' }),
 ) {
   return stubApi({
     '/api/v1/health': health,
+    '/api/v1/ready': ready,
     '/api/v1/limits': () =>
       Response.json({ max_upload_size: maxUploadSize, file_ttl_seconds: 86_400 }),
     '/api/v1/formats': () => Response.json(formats),
@@ -186,6 +188,25 @@ describe('ConverterWorkspace', () => {
 
     expect(await screen.findByText('The converter can’t be reached right now.')).toBeInTheDocument()
     expect(fileInput()).toBeDisabled()
+  })
+
+  it('Convert stays enabled while the service is not ready', async () => {
+    const slowQueueDown = errorBody(
+      'service_unavailable',
+      503,
+      'No worker is live on the slow queue.',
+    )
+    stubWorkspaceApi(undefined, undefined, undefined, () =>
+      Response.json({ ...slowQueueDown, trace: 'req-1' }, { status: 503 }),
+    )
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md')
+
+    await pick(user, 'a.md', 'HTML')
+
+    expect(await screen.findByText(/No worker is live on the slow queue/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Convert 1 format' })).toBeEnabled()
   })
 
   it('shows the upload limit and checks file sizes against it', async () => {

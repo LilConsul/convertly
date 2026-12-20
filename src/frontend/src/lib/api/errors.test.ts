@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { errorBody } from '@/test/stubApi'
-import { hasErrorCode, isErrorResponse, messageOf, statusOf } from './errors'
+import { hasErrorCode, isErrorResponse, messageOf, messagesByField, statusOf } from './errors'
 
 describe('messageOf', () => {
   it('takes the API’s message from an error body', () => {
@@ -63,5 +63,58 @@ describe('hasErrorCode', () => {
 
   it('is false for a value that is no API error', () => {
     expect(hasErrorCode(new Error('session_expired'), 'session_expired')).toBe(false)
+  })
+})
+
+describe('messagesByField', () => {
+  const withField = (code: 'invalid_options' | 'invalid_field', name: string, message: string) => ({
+    ...errorBody(code, 400, message),
+    errors: [{ code, message, more_info: '', target: { type: 'field' as const, name } }],
+  })
+
+  it('keys each field error of the code by its name after the prefix', () => {
+    const error = withField('invalid_options', 'options.quality', 'Too high.')
+    expect(messagesByField(error, 'invalid_options', 'options.')).toEqual({ quality: 'Too high.' })
+  })
+
+  it('keeps the first message of a repeated field', () => {
+    const error = withField('invalid_options', 'options.quality', 'First.')
+    const second = {
+      code: 'invalid_options' as const,
+      message: 'Second.',
+      more_info: '',
+      target: { type: 'field' as const, name: 'options.quality' },
+    }
+    expect(
+      messagesByField(
+        { ...error, errors: [...error.errors, second] },
+        'invalid_options',
+        'options.',
+      ),
+    ).toEqual({ quality: 'First.' })
+  })
+
+  it('skips errors without a target, of another code or outside the prefix', () => {
+    expect(
+      messagesByField(errorBody('invalid_options', 400, 'Bad.'), 'invalid_options', 'options.'),
+    ).toEqual({})
+    expect(
+      messagesByField(
+        withField('invalid_field', 'options.quality', 'Bad.'),
+        'invalid_options',
+        'options.',
+      ),
+    ).toEqual({})
+    expect(
+      messagesByField(
+        withField('invalid_options', 'targets.0', 'Bad.'),
+        'invalid_options',
+        'options.',
+      ),
+    ).toEqual({})
+  })
+
+  it('gives nothing for anything that is not an API error', () => {
+    expect(messagesByField(new Error('x'), 'invalid_options', 'options.')).toEqual({})
   })
 })

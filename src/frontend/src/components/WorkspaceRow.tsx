@@ -1,8 +1,10 @@
 import { useQueries } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { ConversionRow, RowButton, stateOfWorkspaceConversion } from '@/components/ConversionRow'
+import { ConversionRow, stateOfWorkspaceConversion } from '@/components/ConversionRow'
 import { FileUploadPreviewItem } from '@/components/FileUpload'
+import { FormatOptions } from '@/components/FormatOptions'
 import { FormatPicker } from '@/components/FormatPicker'
+import { RowButton } from '@/components/RowButton'
 import { Badge } from '@/components/ui/badge'
 import { useNow } from '@/hooks/useNow'
 import { useUpload } from '@/hooks/useUpload'
@@ -39,16 +41,17 @@ function uploadView(
       upload.status === 'hashing' || upload.status === 'uploading' ? upload.progress : undefined,
     progressLabel: `Uploading ${name}`,
     text: uploadStatusText(upload, new Date(now), detected),
-    actions: uploadAction(upload, retry),
+    actions: <UploadAction upload={upload} onRetry={retry} />,
   }
 }
 
-function uploadAction(upload: UploadState, retry: () => void) {
+/** The one action the upload allows: Retry after a failure, Upload again once it expired. */
+function UploadAction({ upload, onRetry }: { upload: UploadState; onRetry: () => void }) {
   switch (upload.status) {
     case 'error':
-      return <RowButton onClick={retry}>Retry</RowButton>
+      return <RowButton onClick={onRetry}>Retry</RowButton>
     case 'expired':
-      return <RowButton onClick={retry}>Upload again</RowButton>
+      return <RowButton onClick={onRetry}>Upload again</RowButton>
     default:
       return null
   }
@@ -76,7 +79,8 @@ function shownUploadOf(item: WorkspaceItem, now: number, uploadState: UploadStat
  */
 export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
   const { key, file, conversions } = item
-  const { setUploaded, setTargets, remove, retry } = useWorkspace()
+  const { setUploaded, setTargets, setTargetOptions, setConversionOptions, remove, retry } =
+    useWorkspace()
   const rows = useAppContext().formats.data?.formats
   const { state: uploadState, upload, abort } = useUpload()
   const live = useQueries({ queries: conversions.map(({ id }) => conversionQuery(id)) })
@@ -118,17 +122,29 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
           <ConversionRow
             key={conversion.key}
             name={item.name}
+            source={source}
             conversion={conversion}
             onRetry={file ? () => retry(key, conversion.key) : undefined}
+            onOptionsChange={
+              file ? (values) => setConversionOptions(key, conversion.key, values) : undefined
+            }
           />
         ))}
         {pending.map((target) => (
           <li
             key={target}
-            className="flex items-center gap-3 rounded-md border border-dashed px-3 py-2 text-sm"
+            className="flex flex-col gap-2 rounded-md border border-dashed px-3 py-2 text-sm"
           >
-            <Badge className="bg-brand/15 text-foreground">{targetLabel(target, rows)}</Badge>{' '}
-            <span className="text-muted-foreground">Will convert</span>
+            <span className="flex items-center gap-3">
+              <Badge variant="outline">{targetLabel(target, rows)}</Badge>{' '}
+              <span className="text-muted-foreground">Will convert</span>
+            </span>
+            <FormatOptions
+              source={source}
+              target={target}
+              values={item.targetOptions[target] ?? {}}
+              onChange={(values) => setTargetOptions(key, target, values)}
+            />
           </li>
         ))}
       </ul>

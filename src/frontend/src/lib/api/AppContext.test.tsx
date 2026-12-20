@@ -1,12 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderHookWithClient } from '@/test/queryClient'
-import { requestedPaths, requestsTo, stubApi } from '@/test/stubApi'
+import { errorBody, requestedPaths, requestsTo, stubApi } from '@/test/stubApi'
 import { useAppContext } from './AppContext'
+import { queryClient } from './queryClient'
 
 const json = (body: unknown) => () => Response.json(body)
 const routes = {
   '/api/v1/health': json({ status: 'ok' }),
+  '/api/v1/ready': json({ status: 'ready' }),
   '/api/v1/limits': json({ max_upload_size: 1000, file_ttl_seconds: 60 }),
   '/api/v1/formats': json({ formats: [], categories: [], converters: [] }),
   '/api/v1/session': json({
@@ -17,6 +19,7 @@ const routes = {
 }
 
 afterEach(() => {
+  queryClient.clear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -31,14 +34,29 @@ describe('useAppContext', () => {
       expect(result.current[1].limits.isSuccess).toBe(true)
       expect(result.current[1].formats.isSuccess).toBe(true)
       expect(result.current[0].session.isSuccess).toBe(true)
+      expect(result.current[1].ready.isSuccess).toBe(true)
     })
 
     expect(requestedPaths(fetchMock).sort()).toEqual([
       '/api/v1/formats',
       '/api/v1/health',
       '/api/v1/limits',
+      '/api/v1/ready',
       '/api/v1/session',
     ])
+  })
+
+  it('does not retry /ready after a 503', async () => {
+    const fetchMock = stubApi({
+      ...routes,
+      '/api/v1/ready': () =>
+        Response.json(errorBody('service_unavailable', 503, 'No worker is live.'), { status: 503 }),
+    })
+    const { result } = renderHookWithClient(() => useAppContext(), queryClient)
+
+    await waitFor(() => expect(result.current.ready.isError).toBe(true))
+
+    expect(requestsTo(fetchMock, '/api/v1/ready')).toHaveLength(1)
   })
 
   it('throws outside the provider', () => {

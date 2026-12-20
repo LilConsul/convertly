@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatDateTime, formatDuration } from './format'
+import { formatBytes, formatDateTime, formatDuration, formatNumber } from './format'
 
 describe('formatBytes', () => {
   it.each([
@@ -44,5 +44,12 @@ describe('formatDateTime', () => {
 
   it('adds the date on another day', () => {
     expect(formatDateTime(date, new Date(2026, 11, 18, 9))).toBe('Dec 19, 2:30 PM')
+  })
+})
+
+describe('formatNumber', () => {
+  it('groups thousands and keeps decimals', () => {
+    expect(formatNumber(12_500)).toBe('12,500')
+    expect(formatNumber(0.5)).toBe('0.5')
   })
 })

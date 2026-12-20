@@ -1,3 +1,4 @@
+import { brandButtonVariants } from '@/components/BrandButton'
 import {
   FileUpload,
   FileUploadDropOverlay,
@@ -6,12 +7,16 @@ import {
   FileUploadPreviewContainer,
   useFileUpload,
 } from '@/components/FileUpload'
+import { QueueLoad } from '@/components/QueueLoad'
+import { ServiceWarning } from '@/components/ServiceWarning'
+import { SessionUsage } from '@/components/SessionUsage'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { WorkspaceRow } from '@/components/WorkspaceRow'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
 import { formatBytes } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 const getEmptyFileMessage = (file: File) => `${file.name} is empty. Choose a file with content.`
 
@@ -41,9 +46,14 @@ function Workspace() {
 
   return (
     <section className="flex flex-col gap-6">
-      {health.isError ? (
-        <p className="text-muted-foreground">The converter can’t be reached right now.</p>
-      ) : null}
+      <div className="flex flex-col gap-3 empty:hidden">
+        {health.isError ? (
+          <p className="text-muted-foreground">The converter can’t be reached right now.</p>
+        ) : null}
+        <ServiceWarning />
+        <QueueLoad />
+        <SessionUsage />
+      </div>
 
       <Card className="gap-0 py-0 shadow-sm">
         <FileUpload
@@ -85,7 +95,7 @@ function Workspace() {
       {empty ? null : (
         <div className="flex justify-end">
           <Button
-            className="max-sm:w-full pointer-coarse:min-h-11"
+            className={cn(brandButtonVariants(), 'max-sm:w-full pointer-coarse:min-h-11')}
             disabled={convertible === 0 || health.isError}
             onClick={convert}
           >

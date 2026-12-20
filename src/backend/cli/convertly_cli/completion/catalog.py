@@ -119,9 +119,8 @@ def build(root: click.Group) -> cache.Catalog:
     classes = registry.classes()
     pairs: dict[str, dict[str, str]] = {}
     for cls in classes:
-        for source in cls.sources:
-            for target in cls.targets:
-                pairs.setdefault(source, {}).setdefault(target, cls.name)
+        for source, target in cls.pairs():
+            pairs.setdefault(source, {}).setdefault(target, cls.name)
     ctx = _context(root, "convertly")
     return {
         "schema": cache.SCHEMA,

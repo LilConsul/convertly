@@ -69,8 +69,8 @@ def _collect(name: str, *, forward: bool) -> list[Target]:
     """Targets of source `name` when `forward`, else sources of target `name`."""
     found: list[Target] = []
     for cls in registry.classes():  # not every pair: this runs once per format for completion
-        near, far = (cls.sources, cls.targets) if forward else (cls.targets, cls.sources)
-        if name not in near:
+        far = [t if forward else s for s, t in cls.pairs() if (s if forward else t) == name]
+        if not far:
             continue
         reason = local_availability(cls)
         program = None if reason is None else installable(cls)
@@ -191,8 +191,8 @@ def catalog(available: Availability = local_availability) -> Catalog:
     converters: list[ConverterInfo] = []
     for cls in registry.classes():
         reason = available(cls)
-        for source in cls.sources:
-            by_source.setdefault(source, []).extend(
+        for source, t in cls.pairs():
+            by_source.setdefault(source, []).append(
                 TargetInfo(
                     format=t,
                     label=FORMATS[t].label,
@@ -200,7 +200,6 @@ def catalog(available: Availability = local_availability) -> Catalog:
                     available=reason is None,
                     reason=reason,
                 )
-                for t in cls.targets
             )
         converters.append(
             ConverterInfo(

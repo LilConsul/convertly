@@ -53,6 +53,7 @@ class CoreSettings(BaseSettings):
             ``convertly install ffmpeg`` made.
         default_min_ssim: How close to the original a WebP must look (SSIM, 0.5-1.0) when no
             ``min_ssim`` is given.
+        max_table_cells: Most cells (rows times columns) a table conversion may read.
     """
 
     model_config = SettingsConfigDict(
@@ -68,6 +69,7 @@ class CoreSettings(BaseSettings):
     media_timeout_seconds: float = Field(default=900, gt=0)
     ffmpeg_path: Path | None = None
     default_min_ssim: float = Field(default=0.97, ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)
+    max_table_cells: int = Field(default=50_000_000, gt=0)
 
     @classmethod
     @override

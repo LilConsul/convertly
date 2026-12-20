@@ -112,6 +112,12 @@ class Module(Requirement):
 
 PILLOW = Module("PIL", extra="image", package="Pillow")
 NUMPY = Module("numpy", extra="image")
+PANDAS = Module("pandas", extra="data")
+CALAMINE = Module("python_calamine", extra="data", package="python-calamine")
+OPENPYXL = Module("openpyxl", extra="data")
+PYARROW = Module("pyarrow", extra="data")
+TABULATE = Module("tabulate", extra="data")
+LXML = Module("lxml", extra="data")
 
 
 @dataclass(frozen=True)

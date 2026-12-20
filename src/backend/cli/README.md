@@ -76,17 +76,27 @@ right-click menu of Explorer.
 | Video | MPEG-TS | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Document | ODS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
+| Document | XLS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Document | XLSX | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XML | Tabular data |
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
-| Text | JSON | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | CSV | Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | HTML | CSV, Feather, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | JSON | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
+| Text | JSON Lines | CSV, Feather, HTML, JSON, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Text | Property list | JSON, Property list, TOML, XML, YAML | Structured data |
 | Text | SubRip | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | SSA | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | MicroDVD | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | TOML | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | TSV | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, XLSX, XML | Tabular data |
 | Text | WebVTT | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
-| Text | XML | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | XML | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
 | Text | YAML | JSON, Property list, TOML, XML, YAML | Structured data |
+| Data | Feather | CSV, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Data | PARQUET | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, SQLite, TSV, XLSX, XML | Tabular data |
+| Data | SQLite | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, TSV, XLSX, XML | Tabular data |
 
 <!-- formats:end -->
 

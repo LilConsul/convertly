@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -240,8 +240,11 @@ convertly config.yaml -t toml
 - What the target cannot hold fails and names the key, for example `null` in `toml` and `plist`:
 
   ```text
-  Error: TOML cannot hold null (at server.port)
+  Error: TOML cannot hold null (at server.port); set the null option to empty or omit to convert it anyway
   ```
+
+- `--null empty` writes `null` as an empty text, and `--null omit` leaves the key or list item out (only for
+  `toml` and `plist`). Check the result: a program may read a missing or empty value differently.
 
 - `toml` also needs a table at the top level, not a list.
 - Comments are not kept, also when a file is converted to its own format.
@@ -255,9 +258,18 @@ XML has only elements, attributes and text, so it follows a few rules:
   `--attribute-prefix` changes the `@`.
 - XML needs one root element. Data with a single top-level key uses that key; anything else goes into
   `<root>`, or the name given with `--root`.
+- A key that is not a valid XML name, such as `first name`, `$schema` or `test:unit` (a namespace prefix
+  that is not declared), becomes a `<key>` element with the
+  key in its `name` attribute. Reading that XML back gives `key` and `@name`, not the original key.
+
+  ```xml
+  <key name="first name">Ada</key>
+  ```
+
+- Spaces around a text are dropped when XML is read, and text between elements is joined into one `#text`.
 - A list repeats its element. A list without a key of its own, at the top or directly in another list,
   uses `<item>`. An empty list becomes an empty element.
-- From XML, every value is text (`"80"`, not `80`), an empty element is `null`, and an element that appears once
+- From XML, every value is text (`"80"`, not `80`), an empty element is `null` (an empty text in `toml` and `plist`), and an element that appears once
   is not a list. Files that declare entities are refused.
 
 ## Unlock a PDF

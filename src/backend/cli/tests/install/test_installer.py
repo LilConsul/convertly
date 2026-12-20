@@ -64,11 +64,19 @@ def test_wrong_hash_never_runs_anything(serve, runs):
 def test_a_failure_keeps_the_old_copy(serve, old_copy, monkeypatch, broken):
     data = wheel("imageio_ffmpeg/other") if broken == "no_member" else wheel()
     build = serve(data)
+    launched = []
+
+    # Really starting the stand-in opens a "16-bit application" dialog on Windows.
+    def refuse(*args, **_kwargs):
+        launched.append(args)
+        raise OSError(errno.ENOEXEC, "Exec format error")
+
+    monkeypatch.setattr(installer.subprocess, "run", refuse)
     match broken:
         case "wrong_hash":
             build = replace(build, sha256="00" * 32)
         case "cut_off":
-            build = replace(build, size=build.size + 1)
+            build = replace(serve(data[:-1]), size=build.size, sha256=build.sha256)
         case "too_long":
             build = replace(build, size=build.size - 1)
         case "http_404":
@@ -81,6 +89,8 @@ def test_a_failure_keeps_the_old_copy(serve, old_copy, monkeypatch, broken):
             monkeypatch.setattr(installer, "_extract", full)
     with pytest.raises(InstallError) as err:
         installer.install(build, progress=ignore)
+    assert ("does not run on this system" in str(err.value)) == (broken == "does_not_run")
+    assert len(launched) == (broken == "does_not_run")
     assert "\n" not in str(err.value)
     assert old_copy.read_bytes() == b"old ffmpeg"
     assert temporary_files() == []

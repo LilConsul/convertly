@@ -465,4 +465,5 @@ def test_category_labels():
         "document": "Document",
         "archive": "Archive",
         "text": "Text",
+        "data": "Data",
     }

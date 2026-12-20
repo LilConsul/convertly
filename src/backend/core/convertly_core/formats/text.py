@@ -17,6 +17,13 @@ if TYPE_CHECKING:
 class Csv(TextFormat):
     extensions = (".csv",)
     mime = "text/csv"
+    legacy_encodings = True
+
+
+class Tsv(TextFormat):
+    extensions = (".tsv", ".tab")
+    mime = "text/tab-separated-values"
+    legacy_encodings = True
 
 
 class Json(TextFormat):
@@ -27,6 +34,24 @@ class Json(TextFormat):
     @classmethod
     def check_text(cls, text: str) -> None:
         json.loads(text)
+
+
+class Jsonl(TextFormat):
+    label = "JSON Lines"
+    extensions = (".jsonl", ".ndjson")
+    mime = "application/x-ndjson"
+    aliases = ("ndjson",)
+
+    @override
+    @classmethod
+    def check_text(cls, text: str) -> None:
+        for raw_line in text.split("\n"):  # not splitlines(): U+2028/2029/0085 are legal in strings
+            line = raw_line.strip()
+            if not line:
+                continue
+            value = json.loads(line)
+            if not isinstance(value, dict):
+                raise ValueError("JSON Lines entries must be JSON objects")  # noqa: TRY004
 
 
 class Yaml(TextFormat):

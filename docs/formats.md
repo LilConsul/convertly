@@ -40,17 +40,27 @@ in convertly_core. Do not edit. -->
 | MPEG-TS | Video | `.ts`, `.mts`, `.m2ts` | - | `video/mp2t` |
 | WebM | Video | `.webm` | - | `video/webm` |
 | WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
+| ODS | Document | `.ods` | - | `application/vnd.oasis.opendocument.spreadsheet` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
+| XLS | Document | `.xls` | - | `application/vnd.ms-excel` |
+| XLSX | Document | `.xlsx` | - | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | ASS | Text | `.ass` | - | `text/x-ssa` |
+| CSV | Text | `.csv` | - | `text/csv` |
+| HTML | Text | `.html`, `.htm` | `htm` | `text/html` |
 | JSON | Text | `.json` | - | `application/json` |
+| JSON Lines | Text | `.jsonl`, `.ndjson` | `ndjson` | `application/x-ndjson` |
 | Property list | Text | `.plist` | - | `application/x-plist` |
 | SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
 | SSA | Text | `.ssa` | - | `text/x-ssa` |
 | MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
 | TOML | Text | `.toml` | - | `application/toml` |
+| TSV | Text | `.tsv`, `.tab` | - | `text/tab-separated-values` |
 | WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
 | XML | Text | `.xml` | - | `application/xml` |
 | YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
+| Feather | Data | `.feather`, `.arrow`, `.ipc` | `arrow` | `application/vnd.apache.arrow.file` |
+| PARQUET | Data | `.parquet` | - | `application/vnd.apache.parquet` |
+| SQLite | Data | `.sqlite`, `.sqlite3`, `.db` | - | `application/vnd.sqlite3` |
 
 ## Conversions
 
@@ -392,6 +402,17 @@ in convertly_core. Do not edit. -->
 | `wmv` | `wav` | `soundtrack` |
 | `wmv` | `webm` | `video` |
 | `wmv` | `webp` | `video` |
+| `ods` | `csv` | `data` |
+| `ods` | `feather` | `data` |
+| `ods` | `html` | `data` |
+| `ods` | `json` | `data` |
+| `ods` | `jsonl` | `data` |
+| `ods` | `md` | `data` |
+| `ods` | `parquet` | `data` |
+| `ods` | `sqlite` | `data` |
+| `ods` | `tsv` | `data` |
+| `ods` | `xlsx` | `data` |
+| `ods` | `xml` | `data` |
 | `pdf` | `jpg` | `pdf_to_image` |
 | `pdf` | `md` | `pdf_to_text` |
 | `pdf` | `pdf` | `pdf_unlock` |
@@ -399,16 +420,82 @@ in convertly_core. Do not edit. -->
 | `pdf` | `tiff` | `pdf_to_image` |
 | `pdf` | `txt` | `pdf_to_text` |
 | `pdf` | `webp` | `pdf_to_image` |
+| `xls` | `csv` | `data` |
+| `xls` | `feather` | `data` |
+| `xls` | `html` | `data` |
+| `xls` | `json` | `data` |
+| `xls` | `jsonl` | `data` |
+| `xls` | `md` | `data` |
+| `xls` | `ods` | `data` |
+| `xls` | `parquet` | `data` |
+| `xls` | `sqlite` | `data` |
+| `xls` | `tsv` | `data` |
+| `xls` | `xlsx` | `data` |
+| `xls` | `xml` | `data` |
+| `xlsx` | `csv` | `data` |
+| `xlsx` | `feather` | `data` |
+| `xlsx` | `html` | `data` |
+| `xlsx` | `json` | `data` |
+| `xlsx` | `jsonl` | `data` |
+| `xlsx` | `md` | `data` |
+| `xlsx` | `ods` | `data` |
+| `xlsx` | `parquet` | `data` |
+| `xlsx` | `sqlite` | `data` |
+| `xlsx` | `tsv` | `data` |
+| `xlsx` | `xml` | `data` |
 | `ass` | `ass` | `subtitles` |
 | `ass` | `srt` | `subtitles` |
 | `ass` | `ssa` | `subtitles` |
 | `ass` | `sub` | `subtitles` |
 | `ass` | `vtt` | `subtitles` |
+| `csv` | `feather` | `data` |
+| `csv` | `html` | `data` |
+| `csv` | `json` | `data` |
+| `csv` | `jsonl` | `data` |
+| `csv` | `md` | `data` |
+| `csv` | `ods` | `data` |
+| `csv` | `parquet` | `data` |
+| `csv` | `sqlite` | `data` |
+| `csv` | `tsv` | `data` |
+| `csv` | `xlsx` | `data` |
+| `csv` | `xml` | `data` |
+| `html` | `csv` | `data` |
+| `html` | `feather` | `data` |
+| `html` | `json` | `data` |
+| `html` | `jsonl` | `data` |
+| `html` | `md` | `data` |
+| `html` | `ods` | `data` |
+| `html` | `parquet` | `data` |
+| `html` | `sqlite` | `data` |
+| `html` | `tsv` | `data` |
+| `html` | `xlsx` | `data` |
+| `html` | `xml` | `data` |
+| `json` | `csv` | `data` |
+| `json` | `feather` | `data` |
+| `json` | `html` | `data` |
 | `json` | `json` | `structured` |
+| `json` | `jsonl` | `data` |
+| `json` | `md` | `data` |
+| `json` | `ods` | `data` |
+| `json` | `parquet` | `data` |
 | `json` | `plist` | `structured` |
+| `json` | `sqlite` | `data` |
 | `json` | `toml` | `structured` |
+| `json` | `tsv` | `data` |
+| `json` | `xlsx` | `data` |
 | `json` | `xml` | `structured` |
 | `json` | `yaml` | `structured` |
+| `jsonl` | `csv` | `data` |
+| `jsonl` | `feather` | `data` |
+| `jsonl` | `html` | `data` |
+| `jsonl` | `json` | `data` |
+| `jsonl` | `md` | `data` |
+| `jsonl` | `ods` | `data` |
+| `jsonl` | `parquet` | `data` |
+| `jsonl` | `sqlite` | `data` |
+| `jsonl` | `tsv` | `data` |
+| `jsonl` | `xlsx` | `data` |
+| `jsonl` | `xml` | `data` |
 | `plist` | `json` | `structured` |
 | `plist` | `plist` | `structured` |
 | `plist` | `toml` | `structured` |
@@ -434,14 +521,35 @@ in convertly_core. Do not edit. -->
 | `toml` | `toml` | `structured` |
 | `toml` | `xml` | `structured` |
 | `toml` | `yaml` | `structured` |
+| `tsv` | `csv` | `data` |
+| `tsv` | `feather` | `data` |
+| `tsv` | `html` | `data` |
+| `tsv` | `json` | `data` |
+| `tsv` | `jsonl` | `data` |
+| `tsv` | `md` | `data` |
+| `tsv` | `ods` | `data` |
+| `tsv` | `parquet` | `data` |
+| `tsv` | `sqlite` | `data` |
+| `tsv` | `xlsx` | `data` |
+| `tsv` | `xml` | `data` |
 | `vtt` | `ass` | `subtitles` |
 | `vtt` | `srt` | `subtitles` |
 | `vtt` | `ssa` | `subtitles` |
 | `vtt` | `sub` | `subtitles` |
 | `vtt` | `vtt` | `subtitles` |
+| `xml` | `csv` | `data` |
+| `xml` | `feather` | `data` |
+| `xml` | `html` | `data` |
 | `xml` | `json` | `structured` |
+| `xml` | `jsonl` | `data` |
+| `xml` | `md` | `data` |
+| `xml` | `ods` | `data` |
+| `xml` | `parquet` | `data` |
 | `xml` | `plist` | `structured` |
+| `xml` | `sqlite` | `data` |
 | `xml` | `toml` | `structured` |
+| `xml` | `tsv` | `data` |
+| `xml` | `xlsx` | `data` |
 | `xml` | `xml` | `structured` |
 | `xml` | `yaml` | `structured` |
 | `yaml` | `json` | `structured` |
@@ -449,8 +557,52 @@ in convertly_core. Do not edit. -->
 | `yaml` | `toml` | `structured` |
 | `yaml` | `xml` | `structured` |
 | `yaml` | `yaml` | `structured` |
+| `feather` | `csv` | `data` |
+| `feather` | `html` | `data` |
+| `feather` | `json` | `data` |
+| `feather` | `jsonl` | `data` |
+| `feather` | `md` | `data` |
+| `feather` | `ods` | `data` |
+| `feather` | `parquet` | `data` |
+| `feather` | `sqlite` | `data` |
+| `feather` | `tsv` | `data` |
+| `feather` | `xlsx` | `data` |
+| `feather` | `xml` | `data` |
+| `parquet` | `csv` | `data` |
+| `parquet` | `feather` | `data` |
+| `parquet` | `html` | `data` |
+| `parquet` | `json` | `data` |
+| `parquet` | `jsonl` | `data` |
+| `parquet` | `md` | `data` |
+| `parquet` | `ods` | `data` |
+| `parquet` | `sqlite` | `data` |
+| `parquet` | `tsv` | `data` |
+| `parquet` | `xlsx` | `data` |
+| `parquet` | `xml` | `data` |
+| `sqlite` | `csv` | `data` |
+| `sqlite` | `feather` | `data` |
+| `sqlite` | `html` | `data` |
+| `sqlite` | `json` | `data` |
+| `sqlite` | `jsonl` | `data` |
+| `sqlite` | `md` | `data` |
+| `sqlite` | `ods` | `data` |
+| `sqlite` | `parquet` | `data` |
+| `sqlite` | `tsv` | `data` |
+| `sqlite` | `xlsx` | `data` |
+| `sqlite` | `xml` | `data` |
 
 ## Converters
+
+### Tabular data (`data`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `delimiter` | text | - | - | - | all | Character between the fields of a CSV or TSV source or target. Empty: guessed when reading, a comma (CSV) or a tab (TSV) when writing. |
+| `encoding` | text | `"utf-8"` | - | - | all | Text encoding of CSV and TSV input, such as cp1251. A byte-order mark in the file wins. |
+| `sheet` | text | - | - | - | all | The sheet to read from XLSX, XLS and ODS: its name, or its number counted from 0. Empty: the first. |
+| `all_sheets` | boolean | `false` | - | - | all | Read every sheet of XLSX, XLS and ODS, not only one. |
+| `header` | boolean | `true` | - | - | all | The first row holds the column names. Off: columns are named column_1, column_2, ... when reading, and CSV, TSV, XLSX and ODS are written without a header row. |
+| `table` | text | - | - | - | all | The SQLite table to read, or to write (data when empty). Empty on reading: the only one. |
 
 ### Image (`image`)
 
@@ -539,6 +691,7 @@ No options.
 | `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
 | `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
 | `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
+| `null` | text | `"error"` | - | - | `plist`, `toml` | What to do with null, which the target does not have. Empty XML elements become empty text unless this is omit. |
 
 ### Subtitles (`subtitles`)
 

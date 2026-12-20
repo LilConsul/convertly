@@ -33,6 +33,8 @@ convertly test-files/documents/garden-guide.pdf -t txt -o out
 | `structured/pom.xml` | [JUnit 4](https://github.com/junit-team/junit4) | EPL-1.0 |
 | `structured/Info.plist` | [Alamofire](https://github.com/Alamofire/Alamofire) | MIT |
 
+The `tables/*` files were made for convertly from one list of capitals (and a small budget), CC0.
+
 The other `video/rabbit.*` files are the first 5 seconds of `rabbit.mp4`, and the other `audio/example*` files are
 `example.ogg`, both converted with ffmpeg. The `example*` files keep the CC BY-SA 3.0 license.
 
@@ -49,7 +51,9 @@ The other `video/rabbit.*` files are the first 5 seconds of `rabbit.mp4`, and th
 |:--|:--|
 | `documents/password.pdf` without a password | It is encrypted; the password is `user` |
 | `structured/several-documents.yaml` to anything | It holds 6 YAML documents |
-| `structured/compose.yaml` and `pom.xml` to `toml` | TOML cannot hold their empty values (null) |
-| `structured/Cargo.toml` and `Info.plist` to `xml` | Some of their keys are not valid XML names |
+| `structured/compose.yaml` to `toml` or `plist` without `--null` | They cannot hold its empty value (null) |
+| `tables/capitals.sqlite` without `--table` | It holds two tables, `capitals` and `cities` |
+| `tables/capitals-cp1251.csv` without `--encoding cp1251` | It is not UTF-8 |
+| `structured/package.json` to a table format | Nested JSON is not a list of records |
 
 There is no `.ape` file: no complete, small one was found.

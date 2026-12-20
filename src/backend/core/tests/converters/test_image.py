@@ -210,3 +210,20 @@ def test_reports_decode_and_encode_progress(make_image, tmp_path):
         ("encode", 0.5),
         ("done", 1.0),
     ]
+
+
+@pytest.mark.parametrize("target", ["png", "bmp", "gif", "jpg"])
+def test_ycbcr_tiff_keeps_its_colour(tmp_path, target):
+    src = tmp_path / "a.tiff"
+    Image.new("RGB", (8, 8), (200, 40, 40)).convert("YCbCr").save(src)
+    with Image.open(engine.convert(src, target).output) as im:
+        pixel = im.convert("RGB").getpixel((4, 4))
+    assert isinstance(pixel, tuple)
+    assert all(abs(a - b) <= 6 for a, b in zip(pixel, (200, 40, 40), strict=True))
+
+
+def test_float_tiff_from_0_to_1_is_not_black(tmp_path):
+    src = tmp_path / "a.tiff"
+    Image.new("F", (8, 8), 0.5).save(src)
+    with Image.open(engine.convert(src, "png").output) as im:
+        assert im.getpixel((4, 4)) in (127, 128)

@@ -217,6 +217,15 @@ def test_default_min_ssim(monkeypatch):
         CoreSettings()
 
 
+def test_max_table_cells_default_and_env(monkeypatch, use_core_settings):
+    from convertly_core import core_settings as module
+
+    assert get_settings().max_table_cells == 50_000_000
+    monkeypatch.setenv("CONVERTLY_MAX_TABLE_CELLS", "10")
+    use_core_settings(CoreSettings())
+    assert module.core_settings.max_table_cells == 10
+
+
 def test_batch_limits_default_to_500_items_and_the_storage_quota():
     from convertly_core.settings import Settings
 

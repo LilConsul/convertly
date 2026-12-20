@@ -43,6 +43,8 @@ To work on convertly, or to run the web app and the API locally, clone this repo
 [Docker](https://docs.docker.com/get-docker/). On Windows, install make with `winget install ezwinports.make`.
 
 ```sh
+git clone https://github.com/LilConsul/convertly.git
+cd convertly
 make install-dev    # set up the clone: dependencies, pre-commit hooks, commit template
 make up             # start the local Docker stack: the web app and the API on http://localhost/
 make install-cli    # the `convertly` command from this clone, to try your changes to the CLI
@@ -59,6 +61,8 @@ The [development guide](docs/howto/development.md) covers checks, commits and CI
 | [Supported formats](docs/formats.md)                       | every format, conversion and option                       |
 | [Development](docs/howto/development.md)                   | setting up a clone, checks, hooks, commits, CI, Docker    |
 | [Deploy with TLS](docs/howto/deploy-tls.md)                | running the production stack over HTTPS                   |
+| [Monitoring](docs/howto/monitoring.md)                     | metrics, alerts and the Grafana dashboard                 |
+| [Load testing](docs/howto/load-testing.md)                 | simulated visitors for the local stack                    |
 | [Release the CLI](docs/howto/release.md)                   | publishing a version to PyPI and GitHub Releases          |
 | [How to extend the core](docs/howto/extend-core.md)        | adding formats, converters and options                    |
 | [Core architecture](docs/info/core-architecture.md)        | how the conversion engine fits together                   |

@@ -4,7 +4,7 @@ To add a format, define a `Format` (or `TextFormat`) subclass in the family modu
 belongs, or in a new module imported below.
 """
 
-from convertly_core.formats import archive, audio, document, image, text, video  # noqa: F401  (registers)
+from convertly_core.formats import archive, audio, data, document, image, text, video  # noqa: F401  (registers)
 from convertly_core.formats.base import (
     CATEGORIES,
     CATEGORY_LABELS,
@@ -18,6 +18,7 @@ from convertly_core.formats.base import (
     VideoFormat,
     normalize_format,
 )
+from convertly_core.formats.data import DataFormat
 from convertly_core.formats.detection import detect_format
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "FORMATS",
     "ArchiveFormat",
     "AudioFormat",
+    "DataFormat",
     "DocumentFormat",
     "Format",
     "ImageFormat",

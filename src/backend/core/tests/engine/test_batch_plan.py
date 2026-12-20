@@ -28,7 +28,7 @@ def batch(*paths: Path) -> list[BatchInput]:
 def test_mixed_batch_skips_and_converts(tmp_path, make_image):
     pdf = tmp_path / "notes.pdf"
     pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
-    thumbs = tmp_path / "Thumbs.db"
+    thumbs = tmp_path / "Thumbs.junk"
     thumbs.write_bytes(b"\x00\x01junk")
     broken = tmp_path / "broken.png"
     broken.write_bytes(b"\x89PNG garbage")
@@ -47,8 +47,8 @@ def test_mixed_batch_skips_and_converts(tmp_path, make_image):
     assert by["a.png"].input_size == (tmp_path / "a.png").stat().st_size
     assert by["notes.pdf"].outcome == Skipped(SkipCode.UNSUPPORTED, "pdf -> webp is not supported")
     assert by["c.webp"].outcome == Skipped(SkipCode.SAME_FORMAT, "already webp")
-    assert by["Thumbs.db"].outcome is not None
-    assert by["Thumbs.db"].outcome.code == "unknown_format"
+    assert by["Thumbs.junk"].outcome is not None
+    assert by["Thumbs.junk"].outcome.code == "unknown_format"
     assert isinstance(by["broken.png"].outcome, Failed)
     assert by["broken.png"].outcome.code == "invalid_input"
     assert [i.src.name for i in plan.items] == sorted(i.src.name for i in plan.items)

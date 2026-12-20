@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -308,7 +308,8 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
 | `formats/parsing.py` | Safe parsers for YAML, XML and property lists, shared by `check_text` and the structured converter |
-| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
+| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py`, `data.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
+| `formats/ole.py` | Reads the stream names of an OLE2 file, so `Xls` tells an Excel workbook from other OLE files |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
 | `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use; `catalog()` and `resolve()` for `convertly formats` |
@@ -318,4 +319,5 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
 | `converters/media/` | `VideoConverter`, `AnimationConverter`, `SoundtrackConverter`, `AudioConverter` on `MediaConverter`: video, gif, soundtracks and audio with ffmpeg |
 | `converters/structured.py` | `StructuredDataConverter`: JSON, YAML, TOML, XML and property lists through plain Python data (`[structured]` extra) |
+| `converters/data/` | `DataConverter`: tables between CSV, TSV, JSON, JSON Lines, XLSX, XLS, ODS, Parquet, Feather, HTML, Markdown, XML and SQLite, through pandas DataFrames (`[data]` extra); `ods.py` is our own ODS writer, `extents.py` counts a spreadsheet's cells from its XML so that `max_table_cells` is checked before calamine reads it |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |

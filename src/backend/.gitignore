@@ -11,6 +11,7 @@ dist/
 .pytest_cache/
 .mypy_cache/
 .coverage
+.coverage*
 htmlcov/
 
 # Local conversion data

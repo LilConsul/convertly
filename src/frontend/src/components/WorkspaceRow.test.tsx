@@ -248,7 +248,7 @@ describe('WorkspaceRow', () => {
   })
 
   it('shows one result row per started format and a "Will convert" row per pick', async () => {
-    liveState = { status: 'queued', position: null }
+    liveState = { status: 'queued', position: null, estimatedStart: null }
     const { user } = await uploadedRow('PNG')
     await user.click(screen.getByRole('button', { name: 'Go' }))
     await pick(user, 'WebP')

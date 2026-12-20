@@ -12,12 +12,13 @@ export function useNow(wakeAt: readonly number[]): number {
   const [now, setNow] = useState(Date.now)
   const next = Math.min(...wakeAt.filter((instant) => instant > now))
 
-  // Depends on `now` too, so a capped step that fell short of `next` sets the next timer.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `now` changes after a capped step that fell short of `next`, which needs the next timer.
   useEffect(() => {
     if (!Number.isFinite(next)) {
       return
     }
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(next - now, MAX_TIMEOUT_MS))
+    // From the clock, not `now`: `now` is from the last wake-up, long ago for an instant added since.
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(next - Date.now(), MAX_TIMEOUT_MS))
     return () => clearTimeout(timer)
   }, [next, now])
 

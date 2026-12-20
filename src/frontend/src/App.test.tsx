@@ -5,7 +5,7 @@ import App from './App'
 import { requestedPaths, stubApi } from './test/stubApi'
 
 describe('App', () => {
-  it('loads health, formats and limits and starts the session on start', async () => {
+  it('loads health, formats, limits and the queue and starts the session on start', async () => {
     const fetchMock = stubApi({
       '/api/v1/health': () => Response.json({ status: 'ok' }),
       '/api/v1/formats': () =>
@@ -28,6 +28,7 @@ describe('App', () => {
         }),
       '/api/v1/limits': () =>
         Response.json({ max_upload_size: 100_000_000, file_ttl_seconds: 3600 }),
+      '/api/v1/queue': () => Response.json({ queues: [] }),
     })
 
     renderWithClient(<App />)
@@ -38,6 +39,7 @@ describe('App', () => {
       '/api/v1/formats',
       '/api/v1/health',
       '/api/v1/limits',
+      '/api/v1/queue',
       '/api/v1/session',
     ])
   })

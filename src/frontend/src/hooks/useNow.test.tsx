@@ -26,6 +26,23 @@ describe('useNow', () => {
     expect(result.current).toBe(T + 1000)
   })
 
+  it('times an instant added later from the current time, not from mount', () => {
+    const { result, rerender } = renderHook(({ wakeAt }) => useNow(wakeAt), {
+      initialProps: { wakeAt: [] as number[] },
+    })
+    act(() => {
+      vi.setSystemTime(T + 3 * 3_600_000)
+    })
+    const later = T + 3 * 3_600_000 + 600_000
+
+    rerender({ wakeAt: [later] })
+    act(() => {
+      vi.advanceTimersByTime(600_000)
+    })
+
+    expect(result.current).toBe(later)
+  })
+
   it('ignores instants already past', () => {
     renderHook(() => useNow([T - 1]))
 

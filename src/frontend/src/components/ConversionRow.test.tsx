@@ -1,9 +1,10 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceConversion } from '@/hooks/useWorkspace'
 import { conversionQuery } from '@/lib/converter/conversionState'
 import type { ConversionState } from '@/lib/converter/types'
+import { formatDateTime } from '@/lib/format'
 import { conversionOut } from '@/test/conversionOut'
 import { fileList, fileOut } from '@/test/fileOut'
 import { imageCatalog } from '@/test/formatsOut'
@@ -73,6 +74,58 @@ function renderRow(
 }
 
 describe('ConversionRow', () => {
+  it('shows the position and estimated start of a queued conversion', async () => {
+    const start = new Date(Date.now() + 60 * 60_000)
+    renderRow({ status: 'queued', position: 3, estimatedStart: start.toISOString() })
+
+    expect(
+      await screen.findByText(
+        `Queued, position 3 • Starts about ${formatDateTime(start, new Date())}`,
+      ),
+    ).toBeVisible()
+  })
+
+  it('shows no estimate when it is null', async () => {
+    renderRow({ status: 'queued', position: 3, estimatedStart: null })
+
+    expect(await screen.findByText('Queued, position 3')).toBeVisible()
+    expect(screen.queryByText(/Starts/)).not.toBeInTheDocument()
+  })
+
+  it('drops an estimate that arrives already passed by the clock', async () => {
+    const { client } = renderRow({ status: 'queued', position: 1, estimatedStart: null })
+    expect(await screen.findByText('Queued, position 1')).toBeVisible()
+    const mounted = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now: mounted + 20 * 60_000 })
+
+    try {
+      const late: ConversionState = {
+        status: 'queued',
+        position: 2,
+        estimatedStart: new Date(mounted + 15 * 60_000).toISOString(),
+      }
+      act(() => client.setQueryData(conversionQuery('c1').queryKey, late))
+
+      await waitFor(() => expect(screen.getByText('Queued, position 2')).toBeVisible())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops the estimate once it has passed while still queued', async () => {
+    renderRow({
+      status: 'queued',
+      position: 1,
+      estimatedStart: new Date(Date.now() + 300).toISOString(),
+    })
+    expect(await screen.findByText(/Starts about/)).toBeVisible()
+
+    await waitFor(() => expect(screen.queryByText(/Starts/)).not.toBeInTheDocument(), {
+      timeout: 2000,
+    })
+    expect(screen.getByText('Queued, position 1')).toBeVisible()
+  })
+
   it('offers the result as a download named after the format', async () => {
     renderRow({ status: 'done', resultFileId: 'r1' })
 

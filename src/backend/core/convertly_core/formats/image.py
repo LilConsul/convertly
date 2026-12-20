@@ -201,8 +201,7 @@ class Svg(TextFormat):
     def check_text(cls, text: str) -> None:
         from convertly_core.formats.parsing import check_xml
 
-        if check_xml(text) != "svg":
-            raise ValueError("Expected an <svg> root element")
+        check_xml(text, roots=("svg", "http://www.w3.org/2000/svg svg"))
 
 
 class Svgz(ImageFormat):

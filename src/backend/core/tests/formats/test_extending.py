@@ -181,17 +181,17 @@ def test_format_outside_a_family_is_rejected():
 
 
 def test_label_defaults_to_upper_name():
-    class Heic(ImageFormat):
-        extensions = (".heic",)
+    class Pict(ImageFormat):
+        extensions = (".pict",)
 
-    assert Heic.label == "HEIC"
+    assert Pict.label == "PICT"
 
 
 def test_label_override():
-    class Avif(ImageFormat):
-        label = "AVIF image"
+    class Sgi(ImageFormat):
+        label = "Silicon Graphics"
 
-    assert Avif.label == "AVIF image"
+    assert Sgi.label == "Silicon Graphics"
 
 
 def test_label_is_not_inherited_from_a_concrete_format():

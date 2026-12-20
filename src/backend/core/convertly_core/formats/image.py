@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, override
 
 from convertly_core.formats.base import ImageFormat
+from convertly_core.formats.bmff import ftyp_brands, image_format
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,3 +63,26 @@ class Webp(ImageFormat):
     @classmethod
     def sniff(cls, head: bytes, path: Path) -> bool:
         return head.startswith(b"RIFF") and head[8:12] == b"WEBP"
+
+
+class Avif(ImageFormat):
+    extensions = (".avif", ".avifs")
+    aliases = ("avifs",)
+    mime = "image/avif"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return image_format(ftyp_brands(head)) == cls.name
+
+
+class Heic(ImageFormat):
+    label = "HEIC / HEIF"
+    extensions = (".heic", ".heif", ".heics", ".heifs")
+    aliases = ("heif", "heics", "heifs")
+    mime = "image/heic"
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return image_format(ftyp_brands(head)) == cls.name

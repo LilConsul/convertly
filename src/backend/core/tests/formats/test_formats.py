@@ -375,17 +375,20 @@ def test_ogg_by_its_first_packet(tmp_path, fmt, packet):
 
 
 @pytest.mark.parametrize(
-    "head",
+    ("fmt", "head"),
     [
-        _ftyp(b"avif", b"avif", b"mif1", b"miaf"),
-        _ftyp(b"heic", b"mif1", b"heic"),
+        ("avif", _ftyp(b"avif", b"avif", b"mif1", b"miaf", b"isom")),
+        ("avif", _ftyp(b"avis", b"avis", b"msf1", b"iso8")),
+        ("avif", _ftyp(b"mif1", b"mif1", b"avif", b"isom")),
+        ("heic", _ftyp(b"heic", b"mif1", b"heic", b"isom")),
+        ("heic", _ftyp(b"heix", b"mif1", b"heix", b"isom")),
+        ("heic", _ftyp(b"mif1", b"mif1", b"isom")),
     ],
 )
-def test_other_iso_media_is_not_mp4(tmp_path, head):
-    p = tmp_path / "x.bin"
+def test_iso_media_images_are_detected_by_brand(tmp_path, fmt, head):
+    p = tmp_path / "x.mp4"
     p.write_bytes(head)
-    with pytest.raises(InvalidInputError):  # not mp4; their own formats arrive in #24
-        detect_format(p)
+    assert detect_format(p) == fmt
 
 
 def test_every_format_has_a_category():

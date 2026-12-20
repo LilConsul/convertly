@@ -17,6 +17,7 @@ convertly test-files/subtitles/example.srt -t vtt
 | `images/horse-animated.gif` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Muybridge_race_horse_animated_184px.gif), Eadweard Muybridge | public domain |
 | `images/dyson-ring.webp` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dyson_ring_2.webp), Wikideas1 | CC0 |
 | `images/hopper.bmp`, `hopper.tif`, `balloon.jp2` | [Pillow tests](https://github.com/python-pillow/Pillow/tree/main/Tests/images) | MIT-CMU (Pillow) |
+| `images/iphone-13-pro.heic` | [Digital Camera Corpus, iPhone 13 Pro, IMG_8565.HEIC](https://github.com/thorsted/digicam_corpus/blob/81c29d98934dc55c771bbc9ae3b54d2570e696de/Apple/iPhone%2013%20Pro/IMG_8565.HEIC) | [CC0 1.0](https://github.com/thorsted/digicam_corpus/blob/master/LICENSE) |
 | `audio/speech-romansh.flac` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Rm-sursilv-igl_apparat_da_fotografar.flac), Erwin Ardüser | CC0 |
 | `audio/example.ogg` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Example.ogg), JesseW | CC BY-SA 3.0 |
 | `audio/t-rex-roar.mp3`, `video/flower.webm` | [MDN](https://developer.mozilla.org/) interactive examples | CC0 |

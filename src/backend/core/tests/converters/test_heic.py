@@ -1,4 +1,5 @@
 import importlib.util
+from pathlib import Path
 
 import pytest
 
@@ -8,11 +9,12 @@ from convertly_core.formats import detect_format
 from convertly_core.framework import registry
 from convertly_core.framework.catalog import catalog
 
+IPHONE_SAMPLE = Path(__file__).parents[5] / "test-files" / "images" / "iphone-13-pro.heic"
+
 
 def test_heic_round_trip(make_image, tmp_path):
     pytest.importorskip("pillow_heif")
     image = pytest.importorskip("PIL.Image")
-    pikepdf = pytest.importorskip("pikepdf")
     png = make_image("photo.png", size=(64, 48), mode="RGBA", color=(255, 0, 0, 150))
 
     heic = convert(png, "heif", {"quality": 85}).output
@@ -24,10 +26,26 @@ def test_heic_round_trip(make_image, tmp_path):
         with image.open(convert(stored, target, out_dir=tmp_path / "out").output) as result:
             assert (result.format, result.size) == (pil_format, (64, 48))
             assert result.getchannel("A").getpixel((0, 0)) == 150
-    with pikepdf.Pdf.open(convert(stored, "pdf").output) as pdf:
-        assert len(pdf.pages) == 1
     with pytest.raises(errors.InvalidOptionsError):
         convert(stored, "png", {"quality": 85})
+
+
+def test_heic_to_pdf(make_image):
+    pytest.importorskip("pillow_heif")
+    pikepdf = pytest.importorskip("pikepdf")
+    heic = convert(make_image(size=(64, 48)), "heic").output
+    with pikepdf.Pdf.open(convert(heic, "pdf").output) as pdf:
+        assert len(pdf.pages) == 1
+
+
+def test_iphone_heic_decodes(tmp_path):
+    pytest.importorskip("pillow_heif")
+    image = pytest.importorskip("PIL.Image")
+    assert detect_format(IPHONE_SAMPLE) == "heic"
+    result = convert(IPHONE_SAMPLE, "png", out_dir=tmp_path)
+    with image.open(result.output) as png:
+        png.load()
+        assert (png.format, png.size) == ("PNG", (3024, 4032))
 
 
 def test_missing_heif_only_disables_heic_pairs(make_image, monkeypatch):

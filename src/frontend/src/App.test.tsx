@@ -47,7 +47,9 @@ describe('App', () => {
 
     renderWithClient(<App />)
 
-    expect(screen.getByRole('heading', { name: 'Convert a file' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Choose files, or drag and drop them here' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'What it handles' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Supported conversions' })).not.toBeInTheDocument()
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()

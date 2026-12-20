@@ -13,6 +13,9 @@ import { detectedLabel, targetLabel, uploadStatusText } from '@/lib/converter/de
 import { convertibleTargets, sourceFormatOf } from '@/lib/converter/targets'
 import type { UploadState } from '@/lib/converter/types'
 
+/** Rows sit in the card, split by neutral hairlines; an error shows inside the row, not on its border. */
+const ROW_CLASS = 'border-border rounded-none border-x-0 border-t-0 p-4'
+
 const UPLOAD_STATUS = {
   idle: undefined,
   hashing: 'uploading',
@@ -124,7 +127,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
             key={target}
             className="flex items-center gap-3 rounded-md border border-dashed px-3 py-2 text-sm"
           >
-            <Badge variant="outline">{targetLabel(target, rows)}</Badge>{' '}
+            <Badge className="bg-brand/15 text-foreground">{targetLabel(target, rows)}</Badge>{' '}
             <span className="text-muted-foreground">Will convert</span>
           </li>
         ))}
@@ -133,7 +136,12 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
 
   if (!file) {
     return (
-      <FileUploadPreviewItem role="listitem" name={item.name} getDescription={() => ''}>
+      <FileUploadPreviewItem
+        role="listitem"
+        className={ROW_CLASS}
+        name={item.name}
+        getDescription={() => ''}
+      >
         {formats}
       </FileUploadPreviewItem>
     )
@@ -155,6 +163,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       getDescription={({ type, size }) => [type, size, text].filter(Boolean).join(' • ')}
       onRemove={() => remove(key)}
       getRemoveLabel={(name) => `Delete ${name}`}
+      className={ROW_CLASS}
       aside={
         shownUpload.status === 'error' ? undefined : (
           <FormatPicker

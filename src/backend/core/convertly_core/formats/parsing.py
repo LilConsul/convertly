@@ -31,16 +31,26 @@ def parse_yaml(text: str) -> list[object]:
         raise ValueError(detail) from None
 
 
-def check_xml(text: str) -> None:
-    """Check that `text` is well-formed XML.
+def check_xml(text: str) -> str:
+    """Check that `text` is well-formed XML and return its root name.
 
     Raises:
         ValueError: If it is not.
     """
+    parser = expat.ParserCreate()
+    root = ""
+
+    def remember_root(name: str, _attrs: dict[str, str]) -> None:
+        nonlocal root
+        root = name
+        parser.StartElementHandler = None
+
+    parser.StartElementHandler = remember_root
     try:
-        expat.ParserCreate().Parse(text, True)  # noqa: FBT003 - positional only
+        parser.Parse(text, True)  # noqa: FBT003 - positional only
     except expat.ExpatError as exc:
         raise ValueError(str(exc)) from None
+    return root
 
 
 def parse_plist(data: bytes | str) -> object:

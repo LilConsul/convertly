@@ -6,6 +6,7 @@ import {
   FileUploadPreviewContainer,
   useFileUpload,
 } from '@/components/FileUpload'
+import { ServiceWarning } from '@/components/ServiceWarning'
 import { Button } from '@/components/ui/button'
 import { WorkspaceRow } from '@/components/WorkspaceRow'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
@@ -35,6 +36,7 @@ function Workspace() {
         {health.isError ? (
           <p className="text-muted-foreground">The converter can’t be reached right now.</p>
         ) : null}
+        <ServiceWarning />
       </div>
 
       <FileUpload

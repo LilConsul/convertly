@@ -21,6 +21,7 @@ import { useTargets } from '@/hooks/useTargets'
 import { useAppContext } from '@/lib/api/AppContext'
 import { groupTargets } from '@/lib/converter/popularTargets'
 import type { ConversionState } from '@/lib/converter/types'
+import { cn } from '@/lib/utils'
 
 const STARTED_HINT: Record<ConversionState['status'], string> = {
   waiting: 'waiting',
@@ -116,7 +117,11 @@ export function FormatPicker({
             <>
               {picked.map((target) => (
                 // The wrapper's own remove button has no accessible name, so this one replaces it.
-                <ComboboxChip key={target} showRemove={false}>
+                <ComboboxChip
+                  key={target}
+                  showRemove={false}
+                  className={cn(!started.has(target) && 'bg-brand/15')}
+                >
                   {labels.get(target) ?? target}
                   {started.has(target) ? null : (
                     <ComboboxPrimitive.ChipRemove

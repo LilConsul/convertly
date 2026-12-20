@@ -83,11 +83,8 @@ describe('ConversionRow', () => {
     const start = new Date(Date.now() + 60 * 60_000)
     renderRow({ status: 'queued', position: 3, estimatedStart: start.toISOString() })
 
-    expect(
-      await screen.findByText(
-        `Queued, position 3 • Starts about ${formatDateTime(start, new Date())}`,
-      ),
-    ).toBeVisible()
+    expect(await screen.findByText('Queued, position 3')).toBeVisible()
+    expect(screen.getByText(`Starts about ${formatDateTime(start, new Date())}`)).toBeVisible()
   })
 
   it('shows no estimate when it is null', async () => {
@@ -144,7 +141,7 @@ describe('ConversionRow', () => {
   ])('offers no Share while $status', async (state) => {
     renderRow(state, () => undefined)
 
-    await screen.findByText(/WebP •/)
+    await screen.findByText('WebP')
     expect(screen.queryByRole('button', { name: 'Share WebP' })).not.toBeInTheDocument()
   })
 
@@ -168,6 +165,15 @@ describe('ConversionRow', () => {
     )
   })
 
+  it('shows a done result as Ready, with the format in the Download text', async () => {
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    expect(await screen.findByText('Ready')).toHaveClass('text-success')
+    expect(await screen.findByRole('link', { name: 'Download WebP' })).toHaveTextContent(
+      /^Download WebP$/,
+    )
+  })
+
   it('downloads under the name the server gives', async () => {
     renderRow({ status: 'done', resultFileId: 'r1' })
 
@@ -180,7 +186,8 @@ describe('ConversionRow', () => {
   it('shows the result size and when it expires', async () => {
     renderRow({ status: 'done', resultFileId: 'r1' })
 
-    expect(await screen.findByText(/^Done • 48\.2 kB • Expires /)).toBeVisible()
+    expect(await screen.findByText('Ready')).toBeVisible()
+    expect(await screen.findByText(/^48\.2 kB • Expires /)).toBeVisible()
   })
 
   it('shows Expired and Convert again once the result expired', async () => {
@@ -210,7 +217,7 @@ describe('ConversionRow', () => {
     renderRow({ status: 'done', resultFileId: 'r1' })
 
     await waitFor(() => expect(requestedPaths(fetchMock)).toContain('/api/v1/files'))
-    expect(await screen.findByText('Done')).toBeVisible()
+    expect(await screen.findByText('Ready')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Download WebP' })).toBeVisible()
   })
 
@@ -249,7 +256,7 @@ describe('ConversionRow', () => {
     renderRow({ status: 'failed', message: 'Boom' }, onRetry)
     const user = userEvent.setup()
 
-    expect(await screen.findByText('Boom')).toBeVisible()
+    expect(await screen.findByText('Boom')).toHaveClass('text-destructive')
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(onRetry).toHaveBeenCalledOnce()
   })

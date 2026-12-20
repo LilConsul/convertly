@@ -17,7 +17,7 @@ describe('conversionStatusText', () => {
     [{ status: 'running', percent: 40 }, 'Converting 40%'],
     [{ status: 'running', percent: null }, 'Converting…'],
     [{ status: 'cancelling' }, 'Cancelling…'],
-    [{ status: 'done', resultFileId: 'out' }, 'Done'],
+    [{ status: 'done', resultFileId: 'out' }, 'Ready'],
     [{ status: 'failed', message: 'No tool.' }, 'No tool.'],
     [{ status: 'cancelled' }, 'Cancelled'],
   ] satisfies [ConversionState, string][])('maps %j to "%s"', (state, text) => {

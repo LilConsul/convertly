@@ -5,6 +5,7 @@ import { FileUploadPreviewItem } from '@/components/FileUpload'
 import { FormatOptions } from '@/components/FormatOptions'
 import { FormatPicker } from '@/components/FormatPicker'
 import { RowButton } from '@/components/RowButton'
+import { Badge } from '@/components/ui/badge'
 import { useNow } from '@/hooks/useNow'
 import { useUpload } from '@/hooks/useUpload'
 import { liveUpload, useWorkspace, type WorkspaceItem } from '@/hooks/useWorkspace'
@@ -13,6 +14,9 @@ import { conversionQuery } from '@/lib/converter/conversionState'
 import { detectedLabel, targetLabel, uploadStatusText } from '@/lib/converter/describe'
 import { convertibleTargets, sourceFormatOf } from '@/lib/converter/targets'
 import type { UploadState } from '@/lib/converter/types'
+
+/** Rows sit in the card, split by neutral hairlines; an error shows inside the row, not on its border. */
+const ROW_CLASS = 'border-border rounded-none border-x-0 border-t-0 p-4'
 
 const UPLOAD_STATUS = {
   idle: undefined,
@@ -113,7 +117,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
 
   const formats =
     conversions.length > 0 || pending.length > 0 ? (
-      <ul aria-label={`Formats for ${item.name}`} className="flex flex-col gap-2">
+      <ul aria-label={`Formats for ${item.name}`} className="flex flex-col gap-2 sm:pl-14">
         {conversions.map((conversion) => (
           <ConversionRow
             key={conversion.key}
@@ -127,9 +131,13 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
           />
         ))}
         {pending.map((target) => (
-          <li key={target} className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">
-              {targetLabel(target, rows)} • Will convert
+          <li
+            key={target}
+            className="flex flex-col gap-2 rounded-md border border-dashed px-3 py-2 text-sm"
+          >
+            <span className="flex items-center gap-3">
+              <Badge variant="outline">{targetLabel(target, rows)}</Badge>{' '}
+              <span className="text-muted-foreground">Will convert</span>
             </span>
             <FormatOptions
               source={source}
@@ -144,7 +152,12 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
 
   if (!file) {
     return (
-      <FileUploadPreviewItem role="listitem" name={item.name} getDescription={() => ''}>
+      <FileUploadPreviewItem
+        role="listitem"
+        className={ROW_CLASS}
+        name={item.name}
+        getDescription={() => ''}
+      >
         {formats}
       </FileUploadPreviewItem>
     )
@@ -166,20 +179,23 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       getDescription={({ type, size }) => [type, size, text].filter(Boolean).join(' • ')}
       onRemove={() => remove(key)}
       getRemoveLabel={(name) => `Delete ${name}`}
+      className={ROW_CLASS}
+      aside={
+        shownUpload.status === 'error' ? undefined : (
+          <FormatPicker
+            fileName={item.name}
+            source={source}
+            pending={pending}
+            started={started}
+            onPendingChange={(targets) => setTargets(key, targets)}
+          />
+        )
+      }
       {...shown}
     >
       <p aria-live="polite" className="text-destructive text-sm empty:hidden">
         {item.deleteError === null ? null : `Couldn't delete: ${item.deleteError}`}
       </p>
-      {shownUpload.status === 'error' ? null : (
-        <FormatPicker
-          fileName={item.name}
-          source={source}
-          pending={pending}
-          started={started}
-          onPendingChange={(targets) => setTargets(key, targets)}
-        />
-      )}
       {formats}
     </FileUploadPreviewItem>
   )

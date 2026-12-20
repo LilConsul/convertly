@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useConversion } from '@/hooks/useConversion'
@@ -6,6 +6,7 @@ import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useUpload } from '@/hooks/useUpload'
 import { startConversion } from '@/lib/converter/startConversion'
 import type { ConversionState, RestoredConversion, UploadResult } from '@/lib/converter/types'
+import { fileDrag } from '@/test/fileDrag'
 import { fileList, fileOut } from '@/test/fileOut'
 import { renderWithClient } from '@/test/queryClient'
 import { errorBody, stubApi } from '@/test/stubApi'
@@ -105,9 +106,30 @@ describe('ConverterWorkspace', () => {
     stubWorkspaceApi()
     render()
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Convert a file' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Convert a file' })).not.toBeInTheDocument()
     expect(screen.getByText('Choose files')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Convert/ })).not.toBeInTheDocument()
+  })
+
+  it('says in the empty state when formats can be picked', () => {
+    stubWorkspaceApi()
+    render()
+
+    expect(
+      screen.getByText('Once a file is added, pick the formats to convert it to.'),
+    ).toBeInTheDocument()
+  })
+
+  it('opens the file dialog from the add-more strip', async () => {
+    stubWorkspaceApi()
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md')
+    const click = vi.spyOn(fileInput(), 'click')
+
+    await user.click(screen.getByRole('button', { name: 'Drop more files anywhere or browse' }))
+
+    expect(click).toHaveBeenCalled()
   })
 
   it('shows a card per file and uploads each', async () => {
@@ -121,6 +143,20 @@ describe('ConverterWorkspace', () => {
     expect(screen.getByText('b.md')).toBeInTheDocument()
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
     expect(upload).toHaveBeenCalledTimes(2)
+  })
+
+  it('adds dropped files while files are listed', async () => {
+    stubWorkspaceApi()
+    const user = userEvent.setup()
+    render()
+    await addFiles(user, 'a.md')
+    const dropped = fileDrag([markdown('b.md')])
+
+    fireEvent.dragEnter(document.body, dropped)
+    fireEvent.drop(await screen.findByText(/^Drop to add/), dropped)
+
+    expect(await screen.findByText('b.md')).toBeInTheDocument()
+    expect(screen.getByText('a.md')).toBeInTheDocument()
   })
 
   it('labels the button with the number of formats to convert', async () => {
@@ -282,7 +318,7 @@ describe('ConverterWorkspace', () => {
     render()
 
     expect(await screen.findByText('old.md')).toBeInTheDocument()
-    expect(await screen.findByText('Done')).toBeInTheDocument()
+    expect(await screen.findByText('Ready')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
       'href',
       '/api/v1/files/out/content',

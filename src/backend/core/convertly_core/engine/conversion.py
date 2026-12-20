@@ -345,12 +345,12 @@ def _destination(src: Path, folder: Path, name: str) -> Path:
     return candidate
 
 
-def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
+def _zip(files: list[Path], dest: Path, *, root: Path, compress: bool) -> list[str]:
     method = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
     with zipfile.ZipFile(dest, "w", compression=method) as z:
         for f in files:
-            z.write(f, arcname=f.name)
-    return dest
+            z.write(f, arcname=f.relative_to(root).as_posix())
+        return z.namelist()
 
 
 def _place(produced: Path, dest: Path) -> None:
@@ -396,10 +396,10 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
         if len(out.files) == 1:
             produced = out.files[0]
         else:
-            members = [f.name for f in out.files]
             package = work / "_package"
             package.mkdir()
-            produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
+            produced = package / dest_name
+            members = _zip(out.files, produced, root=work, compress=not FORMATS[target].compressed)
         dest = _destination(src, out_dir, dest_name)
         if dest.exists() and not overwrite:
             raise OutputExistsError(f"{dest} already exists")

@@ -40,21 +40,33 @@ in convertly_core. Do not edit. -->
 | MPEG-TS | Video | `.ts`, `.mts`, `.m2ts` | - | `video/mp2t` |
 | WebM | Video | `.webm` | - | `video/webm` |
 | WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
+| DOCX | Document | `.docx` | - | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+| EPUB | Document | `.epub` | - | `application/epub+zip` |
 | ODS | Document | `.ods` | - | `application/vnd.oasis.opendocument.spreadsheet` |
+| ODT | Document | `.odt` | - | `application/vnd.oasis.opendocument.text` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
 | XLS | Document | `.xls` | - | `application/vnd.ms-excel` |
 | XLSX | Document | `.xlsx` | - | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | ASS | Text | `.ass` | - | `text/x-ssa` |
 | CSV | Text | `.csv` | - | `text/csv` |
+| FictionBook | Text | `.fb2` | - | `application/x-fictionbook+xml` |
 | HTML | Text | `.html`, `.htm` | `htm` | `text/html` |
+| Jupyter notebook | Text | `.ipynb` | - | `application/x-ipynb+json` |
 | JSON | Text | `.json` | - | `application/json` |
 | JSON Lines | Text | `.jsonl`, `.ndjson` | `ndjson` | `application/x-ndjson` |
+| Markdown | Text | `.md`, `.markdown` | `markdown` | `text/markdown` |
+| MediaWiki | Text | `.mediawiki`, `.wiki` | `wiki` | `text/x-mediawiki` |
+| Org mode | Text | `.org` | - | `text/org` |
 | Property list | Text | `.plist` | - | `application/x-plist` |
+| reStructuredText | Text | `.rst` | `restructuredtext` | `text/x-rst` |
+| RTF | Text | `.rtf` | - | `application/rtf` |
 | SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
 | SSA | Text | `.ssa` | - | `text/x-ssa` |
 | MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
+| LaTeX | Text | `.tex` | `latex` | `application/x-tex` |
 | TOML | Text | `.toml` | - | `application/toml` |
 | TSV | Text | `.tsv`, `.tab` | - | `text/tab-separated-values` |
+| TXT | Text | `.txt` | - | `text/plain` |
 | WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
 | XML | Text | `.xml` | - | `application/xml` |
 | YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
@@ -402,6 +414,34 @@ in convertly_core. Do not edit. -->
 | `wmv` | `wav` | `soundtrack` |
 | `wmv` | `webm` | `video` |
 | `wmv` | `webp` | `video` |
+| `docx` | `adoc` | `pandoc` |
+| `docx` | `epub` | `pandoc` |
+| `docx` | `fb2` | `pandoc` |
+| `docx` | `html` | `pandoc` |
+| `docx` | `ipynb` | `pandoc` |
+| `docx` | `md` | `pandoc` |
+| `docx` | `mediawiki` | `pandoc` |
+| `docx` | `odt` | `pandoc` |
+| `docx` | `org` | `pandoc` |
+| `docx` | `pptx` | `pandoc` |
+| `docx` | `rst` | `pandoc` |
+| `docx` | `rtf` | `pandoc` |
+| `docx` | `tex` | `pandoc` |
+| `docx` | `txt` | `pandoc` |
+| `epub` | `adoc` | `pandoc` |
+| `epub` | `docx` | `pandoc` |
+| `epub` | `fb2` | `pandoc` |
+| `epub` | `html` | `pandoc` |
+| `epub` | `ipynb` | `pandoc` |
+| `epub` | `md` | `pandoc` |
+| `epub` | `mediawiki` | `pandoc` |
+| `epub` | `odt` | `pandoc` |
+| `epub` | `org` | `pandoc` |
+| `epub` | `pptx` | `pandoc` |
+| `epub` | `rst` | `pandoc` |
+| `epub` | `rtf` | `pandoc` |
+| `epub` | `tex` | `pandoc` |
+| `epub` | `txt` | `pandoc` |
 | `ods` | `csv` | `data` |
 | `ods` | `feather` | `data` |
 | `ods` | `html` | `data` |
@@ -413,6 +453,20 @@ in convertly_core. Do not edit. -->
 | `ods` | `tsv` | `data` |
 | `ods` | `xlsx` | `data` |
 | `ods` | `xml` | `data` |
+| `odt` | `adoc` | `pandoc` |
+| `odt` | `docx` | `pandoc` |
+| `odt` | `epub` | `pandoc` |
+| `odt` | `fb2` | `pandoc` |
+| `odt` | `html` | `pandoc` |
+| `odt` | `ipynb` | `pandoc` |
+| `odt` | `md` | `pandoc` |
+| `odt` | `mediawiki` | `pandoc` |
+| `odt` | `org` | `pandoc` |
+| `odt` | `pptx` | `pandoc` |
+| `odt` | `rst` | `pandoc` |
+| `odt` | `rtf` | `pandoc` |
+| `odt` | `tex` | `pandoc` |
+| `odt` | `txt` | `pandoc` |
 | `pdf` | `jpg` | `pdf_to_image` |
 | `pdf` | `md` | `pdf_to_text` |
 | `pdf` | `pdf` | `pdf_unlock` |
@@ -459,17 +513,58 @@ in convertly_core. Do not edit. -->
 | `csv` | `tsv` | `data` |
 | `csv` | `xlsx` | `data` |
 | `csv` | `xml` | `data` |
+| `fb2` | `adoc` | `pandoc` |
+| `fb2` | `docx` | `pandoc` |
+| `fb2` | `epub` | `pandoc` |
+| `fb2` | `html` | `pandoc` |
+| `fb2` | `ipynb` | `pandoc` |
+| `fb2` | `md` | `pandoc` |
+| `fb2` | `mediawiki` | `pandoc` |
+| `fb2` | `odt` | `pandoc` |
+| `fb2` | `org` | `pandoc` |
+| `fb2` | `pptx` | `pandoc` |
+| `fb2` | `rst` | `pandoc` |
+| `fb2` | `rtf` | `pandoc` |
+| `fb2` | `tex` | `pandoc` |
+| `fb2` | `txt` | `pandoc` |
+| `html` | `adoc` | `pandoc` |
 | `html` | `csv` | `data` |
+| `html` | `docx` | `pandoc` |
+| `html` | `epub` | `pandoc` |
+| `html` | `fb2` | `pandoc` |
 | `html` | `feather` | `data` |
+| `html` | `ipynb` | `pandoc` |
 | `html` | `json` | `data` |
 | `html` | `jsonl` | `data` |
-| `html` | `md` | `data` |
+| `html` | `md` | `pandoc` |
+| `html` | `mediawiki` | `pandoc` |
 | `html` | `ods` | `data` |
+| `html` | `odt` | `pandoc` |
+| `html` | `org` | `pandoc` |
 | `html` | `parquet` | `data` |
+| `html` | `pptx` | `pandoc` |
+| `html` | `rst` | `pandoc` |
+| `html` | `rtf` | `pandoc` |
 | `html` | `sqlite` | `data` |
+| `html` | `tex` | `pandoc` |
 | `html` | `tsv` | `data` |
+| `html` | `txt` | `pandoc` |
 | `html` | `xlsx` | `data` |
 | `html` | `xml` | `data` |
+| `ipynb` | `adoc` | `pandoc` |
+| `ipynb` | `docx` | `pandoc` |
+| `ipynb` | `epub` | `pandoc` |
+| `ipynb` | `fb2` | `pandoc` |
+| `ipynb` | `html` | `pandoc` |
+| `ipynb` | `md` | `pandoc` |
+| `ipynb` | `mediawiki` | `pandoc` |
+| `ipynb` | `odt` | `pandoc` |
+| `ipynb` | `org` | `pandoc` |
+| `ipynb` | `pptx` | `pandoc` |
+| `ipynb` | `rst` | `pandoc` |
+| `ipynb` | `rtf` | `pandoc` |
+| `ipynb` | `tex` | `pandoc` |
+| `ipynb` | `txt` | `pandoc` |
 | `json` | `csv` | `data` |
 | `json` | `feather` | `data` |
 | `json` | `html` | `data` |
@@ -496,11 +591,81 @@ in convertly_core. Do not edit. -->
 | `jsonl` | `tsv` | `data` |
 | `jsonl` | `xlsx` | `data` |
 | `jsonl` | `xml` | `data` |
+| `md` | `adoc` | `pandoc` |
+| `md` | `docx` | `pandoc` |
+| `md` | `epub` | `pandoc` |
+| `md` | `fb2` | `pandoc` |
+| `md` | `html` | `pandoc` |
+| `md` | `ipynb` | `pandoc` |
+| `md` | `mediawiki` | `pandoc` |
+| `md` | `odt` | `pandoc` |
+| `md` | `org` | `pandoc` |
+| `md` | `pptx` | `pandoc` |
+| `md` | `rst` | `pandoc` |
+| `md` | `rtf` | `pandoc` |
+| `md` | `tex` | `pandoc` |
+| `md` | `txt` | `pandoc` |
+| `mediawiki` | `adoc` | `pandoc` |
+| `mediawiki` | `docx` | `pandoc` |
+| `mediawiki` | `epub` | `pandoc` |
+| `mediawiki` | `fb2` | `pandoc` |
+| `mediawiki` | `html` | `pandoc` |
+| `mediawiki` | `ipynb` | `pandoc` |
+| `mediawiki` | `md` | `pandoc` |
+| `mediawiki` | `odt` | `pandoc` |
+| `mediawiki` | `org` | `pandoc` |
+| `mediawiki` | `pptx` | `pandoc` |
+| `mediawiki` | `rst` | `pandoc` |
+| `mediawiki` | `rtf` | `pandoc` |
+| `mediawiki` | `tex` | `pandoc` |
+| `mediawiki` | `txt` | `pandoc` |
+| `org` | `adoc` | `pandoc` |
+| `org` | `docx` | `pandoc` |
+| `org` | `epub` | `pandoc` |
+| `org` | `fb2` | `pandoc` |
+| `org` | `html` | `pandoc` |
+| `org` | `ipynb` | `pandoc` |
+| `org` | `md` | `pandoc` |
+| `org` | `mediawiki` | `pandoc` |
+| `org` | `odt` | `pandoc` |
+| `org` | `pptx` | `pandoc` |
+| `org` | `rst` | `pandoc` |
+| `org` | `rtf` | `pandoc` |
+| `org` | `tex` | `pandoc` |
+| `org` | `txt` | `pandoc` |
 | `plist` | `json` | `structured` |
 | `plist` | `plist` | `structured` |
 | `plist` | `toml` | `structured` |
 | `plist` | `xml` | `structured` |
 | `plist` | `yaml` | `structured` |
+| `rst` | `adoc` | `pandoc` |
+| `rst` | `docx` | `pandoc` |
+| `rst` | `epub` | `pandoc` |
+| `rst` | `fb2` | `pandoc` |
+| `rst` | `html` | `pandoc` |
+| `rst` | `ipynb` | `pandoc` |
+| `rst` | `md` | `pandoc` |
+| `rst` | `mediawiki` | `pandoc` |
+| `rst` | `odt` | `pandoc` |
+| `rst` | `org` | `pandoc` |
+| `rst` | `pptx` | `pandoc` |
+| `rst` | `rtf` | `pandoc` |
+| `rst` | `tex` | `pandoc` |
+| `rst` | `txt` | `pandoc` |
+| `rtf` | `adoc` | `pandoc` |
+| `rtf` | `docx` | `pandoc` |
+| `rtf` | `epub` | `pandoc` |
+| `rtf` | `fb2` | `pandoc` |
+| `rtf` | `html` | `pandoc` |
+| `rtf` | `ipynb` | `pandoc` |
+| `rtf` | `md` | `pandoc` |
+| `rtf` | `mediawiki` | `pandoc` |
+| `rtf` | `odt` | `pandoc` |
+| `rtf` | `org` | `pandoc` |
+| `rtf` | `pptx` | `pandoc` |
+| `rtf` | `rst` | `pandoc` |
+| `rtf` | `tex` | `pandoc` |
+| `rtf` | `txt` | `pandoc` |
 | `srt` | `ass` | `subtitles` |
 | `srt` | `srt` | `subtitles` |
 | `srt` | `ssa` | `subtitles` |
@@ -516,6 +681,20 @@ in convertly_core. Do not edit. -->
 | `sub` | `ssa` | `subtitles` |
 | `sub` | `sub` | `subtitles` |
 | `sub` | `vtt` | `subtitles` |
+| `tex` | `adoc` | `pandoc` |
+| `tex` | `docx` | `pandoc` |
+| `tex` | `epub` | `pandoc` |
+| `tex` | `fb2` | `pandoc` |
+| `tex` | `html` | `pandoc` |
+| `tex` | `ipynb` | `pandoc` |
+| `tex` | `md` | `pandoc` |
+| `tex` | `mediawiki` | `pandoc` |
+| `tex` | `odt` | `pandoc` |
+| `tex` | `org` | `pandoc` |
+| `tex` | `pptx` | `pandoc` |
+| `tex` | `rst` | `pandoc` |
+| `tex` | `rtf` | `pandoc` |
+| `tex` | `txt` | `pandoc` |
 | `toml` | `json` | `structured` |
 | `toml` | `plist` | `structured` |
 | `toml` | `toml` | `structured` |
@@ -532,6 +711,20 @@ in convertly_core. Do not edit. -->
 | `tsv` | `sqlite` | `data` |
 | `tsv` | `xlsx` | `data` |
 | `tsv` | `xml` | `data` |
+| `txt` | `adoc` | `pandoc` |
+| `txt` | `docx` | `pandoc` |
+| `txt` | `epub` | `pandoc` |
+| `txt` | `fb2` | `pandoc` |
+| `txt` | `html` | `pandoc` |
+| `txt` | `ipynb` | `pandoc` |
+| `txt` | `md` | `pandoc` |
+| `txt` | `mediawiki` | `pandoc` |
+| `txt` | `odt` | `pandoc` |
+| `txt` | `org` | `pandoc` |
+| `txt` | `pptx` | `pandoc` |
+| `txt` | `rst` | `pandoc` |
+| `txt` | `rtf` | `pandoc` |
+| `txt` | `tex` | `pandoc` |
 | `vtt` | `ass` | `subtitles` |
 | `vtt` | `srt` | `subtitles` |
 | `vtt` | `ssa` | `subtitles` |
@@ -603,6 +796,15 @@ in convertly_core. Do not edit. -->
 | `all_sheets` | boolean | `false` | - | - | all | Read every sheet of XLSX, XLS and ODS, not only one. |
 | `header` | boolean | `true` | - | - | all | The first row holds the column names. Off: columns are named column_1, column_2, ... when reading, and CSV, TSV, XLSX and ODS are written without a header row. |
 | `table` | text | - | - | - | all | The SQLite table to read, or to write (data when empty). Empty on reading: the only one. |
+
+### Pandoc (`pandoc`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `standalone` | boolean | `true` | - | - | `html` | Include the HTML document header and footer. |
+| `toc` | boolean | `false` | - | - | all | Include a table of contents when supported by the output format. |
+| `markdown_flavor` | choice | `"gfm"` | - | `gfm`, `commonmark` | all | Markdown dialect to use when reading or writing Markdown. |
+| `extract_media` | boolean | `true` | - | - | all | Bundle DOCX or EPUB media in a ZIP when the output links to separate media files. |
 
 ### Image (`image`)
 

@@ -60,6 +60,16 @@ class Docx(ZipFormat):
         return "word/document.xml" in z.namelist()
 
 
+class Pptx(ZipFormat):
+    extensions = (".pptx",)
+    mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+    @override
+    @classmethod
+    def contains(cls, z: zipfile.ZipFile) -> bool:
+        return "ppt/presentation.xml" in z.namelist()
+
+
 class Xlsx(ZipFormat):
     extensions = (".xlsx",)
     mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -70,28 +80,36 @@ class Xlsx(ZipFormat):
         return "xl/workbook.xml" in z.namelist()
 
 
-class Odt(ZipFormat):
+class MimeZipFormat(ZipFormat, abstract=True):
+    """A ZIP container with a mimetype member."""
+
+    @override
+    @classmethod
+    def contains(cls, z: zipfile.ZipFile) -> bool:
+        expected = cls.mime.encode("ascii")
+        try:
+            info = z.getinfo("mimetype")
+        except KeyError:
+            return False
+        if info.file_size != len(expected):
+            return False
+        with z.open(info) as member:
+            return member.read(len(expected)) == expected
+
+
+class Odt(MimeZipFormat):
     extensions = (".odt",)
     mime = "application/vnd.oasis.opendocument.text"
 
-    @override
-    @classmethod
-    def contains(cls, z: zipfile.ZipFile) -> bool:
-        if "mimetype" not in z.namelist():
-            return False
-        return z.read("mimetype").decode(errors="replace") == cls.mime
 
-
-class Ods(ZipFormat):
+class Ods(MimeZipFormat):
     extensions = (".ods",)
     mime = "application/vnd.oasis.opendocument.spreadsheet"
 
-    @override
-    @classmethod
-    def contains(cls, z: zipfile.ZipFile) -> bool:
-        if "mimetype" not in z.namelist():
-            return False
-        return z.read("mimetype").decode(errors="replace") == cls.mime
+
+class Epub(MimeZipFormat):
+    extensions = (".epub",)
+    mime = "application/epub+zip"
 
 
 class Xls(DocumentFormat):

@@ -1,3 +1,5 @@
+FROM pandoc/minimal:3.10.0.0 AS pandoc
+
 # What both queues' images share and no code change touches.
 FROM python:3.14-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
@@ -11,6 +13,9 @@ RUN groupadd --gid 10001 convertly \
     && mkdir -p /data && chown 10001:10001 /data
 
 ENV PATH="/app/.venv/bin:$PATH"
+
+# The official static build embeds the templates needed by DOCX and other sandboxed writers.
+COPY --from=pandoc /usr/local/bin/pandoc /usr/local/bin/pandoc
 
 FROM base AS fast
 # System tools of the fast converters go here, before the code, as in `slow-tools`.

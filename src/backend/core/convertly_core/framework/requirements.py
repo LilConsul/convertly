@@ -13,6 +13,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, override
 
+from convertly_core.core_settings import CoreSettings
 from convertly_core.framework.programs import Found, ProgramPathError, locate
 from convertly_core.install_hint import reinstall_command
 
@@ -162,8 +163,12 @@ class Program(Requirement):
         except ProgramPathError as exc:
             return str(exc)
         command = self._command()
-        suffix = "" if command is None else f" (install: {command})"
-        return f"{self.program} not found on PATH{suffix}"
+        message = f"{self.program} not found"
+        if command is not None:
+            return f"{message} on PATH (install: {command})"
+        if f"{self.program}_path" in CoreSettings.model_fields:
+            return f"{message} (set CONVERTLY_{self.program.upper()}_PATH)"
+        return f"{message} on PATH"
 
     @property
     @override

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from cli.tests.conftest import run, run_main
 from convertly_core.framework import registry
 from convertly_core.framework.catalog import catalog
@@ -165,3 +167,15 @@ def test_unreadable_file_is_input_error(png, monkeypatch):
     assert r.exit_code == 3
     assert "Traceback" not in r.stderr
     assert "photo.png" in r.stderr
+
+
+@pytest.mark.usefixtures("isolated_registry")
+def test_all_formats_explains_missing_pandoc(monkeypatch):
+    from convertly_core.converters.document import PandocConverter
+    from convertly_core.framework import programs
+
+    registry.register(PandocConverter)
+    monkeypatch.setattr(programs, "_on_path", lambda _name: None)
+    result = run("formats", "--all", "--converter", "pandoc")
+    assert result.exit_code == 0
+    assert "pandoc not found (set CONVERTLY_PANDOC_PATH)" in result.stdout

@@ -61,7 +61,7 @@ def test_program_found_on_path(monkeypatch):
     [
         ("windows", "ffmpeg not found on PATH (install: winget install ffmpeg)"),
         ("macos", "ffmpeg not found on PATH (install: brew install ffmpeg)"),
-        ("linux", "ffmpeg not found on PATH"),
+        ("linux", "ffmpeg not found (set CONVERTLY_FFMPEG_PATH)"),
     ],
 )
 def test_program_missing_reason_has_install_command_for_this_os(monkeypatch, os_name, reason):

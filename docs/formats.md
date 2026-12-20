@@ -719,9 +719,11 @@ in convertly_core. Do not edit. -->
 | `ods` | `xlsx` | `data` |
 | `ods` | `xml` | `data` |
 | `pdf` | `jpg` | `pdf_to_image` |
+| `pdf` | `md` | `pdf_to_text` |
 | `pdf` | `pdf` | `pdf_unlock` |
 | `pdf` | `png` | `pdf_to_image` |
 | `pdf` | `tiff` | `pdf_to_image` |
+| `pdf` | `txt` | `pdf_to_text` |
 | `pdf` | `webp` | `pdf_to_image` |
 | `xls` | `csv` | `data` |
 | `xls` | `feather` | `data` |

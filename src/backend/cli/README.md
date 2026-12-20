@@ -89,7 +89,7 @@ right-click menu of Explorer.
 | Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Document | ODS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
-| Document | PDF | JPEG, PDF, PNG, TIFF, WebP | PDF to image, Unlock PDF |
+| Document | PDF | JPEG, Markdown, PDF, PNG, TIFF, TXT, WebP | PDF to image, PDF to text, Unlock PDF |
 | Document | XLS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Document | XLSX | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XML | Tabular data |
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |

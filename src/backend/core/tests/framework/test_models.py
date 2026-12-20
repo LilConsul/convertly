@@ -4,7 +4,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from convertly_core.framework.models import ConversionResult, ConverterOutput, WebpReport
+from convertly_core.framework.models import (
+    ConversionResult,
+    ConverterOutput,
+    FidelityReport,
+    WebpReport,
+)
 
 
 def result(**kw):
@@ -104,3 +109,35 @@ def test_webp_report_schema_describes_each_field_not_the_docstring():
     assert "\n" not in schema["description"]
     for name, field in schema["properties"].items():
         assert field.get("description"), name
+
+
+def fidelity_report(**kw):
+    base: dict[str, Any] = {
+        "text_match": 0.9661,
+        "structure": {"tables": {"source": 2, "result": 1}},
+        "order_ok": True,
+        "warnings": [],
+    }
+    return FidelityReport(**(base | kw))
+
+
+def test_fidelity_report_describe():
+    assert fidelity_report().describe() == (
+        "text match 96%, structure OK (Similarity estimate, not a guarantee.)"
+    )
+    assert fidelity_report(text_match=0.999, warnings=["1 table not kept", "x"]).describe() == (
+        "text match 99%, 1 table not kept, x (Similarity estimate, not a guarantee.)"
+    )
+
+
+def test_summary_with_fidelity_report_has_no_sizes():
+    line = result(
+        source_format="pdf",
+        output=Path("doc.md"),
+        converter="pdf_to_text",
+        report=fidelity_report(),
+    ).summary()
+    assert line == (
+        "pdf -> doc.md (pdf_to_text), text match 96%, structure OK"
+        " (Similarity estimate, not a guarantee.)"
+    )

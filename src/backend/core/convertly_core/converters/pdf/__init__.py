@@ -1,3 +1,8 @@
 """PDF converters."""
 
-from convertly_core.converters.pdf import image_to_pdf, pdf_to_image, unlock  # noqa: F401
+from convertly_core.converters.pdf import (  # noqa: F401
+    image_to_pdf,
+    pdf_to_image,
+    pdf_to_text,
+    unlock,
+)

@@ -105,7 +105,9 @@ describe('useConversionEvents', () => {
     act(() =>
       stream.emit('progress', { ...progress, stage: 'queued', percent: null, queue_position: 1 }),
     )
-    await waitFor(() => expect(hook.current.state).toEqual({ status: 'queued', position: 1 }))
+    await waitFor(() =>
+      expect(hook.current.state).toEqual({ status: 'queued', position: 1, estimatedStart: null }),
+    )
 
     act(() =>
       stream.emit('progress', {
@@ -271,7 +273,9 @@ describe('useConversion polling', () => {
       }),
     )
 
-    await waitFor(() => expect(hook.current.state).toEqual({ status: 'queued', position: 1 }))
+    await waitFor(() =>
+      expect(hook.current.state).toEqual({ status: 'queued', position: 1, estimatedStart: null }),
+    )
     expect(requestsTo(fetchMock, '/api/v1/conversions/c1')).toEqual([])
   })
 

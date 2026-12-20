@@ -10,7 +10,12 @@ import { useNow } from '@/hooks/useNow'
 import type { WorkspaceConversion } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
 import { isCancellable } from '@/lib/converter/conversionState'
-import { conversionStatusText, fileDetailsText, targetLabel } from '@/lib/converter/describe'
+import {
+  conversionStatusText,
+  estimatedStartText,
+  fileDetailsText,
+  targetLabel,
+} from '@/lib/converter/describe'
 import type { ConversionState } from '@/lib/converter/types'
 import type { OptionValues } from '@/lib/options'
 import { hasPassed } from '@/lib/time'
@@ -30,7 +35,7 @@ export function stateOfWorkspaceConversion(
   if (conversion.id === null) {
     return { status: 'submitting' }
   }
-  return live ?? { status: 'queued', position: null }
+  return live ?? { status: 'queued', position: null, estimatedStart: null }
 }
 
 /** `state`, or `expired` for a result the API no longer has (`info` `null`) or that has expired. */
@@ -41,6 +46,19 @@ function stateWithExpiry(
 ): ConversionState {
   const gone = info === null || (info !== undefined && hasPassed(info.expires_at, now))
   return state.status === 'done' && gone ? { status: 'expired' } : state
+}
+
+/** What the row adds after the status: a result's size and expiry, or a queued start's estimate. */
+function detailsText(
+  state: ConversionState,
+  info: Parameters<typeof fileDetailsText>[0] | null | undefined,
+  now: number,
+) {
+  if (state.status === 'done' && info) {
+    return ` • ${fileDetailsText(info, new Date(now))}`
+  }
+  const start = estimatedStartText(state, new Date(now))
+  return start ? ` • ${start}` : ''
 }
 
 /** The one action `state` allows: Cancel, Download, Retry or Convert again; nothing for none. */
@@ -108,15 +126,19 @@ export function ConversionRow({
   const live = useConversion(conversion.id)
   const tracked = stateOfWorkspaceConversion(conversion, live.state)
   const info = useFileInfo(tracked.status === 'done' ? tracked.resultFileId : null)
-  const now = useNow(info ? [Date.parse(info.expires_at)] : [])
+  const now = useNow([
+    ...(info ? [Date.parse(info.expires_at)] : []),
+    ...(tracked.status === 'queued' && tracked.estimatedStart !== null
+      ? [Date.parse(tracked.estimatedStart)]
+      : []),
+  ])
   const state = stateWithExpiry(tracked, info, now)
   const announcement = useAnnouncement(name, conversion.target, state, rows, live.cancelError)
   const label = targetLabel(conversion.target, rows)
   // The conversion goes on after a refused cancel, so its state and Cancel stay.
   const refused = isCancellable(state) && live.cancelError !== null
 
-  const details =
-    state.status === 'done' && info ? ` • ${fileDetailsText(info, new Date(now))}` : ''
+  const details = detailsText(state, info, now)
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">

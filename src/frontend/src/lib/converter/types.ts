@@ -23,7 +23,8 @@ export type ConversionState =
   // Picked over the session's `max_active_conversions`; it starts once a slot frees.
   | { status: 'waiting' }
   | { status: 'submitting' }
-  | { status: 'queued'; position: number | null }
+  // `estimatedStart` is the API's ISO 8601 `estimated_start`.
+  | { status: 'queued'; position: number | null; estimatedStart: string | null }
   | { status: 'running'; percent: number | null }
   // Cancel answered 202: the worker still has to stop, `done` then arrives as `cancelled`.
   | { status: 'cancelling' }

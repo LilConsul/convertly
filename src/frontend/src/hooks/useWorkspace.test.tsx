@@ -573,7 +573,11 @@ describe('useWorkspace', () => {
     vi.mocked(startConversion).mockResolvedValueOnce('c1')
     const { workspace, key } = await uploadedItem('jpg', ['webp', 'png'])
     await act(async () => workspace().convert())
-    queryClient.setQueryData(conversionQuery('c1').queryKey, { status: 'queued', position: 1 })
+    queryClient.setQueryData(conversionQuery('c1').queryKey, {
+      status: 'queued',
+      position: 1,
+      estimatedStart: null,
+    })
 
     act(() => workspace().remove(key))
     await waitFor(() => expect(workspace().items[0]?.deleteError).not.toBeNull())

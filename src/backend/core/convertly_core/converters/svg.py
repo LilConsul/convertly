@@ -1,10 +1,9 @@
 """Render SVG with CairoSVG, keeping vector paths in PDF output."""
 
 import gzip
+import sys
 import zlib
-from io import BytesIO
-from typing import TYPE_CHECKING, Self, cast, override
-from xml.etree.ElementTree import ParseError
+from typing import TYPE_CHECKING, Self, override
 
 from pydantic import Field, PositiveInt, model_validator
 
@@ -12,7 +11,7 @@ from convertly_core.core_settings import core_settings
 from convertly_core.errors import InputTooLargeError, InvalidInputError
 from convertly_core.formats.detection import decode_text
 from convertly_core.formats.image import Svg
-from convertly_core.framework import Converter, register
+from convertly_core.framework import Converter, register, run_tool
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.requirements import CAIROSVG, NUMPY, PILLOW
 
@@ -20,10 +19,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _read_svg(src: Path, source: str) -> bytes:
-    if source == "svg":
-        return src.read_bytes()
+INVALID_SVG = 10
+TOO_MANY_PIXELS = 11
 
+
+def _expand_svgz(src: Path, work_dir: Path) -> Path:
     # Bound expansion before CairoSVG can decompress the entire stream.
     limit = core_settings.max_input_size
     try:
@@ -34,7 +34,9 @@ def _read_svg(src: Path, source: str) -> bytes:
         Svg.check_text(decode_text(data))
     except gzip.BadGzipFile, EOFError, zlib.error, ValueError:
         raise InvalidInputError("Invalid compressed SVG") from None
-    return data
+    expanded = work_dir / "input.svg"
+    expanded.write_bytes(data)
+    return expanded
 
 
 @register
@@ -64,17 +66,36 @@ class SvgConverter(Converter):
 
     @override
     def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
-        data = _read_svg(src, source)
+        if source == "svgz":
+            src = _expand_svgz(src, work_dir)
         self.report_progress(0.1, "render")
-        rendered = self._render(data, target)
         out = work_dir / f"out.{target}"
-        if target in {"png", "pdf"}:
-            out.write_bytes(rendered)
-        else:
+        rendered = out if target == "pdf" else work_dir / "out.png"
+        options = self
+        if target == "jpg" and self.background is None:
+            options = self.model_copy(update={"background": "white"})
+        result = run_tool(
+            [
+                sys.executable,
+                "-m",
+                "convertly_core.converters.svg_render",
+                src.absolute(),
+                rendered.name,
+                str(core_settings.max_image_pixels),
+                options.model_dump_json(),
+            ],
+            cwd=work_dir,
+            ok_codes=(0, INVALID_SVG, TOO_MANY_PIXELS),
+        )
+        if result.returncode == INVALID_SVG:
+            raise InvalidInputError("Cannot render this SVG")
+        if result.returncode == TOO_MANY_PIXELS:
+            raise InputTooLargeError("Rendered SVG has too many pixels")
+        if target in {"jpg", "webp"}:
             from PIL import Image
 
             self.report_progress(0.5, "encode")
-            with Image.open(BytesIO(rendered)) as frame:
+            with Image.open(rendered) as frame:
                 if target == "webp":
                     from convertly_core.optimize.webp import encode_still
 
@@ -82,32 +103,3 @@ class SvgConverter(Converter):
                 else:
                     frame.convert("RGB").save(out, "JPEG")
         return ConverterOutput(files=[out])
-
-    def _render(self, data: bytes, target: str) -> bytes:
-        from cairosvg.surface import PDFSurface, PNGSurface
-
-        class LimitedPNGSurface(PNGSurface):
-            # CairoSVG has resolved units, viewBox and scale here, before allocating pixels.
-            @override
-            def _create_surface(self, width: float, height: float) -> tuple[object, int, int]:
-                if round(width) * round(height) > core_settings.max_image_pixels:
-                    raise InputTooLargeError("Rendered SVG has too many pixels")
-                return cast("tuple[object, int, int]", super()._create_surface(width, height))
-
-        surface = PDFSurface if target == "pdf" else LimitedPNGSurface
-        background = self.background or ("white" if target == "jpg" else None)
-        try:
-            # Safe mode permits only data URLs and internal references.
-            return cast(
-                "bytes",
-                surface.convert(
-                    bytestring=data,
-                    unsafe=False,
-                    output_width=self.width,
-                    output_height=self.height,
-                    scale=self.scale,
-                    background_color=background,
-                ),
-            )
-        except ParseError, ValueError, OverflowError, RecursionError:
-            raise InvalidInputError("Cannot render this SVG") from None

@@ -1,9 +1,11 @@
 import gzip
+from threading import Event
 
 import pytest
 
 from convertly_core import convert, errors
 from convertly_core.core_settings import CoreSettings
+from convertly_core.framework.cancel import cancel_scope
 from convertly_core.framework.requirements import CAIROSVG
 
 if (reason := CAIROSVG.missing_reason()) is not None:
@@ -67,6 +69,10 @@ def test_pdf_keeps_vector_paths(logo, tmp_path):
 
 
 def test_external_resources_are_never_opened(logo, tmp_path, monkeypatch):
+    # Patch the renderer directly. A monkeypatch in the parent cannot observe child I/O.
+    from convertly_core.converters.svg import SvgConverter
+    from convertly_core.converters.svg_render import render
+
     def forbidden(*_args, **_kwargs):
         pytest.fail("CairoSVG tried to fetch an external resource")
 
@@ -78,7 +84,9 @@ def test_external_resources_are_never_opened(logo, tmp_path, monkeypatch):
         <image href="{local.as_uri()}" width="20" height="20"/>
         <image href="https://example.invalid/image.png" width="20" height="20"/>
     </svg>""")
-    with Image.open(convert(logo, "png", out_dir=tmp_path).output) as image:
+    out = tmp_path / "render.png"
+    render(logo, out, 5000, SvgConverter())
+    with Image.open(out) as image:
         assert image.getbbox() is None
 
 
@@ -107,3 +115,39 @@ def test_svgz_expansion_limit(tmp_path, use_core_settings):
     use_core_settings(CoreSettings(max_input_size=1024))
     with pytest.raises(errors.InputTooLargeError):
         convert(src, "png", out_dir=tmp_path)
+
+
+@pytest.fixture
+def repeated_path(logo):
+    # Reusing a path multiplies drawing work without increasing the canvas size.
+    path = "M0 0 " + "L1 2 L3 4 " * 500
+    refs = '<use href="#path"/>' * 100
+    logo.write_text(f"""<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <defs><path id="path" d="{path}"/></defs>{refs}
+    </svg>""")
+    return logo
+
+
+@pytest.mark.parametrize("target", ["png", "pdf"])
+def test_render_timeout_on_small_canvas(repeated_path, target, use_core_settings):
+    use_core_settings(CoreSettings(tool_timeout_seconds=0.1))
+    with pytest.raises(errors.ToolTimeoutError):
+        convert(repeated_path, target)
+    assert not repeated_path.with_suffix(f".{target}").exists()
+
+
+def test_cancel_stops_render_before_it_writes_output(repeated_path, tmp_path):
+    from convertly_core.converters.svg import SvgConverter
+
+    cancelled = Event()
+    with cancel_scope(cancelled.is_set), pytest.raises(errors.ConversionCancelledError):
+        SvgConverter().run(
+            repeated_path, "svg", "png", tmp_path, progress=lambda _: cancelled.set()
+        )
+    assert not (tmp_path / "out.png").exists()
+
+
+def test_invalid_render_is_an_input_error(logo):
+    logo.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    with pytest.raises(errors.InvalidInputError, match="Cannot render"):
+        convert(logo, "png")

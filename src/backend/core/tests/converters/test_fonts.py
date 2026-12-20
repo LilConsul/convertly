@@ -43,7 +43,9 @@ def _font(path):
         builder.setupCFF("Sample", {}, glyphs, {})
     builder.setupHorizontalMetrics(dict.fromkeys(names, (600, 0)))
     builder.setupHorizontalHeader(ascent=800, descent=-200)
-    builder.setupNameTable({"familyName": "Sample", "styleName": "Regular"})
+    builder.setupNameTable(
+        {"familyName": {"en": "Sample", "fr": "Exemple"}, "styleName": "Regular"}
+    )
     builder.setupOS2()
     builder.setupPost()
     builder.save(path)
@@ -138,10 +140,13 @@ def test_invalid_subset(subset):
         validate_conversion("ttf", "woff", {"subset": subset})
 
 
+@pytest.mark.parametrize("desktop", ["ttf", "otf"])
 @pytest.mark.parametrize("drop", [True, False])
-def test_hinting_without_subsetting_keeps_every_glyph(tmp_path, drop):
-    src = _font(tmp_path / "sample.ttf")
+def test_hinting_without_subsetting_keeps_every_glyph(tmp_path, drop, desktop):
+    src = _font(tmp_path / f"sample.{desktop}")
     out = convert(src, "woff", {"drop_hinting": drop}).output
     with ttlib.TTFont(src) as original, ttlib.TTFont(out) as font:
         assert font.getGlyphOrder() == original.getGlyphOrder()
-        assert bool(font["glyf"]["uni0041"].program.getBytecode()) is not drop
+        assert font.getTableData("name") == original.getTableData("name")
+        if desktop == "ttf":
+            assert bool(font["glyf"]["uni0041"].program.getBytecode()) is not drop

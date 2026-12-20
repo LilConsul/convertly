@@ -83,18 +83,20 @@ class FontConverter(Converter):
         out = work_dir / f"{src.stem}.{target}"
         try:
             with TTFont(src, fontNumber=self.index) as font:
+                font.flavor = target if target in _WEB else None
                 desktop = "otf" if font.sfntVersion == "OTTO" else "ttf"
-                if target not in _WEB and target != desktop:
+                if font.flavor is None and target != desktop:
                     raise UnsupportedConversionError(
                         f"Cannot change font outlines. Choose {desktop.upper()} for this font.",
                         source=source,
                         target=target,
                         possible=tuple(sorted(_WEB | {desktop})),
                     )
-                if self.subset is not None or self.drop_hinting:
-                    self._subset(font)
+                if self.subset is not None:
+                    self._subset(font, self.subset)
+                elif self.drop_hinting:
+                    _drop_hinting(font)
                 self.report_progress(0.5, "write")
-                font.flavor = target if target in _WEB else None
                 font.save(out)
         except TTLibFileIsCollectionError:
             message = f"This collection has no font at index {self.index}."
@@ -105,16 +107,29 @@ class FontConverter(Converter):
             raise InvalidInputError(f"Cannot read this {source} font.") from None
         return ConverterOutput(files=[out])
 
-    def _subset(self, font: TTFont) -> None:
+    def _subset(self, font: TTFont, subset: str) -> None:
         from fontTools.subset import Options, Subsetter
 
         options = Options(hinting=not self.drop_hinting, glyph_names=True, notdef_outline=True)
         subsetter = Subsetter(options)
-        if self.subset is None:
-            subsetter.populate(glyphs=font.getGlyphOrder())
-        elif ranges := _ranges(self.subset):
+        if ranges := _ranges(subset):
             cmap = font.getBestCmap() or {}
             subsetter.populate(unicodes=[c for c in cmap if any(c in r for r in ranges)])
         else:
-            subsetter.populate(text=self.subset)
+            subsetter.populate(text=subset)
         subsetter.subset(font)
+
+
+def _drop_hinting(font: TTFont) -> None:
+    """Avoid subsetting the entire font, which also prunes names and layout tables."""
+    from fontTools.subset import Options
+
+    if "glyf" in font:
+        font["glyf"].removeHinting()
+    for tag in ("CFF ", "CFF2"):
+        if tag in font:
+            font[tag].cff.remove_hints()
+    for name in Options().hinting_tables:
+        tag = name.ljust(4)  # The subsetter lists "cvt" without its trailing space.
+        if tag in font:
+            del font[tag]

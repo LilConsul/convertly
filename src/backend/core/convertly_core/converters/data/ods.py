@@ -56,7 +56,7 @@ _LINE_BREAK = f"{{{_TEXT}}}line-break"
 
 # What XML 1.0 cannot hold: control characters (not tab, line feed and carriage return), lone
 # surrogates and U+FFFE/U+FFFF.
-_INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 # ODF collapses runs of white space in `text:p`: spaces, tabs and line ends are split off the text
 _WHITE_SPACE = re.compile(r"( +|\t|\r\n|\r|\n)")
 # A float holds an integer exactly up to 2**53; a bigger one is written as text, so no digit is lost
@@ -106,7 +106,7 @@ def _write_content(out: IO[bytes], sheets: Mapping[str, DataFrame], *, header: b
 def _write_sheet(xf: etree.xmlfile, name: str, frame: DataFrame, *, header: bool) -> None:
     from lxml import etree  # ty: ignore[missing-module-member]
 
-    if _INVALID_XML.search(name):
+    if INVALID_XML.search(name):
         raise ConversionFailedError(
             f"The sheet name {name!r} has a control character, which a spreadsheet cannot hold"
         )
@@ -195,7 +195,7 @@ def _other(cell: etree._Element, value: object) -> None:
 def _text(cell: etree._Element, value: str) -> None:
     from lxml import etree  # ty: ignore[missing-module-member]
 
-    if _INVALID_XML.search(value):
+    if INVALID_XML.search(value):
         raise _ControlCharacterError
     cell.set(_TYPE, "string")
     paragraph = etree.SubElement(cell, _PARAGRAPH)

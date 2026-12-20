@@ -13,7 +13,6 @@ from convertly_core.converters.data.writers import WriteOptions, write_table
 from convertly_core.formats import detect_format
 from convertly_core.framework import Converter, register
 from convertly_core.framework.models import ConverterOutput
-from convertly_core.framework.options import only_for
 from convertly_core.framework.requirements import (
     CALAMINE,
     LXML,
@@ -93,12 +92,9 @@ class DataConverter(Converter):
     skip_pairs = _SKIPPED
     requires = (PANDAS, CALAMINE, OPENPYXL, PYARROW, TABULATE, LXML)
 
-    delimiter: Annotated[str, Field(min_length=1, max_length=1)] | None = Field(
-        None, json_schema_extra=only_for("csv", "tsv")
-    )
-    """Character between the fields. It is used to read a CSV or TSV source and to write a CSV or
-    TSV target; any other target rejects it. Empty: guessed when reading, a comma (CSV) or a tab
-    (TSV) when writing."""
+    delimiter: Annotated[str, Field(min_length=1, max_length=1)] | None = None
+    """Character between the fields of a CSV or TSV source or target. Empty: guessed when
+    reading, a comma (CSV) or a tab (TSV) when writing."""
 
     encoding: str = "utf-8"
     """Text encoding of CSV and TSV input, such as cp1251. A byte-order mark in the file wins."""

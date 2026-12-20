@@ -530,14 +530,18 @@ def test_arrow_formats(tmp_path, source):
 )
 def test_garbage_is_invalid_input(tmp_path, source):
     path = _bytes(tmp_path, b"\x00\x01\x02 not a table \xff\xfe" * 20)
-    with pytest.raises(InvalidInputError, match=f"Cannot read in as {source}"):
+    with pytest.raises(
+        InvalidInputError, match=rf"Cannot read in as {source}|in is not utf-8 text"
+    ):
         read_table(path, source, opts())
 
 
 @pytest.mark.parametrize("source", ["sqlite", "xml"])
 def test_garbage_binary_is_invalid_input(tmp_path, source):
     path = _bytes(tmp_path, b"\x00\x01\x02 not a database \xff\xfe" * 20)
-    with pytest.raises(InvalidInputError, match=f"Cannot read in as {source}"):
+    with pytest.raises(
+        InvalidInputError, match=rf"Cannot read in as {source}|in is not utf-8 text"
+    ):
         read_table(path, source, opts())
 
 
@@ -597,3 +601,25 @@ def test_cell_limit_feather_counts_every_batch(tmp_path, use_core_settings):
     use_core_settings(CoreSettings(max_table_cells=9))
     with pytest.raises(InputTooLargeError, match="10 cells"):
         read_table(path, "feather", opts())
+
+
+def test_sheet_named_with_digits_is_found_by_name(tmp_path: Path) -> None:
+    src = tmp_path / "book.xlsx"
+    with pd.ExcelWriter(src, engine="openpyxl") as writer:
+        pd.DataFrame({"a": [1]}).to_excel(writer, sheet_name="2025", index=False)
+        pd.DataFrame({"b": [2]}).to_excel(writer, sheet_name="2026", index=False)
+    opts = ReadOptions(
+        delimiter=None, encoding="utf-8", sheet="2026", all_sheets=False, header=True, table=None
+    )
+    assert list(read_table(src, "xlsx", opts)) == ["2026"]
+    assert list(read_table(src, "xlsx", replace(opts, sheet="0"))) == ["2025"]
+
+
+def test_not_utf8_csv_names_the_encoding_option(tmp_path: Path) -> None:
+    src = tmp_path / "table.csv"
+    src.write_bytes("имя\nЁжик\n".encode("cp1251"))
+    opts = ReadOptions(
+        delimiter=None, encoding="utf-8", sheet=None, all_sheets=False, header=True, table=None
+    )
+    with pytest.raises(InvalidInputError, match="encoding option"):
+        read_table(src, "csv", opts)

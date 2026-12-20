@@ -7,14 +7,14 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from convertly_core.converters.data.ods import write_ods
+from convertly_core.converters.data.ods import INVALID_XML, write_ods
 from convertly_core.errors import ErrorDetail, InvalidInputError, InvalidOptionsError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
-    from pandas import DataFrame
+    from pandas import DataFrame, Series
 
     type Writer = Callable[[DataFrame, Path, WriteOptions], None]
     type SheetsWriter = Callable[[Mapping[str, DataFrame], Path, WriteOptions], None]
@@ -33,6 +33,8 @@ _NAME_START = (
 _NOT_NAME_CHAR = re.compile(rf"[^{_NAME_START}0-9_.\-\u00b7\u0300-\u036f\u203f-\u2040]")
 _NAME_START_CHAR = re.compile(rf"[{_NAME_START}]")  # not `_`, which gets a letter before it
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
+_XML_TARGETS = frozenset({"xlsx", "ods", "xml"})  # XML 1.0 inside: no control characters
+_ARROW_TARGETS = frozenset({"parquet", "feather"})  # one type per column
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +86,46 @@ def _prepare(frame: DataFrame, target: str) -> DataFrame:
             frame.isetitem(position, column.dt.tz_convert("UTC").dt.tz_localize(None))
         elif target not in {"json", "jsonl"} and is_object_dtype(dtype) and _has_nested(column):
             frame.isetitem(position, column.map(_nested_text))
+        if target in _ARROW_TARGETS and is_object_dtype(frame.dtypes.iloc[position]):
+            frame.isetitem(position, _one_type(frame.iloc[:, position]))
+    if target in _XML_TARGETS:
+        _check_xml_text(frame, target)
     return frame
+
+
+def _one_type(column: Series) -> Series:
+    """`column` as is when its values share one type, else as text (missing values stay missing).
+
+    Arrow takes one type per column, and JSON or HTML often mix numbers and text in one.
+    """
+    import pandas as pd
+
+    present = column[column.notna()]
+    if len({type(value) for value in present}) <= 1:
+        return column
+    return column.map(lambda value: None if pd.isna(value) else str(value))
+
+
+def _check_xml_text(frame: DataFrame, target: str) -> None:
+    """Refuse a column name or a text cell with a control character, which XML cannot hold.
+
+    Raises:
+        InvalidInputError: One has such a character.
+    """
+    from pandas.api.types import is_object_dtype, is_string_dtype
+
+    texts = [name for name in frame.columns if INVALID_XML.search(name)]
+    for position, (name, dtype) in enumerate(zip(frame.columns, frame.dtypes, strict=True)):
+        if texts:
+            break
+        if is_object_dtype(dtype) or is_string_dtype(dtype):
+            column = frame.iloc[:, position]
+            if any(isinstance(v, str) and INVALID_XML.search(v) for v in column):
+                texts.append(name)
+    if texts:
+        raise InvalidInputError(
+            f"The column {texts[0]!r} has a control character, which {target.upper()} cannot hold"
+        )
 
 
 def _has_nested(column: object) -> bool:
@@ -282,8 +323,25 @@ def _write_sqlite(frame: DataFrame, out: Path, opts: WriteOptions) -> None:
         )
     if frame.columns.empty:
         raise InvalidInputError("The table has no columns, so a database table cannot be made")
+    # SQLite column names are equal when only their case differs
+    frame = frame.set_axis(_unique_ignoring_case(frame.columns), axis=1)
     with closing(sqlite3.connect(out)) as conn:
         frame.to_sql(opts.table, conn, index=False)
+
+
+def _unique_ignoring_case(names: Iterable[str]) -> list[str]:
+    """`names` with `_2`, `_3`, ... added to a repeat, comparing them case-insensitively."""
+    used: set[str] = set()
+    result: list[str] = []
+    for name in names:
+        candidate = name
+        number = 1
+        while candidate.casefold() in used:
+            number += 1
+            candidate = f"{name}_{number}"
+        used.add(candidate.casefold())
+        result.append(candidate)
+    return result
 
 
 _WRITERS: dict[str, Writer] = {

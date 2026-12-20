@@ -120,6 +120,10 @@ def _decode(src: Path, opts: ReadOptions) -> str:
         return data.decode(encoding)
     except LookupError:  # a codec that is not for text, such as rot13
         _bad_option("encoding", f"{opts.encoding!r} is not a text encoding")
+    except UnicodeDecodeError:
+        raise InvalidInputError(
+            f"{src.name} is not {encoding} text; set the encoding option, such as cp1251"
+        ) from None
 
 
 def _read_delimited(src: Path, opts: ReadOptions, fallback: str) -> dict[str, DataFrame]:
@@ -208,16 +212,18 @@ def _pick_sheets(src: Path, names: list[str], opts: ReadOptions) -> list[str]:
 
 
 def _pick_sheet(src: Path, names: list[str], sheet: str | None) -> str:
-    """`sheet` is a 0-based index when it is all digits, else a name; None is the first."""
+    """`sheet` is a name, else a 0-based index when it is all digits; None is the first.
+
+    A name wins, so a sheet called `2026` is found by its name.
+    """
     if not names:
         raise InvalidInputError(f"{src.name} has no sheets")
     if sheet is None:
         return names[0]
-    if sheet.isascii() and sheet.isdigit():
-        if int(sheet) < len(names):
-            return names[int(sheet)]
-    elif sheet in names:
+    if sheet in names:
         return sheet
+    if sheet.isascii() and sheet.isdigit() and int(sheet) < len(names):
+        return names[int(sheet)]
     _bad_option("sheet", f"There is no sheet {sheet!r}; the sheets are: {', '.join(names)}")
 
 

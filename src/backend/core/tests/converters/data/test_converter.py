@@ -10,7 +10,7 @@ import pytest
 from convertly_core.converters.data.base import DataConverter, _file_names
 from convertly_core.converters.data.ods import write_ods
 from convertly_core.engine.conversion import convert
-from convertly_core.errors import InvalidOptionsError, UnsupportedConversionError
+from convertly_core.errors import UnsupportedConversionError
 from convertly_core.framework import registry
 
 if TYPE_CHECKING:
@@ -83,12 +83,13 @@ def test_cp1251_csv_to_json(tmp_path, run):
     assert json.loads(result.read_text(encoding="utf-8")) == [{NAME: HEDGEHOG, "n": 1}]
 
 
-def test_delimiter_rejected_for_xlsx_target(tmp_path, run):
+def test_delimiter_reads_a_csv_into_xlsx(tmp_path, run):
     src = tmp_path / "table.csv"
     src.write_text("a;b\n1;2\n", encoding="utf-8")
-    with pytest.raises(InvalidOptionsError) as caught:
-        run(src, "xlsx", {"delimiter": ";"})
-    assert [error["loc"] for error in caught.value.errors] == [("delimiter",)]
+    result = run(src, "xlsx", {"delimiter": ";"})
+    frame = pd.read_excel(result, engine="calamine")
+    assert list(frame.columns) == ["a", "b"]
+    assert frame.to_numpy().tolist() == [[1, 2]]
 
 
 def test_delimiter_written_to_csv(tmp_path, run):

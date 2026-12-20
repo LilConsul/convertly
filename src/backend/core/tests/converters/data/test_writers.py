@@ -440,3 +440,39 @@ def test_md_escapes_a_backslash_before_a_pipe(tmp_path):
     assert len(rows) == 5
     assert {len(row) for row in rows} == {2}
     assert [row[0].strip() for row in rows[2:]] == ["a\\\\\\|b", "c\\\\d", "e\\\\"]
+
+
+@pytest.mark.parametrize("target", ["parquet", "feather"])
+def test_mixed_types_in_a_column_become_text(tmp_path: Path, target: str) -> None:
+    frame = pd.DataFrame({"a": [1, "x", None]})
+    out = tmp_path / f"out.{target}"
+    write_table(
+        {"data": frame}, target, out, WriteOptions(delimiter=None, header=True, table="data")
+    )
+    back = pd.read_parquet(out) if target == "parquet" else pd.read_feather(out)
+    assert back["a"].tolist()[:2] == ["1", "x"]
+    assert pd.isna(back["a"].tolist()[2])
+
+
+def test_sqlite_columns_equal_but_for_case_are_told_apart(tmp_path: Path) -> None:
+    out = tmp_path / "out.sqlite"
+    frame = pd.DataFrame([[1, 2]], columns=["Name", "name"])
+    write_table(
+        {"data": frame}, "sqlite", out, WriteOptions(delimiter=None, header=True, table="data")
+    )
+    with sqlite3.connect(out) as conn:
+        columns = [row[1] for row in conn.execute('pragma table_info("data")')]
+    assert columns == ["Name", "name_2"]
+
+
+@pytest.mark.parametrize("target", ["xlsx", "ods", "xml"])
+@pytest.mark.parametrize("where", ["cell", "column"])
+def test_control_character_is_invalid_input(tmp_path: Path, target: str, where: str) -> None:
+    frame = pd.DataFrame({"a": ["x\x01y"]}) if where == "cell" else pd.DataFrame({"a\x01": ["x"]})
+    with pytest.raises(InvalidInputError, match="control character"):
+        write_table(
+            {"data": frame},
+            target,
+            tmp_path / f"out.{target}",
+            WriteOptions(delimiter=None, header=True, table="data"),
+        )

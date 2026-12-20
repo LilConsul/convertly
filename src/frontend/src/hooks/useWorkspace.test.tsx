@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { AppContextProvider, useAppContext } from '@/lib/api/AppContext'
+import { usageQuery } from '@/lib/api/usage'
 import { conversionQuery } from '@/lib/converter/conversionState'
 import { startConversion } from '@/lib/converter/startConversion'
 import type { RestoredConversion } from '@/lib/converter/types'
 import { conversionOut } from '@/test/conversionOut'
+import { optionInfo } from '@/test/formatsOut'
 import { createTestQueryClient } from '@/test/queryClient'
 import { errorBody, requestedPaths, stubApi } from '@/test/stubApi'
 
@@ -59,20 +61,41 @@ async function renderWorkspace() {
 let restored: RestoredConversion[] = []
 let fetchMock: ReturnType<typeof stubApi>
 let maxActive: number | undefined
+let fileDelete: () => Response
+
+/** Paths of every DELETE sent, in call order. */
+const deletedPaths = () =>
+  fetchMock.mock.calls.flatMap(([input]) =>
+    input instanceof Request && input.method === 'DELETE' ? [new URL(input.url).pathname] : [],
+  )
 
 beforeEach(() => {
   queryClient = createTestQueryClient()
   restored = []
   maxActive = undefined
+  fileDelete = () => new Response(null, { status: 204 })
   vi.mocked(useRestoredConversions).mockImplementation(() => restored)
   vi.mocked(startConversion).mockImplementation(() => new Promise(() => undefined))
   fetchMock = stubApi({
+    '/api/v1/files/f1': () => fileDelete(),
+    '/api/v1/files/r1': () => new Response(null, { status: 204 }),
     '/api/v1/formats': () =>
       Response.json({
         formats: [
           row('png', '.png', ['jpg', 'webp']),
           row('jpg', '.jpg', ['png', 'webp']),
           row('webp', '.webp', ['jpg']),
+        ],
+        converters: [
+          {
+            name: 'pillow',
+            label: 'Pillow',
+            categories: ['image'],
+            options: [
+              optionInfo({ name: 'quality', type: 'integer' }),
+              optionInfo({ name: 'mode', type: 'choice' }),
+            ],
+          },
         ],
       }),
     '/api/v1/limits': () =>
@@ -83,18 +106,80 @@ beforeEach(() => {
   })
 })
 
-async function uploadedItem(format = 'jpg', targets = ['png']) {
+const LATER = '2999-01-01T00:00:00Z'
+const EARLIER = '2000-01-01T00:00:00Z'
+
+async function uploadedItem(format = 'jpg', targets = ['png'], expiresAt = LATER) {
   const rendered = await renderWorkspace()
   act(() => rendered.result.current[0].add([new File(['x'], 'a.jpg')]))
   const key = rendered.result.current[0].items[0]?.key ?? ''
   act(() => rendered.result.current[0].setTargets(key, targets))
-  act(() => rendered.result.current[0].setUploaded(key, { fileId: 'f1', format }))
+  act(() => rendered.result.current[0].setUploaded(key, { fileId: 'f1', format, expiresAt }))
   return { ...rendered, key, workspace: () => rendered.result.current[0] }
 }
 
 const startedTargets = () => vi.mocked(startConversion).mock.calls.map(([input]) => input.target)
+const startedOptions = () =>
+  vi.mocked(startConversion).mock.calls.map(([input]) => [input.target, input.options])
+
+const QUALITY_TOO_HIGH = '`options.quality`: Input should be less than or equal to 100.'
+const invalidQuality = {
+  ...errorBody('invalid_options', 400, QUALITY_TOO_HIGH),
+  errors: [
+    {
+      code: 'invalid_options' as const,
+      message: QUALITY_TOO_HIGH,
+      more_info: '',
+      target: { type: 'field' as const, name: 'options.quality' },
+    },
+  ],
+}
 
 describe('useWorkspace', () => {
+  it('does not count or start picks once the upload expired', async () => {
+    const { workspace } = await uploadedItem('jpg', ['png'], EARLIER)
+
+    expect(workspace().convertible).toBe(0)
+    await act(async () => workspace().convert())
+    expect(startConversion).not.toHaveBeenCalled()
+  })
+
+  it('keeps a retried conversion waiting until the file is uploaded again', async () => {
+    vi.mocked(startConversion).mockResolvedValueOnce('c1').mockResolvedValueOnce('c2')
+    const { workspace, key } = await uploadedItem()
+    await act(async () => workspace().convert())
+    act(() => workspace().setUploaded(key, { fileId: 'f1', format: 'jpg', expiresAt: EARLIER }))
+
+    await act(async () => workspace().retry(key, workspace().items[0]?.conversions[0]?.key ?? ''))
+    expect(startConversion).toHaveBeenCalledOnce()
+
+    await act(async () =>
+      workspace().setUploaded(key, { fileId: 'f2', format: 'jpg', expiresAt: LATER }),
+    )
+    expect(startConversion).toHaveBeenCalledTimes(2)
+    expect(startConversion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fileId: 'f2', target: 'png' }),
+    )
+  })
+
+  it('puts a start the API answers not_found back to waiting and marks the source gone', async () => {
+    vi.mocked(startConversion)
+      .mockRejectedValueOnce(errorBody('not_found', 404, 'Not found.'))
+      .mockResolvedValueOnce('c2')
+    const { workspace, key } = await uploadedItem()
+
+    await act(async () => workspace().convert())
+    expect(workspace().items[0]?.sourceGone).toBe(true)
+    expect(workspace().items[0]?.conversions[0]).toMatchObject({ waiting: true, error: null })
+    expect(startConversion).toHaveBeenCalledOnce()
+
+    await act(async () =>
+      workspace().setUploaded(key, { fileId: 'f2', format: 'jpg', expiresAt: LATER }),
+    )
+    expect(workspace().items[0]?.sourceGone).toBe(false)
+    expect(startConversion).toHaveBeenCalledTimes(2)
+  })
+
   it('adds one empty item per file', async () => {
     const { result } = await renderWorkspace()
     act(() => result.current[0].add([new File(['x'], 'a.png'), new File(['y'], 'b.jpg')]))
@@ -113,7 +198,7 @@ describe('useWorkspace', () => {
     act(() => result.current[0].setTargets(key, ['png']))
     expect(result.current[0].convertible).toBe(0)
 
-    act(() => result.current[0].setUploaded(key, { fileId: 'f1', format: 'jpg' }))
+    act(() => result.current[0].setUploaded(key, { fileId: 'f1', format: 'jpg', expiresAt: LATER }))
     expect(result.current[0].convertible).toBe(1)
   })
 
@@ -124,8 +209,8 @@ describe('useWorkspace', () => {
     act(() => {
       result.current[0].setTargets(a ?? '', ['png', 'webp'])
       result.current[0].setTargets(b ?? '', ['jpg'])
-      result.current[0].setUploaded(a ?? '', { fileId: 'f1', format: 'jpg' })
-      result.current[0].setUploaded(b ?? '', { fileId: 'f2', format: 'png' })
+      result.current[0].setUploaded(a ?? '', { fileId: 'f1', format: 'jpg', expiresAt: LATER })
+      result.current[0].setUploaded(b ?? '', { fileId: 'f2', format: 'png', expiresAt: LATER })
     })
 
     expect(result.current[0].convertible).toBe(3)
@@ -229,7 +314,15 @@ describe('useWorkspace', () => {
       expect.objectContaining({ fileId: 'f1', target: 'png' }),
     )
     expect(workspace().items[0]?.conversions).toEqual([
-      { key: conversion?.key, target: 'png', id: null, waiting: false, error: null },
+      {
+        key: conversion?.key,
+        target: 'png',
+        id: null,
+        waiting: false,
+        error: null,
+        options: {},
+        optionErrors: null,
+      },
     ])
   })
 
@@ -297,6 +390,112 @@ describe('useWorkspace', () => {
     )
   })
 
+  it('sends each picked format with its own options', async () => {
+    const { workspace, key } = await uploadedItem('jpg', ['png', 'webp'])
+
+    act(() => workspace().setTargetOptions(key, 'png', { quality: 80 }))
+    await act(async () => workspace().convert())
+
+    expect(startedOptions()).toEqual([
+      ['png', { quality: 80 }],
+      ['webp', {}],
+    ])
+    expect(workspace().items[0]?.targetOptions).toEqual({})
+  })
+
+  it('forgets the options of a format whose pick is removed', async () => {
+    const { workspace, key } = await uploadedItem('jpg', ['png', 'webp'])
+    act(() => workspace().setTargetOptions(key, 'webp', { mode: 'lossless' }))
+    act(() => workspace().setTargetOptions(key, 'png', { quality: 80 }))
+
+    act(() => workspace().setTargets(key, ['png']))
+    act(() => workspace().setTargets(key, ['png', 'webp']))
+    await act(async () => workspace().convert())
+
+    expect(startedOptions()).toEqual([
+      ['png', { quality: 80 }],
+      ['webp', {}],
+    ])
+  })
+
+  it('keeps the field errors of a start refused for invalid options', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(invalidQuality)
+    const { workspace, key } = await uploadedItem()
+
+    act(() => workspace().setTargetOptions(key, 'png', { quality: 150 }))
+    await act(async () => workspace().convert())
+
+    await waitFor(() =>
+      expect(workspace().items[0]?.conversions[0]).toMatchObject({
+        error: QUALITY_TOO_HIGH,
+        options: { quality: 150 },
+        optionErrors: { quality: QUALITY_TOO_HIGH },
+      }),
+    )
+  })
+
+  it('sends only the options the converter of the detected format takes', async () => {
+    const { workspace, key } = await uploadedItem()
+
+    act(() => workspace().setTargetOptions(key, 'png', { quality: 80, resize: '10x10' }))
+    await act(async () => workspace().convert())
+
+    expect(startedOptions()).toEqual([['png', { quality: 80 }]])
+  })
+
+  it('keeps no field errors when an options refusal names no field', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(
+      errorBody('invalid_options', 400, QUALITY_TOO_HIGH),
+    )
+    const { workspace } = await uploadedItem()
+
+    await act(async () => workspace().convert())
+
+    await waitFor(() => expect(workspace().items[0]?.conversions[0]?.error).toBe(QUALITY_TOO_HIGH))
+    expect(workspace().items[0]?.conversions[0]?.optionErrors).toEqual({})
+  })
+
+  it('keeps no field errors for a refusal of another kind', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(errorBody('unsupported', 400, 'Boom'))
+    const { workspace } = await uploadedItem()
+
+    await act(async () => workspace().convert())
+
+    await waitFor(() => expect(workspace().items[0]?.conversions[0]?.error).toBe('Boom'))
+    expect(workspace().items[0]?.conversions[0]?.optionErrors).toBeNull()
+  })
+
+  it('retries with the same options and a new key', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(invalidQuality)
+    const { workspace, key } = await uploadedItem()
+    act(() => workspace().setTargetOptions(key, 'png', { quality: 80 }))
+    await act(async () => workspace().convert())
+    const conversion = workspace().items[0]?.conversions[0]
+
+    await act(async () => workspace().retry(key, conversion?.key ?? ''))
+
+    expect(startedOptions()).toEqual([
+      ['png', { quality: 80 }],
+      ['png', { quality: 80 }],
+    ])
+    const keys = vi.mocked(startConversion).mock.calls.map(([input]) => input.idempotencyKey)
+    expect(keys[1]).not.toBe(keys[0])
+    expect(workspace().items[0]?.conversions[0]?.optionErrors).toBeNull()
+  })
+
+  it('retries with the options edited on the failed row', async () => {
+    vi.mocked(startConversion).mockRejectedValueOnce(invalidQuality)
+    const { workspace, key } = await uploadedItem()
+    act(() => workspace().setTargetOptions(key, 'png', { quality: 150 }))
+    await act(async () => workspace().convert())
+    const conversionKey = workspace().items[0]?.conversions[0]?.key ?? ''
+
+    act(() => workspace().setConversionOptions(key, conversionKey, { quality: 90 }))
+    await act(async () => workspace().retry(key, conversionKey))
+
+    expect(startedOptions().at(-1)).toEqual(['png', { quality: 90 }])
+  })
+
   it('cancels only unfinished conversions when the item is removed', async () => {
     vi.mocked(startConversion).mockResolvedValueOnce('c1').mockResolvedValueOnce('c2')
     const { workspace, key } = await uploadedItem('jpg', ['webp', 'png'])
@@ -309,11 +508,85 @@ describe('useWorkspace', () => {
 
     act(() => workspace().remove(key))
 
-    expect(workspace().items).toEqual([])
-    await waitFor(() => expect(requestedPaths(fetchMock)).toContain('/api/v1/conversions/c1'))
-    const deletes = fetchMock.mock.calls.filter(([input]) => (input as Request).method === 'DELETE')
-    expect(deletes.map(([input]) => new URL((input as Request).url).pathname)).toEqual([
+    await waitFor(() => expect(workspace().items).toEqual([]))
+    expect(deletedPaths().filter((path) => path.startsWith('/api/v1/conversions/'))).toEqual([
       '/api/v1/conversions/c1',
+    ])
+  })
+
+  it('deletes the upload and its results when the item is removed', async () => {
+    vi.mocked(startConversion).mockResolvedValueOnce('c1')
+    const { workspace, key } = await uploadedItem()
+    await act(async () => workspace().convert())
+    queryClient.setQueryData(conversionQuery('c1').queryKey, { status: 'done', resultFileId: 'r1' })
+
+    act(() => workspace().remove(key))
+
+    await waitFor(() => expect(workspace().items).toEqual([]))
+    expect(deletedPaths().toSorted()).toEqual(['/api/v1/files/f1', '/api/v1/files/r1'])
+  })
+
+  it('keeps the item with the message when a conversion still uses its file', async () => {
+    const inUse = errorBody('file_in_use', 409, 'A conversion still uses this file; retry later.')
+    let deletes = 0
+    fileDelete = () => {
+      deletes += 1
+      return deletes === 1
+        ? Response.json(inUse, { status: 409 })
+        : new Response(null, { status: 204 })
+    }
+    const { workspace, key } = await uploadedItem()
+
+    act(() => workspace().remove(key))
+    await waitFor(() =>
+      expect(workspace().items[0]?.deleteError).toBe(
+        'A conversion still uses this file; retry later.',
+      ),
+    )
+
+    act(() => workspace().remove(key))
+    expect(workspace().items[0]?.deleteError).toBeNull()
+    await waitFor(() => expect(workspace().items).toEqual([]))
+  })
+
+  it('does not delete a file another item still holds', async () => {
+    const { result } = await renderWorkspace()
+    act(() => result.current[0].add([new File(['x'], 'a.jpg'), new File(['x'], 'b.jpg')]))
+    const [a, b] = result.current[0].items.map((item) => item.key)
+    act(() => {
+      result.current[0].setUploaded(a ?? '', { fileId: 'f1', format: 'jpg', expiresAt: LATER })
+      result.current[0].setUploaded(b ?? '', { fileId: 'f1', format: 'jpg', expiresAt: LATER })
+    })
+
+    act(() => result.current[0].remove(a ?? ''))
+
+    await waitFor(() => expect(result.current[0].items).toHaveLength(1))
+    expect(deletedPaths()).toEqual([])
+  })
+
+  it('starts no waiting format of an item the user deleted, even when the delete is refused', async () => {
+    maxActive = 1
+    fileDelete = () =>
+      Response.json(errorBody('file_in_use', 409, 'A conversion still uses this file.'), {
+        status: 409,
+      })
+    vi.mocked(startConversion).mockResolvedValueOnce('c1')
+    const { workspace, key } = await uploadedItem('jpg', ['webp', 'png'])
+    await act(async () => workspace().convert())
+    queryClient.setQueryData(conversionQuery('c1').queryKey, {
+      status: 'queued',
+      position: 1,
+      estimatedStart: null,
+    })
+
+    act(() => workspace().remove(key))
+    await waitFor(() => expect(workspace().items[0]?.deleteError).not.toBeNull())
+    act(() => queryClient.setQueryData(conversionQuery('c1').queryKey, { status: 'cancelled' }))
+
+    await act(async () => undefined)
+    expect(startedTargets()).toEqual(['webp'])
+    expect(workspace().items[0]?.conversions.map((conversion) => conversion.target)).toEqual([
+      'webp',
     ])
   })
 
@@ -379,7 +652,7 @@ describe('useWorkspace', () => {
     act(() => result.current[0].remove(key))
     const before = result.current[0].items
 
-    act(() => result.current[0].setUploaded(key, { fileId: 'f1', format: 'jpg' }))
+    act(() => result.current[0].setUploaded(key, { fileId: 'f1', format: 'jpg', expiresAt: LATER }))
     expect(result.current[0].items).toBe(before)
   })
 
@@ -442,6 +715,7 @@ describe('useWorkspace', () => {
     const { result, rerender } = await renderWorkspace()
     const key = result.current[0].items[0]?.key ?? ''
     act(() => result.current[0].remove(key))
+    await waitFor(() => expect(result.current[0].items).toEqual([]))
 
     restored = [...restored]
     rerender()
@@ -490,8 +764,72 @@ describe('useWorkspace', () => {
 
     expect(after.setUploaded).toBe(before.setUploaded)
     expect(after.setTargets).toBe(before.setTargets)
+    expect(after.setTargetOptions).toBe(before.setTargetOptions)
+    expect(after.setConversionOptions).toBe(before.setConversionOptions)
     expect(after.remove).toBe(before.remove)
     expect(after.add).toBe(before.add)
+  })
+
+  describe('usage', () => {
+    const usageKey = usageQuery(true).queryKey
+    const seedUsage = () =>
+      queryClient.setQueryData(usageKey, {
+        expires_at: LATER,
+        storage_used: 0,
+        active_conversions: 0,
+      })
+    const usageStale = () => queryClient.getQueryState(usageKey)?.isInvalidated
+
+    it('refreshes usage after an upload', async () => {
+      const rendered = await renderWorkspace()
+      act(() => rendered.result.current[0].add([new File(['x'], 'a.jpg')]))
+      const key = rendered.result.current[0].items[0]?.key ?? ''
+      seedUsage()
+
+      act(() =>
+        rendered.result.current[0].setUploaded(key, {
+          fileId: 'f1',
+          format: 'jpg',
+          expiresAt: LATER,
+        }),
+      )
+
+      expect(usageStale()).toBe(true)
+    })
+
+    it('refreshes usage after a start', async () => {
+      vi.mocked(startConversion).mockResolvedValueOnce('c1')
+      const { workspace } = await uploadedItem()
+      seedUsage()
+
+      await act(async () => workspace().convert())
+
+      await waitFor(() => expect(usageStale()).toBe(true))
+    })
+
+    it('refreshes usage after a delete', async () => {
+      const { workspace, key } = await uploadedItem()
+      seedUsage()
+
+      act(() => workspace().remove(key))
+
+      await waitFor(() => expect(workspace().items).toEqual([]))
+      expect(usageStale()).toBe(true)
+    })
+
+    it('refreshes usage after a refused delete', async () => {
+      fileDelete = () =>
+        Response.json(errorBody('file_in_use', 409, 'A conversion still uses this file.'), {
+          status: 409,
+        })
+      const { workspace, key } = await uploadedItem()
+      seedUsage()
+
+      act(() => workspace().remove(key))
+
+      await waitFor(() => expect(workspace().items[0]?.deleteError).not.toBeNull())
+      expect(usageStale()).toBe(true)
+    })
   })
 
   it('throws outside the provider', () => {

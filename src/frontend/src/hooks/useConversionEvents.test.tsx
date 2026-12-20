@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionQuery } from '@/lib/api/session'
+import { refreshUsage, usageQuery } from '@/lib/api/usage'
 import { conversionOut } from '@/test/conversionOut'
 import { FakeEventSource } from '@/test/fakeEventSource'
 import { createTestQueryClient, renderHookWithClient } from '@/test/queryClient'
@@ -18,6 +20,11 @@ const result = { file_id: 'r1', href: '/api/v1/files/r1' }
 function useWatched() {
   useConversionEvents()
   return useConversion('c1')
+}
+
+function useWatchedWithUsage() {
+  useQuery(usageQuery(true))
+  return useWatched()
 }
 
 async function renderWithStream(
@@ -98,7 +105,9 @@ describe('useConversionEvents', () => {
     act(() =>
       stream.emit('progress', { ...progress, stage: 'queued', percent: null, queue_position: 1 }),
     )
-    await waitFor(() => expect(hook.current.state).toEqual({ status: 'queued', position: 1 }))
+    await waitFor(() =>
+      expect(hook.current.state).toEqual({ status: 'queued', position: 1, estimatedStart: null }),
+    )
 
     act(() =>
       stream.emit('progress', {
@@ -264,7 +273,9 @@ describe('useConversion polling', () => {
       }),
     )
 
-    await waitFor(() => expect(hook.current.state).toEqual({ status: 'queued', position: 1 }))
+    await waitFor(() =>
+      expect(hook.current.state).toEqual({ status: 'queued', position: 1, estimatedStart: null }),
+    )
     expect(requestsTo(fetchMock, '/api/v1/conversions/c1')).toEqual([])
   })
 
@@ -346,5 +357,43 @@ describe('useConversion polling', () => {
     await act(() => vi.advanceTimersByTimeAsync(5000))
 
     expect(requestsTo(fetchMock, '/api/v1/conversions/c1')).toHaveLength(1)
+  })
+})
+
+describe('useConversionEvents and usage', () => {
+  async function renderWithUsage(client = createTestQueryClient()) {
+    const fetchMock = stubApi({ '/api/v1/session': () => Response.json(sessionOut) })
+    renderHookWithClient(useWatchedWithUsage, client)
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    await waitFor(() =>
+      expect(client.getQueryState(usageQuery(true).queryKey)?.status).toBe('success'),
+    )
+    const [stream] = FakeEventSource.instances
+    if (!stream) {
+      throw new Error('No stream opened')
+    }
+    // Counted from here: withSession also asks the app's own client for the session once.
+    const before = requestsTo(fetchMock, '/api/v1/session').length
+    const sessionRequestsSince = () => requestsTo(fetchMock, '/api/v1/session').length - before
+    return { stream, sessionRequestsSince }
+  }
+
+  it('refreshes usage on done', async () => {
+    const { stream, sessionRequestsSince } = await renderWithUsage()
+
+    act(() => stream.emit('done', { conversion_id: 'c1', status: 'succeeded', result, errors: [] }))
+
+    await waitFor(() => expect(sessionRequestsSince()).toBe(1))
+  })
+
+  it('refreshing usage keeps the stream open', async () => {
+    const client = createTestQueryClient()
+    const { stream, sessionRequestsSince } = await renderWithUsage(client)
+
+    await act(() => refreshUsage(client))
+
+    expect(sessionRequestsSince()).toBe(1)
+    expect(FakeEventSource.instances).toEqual([stream])
+    expect(stream.close).not.toHaveBeenCalled()
   })
 })

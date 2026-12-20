@@ -16,6 +16,8 @@ import type {
   UploadResult,
   UploadState,
 } from '@/lib/converter/types'
+import { fileList, fileOut } from '@/test/fileOut'
+import { imageCatalog } from '@/test/formatsOut'
 import { createTestQueryClient } from '@/test/queryClient'
 import { errorBody, stubApi } from '@/test/stubApi'
 import { WorkspaceRow } from './WorkspaceRow'
@@ -48,9 +50,11 @@ beforeEach(() => {
   vi.mocked(useRestoredConversions).mockImplementation(() => restored)
   vi.mocked(startConversion).mockResolvedValue('c1')
   stubApi({
+    '/api/v1/files': () => fileList(fileOut()),
     '/api/v1/formats': () =>
       Response.json({
         categories: [],
+        converters: [],
         formats: [
           {
             format: 'png',
@@ -127,7 +131,7 @@ async function pick(user: ReturnType<typeof userEvent.setup>, label: string) {
 }
 
 async function uploadedRow(...labels: string[]) {
-  upload.mockResolvedValue({ fileId: 'f1', format: 'jpg' })
+  upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
   const rendered = await renderRow()
   for (const label of labels.length > 0 ? labels : ['PNG']) {
     await pick(rendered.user, label)
@@ -141,19 +145,95 @@ const formatRows = () =>
 
 describe('WorkspaceRow', () => {
   it('uploads a new file once and shows it ready', async () => {
-    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg' })
+    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
     await renderRow()
 
     expect(await screen.findByText(/Ready/)).toBeVisible()
     expect(upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'a.jpg' }))
   })
 
+  it('puts the format picker beside the name, before Delete', async () => {
+    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
+    await renderRow()
+
+    const picker = await screen.findByRole('combobox', { name: 'Output formats for a.jpg' })
+    const remove = screen.getByRole('button', { name: 'Delete a.jpg' })
+    expect(picker.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows when the upload expires', async () => {
+    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
+    await renderRow()
+
+    expect(await screen.findByText(/Ready • Expires /)).toBeVisible()
+  })
+
+  it('offers Upload again once the upload expired, and uploads the file', async () => {
+    upload.mockResolvedValueOnce({ fileId: 'f1', format: 'jpg', expiresAt: '2000-01-01T00:00:00Z' })
+    const { user } = await renderRow()
+    expect(await screen.findByText(/Expired/)).toBeVisible()
+
+    upload.mockResolvedValueOnce({ fileId: 'f2', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
+    await user.click(screen.getByRole('button', { name: 'Upload again' }))
+
+    expect(await screen.findByText(/Ready/)).toBeVisible()
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Upload again' })).not.toBeInTheDocument()
+  })
+
+  it('shows the progress and the failure of Upload again', async () => {
+    upload.mockResolvedValueOnce({ fileId: 'f1', format: 'jpg', expiresAt: '2000-01-01T00:00:00Z' })
+    const { user, rerender } = await renderRow()
+    await screen.findByText(/Expired/)
+    upload.mockReturnValueOnce(new Promise(() => undefined))
+
+    await user.click(screen.getByRole('button', { name: 'Upload again' }))
+    uploadState = { status: 'uploading', progress: 40 }
+    rerender()
+    expect(await screen.findByText(/Uploading 40%/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Upload again' })).not.toBeInTheDocument()
+
+    uploadState = { status: 'error', message: 'The file is too large.' }
+    rerender()
+    expect(await screen.findByText(/The file is too large\./)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  })
+
+  it('keeps the picked formats while the upload is expired', async () => {
+    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2000-01-01T00:00:00Z' })
+    const { user } = await renderRow()
+    await pick(user, 'PNG')
+
+    expect(await screen.findByText(/Expired/)).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Output formats for a.jpg' })).toBeVisible()
+    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG Will convert'])
+  })
+
   it('aborts the upload when the row is removed', async () => {
     const { user } = await renderRow()
-    await user.click(screen.getByRole('button', { name: 'Remove a.jpg' }))
+    await user.click(screen.getByRole('button', { name: 'Delete a.jpg' }))
 
     expect(abort).toHaveBeenCalled()
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+  })
+
+  it('shows why the file could not be deleted', async () => {
+    const inUse = errorBody('file_in_use', 409, 'A conversion still uses this file; retry later.')
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      input instanceof Request && input.method === 'DELETE'
+        ? Response.json(inUse, { status: 409 })
+        : fileList(fileOut()),
+    )
+    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
+    const { user } = await renderRow()
+    await screen.findByText(/Ready/)
+
+    await user.click(screen.getByRole('button', { name: 'Delete a.jpg' }))
+
+    expect(
+      await screen.findByText("Couldn't delete: A conversion still uses this file; retry later."),
+    ).toBeVisible()
+    expect(fileRow()).toBeInTheDocument()
   })
 
   it('drops a pick the detected format cannot produce', async () => {
@@ -165,9 +245,9 @@ describe('WorkspaceRow', () => {
     )
     const { user } = await renderRow()
     await pick(user, 'PNG')
-    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG • Will convert'])
+    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG Will convert'])
 
-    finish({ fileId: 'f1', format: 'webp' })
+    finish({ fileId: 'f1', format: 'webp', expiresAt: '2999-01-01T00:00:00Z' })
 
     await waitFor(() =>
       expect(screen.queryByRole('list', { name: 'Formats for a.jpg' })).not.toBeInTheDocument(),
@@ -177,15 +257,15 @@ describe('WorkspaceRow', () => {
   })
 
   it('shows one result row per started format and a "Will convert" row per pick', async () => {
-    liveState = { status: 'queued', position: null }
+    liveState = { status: 'queued', position: null, estimatedStart: null }
     const { user } = await uploadedRow('PNG')
     await user.click(screen.getByRole('button', { name: 'Go' }))
     await pick(user, 'WebP')
 
     await waitFor(() =>
       expect(formatRows().map((row) => row.textContent)).toEqual([
-        'PNG • QueuedCancel',
-        'WebP • Will convert',
+        'PNG QueuedCancel',
+        'WebP Will convert',
       ]),
     )
   })
@@ -201,6 +281,29 @@ describe('WorkspaceRow', () => {
     await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
     expect(startConversion).toHaveBeenLastCalledWith(
       expect.objectContaining({ fileId: 'f1', target: 'png' }),
+    )
+  })
+
+  it('starts a format with the options set under it', async () => {
+    const [png] = imageCatalog.formats
+    stubApi({
+      '/api/v1/files': () => fileList(fileOut()),
+      '/api/v1/formats': () =>
+        Response.json({
+          ...imageCatalog,
+          formats: [{ ...png, format: 'jpg', extensions: ['.jpg'] }],
+        }),
+    })
+    const { user } = await uploadedRow('JPEG')
+
+    await user.click(screen.getByRole('button', { name: 'Options for JPEG' }))
+    await user.type(screen.getByRole('spinbutton', { name: 'Quality' }), '85')
+    await user.click(screen.getByRole('button', { name: 'Go' }))
+
+    await waitFor(() =>
+      expect(startConversion).toHaveBeenCalledWith(
+        expect.objectContaining({ target: 'jpg', options: { quality: 85 } }),
+      ),
     )
   })
 
@@ -247,7 +350,9 @@ describe('WorkspaceRow', () => {
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
 
-    expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toBeVisible()
+    expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toHaveClass(
+      'text-destructive',
+    )
     expect(screen.getByText('Converting 40%')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
   })

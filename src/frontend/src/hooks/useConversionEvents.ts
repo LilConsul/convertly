@@ -2,6 +2,7 @@ import { queryOptions, skipToken, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useAppContext } from '@/lib/api/AppContext'
 import type { components, paths } from '@/lib/api/schema'
+import { refreshUsage } from '@/lib/api/usage'
 import {
   conversionQuery,
   stateOfConversion,
@@ -72,6 +73,8 @@ export function useConversionEvents() {
     source.addEventListener('done', (event: MessageEvent<string>) => {
       const done: DoneEventOut = JSON.parse(event.data)
       setState(done.conversion_id, stateOfDone(done))
+      // A result adds to the session's storage and the ended conversion frees a slot.
+      void refreshUsage(queryClient)
     })
     return () => source.close()
   }, [queryClient, hasSession, session.dataUpdatedAt])

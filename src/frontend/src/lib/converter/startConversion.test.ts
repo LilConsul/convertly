@@ -4,7 +4,7 @@ import { errorBody, requestsTo, stubApi } from '@/test/stubApi'
 import { startConversion } from './startConversion'
 
 const sessionOut = { expires_at: '2026-12-24T00:00:00Z', storage_used: 0, active_conversions: 0 }
-const input = { fileId: 'f1', target: 'png', idempotencyKey: 'key-1' }
+const input = { fileId: 'f1', target: 'png', options: {}, idempotencyKey: 'key-1' }
 
 function submitted(fetchMock: ReturnType<typeof stubApi>) {
   return fetchMock.mock.calls
@@ -32,7 +32,23 @@ describe('startConversion', () => {
     }
     expect(request.method).toBe('POST')
     expect(request.headers.get('Idempotency-Key')).toBe('key-1')
-    await expect(request.json()).resolves.toEqual({ file_id: 'f1', targets: ['png'] })
+    await expect(request.json()).resolves.toEqual({ file_id: 'f1', targets: ['png'], options: {} })
+  })
+
+  it('posts the options', async () => {
+    const fetchMock = stubApi({
+      '/api/v1/session': () => Response.json(sessionOut),
+      '/api/v1/conversions': () => Response.json({ id: 'c1' }, { status: 202 }),
+    })
+
+    await startConversion({ ...input, target: 'jpg', options: { quality: 80 } })
+
+    const [request] = submitted(fetchMock)
+    await expect(request instanceof Request ? request.json() : null).resolves.toEqual({
+      file_id: 'f1',
+      targets: ['jpg'],
+      options: { quality: 80 },
+    })
   })
 
   it('rejects with the API’s error body', async () => {

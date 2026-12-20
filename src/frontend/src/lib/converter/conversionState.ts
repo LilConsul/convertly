@@ -13,7 +13,10 @@ const POLL_INTERVAL_MS = 1000
 
 /** Whether the conversion ended: done, failed or cancelled. */
 export const isFinished = (state: ConversionState | undefined) =>
-  state?.status === 'done' || state?.status === 'failed' || state?.status === 'cancelled'
+  state?.status === 'done' ||
+  state?.status === 'failed' ||
+  state?.status === 'cancelled' ||
+  state?.status === 'expired'
 
 /** Whether the API takes a cancel for the conversion now: it is queued or running. */
 export const isCancellable = (state: ConversionState | undefined) =>
@@ -66,9 +69,13 @@ export function stateOfProgress({
   stage,
   percent,
   queue_position,
-}: Pick<ProgressEventOut, 'stage' | 'percent' | 'queue_position'>): ConversionState {
+  estimated_start,
+}: Pick<
+  ProgressEventOut,
+  'stage' | 'percent' | 'queue_position' | 'estimated_start'
+>): ConversionState {
   return stage === 'queued'
-    ? { status: 'queued', position: queue_position }
+    ? { status: 'queued', position: queue_position, estimatedStart: estimated_start ?? null }
     : { status: 'running', percent }
 }
 
@@ -99,5 +106,9 @@ export function stateOfConversion(conversion: ConversionOut): ConversionState {
   if (conversion.cancel_requested) {
     return { status: 'cancelling' }
   }
-  return stateOfProgress({ ...conversion.progress, queue_position: conversion.queue.position })
+  return stateOfProgress({
+    ...conversion.progress,
+    queue_position: conversion.queue.position,
+    estimated_start: conversion.queue.estimated_start,
+  })
 }

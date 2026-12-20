@@ -39,7 +39,9 @@ def text_encoding(head: bytes) -> str:
 
 # XML may name its encoding in its first line instead.
 _XML_DECLARED = re.compile(rb"""<\?xml\s[^>]*?\bencoding\s*=\s*["']([A-Za-z][\w.\-]*)["']""")
-_ASCII_PROBE = bytes(range(0x20, 0x7F)) + rb"\x41"
+# Printable ASCII. The backslash comes only in `\x41`, which exposes Python's escape codecs: before
+# another character it would be an invalid escape, which they warn about.
+_ASCII_PROBE = bytes(range(0x20, 0x7F)).replace(b"\\", b"") + rb"\x41"
 
 
 def decode_text(data: bytes) -> str:

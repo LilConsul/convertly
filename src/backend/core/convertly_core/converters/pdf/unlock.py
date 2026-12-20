@@ -1,5 +1,6 @@
 """Write an unencrypted copy of a PDF."""
 
+import warnings
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, override
 
@@ -30,7 +31,10 @@ class PdfUnlockConverter(PdfConverter):
         from pikepdf import PasswordError, Pdf, PdfError
 
         try:
-            pdf = Pdf.open(src, password=self._password_value())
+            with warnings.catch_warnings():
+                # Fine here: the password may be for other files of a batch.
+                warnings.filterwarnings("ignore", "A password was provided", UserWarning)
+                pdf = Pdf.open(src, password=self._password_value())
         except PasswordError:
             error = self._password_error()
         except PdfError, OSError, UnicodeError:

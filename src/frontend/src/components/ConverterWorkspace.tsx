@@ -7,6 +7,7 @@ import {
   useFileUpload,
 } from '@/components/FileUpload'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { WorkspaceRow } from '@/components/WorkspaceRow'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
@@ -22,7 +23,7 @@ function AddMoreButton() {
     <Button
       type="button"
       variant="ghost"
-      className="text-muted-foreground border-border h-auto border border-dashed py-3 whitespace-normal pointer-coarse:min-h-11"
+      className="text-muted-foreground border-border m-4 h-auto border border-dashed py-3 whitespace-normal pointer-coarse:min-h-11"
       disabled={disabled}
       onClick={open}
     >
@@ -40,46 +41,46 @@ function Workspace() {
 
   return (
     <section className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <h2 className="font-serif text-3xl tracking-tight">Convert a file</h2>
-        {health.isError ? (
-          <p className="text-muted-foreground">The converter can’t be reached right now.</p>
-        ) : null}
-      </div>
+      {health.isError ? (
+        <p className="text-muted-foreground">The converter can’t be reached right now.</p>
+      ) : null}
 
-      <FileUpload
-        multiple
-        disabled={limits.isPending || health.isError}
-        minSize={1}
-        maxSize={limits.data?.max_upload_size ?? Number.POSITIVE_INFINITY}
-        onUpload={add}
-        getFileTooSmallMessage={getEmptyFileMessage}
-      >
-        {empty ? (
-          <div className="flex flex-col gap-3">
-            <FileUploadDropzone
-              title="Drop files here"
-              buttonLabel="Choose files"
-              aria-label="Choose files, or drag and drop them here"
-              getSizeLimitLabel={getSizeLimitLabel}
-            />
-            <p className="text-muted-foreground text-center text-sm">
-              Once a file is added, pick the formats to convert it to.
-            </p>
-          </div>
-        ) : (
-          <>
-            <FileUploadPreviewContainer>
-              {items.map((item) => (
-                <WorkspaceRow key={item.key} item={item} />
-              ))}
-            </FileUploadPreviewContainer>
-            <AddMoreButton />
-          </>
-        )}
-        <FileUploadDropOverlay />
-        <FileUploadErrors />
-      </FileUpload>
+      <Card className="gap-0 py-0 shadow-sm">
+        <FileUpload
+          multiple
+          disabled={limits.isPending || health.isError}
+          minSize={1}
+          maxSize={limits.data?.max_upload_size ?? Number.POSITIVE_INFINITY}
+          onUpload={add}
+          getFileTooSmallMessage={getEmptyFileMessage}
+          className="gap-0"
+        >
+          {empty ? (
+            <div className="flex flex-col gap-3 p-4">
+              <FileUploadDropzone
+                title="Drop files here"
+                buttonLabel="Choose files"
+                aria-label="Choose files, or drag and drop them here"
+                getSizeLimitLabel={getSizeLimitLabel}
+              />
+              <p className="text-muted-foreground text-center text-sm">
+                Once a file is added, pick the formats to convert it to.
+              </p>
+            </div>
+          ) : (
+            <>
+              <FileUploadPreviewContainer className="gap-0">
+                {items.map((item) => (
+                  <WorkspaceRow key={item.key} item={item} />
+                ))}
+              </FileUploadPreviewContainer>
+              <AddMoreButton />
+            </>
+          )}
+          <FileUploadDropOverlay />
+          <FileUploadErrors className="px-4 not-empty:pb-4" />
+        </FileUpload>
+      </Card>
 
       {empty ? null : (
         <div className="flex justify-end">

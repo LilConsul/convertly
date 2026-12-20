@@ -104,7 +104,7 @@ describe('ConverterWorkspace', () => {
     stubWorkspaceApi()
     render()
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Convert a file' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Convert a file' })).not.toBeInTheDocument()
     expect(screen.getByText('Choose files')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Convert/ })).not.toBeInTheDocument()
   })

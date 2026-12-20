@@ -1,8 +1,9 @@
 import { DownloadIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { brandButtonVariants } from '@/components/BrandButton'
 import { StatusLabel } from '@/components/StatusLabel'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useAnnouncement } from '@/hooks/useAnnouncement'
 import { useConversion } from '@/hooks/useConversion'
@@ -123,10 +124,7 @@ export function ConversionRow({
   } else if (state.status === 'done') {
     action = (
       <a
-        className={cn(
-          buttonVariants({ size: 'sm', variant: 'outline' }),
-          'pointer-coarse:min-h-11',
-        )}
+        className={cn(brandButtonVariants({ size: 'sm' }), 'pointer-coarse:min-h-11')}
         href={`/api/v1/files/${state.resultFileId}/content`}
         download
       >
@@ -143,7 +141,9 @@ export function ConversionRow({
 
   return (
     <li className="bg-muted/50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-sm">
-      <Badge variant="outline">{label}</Badge>{' '}
+      <Badge variant="outline" className="bg-card">
+        {label}
+      </Badge>{' '}
       <ConversionStatus
         state={state}
         details={details}
@@ -153,7 +153,7 @@ export function ConversionRow({
         <Progress
           value={state.percent}
           aria-label={`Converting ${name} to ${label}`}
-          className="min-w-16 flex-1"
+          className="[&_[data-slot=progress-indicator]]:bg-brand min-w-16 flex-1"
         />
       ) : null}
       {action}

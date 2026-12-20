@@ -8,7 +8,8 @@ import type {
   FileRejection,
 } from 'react-dropzone'
 import { ErrorCode, useDropzone } from 'react-dropzone'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { brandButtonVariants } from '@/components/BrandButton'
+import { Button } from '@/components/ui/button'
 import {
   Empty,
   EmptyContent,
@@ -324,13 +325,16 @@ export function FileUploadDropzone({
       )}
     >
       <EmptyHeader>
-        <EmptyMedia variant="icon" className={cn(invalid && 'text-destructive')}>
+        <EmptyMedia
+          variant="icon"
+          className={cn('bg-brand/15 text-brand', invalid && 'text-destructive')}
+        >
           <CloudUpload />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
       </EmptyHeader>
       <EmptyContent>
-        <span className={buttonVariants({ variant: 'outline', size: 'sm' })}>{buttonLabel}</span>
+        <span className={brandButtonVariants({ size: 'sm' })}>{buttonLabel}</span>
         {description ? <EmptyDescription>{description}</EmptyDescription> : null}
       </EmptyContent>
     </Empty>
@@ -372,11 +376,11 @@ export function FileUploadDropOverlay({
     >
       <div
         className={cn(
-          'border-primary bg-background/90 flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed text-center backdrop-blur-sm',
+          'border-brand bg-card/90 flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed text-center backdrop-blur-sm',
           disabled && 'border-muted-foreground/40',
         )}
       >
-        <span className="bg-muted flex size-12 items-center justify-center rounded-full">
+        <span className="bg-brand/15 text-brand flex size-12 items-center justify-center rounded-full">
           <CloudUpload aria-hidden="true" />
         </span>
         <p className="text-lg font-semibold">{disabled ? disabledTitle : getTitle(count)}</p>
@@ -492,7 +496,10 @@ export function FileUploadPreviewItem({
           <Progress
             value={progress}
             aria-label={progressLabel ?? `${title} progress`}
-            className={cn(progress === null && '[&_[data-slot=progress-indicator]]:hidden')}
+            className={cn(
+              '[&_[data-slot=progress-indicator]]:bg-brand',
+              progress === null && '[&_[data-slot=progress-indicator]]:hidden',
+            )}
           />
         )}
       </ItemContent>

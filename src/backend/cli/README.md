@@ -43,24 +43,25 @@ right-click menu of Explorer.
 
 | Category | From | To | Converter |
 |:--|:--|:--|:--|
-| Image | AVIF | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | BMP | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | DDS | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | GIF | AVI, AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, MKV, MOV, MP4, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebM, WebP | Animation, Image, Image to PDF, WebP |
-| Image | ICO | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | JPEG 2000 codestream | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | JPEG 2000 | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | JPEG | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PBM | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PCX | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PGM | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PNG | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PPM | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PSD | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | QOI | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | TGA | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | TIFF | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | WebP | AVIF, BMP, GIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | AVIF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | BMP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | DDS | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | GIF | AVI, AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, MKV, MOV, MP4, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebM, WebP | Animation, Image, HEIC image, Image to PDF, WebP |
+| Image | HEIC / HEIF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | HEIC image, HEIC to PDF, HEIC to WebP |
+| Image | ICO | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG 2000 codestream | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG 2000 | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PBM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PCX | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PGM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PNG | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PPM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PSD | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | QOI | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | TGA | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | TIFF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | WebP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
 | Audio | AAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
 | Audio | AC3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
 | Audio | AIFF | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |

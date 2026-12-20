@@ -11,6 +11,7 @@ in convertly_core. Do not edit. -->
 | BMP | Image | `.bmp` | - | `image/bmp` |
 | DDS | Image | `.dds` | - | `image/vnd.ms-dds` |
 | GIF | Image | `.gif` | - | `image/gif` |
+| HEIC / HEIF | Image | `.heic`, `.heif`, `.heics`, `.heifs` | `heif`, `heics`, `heifs` | `image/heic` |
 | ICO | Image | `.ico` | - | `image/vnd.microsoft.icon` |
 | JPEG 2000 codestream | Image | `.j2k`, `.j2c`, `.jpc` | `j2c`, `jpc` | `image/j2c` |
 | JPEG 2000 | Image | `.jp2` | - | `image/jp2` |
@@ -80,6 +81,7 @@ in convertly_core. Do not edit. -->
 | `avif` | `avif` | `image` |
 | `avif` | `bmp` | `image` |
 | `avif` | `gif` | `image` |
+| `avif` | `heic` | `heic_image` |
 | `avif` | `ico` | `image` |
 | `avif` | `j2k` | `image` |
 | `avif` | `jp2` | `image` |
@@ -97,6 +99,7 @@ in convertly_core. Do not edit. -->
 | `bmp` | `avif` | `image` |
 | `bmp` | `bmp` | `image` |
 | `bmp` | `gif` | `image` |
+| `bmp` | `heic` | `heic_image` |
 | `bmp` | `ico` | `image` |
 | `bmp` | `j2k` | `image` |
 | `bmp` | `jp2` | `image` |
@@ -114,6 +117,7 @@ in convertly_core. Do not edit. -->
 | `dds` | `avif` | `image` |
 | `dds` | `bmp` | `image` |
 | `dds` | `gif` | `image` |
+| `dds` | `heic` | `heic_image` |
 | `dds` | `ico` | `image` |
 | `dds` | `j2k` | `image` |
 | `dds` | `jp2` | `image` |
@@ -132,6 +136,7 @@ in convertly_core. Do not edit. -->
 | `gif` | `avif` | `image` |
 | `gif` | `bmp` | `image` |
 | `gif` | `gif` | `image` |
+| `gif` | `heic` | `heic_image` |
 | `gif` | `ico` | `image` |
 | `gif` | `j2k` | `image` |
 | `gif` | `jp2` | `image` |
@@ -150,9 +155,28 @@ in convertly_core. Do not edit. -->
 | `gif` | `tiff` | `image` |
 | `gif` | `webm` | `animation` |
 | `gif` | `webp` | `webp` |
+| `heic` | `avif` | `heic_image` |
+| `heic` | `bmp` | `heic_image` |
+| `heic` | `gif` | `heic_image` |
+| `heic` | `heic` | `heic_image` |
+| `heic` | `ico` | `heic_image` |
+| `heic` | `j2k` | `heic_image` |
+| `heic` | `jp2` | `heic_image` |
+| `heic` | `jpg` | `heic_image` |
+| `heic` | `pbm` | `heic_image` |
+| `heic` | `pcx` | `heic_image` |
+| `heic` | `pdf` | `heic_to_pdf` |
+| `heic` | `pgm` | `heic_image` |
+| `heic` | `png` | `heic_image` |
+| `heic` | `ppm` | `heic_image` |
+| `heic` | `qoi` | `heic_image` |
+| `heic` | `tga` | `heic_image` |
+| `heic` | `tiff` | `heic_image` |
+| `heic` | `webp` | `heic_to_webp` |
 | `ico` | `avif` | `image` |
 | `ico` | `bmp` | `image` |
 | `ico` | `gif` | `image` |
+| `ico` | `heic` | `heic_image` |
 | `ico` | `ico` | `image` |
 | `ico` | `j2k` | `image` |
 | `ico` | `jp2` | `image` |
@@ -170,6 +194,7 @@ in convertly_core. Do not edit. -->
 | `j2k` | `avif` | `image` |
 | `j2k` | `bmp` | `image` |
 | `j2k` | `gif` | `image` |
+| `j2k` | `heic` | `heic_image` |
 | `j2k` | `ico` | `image` |
 | `j2k` | `j2k` | `image` |
 | `j2k` | `jp2` | `image` |
@@ -187,6 +212,7 @@ in convertly_core. Do not edit. -->
 | `jp2` | `avif` | `image` |
 | `jp2` | `bmp` | `image` |
 | `jp2` | `gif` | `image` |
+| `jp2` | `heic` | `heic_image` |
 | `jp2` | `ico` | `image` |
 | `jp2` | `j2k` | `image` |
 | `jp2` | `jp2` | `image` |
@@ -204,6 +230,7 @@ in convertly_core. Do not edit. -->
 | `jpg` | `avif` | `image` |
 | `jpg` | `bmp` | `image` |
 | `jpg` | `gif` | `image` |
+| `jpg` | `heic` | `heic_image` |
 | `jpg` | `ico` | `image` |
 | `jpg` | `j2k` | `image` |
 | `jpg` | `jp2` | `image` |
@@ -221,6 +248,7 @@ in convertly_core. Do not edit. -->
 | `pbm` | `avif` | `image` |
 | `pbm` | `bmp` | `image` |
 | `pbm` | `gif` | `image` |
+| `pbm` | `heic` | `heic_image` |
 | `pbm` | `ico` | `image` |
 | `pbm` | `j2k` | `image` |
 | `pbm` | `jp2` | `image` |
@@ -238,6 +266,7 @@ in convertly_core. Do not edit. -->
 | `pcx` | `avif` | `image` |
 | `pcx` | `bmp` | `image` |
 | `pcx` | `gif` | `image` |
+| `pcx` | `heic` | `heic_image` |
 | `pcx` | `ico` | `image` |
 | `pcx` | `j2k` | `image` |
 | `pcx` | `jp2` | `image` |
@@ -255,6 +284,7 @@ in convertly_core. Do not edit. -->
 | `pgm` | `avif` | `image` |
 | `pgm` | `bmp` | `image` |
 | `pgm` | `gif` | `image` |
+| `pgm` | `heic` | `heic_image` |
 | `pgm` | `ico` | `image` |
 | `pgm` | `j2k` | `image` |
 | `pgm` | `jp2` | `image` |
@@ -272,6 +302,7 @@ in convertly_core. Do not edit. -->
 | `png` | `avif` | `image` |
 | `png` | `bmp` | `image` |
 | `png` | `gif` | `image` |
+| `png` | `heic` | `heic_image` |
 | `png` | `ico` | `image` |
 | `png` | `j2k` | `image` |
 | `png` | `jp2` | `image` |
@@ -289,6 +320,7 @@ in convertly_core. Do not edit. -->
 | `ppm` | `avif` | `image` |
 | `ppm` | `bmp` | `image` |
 | `ppm` | `gif` | `image` |
+| `ppm` | `heic` | `heic_image` |
 | `ppm` | `ico` | `image` |
 | `ppm` | `j2k` | `image` |
 | `ppm` | `jp2` | `image` |
@@ -306,6 +338,7 @@ in convertly_core. Do not edit. -->
 | `psd` | `avif` | `image` |
 | `psd` | `bmp` | `image` |
 | `psd` | `gif` | `image` |
+| `psd` | `heic` | `heic_image` |
 | `psd` | `ico` | `image` |
 | `psd` | `j2k` | `image` |
 | `psd` | `jp2` | `image` |
@@ -323,6 +356,7 @@ in convertly_core. Do not edit. -->
 | `qoi` | `avif` | `image` |
 | `qoi` | `bmp` | `image` |
 | `qoi` | `gif` | `image` |
+| `qoi` | `heic` | `heic_image` |
 | `qoi` | `ico` | `image` |
 | `qoi` | `j2k` | `image` |
 | `qoi` | `jp2` | `image` |
@@ -340,6 +374,7 @@ in convertly_core. Do not edit. -->
 | `tga` | `avif` | `image` |
 | `tga` | `bmp` | `image` |
 | `tga` | `gif` | `image` |
+| `tga` | `heic` | `heic_image` |
 | `tga` | `ico` | `image` |
 | `tga` | `j2k` | `image` |
 | `tga` | `jp2` | `image` |
@@ -357,6 +392,7 @@ in convertly_core. Do not edit. -->
 | `tiff` | `avif` | `image` |
 | `tiff` | `bmp` | `image` |
 | `tiff` | `gif` | `image` |
+| `tiff` | `heic` | `heic_image` |
 | `tiff` | `ico` | `image` |
 | `tiff` | `j2k` | `image` |
 | `tiff` | `jp2` | `image` |
@@ -374,6 +410,7 @@ in convertly_core. Do not edit. -->
 | `webp` | `avif` | `image` |
 | `webp` | `bmp` | `image` |
 | `webp` | `gif` | `image` |
+| `webp` | `heic` | `heic_image` |
 | `webp` | `ico` | `image` |
 | `webp` | `j2k` | `image` |
 | `webp` | `jp2` | `image` |
@@ -878,6 +915,61 @@ in convertly_core. Do not edit. -->
 | `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `quality` | integer | - | `[1, 100]` | - | `avif`, `jpg` | Encoding quality for JPEG and AVIF. |
 
+### Image to PDF (`image_to_pdf`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
+| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
+
+### PDF to image (`pdf_to_image`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `dpi` | integer | `150` | `(0, -]` | - | all | Rendering resolution in dots per inch. |
+| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
+
+### Unlock PDF (`pdf_unlock`)
+
+No options.
+
+### WebP (`webp`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
+| `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
+| `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |
+
+### HEIC image (`heic_image`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `quality` | integer | - | `[1, 100]` | - | `avif`, `heic`, `jpg` | Encoding quality for JPEG, AVIF and HEIC. |
+
+### HEIC to WebP (`heic_to_webp`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
+| `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
+| `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |
+
+### HEIC to PDF (`heic_to_pdf`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
+| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
+
 ### Audio (`audio`)
 
 | Option | Type | Default | Range | Choices | Targets | Description |
@@ -923,25 +1015,6 @@ in convertly_core. Do not edit. -->
 | `fps` | number | - | `(0, 120]` | - | all | Frames per second. By default as in the input, but 12 for gif and 15 for webp. |
 | `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
 
-### Image to PDF (`image_to_pdf`)
-
-| Option | Type | Default | Range | Choices | Targets | Description |
-|:--|:--|:--|:--|:--|:--|:--|
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
-| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
-| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
-
-### PDF to image (`pdf_to_image`)
-
-| Option | Type | Default | Range | Choices | Targets | Description |
-|:--|:--|:--|:--|:--|:--|:--|
-| `dpi` | integer | `150` | `(0, -]` | - | all | Rendering resolution in dots per inch. |
-| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
-
-### Unlock PDF (`pdf_unlock`)
-
-No options.
-
 ### Structured data (`structured`)
 
 | Option | Type | Default | Range | Choices | Targets | Description |
@@ -959,13 +1032,3 @@ No options.
 | `encoding` | text | `"utf-8"` | - | - | all | Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files. |
 | `fps` | number | - | `(0, -]` | - | all | MicroDVD frame rate. Needed for sub output, and for sub input that does not state it. |
 | `shift` | number | `0.0` | - | - | all | Seconds to move every subtitle by; negative is earlier. |
-
-### WebP (`webp`)
-
-| Option | Type | Default | Range | Choices | Targets | Description |
-|:--|:--|:--|:--|:--|:--|:--|
-| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
-| `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
-| `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
-| `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |

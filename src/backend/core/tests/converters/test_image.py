@@ -123,8 +123,10 @@ def test_palette_gif_to_jpg(make_image):
     assert engine.convert(make_image("in.gif", mode="P", color=1), "jpg").output.exists()
 
 
-@pytest.mark.parametrize("target", ["jpg", "avif"])
+@pytest.mark.parametrize("target", ["jpg", "avif", "heic"])
 def test_quality_changes_size(tmp_path, target):
+    if target == "heic":
+        pytest.importorskip("pillow_heif")
     src = tmp_path / "in.png"
     pixels = bytes((i ^ (i >> 3) ^ (i >> 7)) & 255 for i in range(64 * 64 * 3))
     Image.frombytes("RGB", (64, 64), pixels).save(src)

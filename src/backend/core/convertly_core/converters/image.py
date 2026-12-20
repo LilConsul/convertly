@@ -1,6 +1,6 @@
 """Raster image conversion with Pillow (WebP output belongs to the WebP optimizer)."""
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from pydantic import MISSING, Field
 
@@ -30,11 +30,11 @@ PIL_NAMES = {
     "pcx": "PCX",
     "qoi": "QOI",
 }
-PILLOW_SOURCES = frozenset(PIL_NAMES) | {"webp", "psd", "dds"}
 _ANIMATED_TARGETS = {"gif", "tiff"}
-_METADATA_TARGETS = {"png", "jpg", "tiff", "avif"}
+_METADATA_TARGETS = {"png", "jpg", "tiff", "avif", "heic"}
 _JPEG_MODES = {"RGB", "L", "CMYK"}
 _ICO_MAX_SIZE = 256
+QUALITY_TARGETS = ("jpg", "avif")
 
 
 @register
@@ -47,11 +47,12 @@ class ImageConverter(RasterConverter):
     """
 
     name = "image"
-    sources = PILLOW_SOURCES
+    sources = frozenset(PIL_NAMES) | {"webp", "psd", "dds"}
     targets = frozenset(PIL_NAMES)
     requires = (PILLOW,)
+    pillow_formats: ClassVar[dict[str, str]] = PIL_NAMES
 
-    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg", "avif"))
+    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for(*QUALITY_TARGETS))
     """Encoding quality for JPEG and AVIF."""
 
     @override
@@ -70,7 +71,9 @@ class ImageConverter(RasterConverter):
                 for key in ("comment", "exif", "xmp", "id_section"):
                     f.info.pop(key, None)  # some encoders copy these from a frame automatically
         out = work_dir / f"{src.stem}.{target}"
-        frames[0].save(out, format=PIL_NAMES[target], **self._save_kwargs(target, info, frames))
+        frames[0].save(
+            out, format=self.pillow_formats[target], **self._save_kwargs(target, info, frames)
+        )
         return ConverterOutput(files=[out])
 
     def _prepare(self, frame: Any, target: str) -> Any:

@@ -10,7 +10,8 @@ Needs Python 3.14 or newer. The libraries each converter needs are extras:
 
 ```sh
 pip install "convertly-core[all]"      # every converter
-pip install "convertly-core[image]"    # images only
+pip install "convertly-core[image]"    # Pillow-native image conversions
+pip install "convertly-core[image,heif]"  # include HEIC / HEIF
 pip install "convertly-core[pdf]"      # PDF only
 ```
 

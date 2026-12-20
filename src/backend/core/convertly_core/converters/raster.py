@@ -178,7 +178,7 @@ def _encoder_mode(frame: Image, target: str) -> str:
     if target in _FIXED_MODES:
         return _FIXED_MODES[target]
     rgb = "RGBA" if frame.has_transparency_data else "RGB"
-    if target in ("qoi", "webp"):
+    if target in ("qoi", "webp", "heic"):
         return rgb
     if target == "pcx" and frame.mode not in ("1", "L", "P", "RGB"):
         return "RGB"

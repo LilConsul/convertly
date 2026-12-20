@@ -2,14 +2,17 @@
 
 import pytest
 
-from convertly_cli.integrate.menu import MAX_TARGETS, Entry, build_menu
+from convertly_cli.integrate.menu import MAX_TARGETS, build_menu
+from convertly_core.framework.catalog import catalog
 
 
-def test_jpg_offers_the_other_images_and_pdf():
+def test_jpeg_alias_has_the_same_shortcuts():
     menu = build_menu()
-    assert [e.target for e in menu[".jpg"]] == ["bmp", "gif", "png", "tiff", "webp", "pdf"]
+    assert len(menu[".jpg"]) == MAX_TARGETS
+    jpeg = next(row for row in catalog().formats if row.format == "jpg")
+    available = {t.format: t.label for t in jpeg.targets if t.available}
+    assert all(available[e.target] == e.label for e in menu[".jpg"])
     assert menu[".jpeg"] == menu[".jpg"]
-    assert Entry("webp", "WebP") in menu[".jpg"]
 
 
 @pytest.mark.usefixtures("isolated_registry")

@@ -60,7 +60,7 @@ Leave `-t` out in a terminal and convertly asks for the target: see
 it stops with the list of targets instead:
 
 ```text
-Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, pdf, tiff, webp
+Error: --to needs a format. photo.png (png) can become: png (keep format), avif, bmp, gif, heic, ico, j2k, jp2, jpg, pbm, pcx, pdf, pgm, ppm, qoi, tga, tiff, webp
 ```
 
 To find out what a file can become before converting it, use
@@ -125,7 +125,7 @@ not apply to the target is an error, and a typo gets a "did you mean":
 ```text
 PS> convertly photo.png -t png --quality 80
 Error: Invalid options for image
-  --quality: Value error, quality only applies to jpg output
+  --quality: Value error, quality only applies to avif, jpg output
 
 PS> convertly photo.png -t jpg --qualty 80
 Error: No such option '--qualty'. (Did you mean one of: '--quality', '--quiet', '--update'?)
@@ -356,7 +356,7 @@ convertly photo.png -t pdf
 photo.png -> photo.pdf  116 kB -> 117 kB (+1%)  0.4 s
 ```
 
-Every image format convertly reads can become a PDF: bmp, gif, jp2, jpg, png, tiff and webp. Each
+Every image format convertly reads can become a PDF. Each
 image becomes its own one-page PDF, made from its first frame (of an animated GIF or WebP, or of a
 multi-page TIFF), and turned upright as its EXIF orientation asks. A JPEG's compressed image is
 copied in as it is, unless its EXIF asks for a mirror, so it loses no quality. Other images, JPEG
@@ -879,7 +879,7 @@ Every error says what went wrong and, when it can, what would work:
 ```text
 PS> convertly photo.png -t mp4
 Error: No conversion from png to mp4
-photo.png (png) can become: png (keep format), bmp, gif, jpg, pdf, tiff, webp
+photo.png (png) can become: png (keep format), avif, bmp, gif, heic, ico, j2k, jp2, jpg, pbm, pcx, pdf, pgm, ppm, qoi, tga, tiff, webp
 
 PS> convertly missing.png -t jpg
 Error: missing.png not found

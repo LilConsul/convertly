@@ -14,7 +14,7 @@ from convertly_cli.completion import cache, values
 from convertly_cli.convert.options import converter_options, dimension_flags
 from convertly_core.formats import CATEGORIES
 from convertly_core.framework import registry
-from convertly_core.framework.catalog import format_names, targets_for
+from convertly_core.framework.catalog import format_names
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -103,13 +103,16 @@ def _subcommands(ctx: click.Context, dims: frozenset[str]) -> dict[str, object]:
     return found
 
 
-def _targets() -> dict[str, dict[str, str]]:
-    """Per source format, its available targets and their converter (what `values.targets` offers)."""
-    found = {source: targets_for(source) for source in format_names().values()}
+def _targets(pairs: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """Keep the available pairs, with targets in the order Click offers them."""
+    available = set(registry.available_names())
     return {
-        source: {t.format: t.converter for t in targets if t.available}
-        for source, targets in found.items()
-        if targets
+        source: {
+            target: converter
+            for target, converter in sorted(targets.items())
+            if converter in available
+        }
+        for source, targets in pairs.items()
     }
 
 
@@ -127,7 +130,7 @@ def build(root: click.Group) -> cache.Catalog:
         "version": cache.current_version(),
         "group_params": [_param(p, dims) for p in root.get_params(ctx)],
         "commands": _subcommands(ctx, dims),
-        "targets": _targets(),
+        "targets": _targets(pairs),
         "all_targets": sorted({t for cls in classes for t in cls.targets}),
         "pairs": pairs,
         "converters": {

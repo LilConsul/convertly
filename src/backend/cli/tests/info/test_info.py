@@ -15,10 +15,9 @@ def test_info_shows_format_size_and_can_become(png):
     assert r.exit_code == 0
     assert "PNG (png), image" in r.stdout
     assert re.search(r"Dimensions +8 x 8", r.stdout)
-    can_become = next(line for line in r.stdout.splitlines() if "Can become" in line)
     expected = [t.format for t in catalog.targets_for("png") if t.available and t.format != "png"]
     assert "jpg" in expected
-    assert can_become.split(maxsplit=2)[-1] == ", ".join(expected)
+    assert f"Can become {', '.join(expected)}" in " ".join(r.stdout.split())
     assert all(ord(c) < 128 for c in r.stdout)
 
 

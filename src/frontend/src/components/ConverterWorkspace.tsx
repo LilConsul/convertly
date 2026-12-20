@@ -1,6 +1,6 @@
-import { Plus } from 'lucide-react'
 import {
   FileUpload,
+  FileUploadDropOverlay,
   FileUploadDropzone,
   FileUploadErrors,
   FileUploadPreviewContainer,
@@ -10,15 +10,25 @@ import { Button } from '@/components/ui/button'
 import { WorkspaceRow } from '@/components/WorkspaceRow'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
+import { formatBytes } from '@/lib/format'
 
 const getEmptyFileMessage = (file: File) => `${file.name} is empty. Choose a file with content.`
+
+const getSizeLimitLabel = (maxSize: number) => `Up to ${formatBytes(maxSize)} each`
 
 function AddMoreButton() {
   const { open, disabled } = useFileUpload()
   return (
-    <Button type="button" variant="outline" disabled={disabled} onClick={open}>
-      <Plus />
-      Add more files
+    <Button
+      type="button"
+      variant="ghost"
+      className="text-muted-foreground border-border h-auto border border-dashed py-3 whitespace-normal pointer-coarse:min-h-11"
+      disabled={disabled}
+      onClick={open}
+    >
+      <span>
+        Drop more files anywhere or <span className="text-foreground underline">browse</span>
+      </span>
     </Button>
   )
 }
@@ -46,10 +56,17 @@ function Workspace() {
         getFileTooSmallMessage={getEmptyFileMessage}
       >
         {empty ? (
-          <FileUploadDropzone
-            buttonLabel="Choose files"
-            aria-label="Choose files, or drag and drop them here"
-          />
+          <div className="flex flex-col gap-3">
+            <FileUploadDropzone
+              title="Drop files here"
+              buttonLabel="Choose files"
+              aria-label="Choose files, or drag and drop them here"
+              getSizeLimitLabel={getSizeLimitLabel}
+            />
+            <p className="text-muted-foreground text-center text-sm">
+              Once a file is added, pick the formats to convert it to.
+            </p>
+          </div>
         ) : (
           <>
             <FileUploadPreviewContainer>
@@ -60,6 +77,7 @@ function Workspace() {
             <AddMoreButton />
           </>
         )}
+        <FileUploadDropOverlay />
         <FileUploadErrors />
       </FileUpload>
 

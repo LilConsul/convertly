@@ -150,6 +150,15 @@ describe('WorkspaceRow', () => {
     expect(upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'a.jpg' }))
   })
 
+  it('puts the format picker beside the name, before Delete', async () => {
+    upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
+    await renderRow()
+
+    const picker = await screen.findByRole('combobox', { name: 'Output formats for a.jpg' })
+    const remove = screen.getByRole('button', { name: 'Delete a.jpg' })
+    expect(picker.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('shows when the upload expires', async () => {
     upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
     await renderRow()
@@ -195,7 +204,7 @@ describe('WorkspaceRow', () => {
 
     expect(await screen.findByText(/Expired/)).toBeVisible()
     expect(screen.getByRole('combobox', { name: 'Output formats for a.jpg' })).toBeVisible()
-    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG • Will convert'])
+    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG Will convert'])
   })
 
   it('aborts the upload when the row is removed', async () => {
@@ -234,7 +243,7 @@ describe('WorkspaceRow', () => {
     )
     const { user } = await renderRow()
     await pick(user, 'PNG')
-    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG • Will convert'])
+    expect(formatRows().map((row) => row.textContent)).toEqual(['PNG Will convert'])
 
     finish({ fileId: 'f1', format: 'webp', expiresAt: '2999-01-01T00:00:00Z' })
 
@@ -253,8 +262,8 @@ describe('WorkspaceRow', () => {
 
     await waitFor(() =>
       expect(formatRows().map((row) => row.textContent)).toEqual([
-        'PNG • QueuedCancel',
-        'WebP • Will convert',
+        'PNG QueuedCancel',
+        'WebP Will convert',
       ]),
     )
   })
@@ -316,7 +325,9 @@ describe('WorkspaceRow', () => {
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
 
-    expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toBeVisible()
+    expect(await screen.findByText(/Couldn't cancel: Too many requests\./)).toHaveClass(
+      'text-destructive',
+    )
     expect(screen.getByText('Converting 40%')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
   })

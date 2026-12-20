@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { ConversionRow, RowButton, stateOfWorkspaceConversion } from '@/components/ConversionRow'
 import { FileUploadPreviewItem } from '@/components/FileUpload'
 import { FormatPicker } from '@/components/FormatPicker'
+import { Badge } from '@/components/ui/badge'
 import { useNow } from '@/hooks/useNow'
 import { useUpload } from '@/hooks/useUpload'
 import { liveUpload, useWorkspace, type WorkspaceItem } from '@/hooks/useWorkspace'
@@ -109,7 +110,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
 
   const formats =
     conversions.length > 0 || pending.length > 0 ? (
-      <ul aria-label={`Formats for ${item.name}`} className="flex flex-col gap-2">
+      <ul aria-label={`Formats for ${item.name}`} className="flex flex-col gap-2 sm:pl-14">
         {conversions.map((conversion) => (
           <ConversionRow
             key={conversion.key}
@@ -119,8 +120,12 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
           />
         ))}
         {pending.map((target) => (
-          <li key={target} className="text-muted-foreground text-sm">
-            {targetLabel(target, rows)} • Will convert
+          <li
+            key={target}
+            className="flex items-center gap-3 rounded-md border border-dashed px-3 py-2 text-sm"
+          >
+            <Badge variant="outline">{targetLabel(target, rows)}</Badge>{' '}
+            <span className="text-muted-foreground">Will convert</span>
           </li>
         ))}
       </ul>
@@ -150,20 +155,22 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       getDescription={({ type, size }) => [type, size, text].filter(Boolean).join(' • ')}
       onRemove={() => remove(key)}
       getRemoveLabel={(name) => `Delete ${name}`}
+      aside={
+        shownUpload.status === 'error' ? undefined : (
+          <FormatPicker
+            fileName={item.name}
+            source={source}
+            pending={pending}
+            started={started}
+            onPendingChange={(targets) => setTargets(key, targets)}
+          />
+        )
+      }
       {...shown}
     >
       <p aria-live="polite" className="text-destructive text-sm empty:hidden">
         {item.deleteError === null ? null : `Couldn't delete: ${item.deleteError}`}
       </p>
-      {shownUpload.status === 'error' ? null : (
-        <FormatPicker
-          fileName={item.name}
-          source={source}
-          pending={pending}
-          started={started}
-          onPendingChange={(targets) => setTargets(key, targets)}
-        />
-      )}
       {formats}
     </FileUploadPreviewItem>
   )

@@ -29,6 +29,8 @@ import {
 } from '@/components/ui/item'
 import { Progress } from '@/components/ui/progress'
 import { useImagePreviewUrl } from '@/hooks/useImagePreviewUrl'
+import { draggedFileCount } from '@/lib/dragAndDrop'
+import { extensionLabel } from '@/lib/fileFormats'
 import { fileTypeIcon, fileTypeLabel } from '@/lib/fileTypes'
 import { formatBytes, formatOr } from '@/lib/format'
 import { cn, unique } from '@/lib/utils'
@@ -37,6 +39,9 @@ type FileUploadContextValue = Pick<
   DropzoneState,
   'isDragActive' | 'isDragReject' | 'isFocused' | 'getRootProps' | 'open'
 > & {
+  /** Files are being dragged somewhere over the page. */
+  isDragGlobal: boolean
+  getPageRootProps: DropzoneState['getRootProps']
   accept: Accept | undefined
   errors: string[]
   clearErrors: () => void
@@ -95,8 +100,8 @@ const defaultGetRemoveLabel = (name: string) => `Remove ${name}`
  *   `maxFiles` and `validator`, then calls `onUpload` with the accepted ones: one `File`, or
  *   `File[]` when `multiple`. A pick with more files than the limit is rejected as a whole.
  * - `FileUploadDropzone` is the click, keyboard and drag-and-drop target.
- * - `FileUploadPreviewItem` shows one file, with an optional `status`, `progress` bar, remove
- *   button and `children` row. `getDescription` rewrites the line under the name, and `name`
+ * - `FileUploadPreviewItem` shows one file, with an optional `status`, `progress` bar, `aside`
+ *   control, remove button and `children` row. `getDescription` rewrites the line under the name, and `name`
  *   replaces `file` when only a name is known. Lay out several in `FileUploadPreviewContainer`.
  * - `FileUploadErrors` lists why files were rejected. Each pick replaces the list, and removing a
  *   file clears it. The `get*Message` props reword the messages.
@@ -205,8 +210,7 @@ export function FileUpload(props: FileUploadProps) {
 
   const clearErrors = useCallback(() => setErrors([]), [])
 
-  const { isDragActive, isDragReject, isFocused, getRootProps, getInputProps, open } = useDropzone({
-    noDragEventsBubbling: true,
+  const options: DropzoneOptions = {
     ...(accept ? { accept } : {}),
     ...(validator ? { validator } : {}),
     minSize,
@@ -216,6 +220,17 @@ export function FileUpload(props: FileUploadProps) {
     onDrop,
     onError,
     disabled,
+  }
+  const { isDragActive, isDragReject, isFocused, getRootProps, getInputProps, open } = useDropzone({
+    ...options,
+    noDragEventsBubbling: true,
+  })
+  // The overlay's drag events must reach react-dropzone's document listeners, which track the
+  // drag targets: stopped there, entering the overlay counts as leaving the page and hides it.
+  const { isDragGlobal, getRootProps: getPageRootProps } = useDropzone({
+    ...options,
+    noClick: true,
+    noKeyboard: true,
   })
 
   const context = useMemo(
@@ -224,6 +239,8 @@ export function FileUpload(props: FileUploadProps) {
       isDragReject,
       isFocused,
       getRootProps,
+      isDragGlobal,
+      getPageRootProps,
       open,
       accept,
       errors,
@@ -237,6 +254,8 @@ export function FileUpload(props: FileUploadProps) {
       isDragReject,
       isFocused,
       getRootProps,
+      isDragGlobal,
+      getPageRootProps,
       open,
       accept,
       errors,
@@ -318,6 +337,55 @@ export function FileUploadDropzone({
   )
 }
 
+const defaultGetDropTitle = (count: number | null) =>
+  count === null ? 'Drop to add files' : `Drop to add ${count} ${count === 1 ? 'file' : 'files'}`
+
+type FileUploadDropOverlayProps = {
+  /** The title for `count` dragged files; `null` while the browser does not say how many. */
+  getTitle?: (count: number | null) => string
+  description?: string
+  disabledTitle?: string
+}
+
+/**
+ * A full-page drop target, shown while files are dragged over the page. It has no role and takes
+ * no focus: it exists only during a pointer drag, and the dropzone stays the keyboard's way in.
+ */
+export function FileUploadDropOverlay({
+  getTitle = defaultGetDropTitle,
+  description = 'anywhere on the page',
+  disabledTitle = 'Uploads are unavailable right now',
+}: FileUploadDropOverlayProps) {
+  const { isDragGlobal, getPageRootProps, disabled } = useFileUpload()
+  const [count, setCount] = useState<number | null>(null)
+
+  if (!isDragGlobal) {
+    return null
+  }
+
+  return (
+    <div
+      {...getPageRootProps({
+        onDragEnter: (event) => setCount(draggedFileCount(event.dataTransfer)),
+      })}
+      className="fixed inset-0 z-50 flex p-4 sm:p-8"
+    >
+      <div
+        className={cn(
+          'border-primary bg-background/90 flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed text-center backdrop-blur-sm',
+          disabled && 'border-muted-foreground/40',
+        )}
+      >
+        <span className="bg-muted flex size-12 items-center justify-center rounded-full">
+          <CloudUpload aria-hidden="true" />
+        </span>
+        <p className="text-lg font-semibold">{disabled ? disabledTitle : getTitle(count)}</p>
+        {disabled ? null : <p className="text-muted-foreground text-sm">{description}</p>}
+      </div>
+    </div>
+  )
+}
+
 export function FileUploadPreviewContainer({
   className,
   ...props
@@ -332,11 +400,13 @@ const defaultGetDescription = ({ type, size }: PreviewItemDescription) =>
 
 type FileUploadPreviewItemProps = Omit<React.ComponentProps<typeof Item>, 'children'> & {
   status?: 'uploading' | 'success' | 'error' | undefined
-  /** 0-100, shaded across the card from the left; `null` is indeterminate (nothing drawn), leaving it out shows none. */
+  /** 0-100, a bar under the description; `null` is indeterminate (an empty track), leaving it out shows none. */
   progress?: number | null | undefined
   progressLabel?: string
   onRemove?: () => void
   actions?: React.ReactNode
+  /** A control beside the name, before the actions; it takes its own full-width line below `sm`. */
+  aside?: React.ReactNode
   /** A full-width row under the item. */
   children?: React.ReactNode
   errorLabel?: string | undefined
@@ -345,22 +415,33 @@ type FileUploadPreviewItemProps = Omit<React.ComponentProps<typeof Item>, 'child
   getRemoveLabel?: (name: string) => string
 } & ({ file: File; name?: never } | { file?: never; name: string })
 
+/** A 44px thumbnail: the image itself, else the extension on a tile, else the file type's icon. */
 function PreviewItemMedia({
   file,
+  name,
   status,
 }: {
   file: File | undefined
+  name: string
   status: FileUploadPreviewItemProps['status']
 }) {
   const previewUrl = useImagePreviewUrl(status === 'error' ? null : (file ?? null))
+  const extension = extensionLabel(name)
   const TypeIcon = (file && fileTypeIcon(file)) ?? FileTypeIcon
 
   return (
-    <ItemMedia variant={previewUrl ? 'image' : 'icon'}>
+    <ItemMedia
+      variant="image"
+      className="bg-muted text-muted-foreground size-11 rounded-md border group-data-[size=sm]/item:size-11 [&_svg]:size-5"
+    >
       {status === 'error' ? (
         <AlertCircleIcon className="text-destructive" />
       ) : previewUrl ? (
         <img src={previewUrl} alt="" />
+      ) : extension ? (
+        <span aria-hidden="true" className="text-[10px] font-semibold">
+          {extension}
+        </span>
       ) : (
         <TypeIcon />
       )}
@@ -376,6 +457,7 @@ export function FileUploadPreviewItem({
   progressLabel,
   onRemove,
   actions,
+  aside,
   children,
   errorLabel = 'Upload failed',
   getDescription = defaultGetDescription,
@@ -388,33 +470,17 @@ export function FileUploadPreviewItem({
 
   return (
     <Item
-      className={cn(
-        'relative isolate overflow-hidden',
-        status === 'uploading' && 'animate-pulse',
-        status === 'error' && 'border-destructive',
-        className,
-      )}
+      className={cn(status === 'error' && 'border-destructive', className)}
       variant="outline"
       size="sm"
       {...props}
     >
-      {progress === undefined ? null : (
-        <Progress
-          value={progress}
-          aria-label={progressLabel ?? `${title} progress`}
-          className={cn(
-            'pointer-events-none absolute inset-0 -z-10',
-            '[&_[data-slot=progress-track]]:h-full [&_[data-slot=progress-track]]:rounded-none [&_[data-slot=progress-track]]:bg-transparent',
-            '[&_[data-slot=progress-indicator]]:bg-primary/10',
-            progress === null && '[&_[data-slot=progress-indicator]]:hidden',
-          )}
-        />
-      )}
-
-      <PreviewItemMedia file={file} status={status} />
+      <PreviewItemMedia file={file} name={title} status={status} />
 
       <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-none w-full wrap-anywhere">{title}</ItemTitle>
+        <ItemTitle className="line-clamp-none w-full font-semibold wrap-anywhere">
+          {title}
+        </ItemTitle>
         <ItemDescription>
           {getDescription({
             type: file && fileTypeLabel(file),
@@ -422,7 +488,16 @@ export function FileUploadPreviewItem({
           })}
           {status === 'error' ? <span className="text-destructive"> • {errorLabel}</span> : null}
         </ItemDescription>
+        {progress === undefined ? null : (
+          <Progress
+            value={progress}
+            aria-label={progressLabel ?? `${title} progress`}
+            className={cn(progress === null && '[&_[data-slot=progress-indicator]]:hidden')}
+          />
+        )}
       </ItemContent>
+
+      {aside ? <div className="max-sm:order-1 max-sm:basis-full sm:w-72">{aside}</div> : null}
 
       {onRemove || actions ? (
         <ItemActions>
@@ -444,7 +519,9 @@ export function FileUploadPreviewItem({
         </ItemActions>
       ) : null}
 
-      {children ? <ItemFooter className="flex-col items-stretch">{children}</ItemFooter> : null}
+      {children ? (
+        <ItemFooter className="order-2 flex-col items-stretch">{children}</ItemFooter>
+      ) : null}
     </Item>
   )
 }

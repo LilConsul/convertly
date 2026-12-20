@@ -1,4 +1,7 @@
+import { DownloadIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { StatusLabel } from '@/components/StatusLabel'
+import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useAnnouncement } from '@/hooks/useAnnouncement'
@@ -19,6 +22,11 @@ export function RowButton({ onClick, children }: { onClick: () => void; children
       {children}
     </Button>
   )
+}
+
+const STATUS_TONE: Partial<Record<ConversionState['status'], 'success' | 'error'>> = {
+  done: 'success',
+  failed: 'error',
 }
 
 /** A conversion as its row shows it; the live state only exists once the server has an id. */
@@ -46,6 +54,40 @@ function stateWithExpiry(
 ): ConversionState {
   const gone = info === null || (info !== undefined && hasPassed(info.expires_at, now))
   return state.status === 'done' && gone ? { status: 'expired' } : state
+}
+
+/** The state of a conversion in words, its result's details, and a cancel the API refused. */
+function ConversionStatus({
+  state,
+  details,
+  cancelError,
+}: {
+  state: ConversionState
+  details: string | null
+  cancelError: string | null
+}) {
+  const tone = STATUS_TONE[state.status]
+  return (
+    <span className="flex min-w-40 flex-1 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+      {tone ? (
+        <StatusLabel tone={tone}>{conversionStatusText(state)}</StatusLabel>
+      ) : (
+        <span className="text-muted-foreground">{conversionStatusText(state)}</span>
+      )}
+      {details ? (
+        <>
+          {' '}
+          <span className="text-muted-foreground">{details}</span>
+        </>
+      ) : null}
+      {cancelError === null ? null : (
+        <>
+          {' '}
+          <StatusLabel tone="error">Couldn't cancel: {cancelError}</StatusLabel>
+        </>
+      )}
+    </span>
+  )
 }
 
 /**
@@ -87,9 +129,9 @@ export function ConversionRow({
         )}
         href={`/api/v1/files/${state.resultFileId}/content`}
         download
-        aria-label={`Download ${label}`}
       >
-        Download
+        <DownloadIcon data-icon="inline-start" />
+        Download {label}
       </a>
     )
   } else if ((state.status === 'failed' || state.status === 'cancelled') && onRetry) {
@@ -97,26 +139,21 @@ export function ConversionRow({
   } else if (state.status === 'expired' && onRetry) {
     action = <RowButton onClick={onRetry}>Convert again</RowButton>
   }
-  const details =
-    state.status === 'done' && info ? ` • ${fileDetailsText(info, new Date(now))}` : ''
+  const details = state.status === 'done' && info ? fileDetailsText(info, new Date(now)) : null
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <span className="min-w-0 flex-1">
-        {label} •{' '}
-        <span className={cn(state.status === 'failed' && 'text-destructive')}>
-          {conversionStatusText(state)}
-          {details}
-        </span>
-        {refused ? (
-          <span className="text-destructive"> • Couldn't cancel: {live.cancelError}</span>
-        ) : null}
-      </span>
+    <li className="bg-muted/50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-sm">
+      <Badge variant="outline">{label}</Badge>{' '}
+      <ConversionStatus
+        state={state}
+        details={details}
+        cancelError={refused ? live.cancelError : null}
+      />
       {state.status === 'running' ? (
         <Progress
           value={state.percent}
           aria-label={`Converting ${name} to ${label}`}
-          className="w-24"
+          className="min-w-16 flex-1"
         />
       ) : null}
       {action}

@@ -24,7 +24,7 @@ export function conversionStatusText(state: ConversionState) {
     case 'cancelling':
       return 'Cancelling…'
     case 'done':
-      return 'Done'
+      return 'Ready'
     case 'failed':
       return state.message
     case 'cancelled':

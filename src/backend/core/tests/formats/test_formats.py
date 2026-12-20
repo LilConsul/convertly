@@ -391,6 +391,19 @@ def test_iso_media_images_are_detected_by_brand(tmp_path, fmt, head):
     assert detect_format(p) == fmt
 
 
+@pytest.mark.parametrize(("magic", "fmt"), [(b"P1", "pbm"), (b"P2", "pgm"), (b"P3", "ppm")])
+def test_plain_netpbm_with_comments(tmp_path, magic, fmt):
+    p = tmp_path / "image"
+    p.write_bytes(magic + b"\n# width and height\n2 1\n")
+    assert detect_format(p) == fmt
+
+
+def test_netpbm_prefix_in_plain_text(tmp_path):
+    p = tmp_path / "image.txt"
+    p.write_text("P3 is the third paragraph.")
+    assert detect_format(p) == "txt"
+
+
 def test_every_format_has_a_category():
     assert all(cls.category in CATEGORIES for cls in FORMATS.values())
 

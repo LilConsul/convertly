@@ -1,4 +1,5 @@
 import os
+import struct
 import subprocess
 import sys
 from typing import Any, override
@@ -92,6 +93,16 @@ def make_image(tmp_path):
         return path
 
     return factory
+
+
+@pytest.fixture
+def make_psd(tmp_path):
+    """A flattened 8x8 RGB PSD with uncompressed planar pixels."""
+    header = struct.pack(">4sH6xHIIHH", b"8BPS", 1, 3, 8, 8, 8, 3)
+    sections = struct.pack(">IIIH", 0, 0, 0, 0)  # empty sections; raw compression
+    path = tmp_path / "image.psd"
+    path.write_bytes(header + sections + bytes((255,)) * 64 + bytes(128))
+    return path
 
 
 @pytest.fixture

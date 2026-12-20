@@ -2,10 +2,13 @@ import pytest
 
 PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
+from PIL.IcoImagePlugin import IcoImageFile  # noqa: E402
 
 from convertly_core import errors  # noqa: E402
+from convertly_core.converters.image import ImageConverter  # noqa: E402
 from convertly_core.core_settings import CoreSettings  # noqa: E402
 from convertly_core.engine import conversion as engine  # noqa: E402
+from convertly_core.formats import detect_format  # noqa: E402
 from convertly_core.framework import registry  # noqa: E402
 from convertly_core.framework.requirements import clear_cache  # noqa: E402
 
@@ -18,6 +21,55 @@ def test_png_to_each_target(make_image, target, tmp_path):
     out = engine.convert(src, target, out_dir=tmp_path / "out").output
     with Image.open(out) as im:
         assert (im.format, im.size) == (PIL_NAMES[target], (8, 8))
+
+
+@pytest.mark.parametrize(
+    ("target", "pil_name"),
+    [
+        ("avif", "AVIF"),
+        ("ico", "ICO"),
+        ("tga", "TGA"),
+        ("pbm", "PPM"),
+        ("pgm", "PPM"),
+        ("ppm", "PPM"),
+        ("jp2", "JPEG2000"),
+        ("j2k", "JPEG2000"),
+        ("pcx", "PCX"),
+        ("qoi", "QOI"),
+    ],
+)
+def test_new_raster_formats_round_trip(make_image, tmp_path, target, pil_name):
+    src = make_image("in.png", size=(64, 64), mode="RGBA", color=(255, 0, 0, 150))
+    out = engine.convert(src, target, out_dir=tmp_path / "encoded").output
+    with Image.open(out) as image:
+        image.load()
+        assert (image.format, image.size) == (pil_name, (64, 64))
+    # Detection and both image converters work on stored uploads without an extension.
+    stored = out.rename(tmp_path / "stored")
+    assert detect_format(stored) == target
+    for converted, expected in (("png", "PNG"), ("webp", "WEBP")):
+        result = engine.convert(stored, converted).output
+        with Image.open(result) as image:
+            assert (image.format, image.size) == (expected, (64, 64))
+
+
+@pytest.mark.parametrize("source", ["psd", "dds"])
+def test_read_only_raster_sources(make_image, make_psd, source):
+    src = make_psd if source == "psd" else make_image("image.dds", size=(2, 2))
+    assert detect_format(src) == source
+    for target in ("png", "webp"):
+        with Image.open(engine.convert(src, target).output) as image:
+            assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+    with pytest.raises(errors.UnsupportedConversionError):
+        registry.find("png", source)
+
+
+def test_ico_has_standard_square_sizes(make_image):
+    src = make_image(size=(300, 180))
+    with Image.open(engine.convert(src, "ico").output) as image:
+        assert isinstance(image, IcoImageFile)
+        assert image.ico.sizes() == {(side, side) for side in (16, 24, 32, 48, 64, 128, 256)}
+        assert image.getchannel("A").getpixel((0, 0)) == 0
 
 
 def test_webp_source(make_image):
@@ -50,7 +102,7 @@ MODE_SAMPLES = [
 ]
 
 
-@pytest.mark.parametrize("target", PIL_NAMES)
+@pytest.mark.parametrize("target", sorted(ImageConverter.targets))
 @pytest.mark.parametrize(("name", "mode", "fill"), MODE_SAMPLES)
 def test_every_mode_converts_to_every_target(make_image, tmp_path, name, mode, fill, target):
     src = make_image(name, mode=mode, color=fill)
@@ -71,10 +123,13 @@ def test_palette_gif_to_jpg(make_image):
     assert engine.convert(make_image("in.gif", mode="P", color=1), "jpg").output.exists()
 
 
-def test_quality_changes_size(make_image, tmp_path):
-    src = make_image("in.png", size=(64, 64))
-    low = engine.convert(src, "jpg", {"quality": 10}, out_dir=tmp_path / "a").output
-    high = engine.convert(src, "jpg", {"quality": 95}, out_dir=tmp_path / "b").output
+@pytest.mark.parametrize("target", ["jpg", "avif"])
+def test_quality_changes_size(tmp_path, target):
+    src = tmp_path / "in.png"
+    pixels = bytes((i ^ (i >> 3) ^ (i >> 7)) & 255 for i in range(64 * 64 * 3))
+    Image.frombytes("RGB", (64, 64), pixels).save(src)
+    low = engine.convert(src, target, {"quality": 10}, out_dir=tmp_path / "a").output
+    high = engine.convert(src, target, {"quality": 95}, out_dir=tmp_path / "b").output
     assert low.stat().st_size < high.stat().st_size
 
 

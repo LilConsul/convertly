@@ -88,9 +88,13 @@ def test_encrypted_pages(document):
 
 
 @pytest.mark.parametrize("source", sorted(ImageConverter.sources))
-def test_image_to_pdf(tmp_path, source):
-    src = tmp_path / f"image.{source}"
-    Image.new("RGB", (96, 48), "red").save(src)
+def test_image_to_pdf(tmp_path, make_psd, source):
+    if source == "psd":
+        src = make_psd
+    else:
+        src = tmp_path / f"image.{source}"
+        mode = {"pbm": "1", "pgm": "L"}.get(source, "RGB")
+        Image.new(mode, (96, 48)).save(src)
     with pikepdf.Pdf.open(convert(src, "pdf", {"strip_metadata": False}).output) as pdf:
         assert len(pdf.pages) == 1
         if source == "jpg":

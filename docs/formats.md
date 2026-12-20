@@ -7,11 +7,22 @@ in convertly_core. Do not edit. -->
 
 | Format | Category | Extensions | Aliases | MIME |
 |:--|:--|:--|:--|:--|
+| AVIF | Image | `.avif`, `.avifs` | `avifs` | `image/avif` |
 | BMP | Image | `.bmp` | - | `image/bmp` |
+| DDS | Image | `.dds` | - | `image/vnd.ms-dds` |
 | GIF | Image | `.gif` | - | `image/gif` |
+| ICO | Image | `.ico` | - | `image/vnd.microsoft.icon` |
+| JPEG 2000 codestream | Image | `.j2k`, `.j2c`, `.jpc` | `j2c`, `jpc` | `image/j2c` |
 | JPEG 2000 | Image | `.jp2` | - | `image/jp2` |
 | JPEG | Image | `.jpg`, `.jpeg`, `.jpe` | `jpeg`, `jpe` | `image/jpeg` |
+| PBM | Image | `.pbm` | - | `image/x-portable-bitmap` |
+| PCX | Image | `.pcx` | - | `image/vnd.zbrush.pcx` |
+| PGM | Image | `.pgm` | - | `image/x-portable-graymap` |
 | PNG | Image | `.png` | - | `image/png` |
+| PPM | Image | `.ppm` | - | `image/x-portable-pixmap` |
+| PSD | Image | `.psd` | - | `image/vnd.adobe.photoshop` |
+| QOI | Image | `.qoi` | - | `image/qoi` |
+| TGA | Image | `.tga` | - | `image/x-tga` |
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
 | WebP | Image | `.webp` | - | `image/webp` |
 | AAC | Audio | `.aac` | - | `audio/aac` |
@@ -66,58 +77,315 @@ in convertly_core. Do not edit. -->
 
 | Source | Target | Converter |
 |:--|:--|:--|
+| `avif` | `avif` | `image` |
+| `avif` | `bmp` | `image` |
+| `avif` | `gif` | `image` |
+| `avif` | `ico` | `image` |
+| `avif` | `j2k` | `image` |
+| `avif` | `jp2` | `image` |
+| `avif` | `jpg` | `image` |
+| `avif` | `pbm` | `image` |
+| `avif` | `pcx` | `image` |
+| `avif` | `pdf` | `image_to_pdf` |
+| `avif` | `pgm` | `image` |
+| `avif` | `png` | `image` |
+| `avif` | `ppm` | `image` |
+| `avif` | `qoi` | `image` |
+| `avif` | `tga` | `image` |
+| `avif` | `tiff` | `image` |
+| `avif` | `webp` | `webp` |
+| `bmp` | `avif` | `image` |
 | `bmp` | `bmp` | `image` |
 | `bmp` | `gif` | `image` |
+| `bmp` | `ico` | `image` |
+| `bmp` | `j2k` | `image` |
+| `bmp` | `jp2` | `image` |
 | `bmp` | `jpg` | `image` |
+| `bmp` | `pbm` | `image` |
+| `bmp` | `pcx` | `image` |
 | `bmp` | `pdf` | `image_to_pdf` |
+| `bmp` | `pgm` | `image` |
 | `bmp` | `png` | `image` |
+| `bmp` | `ppm` | `image` |
+| `bmp` | `qoi` | `image` |
+| `bmp` | `tga` | `image` |
 | `bmp` | `tiff` | `image` |
 | `bmp` | `webp` | `webp` |
+| `dds` | `avif` | `image` |
+| `dds` | `bmp` | `image` |
+| `dds` | `gif` | `image` |
+| `dds` | `ico` | `image` |
+| `dds` | `j2k` | `image` |
+| `dds` | `jp2` | `image` |
+| `dds` | `jpg` | `image` |
+| `dds` | `pbm` | `image` |
+| `dds` | `pcx` | `image` |
+| `dds` | `pdf` | `image_to_pdf` |
+| `dds` | `pgm` | `image` |
+| `dds` | `png` | `image` |
+| `dds` | `ppm` | `image` |
+| `dds` | `qoi` | `image` |
+| `dds` | `tga` | `image` |
+| `dds` | `tiff` | `image` |
+| `dds` | `webp` | `webp` |
 | `gif` | `avi` | `animation` |
+| `gif` | `avif` | `image` |
 | `gif` | `bmp` | `image` |
 | `gif` | `gif` | `image` |
+| `gif` | `ico` | `image` |
+| `gif` | `j2k` | `image` |
+| `gif` | `jp2` | `image` |
 | `gif` | `jpg` | `image` |
 | `gif` | `mkv` | `animation` |
 | `gif` | `mov` | `animation` |
 | `gif` | `mp4` | `animation` |
+| `gif` | `pbm` | `image` |
+| `gif` | `pcx` | `image` |
 | `gif` | `pdf` | `image_to_pdf` |
+| `gif` | `pgm` | `image` |
 | `gif` | `png` | `image` |
+| `gif` | `ppm` | `image` |
+| `gif` | `qoi` | `image` |
+| `gif` | `tga` | `image` |
 | `gif` | `tiff` | `image` |
 | `gif` | `webm` | `animation` |
 | `gif` | `webp` | `webp` |
+| `ico` | `avif` | `image` |
+| `ico` | `bmp` | `image` |
+| `ico` | `gif` | `image` |
+| `ico` | `ico` | `image` |
+| `ico` | `j2k` | `image` |
+| `ico` | `jp2` | `image` |
+| `ico` | `jpg` | `image` |
+| `ico` | `pbm` | `image` |
+| `ico` | `pcx` | `image` |
+| `ico` | `pdf` | `image_to_pdf` |
+| `ico` | `pgm` | `image` |
+| `ico` | `png` | `image` |
+| `ico` | `ppm` | `image` |
+| `ico` | `qoi` | `image` |
+| `ico` | `tga` | `image` |
+| `ico` | `tiff` | `image` |
+| `ico` | `webp` | `webp` |
+| `j2k` | `avif` | `image` |
+| `j2k` | `bmp` | `image` |
+| `j2k` | `gif` | `image` |
+| `j2k` | `ico` | `image` |
+| `j2k` | `j2k` | `image` |
+| `j2k` | `jp2` | `image` |
+| `j2k` | `jpg` | `image` |
+| `j2k` | `pbm` | `image` |
+| `j2k` | `pcx` | `image` |
+| `j2k` | `pdf` | `image_to_pdf` |
+| `j2k` | `pgm` | `image` |
+| `j2k` | `png` | `image` |
+| `j2k` | `ppm` | `image` |
+| `j2k` | `qoi` | `image` |
+| `j2k` | `tga` | `image` |
+| `j2k` | `tiff` | `image` |
+| `j2k` | `webp` | `webp` |
+| `jp2` | `avif` | `image` |
 | `jp2` | `bmp` | `image` |
 | `jp2` | `gif` | `image` |
+| `jp2` | `ico` | `image` |
+| `jp2` | `j2k` | `image` |
+| `jp2` | `jp2` | `image` |
 | `jp2` | `jpg` | `image` |
+| `jp2` | `pbm` | `image` |
+| `jp2` | `pcx` | `image` |
 | `jp2` | `pdf` | `image_to_pdf` |
+| `jp2` | `pgm` | `image` |
 | `jp2` | `png` | `image` |
+| `jp2` | `ppm` | `image` |
+| `jp2` | `qoi` | `image` |
+| `jp2` | `tga` | `image` |
 | `jp2` | `tiff` | `image` |
 | `jp2` | `webp` | `webp` |
+| `jpg` | `avif` | `image` |
 | `jpg` | `bmp` | `image` |
 | `jpg` | `gif` | `image` |
+| `jpg` | `ico` | `image` |
+| `jpg` | `j2k` | `image` |
+| `jpg` | `jp2` | `image` |
 | `jpg` | `jpg` | `image` |
+| `jpg` | `pbm` | `image` |
+| `jpg` | `pcx` | `image` |
 | `jpg` | `pdf` | `image_to_pdf` |
+| `jpg` | `pgm` | `image` |
 | `jpg` | `png` | `image` |
+| `jpg` | `ppm` | `image` |
+| `jpg` | `qoi` | `image` |
+| `jpg` | `tga` | `image` |
 | `jpg` | `tiff` | `image` |
 | `jpg` | `webp` | `webp` |
+| `pbm` | `avif` | `image` |
+| `pbm` | `bmp` | `image` |
+| `pbm` | `gif` | `image` |
+| `pbm` | `ico` | `image` |
+| `pbm` | `j2k` | `image` |
+| `pbm` | `jp2` | `image` |
+| `pbm` | `jpg` | `image` |
+| `pbm` | `pbm` | `image` |
+| `pbm` | `pcx` | `image` |
+| `pbm` | `pdf` | `image_to_pdf` |
+| `pbm` | `pgm` | `image` |
+| `pbm` | `png` | `image` |
+| `pbm` | `ppm` | `image` |
+| `pbm` | `qoi` | `image` |
+| `pbm` | `tga` | `image` |
+| `pbm` | `tiff` | `image` |
+| `pbm` | `webp` | `webp` |
+| `pcx` | `avif` | `image` |
+| `pcx` | `bmp` | `image` |
+| `pcx` | `gif` | `image` |
+| `pcx` | `ico` | `image` |
+| `pcx` | `j2k` | `image` |
+| `pcx` | `jp2` | `image` |
+| `pcx` | `jpg` | `image` |
+| `pcx` | `pbm` | `image` |
+| `pcx` | `pcx` | `image` |
+| `pcx` | `pdf` | `image_to_pdf` |
+| `pcx` | `pgm` | `image` |
+| `pcx` | `png` | `image` |
+| `pcx` | `ppm` | `image` |
+| `pcx` | `qoi` | `image` |
+| `pcx` | `tga` | `image` |
+| `pcx` | `tiff` | `image` |
+| `pcx` | `webp` | `webp` |
+| `pgm` | `avif` | `image` |
+| `pgm` | `bmp` | `image` |
+| `pgm` | `gif` | `image` |
+| `pgm` | `ico` | `image` |
+| `pgm` | `j2k` | `image` |
+| `pgm` | `jp2` | `image` |
+| `pgm` | `jpg` | `image` |
+| `pgm` | `pbm` | `image` |
+| `pgm` | `pcx` | `image` |
+| `pgm` | `pdf` | `image_to_pdf` |
+| `pgm` | `pgm` | `image` |
+| `pgm` | `png` | `image` |
+| `pgm` | `ppm` | `image` |
+| `pgm` | `qoi` | `image` |
+| `pgm` | `tga` | `image` |
+| `pgm` | `tiff` | `image` |
+| `pgm` | `webp` | `webp` |
+| `png` | `avif` | `image` |
 | `png` | `bmp` | `image` |
 | `png` | `gif` | `image` |
+| `png` | `ico` | `image` |
+| `png` | `j2k` | `image` |
+| `png` | `jp2` | `image` |
 | `png` | `jpg` | `image` |
+| `png` | `pbm` | `image` |
+| `png` | `pcx` | `image` |
 | `png` | `pdf` | `image_to_pdf` |
+| `png` | `pgm` | `image` |
 | `png` | `png` | `image` |
+| `png` | `ppm` | `image` |
+| `png` | `qoi` | `image` |
+| `png` | `tga` | `image` |
 | `png` | `tiff` | `image` |
 | `png` | `webp` | `webp` |
+| `ppm` | `avif` | `image` |
+| `ppm` | `bmp` | `image` |
+| `ppm` | `gif` | `image` |
+| `ppm` | `ico` | `image` |
+| `ppm` | `j2k` | `image` |
+| `ppm` | `jp2` | `image` |
+| `ppm` | `jpg` | `image` |
+| `ppm` | `pbm` | `image` |
+| `ppm` | `pcx` | `image` |
+| `ppm` | `pdf` | `image_to_pdf` |
+| `ppm` | `pgm` | `image` |
+| `ppm` | `png` | `image` |
+| `ppm` | `ppm` | `image` |
+| `ppm` | `qoi` | `image` |
+| `ppm` | `tga` | `image` |
+| `ppm` | `tiff` | `image` |
+| `ppm` | `webp` | `webp` |
+| `psd` | `avif` | `image` |
+| `psd` | `bmp` | `image` |
+| `psd` | `gif` | `image` |
+| `psd` | `ico` | `image` |
+| `psd` | `j2k` | `image` |
+| `psd` | `jp2` | `image` |
+| `psd` | `jpg` | `image` |
+| `psd` | `pbm` | `image` |
+| `psd` | `pcx` | `image` |
+| `psd` | `pdf` | `image_to_pdf` |
+| `psd` | `pgm` | `image` |
+| `psd` | `png` | `image` |
+| `psd` | `ppm` | `image` |
+| `psd` | `qoi` | `image` |
+| `psd` | `tga` | `image` |
+| `psd` | `tiff` | `image` |
+| `psd` | `webp` | `webp` |
+| `qoi` | `avif` | `image` |
+| `qoi` | `bmp` | `image` |
+| `qoi` | `gif` | `image` |
+| `qoi` | `ico` | `image` |
+| `qoi` | `j2k` | `image` |
+| `qoi` | `jp2` | `image` |
+| `qoi` | `jpg` | `image` |
+| `qoi` | `pbm` | `image` |
+| `qoi` | `pcx` | `image` |
+| `qoi` | `pdf` | `image_to_pdf` |
+| `qoi` | `pgm` | `image` |
+| `qoi` | `png` | `image` |
+| `qoi` | `ppm` | `image` |
+| `qoi` | `qoi` | `image` |
+| `qoi` | `tga` | `image` |
+| `qoi` | `tiff` | `image` |
+| `qoi` | `webp` | `webp` |
+| `tga` | `avif` | `image` |
+| `tga` | `bmp` | `image` |
+| `tga` | `gif` | `image` |
+| `tga` | `ico` | `image` |
+| `tga` | `j2k` | `image` |
+| `tga` | `jp2` | `image` |
+| `tga` | `jpg` | `image` |
+| `tga` | `pbm` | `image` |
+| `tga` | `pcx` | `image` |
+| `tga` | `pdf` | `image_to_pdf` |
+| `tga` | `pgm` | `image` |
+| `tga` | `png` | `image` |
+| `tga` | `ppm` | `image` |
+| `tga` | `qoi` | `image` |
+| `tga` | `tga` | `image` |
+| `tga` | `tiff` | `image` |
+| `tga` | `webp` | `webp` |
+| `tiff` | `avif` | `image` |
 | `tiff` | `bmp` | `image` |
 | `tiff` | `gif` | `image` |
+| `tiff` | `ico` | `image` |
+| `tiff` | `j2k` | `image` |
+| `tiff` | `jp2` | `image` |
 | `tiff` | `jpg` | `image` |
+| `tiff` | `pbm` | `image` |
+| `tiff` | `pcx` | `image` |
 | `tiff` | `pdf` | `image_to_pdf` |
+| `tiff` | `pgm` | `image` |
 | `tiff` | `png` | `image` |
+| `tiff` | `ppm` | `image` |
+| `tiff` | `qoi` | `image` |
+| `tiff` | `tga` | `image` |
 | `tiff` | `tiff` | `image` |
 | `tiff` | `webp` | `webp` |
+| `webp` | `avif` | `image` |
 | `webp` | `bmp` | `image` |
 | `webp` | `gif` | `image` |
+| `webp` | `ico` | `image` |
+| `webp` | `j2k` | `image` |
+| `webp` | `jp2` | `image` |
 | `webp` | `jpg` | `image` |
+| `webp` | `pbm` | `image` |
+| `webp` | `pcx` | `image` |
 | `webp` | `pdf` | `image_to_pdf` |
+| `webp` | `pgm` | `image` |
 | `webp` | `png` | `image` |
+| `webp` | `ppm` | `image` |
+| `webp` | `qoi` | `image` |
+| `webp` | `tga` | `image` |
 | `webp` | `tiff` | `image` |
 | `webp` | `webp` | `webp` |
 | `aac` | `aac` | `audio` |
@@ -608,7 +876,7 @@ in convertly_core. Do not edit. -->
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
 | `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
-| `quality` | integer | - | `[1, 100]` | - | `jpg` | JPEG quality. Only for jpg output. |
+| `quality` | integer | - | `[1, 100]` | - | `avif`, `jpg` | Encoding quality for JPEG and AVIF. |
 
 ### Audio (`audio`)
 

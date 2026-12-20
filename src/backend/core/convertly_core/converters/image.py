@@ -13,10 +13,28 @@ from convertly_core.framework.requirements import PILLOW
 if TYPE_CHECKING:
     from pathlib import Path
 
-PIL_NAMES = {"png": "PNG", "jpg": "JPEG", "gif": "GIF", "bmp": "BMP", "tiff": "TIFF"}
+PIL_NAMES = {
+    "png": "PNG",
+    "jpg": "JPEG",
+    "gif": "GIF",
+    "bmp": "BMP",
+    "tiff": "TIFF",
+    "avif": "AVIF",
+    "ico": "ICO",
+    "tga": "TGA",
+    "pbm": "PPM",
+    "pgm": "PPM",
+    "ppm": "PPM",
+    "jp2": "JPEG2000",
+    "j2k": "JPEG2000",
+    "pcx": "PCX",
+    "qoi": "QOI",
+}
+PILLOW_SOURCES = frozenset(PIL_NAMES) | {"webp", "psd", "dds"}
 _ANIMATED_TARGETS = {"gif", "tiff"}
-_METADATA_TARGETS = {"png", "jpg", "tiff"}
+_METADATA_TARGETS = {"png", "jpg", "tiff", "avif"}
 _JPEG_MODES = {"RGB", "L", "CMYK"}
+_ICO_MAX_SIZE = 256
 
 
 @register
@@ -29,12 +47,12 @@ class ImageConverter(RasterConverter):
     """
 
     name = "image"
-    sources = frozenset({"png", "jpg", "jp2", "gif", "bmp", "tiff", "webp"})
-    targets = frozenset({"png", "jpg", "gif", "bmp", "tiff"})
+    sources = PILLOW_SOURCES
+    targets = frozenset(PIL_NAMES)
     requires = (PILLOW,)
 
-    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg"))
-    """JPEG quality. Only for jpg output."""
+    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg", "avif"))
+    """Encoding quality for JPEG and AVIF."""
 
     @override
     def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
@@ -49,15 +67,20 @@ class ImageConverter(RasterConverter):
         for f in frames:
             f.info.pop("icc_profile", None)  # passed explicitly; stop Pillow re-adding it
             if self.strip_metadata:
-                f.info.pop("comment", None)  # Pillow copies it into jpg and gif output
+                for key in ("comment", "exif", "xmp", "id_section"):
+                    f.info.pop(key, None)  # some encoders copy these from a frame automatically
         out = work_dir / f"{src.stem}.{target}"
         frames[0].save(out, format=PIL_NAMES[target], **self._save_kwargs(target, info, frames))
         return ConverterOutput(files=[out])
 
     def _prepare(self, frame: Any, target: str) -> Any:
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         frame = fit_mode(self._resized(frame), target)
+        if target == "ico":
+            # Pillow writes its standard sizes from this square, without stretching the image.
+            side = min(max(frame.size), _ICO_MAX_SIZE)
+            return ImageOps.pad(frame, (side, side), color=(0, 0, 0, 0))
         if target == "jpg" and frame.mode not in _JPEG_MODES:
             rgba = frame.convert("RGBA")
             background = Image.new("RGB", rgba.size, (255, 255, 255))

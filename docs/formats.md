@@ -23,6 +23,8 @@ in convertly_core. Do not edit. -->
 | PPM | Image | `.ppm` | - | `image/x-portable-pixmap` |
 | PSD | Image | `.psd` | - | `image/vnd.adobe.photoshop` |
 | QOI | Image | `.qoi` | - | `image/qoi` |
+| SVG | Image | `.svg` | - | `image/svg+xml` |
+| SVGZ | Image | `.svgz` | - | `image/svg+xml` |
 | TGA | Image | `.tga` | - | `image/x-tga` |
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
 | WebP | Image | `.webp` | - | `image/webp` |
@@ -371,6 +373,14 @@ in convertly_core. Do not edit. -->
 | `qoi` | `tga` | `image` |
 | `qoi` | `tiff` | `image` |
 | `qoi` | `webp` | `webp` |
+| `svg` | `jpg` | `svg` |
+| `svg` | `pdf` | `svg` |
+| `svg` | `png` | `svg` |
+| `svg` | `webp` | `svg` |
+| `svgz` | `jpg` | `svg` |
+| `svgz` | `pdf` | `svg` |
+| `svgz` | `png` | `svg` |
+| `svgz` | `webp` | `svg` |
 | `tga` | `avif` | `image` |
 | `tga` | `bmp` | `image` |
 | `tga` | `gif` | `image` |
@@ -1041,3 +1051,12 @@ No options.
 | `encoding` | text | `"utf-8"` | - | - | all | Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files. |
 | `fps` | number | - | `(0, -]` | - | all | MicroDVD frame rate. Needed for sub output, and for sub input that does not state it. |
 | `shift` | number | `0.0` | - | - | all | Seconds to move every subtitle by; negative is earlier. |
+
+### SVG (`svg`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `width` | integer | - | `(0, -]` | - | all | Output width in pixels. Omit height to keep the aspect ratio. |
+| `height` | integer | - | `(0, -]` | - | all | Output height in pixels. Omit width to keep the aspect ratio. |
+| `scale` | number | `1.0` | `(0, -]` | - | all | Scale factor instead of a width or height. |
+| `background` | text | - | - | - | all | CSS background colour. Defaults to white for JPEG and transparent otherwise. |

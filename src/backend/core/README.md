@@ -12,8 +12,23 @@ Needs Python 3.14 or newer. The libraries each converter needs are extras:
 pip install "convertly-core[all]"      # every converter
 pip install "convertly-core[image]"    # Pillow-native image conversions
 pip install "convertly-core[image,heif]"  # include HEIC / HEIF
+pip install "convertly-core[svg]"      # SVG and SVGZ rendering
 pip install "convertly-core[pdf]"      # PDF only
 ```
+
+### SVG rendering
+
+We use [CairoSVG](https://cairosvg.org/documentation/) because it draws paths directly into
+PDFs and renders PNGs with transparency. resvg-py offers a simpler wheel installation but
+would require a separate renderer to keep PDFs vector-based. JPEG and optimized WebP use
+the same PNG rendering. External files and network resources are ignored. Embed images
+as data URLs to include them.
+
+The Docker workers include Cairo. For local conversions and tests, install the native library
+with `apt install libcairo2` on Debian or Ubuntu, or `brew install cairo` on macOS. On Windows,
+install Cairo via [MSYS2](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-cairo)
+with `pacman -S mingw-w64-ucrt-x86_64-cairo` and set `CAIROCFFI_DLL_DIRECTORIES` to the
+folder containing `libcairo-2.dll` (usually `C:\msys64\ucrt64\bin`).
 
 ## Use
 

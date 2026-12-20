@@ -59,16 +59,16 @@ def test_tsv_detected(tmp_path):
     assert detect_format(tab) == "tsv"
 
 
-def test_any_encoding_flags():
+def test_legacy_encodings_flags():
     csv_fmt = FORMATS["csv"]
     assert issubclass(csv_fmt, TextFormat)
-    assert csv_fmt.any_encoding
+    assert csv_fmt.legacy_encodings
     tsv_fmt = FORMATS["tsv"]
     assert issubclass(tsv_fmt, TextFormat)
-    assert tsv_fmt.any_encoding
+    assert tsv_fmt.legacy_encodings
     json_fmt = FORMATS["json"]
     assert issubclass(json_fmt, TextFormat)
-    assert not json_fmt.any_encoding
+    assert not json_fmt.legacy_encodings
     jsonl_fmt = FORMATS["jsonl"]
     assert issubclass(jsonl_fmt, TextFormat)
-    assert not jsonl_fmt.any_encoding
+    assert not jsonl_fmt.legacy_encodings

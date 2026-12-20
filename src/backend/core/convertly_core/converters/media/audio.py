@@ -71,7 +71,7 @@ class AudioConverter(MediaConverter):
         raise ValueError(f"{target} has no sample rate {value}; it has {listed}")
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         info = self._probe(src)
         if not info.has_audio:
             raise InvalidInputError(f"{src.name} has no sound")

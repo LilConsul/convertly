@@ -369,7 +369,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-cli"
-version = "0.2.1"
+version = "0.3.0"
 source = { editable = "cli" }
 dependencies = [
     { name = "click" },
@@ -392,7 +392,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-core"
-version = "0.2.1"
+version = "0.3.0"
 source = { editable = "core" }
 dependencies = [
     { name = "pydantic" },
@@ -410,6 +410,7 @@ all = [
     { name = "pillow" },
     { name = "pyarrow" },
     { name = "pypdfium2" },
+    { name = "pysubs2" },
     { name = "python-calamine" },
     { name = "pyyaml" },
     { name = "tabulate" },
@@ -441,10 +442,13 @@ structured = [
     { name = "tomli-w" },
     { name = "xmltodict" },
 ]
+subtitles = [
+    { name = "pysubs2" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "convertly-core", extras = ["image", "pdf", "structured", "data"], marker = "extra == 'all'", editable = "core" },
+    { name = "convertly-core", extras = ["image", "pdf", "structured", "subtitles", "data"], marker = "extra == 'all'", editable = "core" },
     { name = "img2pdf", marker = "extra == 'pdf'", specifier = "==0.6.3" },
     { name = "lxml", marker = "extra == 'data'", specifier = "==6.2.1" },
     { name = "numpy", marker = "extra == 'image'", specifier = "==2.5.5" },
@@ -457,13 +461,14 @@ requires-dist = [
     { name = "pydantic-settings", specifier = "==2.16.4" },
     { name = "pynacl", marker = "extra == 'job-secrets'", specifier = "==1.6.2" },
     { name = "pypdfium2", marker = "extra == 'pdf'", specifier = "==5.15.2" },
+    { name = "pysubs2", marker = "extra == 'subtitles'", specifier = "==1.9.1" },
     { name = "python-calamine", marker = "extra == 'data'", specifier = "==0.11.0" },
     { name = "pyyaml", marker = "extra == 'structured'", specifier = "==6.0.4" },
     { name = "tabulate", marker = "extra == 'data'", specifier = "==0.10.0" },
     { name = "tomli-w", marker = "extra == 'structured'", specifier = "==1.2.0" },
     { name = "xmltodict", marker = "extra == 'structured'", specifier = "==1.1.1" },
 ]
-provides-extras = ["image", "pdf", "job-secrets", "structured", "data", "all"]
+provides-extras = ["image", "pdf", "subtitles", "job-secrets", "structured", "data", "all"]
 
 [[package]]
 name = "convertly-lua-tools"
@@ -1740,6 +1745,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/3b/37e7bfcb6a51e967e7a4c6e3698c73548f4455176c7e352a31ee7011c2dc/pypdfium2-5.15.2-py3-none-win32.whl", hash = "sha256:4cfc5ae26b600f92c5be0a0dccb949c10bd8bd3c93e440b75a362f9c1453fd93", size = 4015242, upload-time = "2026-11-09T15:33:22.919Z" },
     { url = "https://files.pythonhosted.org/packages/fe/7f/8aa446529fa14523e5c18f89e823afc95526689f76a75efe68a82a10d850/pypdfium2-5.15.2-py3-none-win_amd64.whl", hash = "sha256:74d1bace34fb01c660d0b64344d5a4b7d276942b7c6623c88ab59ea21c5acfbd", size = 4187589, upload-time = "2026-11-09T15:33:24.718Z" },
     { url = "https://files.pythonhosted.org/packages/e7/20/edc21f0b086aba3162a33e5725a4f224dcabb46f67a051e1a1be81e3cbbc/pypdfium2-5.15.2-py3-none-win_arm64.whl", hash = "sha256:a20398367f188eb817be156bfd00077dcb5f8ad06c093849f3fa70b8087b4a87", size = 3907705, upload-time = "2026-11-09T15:33:26.624Z" },
+]
+
+[[package]]
+name = "pysubs2"
+version = "1.9.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/bc/3c90851b917956efbc316ac70bd699adb91722918c90a49003e8e9892489/pysubs2-1.9.1.tar.gz", hash = "sha256:7c2956780d50e543d261f57417bed067249272e939da10dbd449a2446b9993af", size = 1147498, upload-time = "2026-10-30T00:24:18.021Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/8b/a56185534f68857ab90c0f2f7642940e6a249c9e782a258a59c31c743c70/pysubs2-1.9.1-py3-none-any.whl", hash = "sha256:4210ebedc54e8272e741fc5888a1721f74056bbd91b7aac7cc90b6559cd055b4", size = 48092, upload-time = "2026-10-30T00:24:16.235Z" },
 ]
 
 [[package]]

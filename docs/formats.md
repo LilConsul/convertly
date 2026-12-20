@@ -44,13 +44,18 @@ in convertly_core. Do not edit. -->
 | PDF | Document | `.pdf` | - | `application/pdf` |
 | XLS | Document | `.xls` | - | `application/vnd.ms-excel` |
 | XLSX | Document | `.xlsx` | - | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| ASS | Text | `.ass` | - | `text/x-ssa` |
 | CSV | Text | `.csv` | - | `text/csv` |
 | HTML | Text | `.html`, `.htm` | `htm` | `text/html` |
 | JSON | Text | `.json` | - | `application/json` |
 | JSON Lines | Text | `.jsonl`, `.ndjson` | `ndjson` | `application/x-ndjson` |
 | Property list | Text | `.plist` | - | `application/x-plist` |
+| SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
+| SSA | Text | `.ssa` | - | `text/x-ssa` |
+| MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
 | TOML | Text | `.toml` | - | `application/toml` |
 | TSV | Text | `.tsv`, `.tab` | - | `text/tab-separated-values` |
+| WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
 | XML | Text | `.xml` | - | `application/xml` |
 | YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
 | Feather | Data | `.feather`, `.arrow`, `.ipc` | `arrow` | `application/vnd.apache.arrow.file` |
@@ -436,6 +441,11 @@ in convertly_core. Do not edit. -->
 | `xlsx` | `sqlite` | `data` |
 | `xlsx` | `tsv` | `data` |
 | `xlsx` | `xml` | `data` |
+| `ass` | `ass` | `subtitles` |
+| `ass` | `srt` | `subtitles` |
+| `ass` | `ssa` | `subtitles` |
+| `ass` | `sub` | `subtitles` |
+| `ass` | `vtt` | `subtitles` |
 | `csv` | `feather` | `data` |
 | `csv` | `html` | `data` |
 | `csv` | `json` | `data` |
@@ -489,6 +499,21 @@ in convertly_core. Do not edit. -->
 | `plist` | `toml` | `structured` |
 | `plist` | `xml` | `structured` |
 | `plist` | `yaml` | `structured` |
+| `srt` | `ass` | `subtitles` |
+| `srt` | `srt` | `subtitles` |
+| `srt` | `ssa` | `subtitles` |
+| `srt` | `sub` | `subtitles` |
+| `srt` | `vtt` | `subtitles` |
+| `ssa` | `ass` | `subtitles` |
+| `ssa` | `srt` | `subtitles` |
+| `ssa` | `ssa` | `subtitles` |
+| `ssa` | `sub` | `subtitles` |
+| `ssa` | `vtt` | `subtitles` |
+| `sub` | `ass` | `subtitles` |
+| `sub` | `srt` | `subtitles` |
+| `sub` | `ssa` | `subtitles` |
+| `sub` | `sub` | `subtitles` |
+| `sub` | `vtt` | `subtitles` |
 | `toml` | `json` | `structured` |
 | `toml` | `plist` | `structured` |
 | `toml` | `toml` | `structured` |
@@ -505,6 +530,11 @@ in convertly_core. Do not edit. -->
 | `tsv` | `sqlite` | `data` |
 | `tsv` | `xlsx` | `data` |
 | `tsv` | `xml` | `data` |
+| `vtt` | `ass` | `subtitles` |
+| `vtt` | `srt` | `subtitles` |
+| `vtt` | `ssa` | `subtitles` |
+| `vtt` | `sub` | `subtitles` |
+| `vtt` | `vtt` | `subtitles` |
 | `xml` | `csv` | `data` |
 | `xml` | `feather` | `data` |
 | `xml` | `html` | `data` |
@@ -652,6 +682,15 @@ No options.
 | `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
 | `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
 | `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
+| `null` | text | `"error"` | - | - | `plist`, `toml` | What to do with null, which the target does not have. Empty XML elements become empty text unless this is omit. |
+
+### Subtitles (`subtitles`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `encoding` | text | `"utf-8"` | - | - | all | Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files. |
+| `fps` | number | - | `(0, -]` | - | all | MicroDVD frame rate. Needed for sub output, and for sub input that does not state it. |
+| `shift` | number | `0.0` | - | - | all | Seconds to move every subtitle by; negative is earlier. |
 
 ### WebP (`webp`)
 

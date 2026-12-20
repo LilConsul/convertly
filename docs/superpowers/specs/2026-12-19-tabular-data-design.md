@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Done | 2026-12-19 | 2026-12-19 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Done | 2026-12-19 | 2026-12-20 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 Refs #29.
 
@@ -81,7 +81,7 @@ New classes:
 
 - `text.py`: `Tsv` (`.tsv`, `.tab`), `Jsonl` (`.jsonl`, `.ndjson`, alias `ndjson`; `check_text`
   parses each non-empty line as a JSON object), (`Xml` comes from #170).
-- Text formats get a class flag `any_encoding: ClassVar[bool] = False`. `Csv` and `Tsv` set it:
+- (Built with `master`'s `TextFormat.legacy_encodings` instead of a new flag.) `Csv` and `Tsv` set it:
   `detect_format` accepts them by extension without decoding, so cp1251 reaches the converter
   (`formats/detection.py`).
 - `document.py`: `Ods` (`ZipFormat`, `mimetype` == `application/vnd.oasis.opendocument.spreadsheet`),
@@ -148,7 +148,7 @@ Rules:
   group. `.env.example`: `CONVERTLY_MAX_TABLE_CELLS`.
 - Docs regenerate (`make formats-docs`, `make api-types`: the catalog changes). Worker
   Dockerfile: nothing (no system tools). Frontend: nothing (options come from the schema).
-- `src/backend/AGENTS.md`: mention the `data` family and `any_encoding`.
+- `src/backend/AGENTS.md`: mention the `data` family and `legacy_encodings` on csv/tsv.
 
 ## Left to the builder
 

@@ -2,6 +2,8 @@ import json
 import plistlib
 import tomllib
 from datetime import UTC, datetime
+from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -11,6 +13,10 @@ yaml = pytest.importorskip("yaml")
 
 from convertly_core import errors  # noqa: E402
 from convertly_core.engine.conversion import convert  # noqa: E402
+
+SAMPLES = Path(__file__).parents[5] / "test-files" / "structured"
+SEVERAL_DOCUMENTS = "several-documents.yaml"
+NULL_IN_YAML = "compose.yaml"
 
 DATA = {
     "title": "Größe",
@@ -50,6 +56,53 @@ def test_binary_plist(run):
 def test_null_fails_naming_the_key(run, target):
     with pytest.raises(errors.ConversionFailedError, match=r"null.*server\.ports\[1\]"):
         run("a.json", '{"server": {"ports": [1, null]}}', target)
+
+
+@pytest.mark.parametrize("target", ["toml", "plist"])
+@pytest.mark.parametrize(
+    ("null", "expected"),
+    [("empty", {"a": "", "b": [1, ""], "c": 2}), ("omit", {"b": [1], "c": 2})],
+)
+def test_null_option(run, target, null, expected):
+    out = run("a.json", '{"a": null, "b": [1, null], "c": 2}', target, null=null)
+    assert json.loads(run(f"b.{target}", out, "json")) == expected
+
+
+def test_omit_needs_something_to_omit_from(run):
+    with pytest.raises(errors.ConversionFailedError, match=r"null \(at the top level\)"):
+        run("a.json", "null", "plist", null="omit")
+
+
+def test_null_option_is_only_for_formats_without_null(run):
+    with pytest.raises(errors.InvalidOptionsError):
+        run("a.json", "{}", "yaml", null="omit")
+
+
+@pytest.mark.parametrize("target", ["toml", "plist"])
+def test_empty_xml_elements_are_empty_text_where_there_is_no_null(run, target):
+    out = run("a.xml", "<r><a/><b>1</b></r>", target)
+    assert json.loads(run(f"b.{target}", out, "json")) == {"r": {"a": "", "b": "1"}}
+
+
+@pytest.mark.parametrize("target", ["json", "yaml", "toml", "xml", "plist"])
+@pytest.mark.parametrize("name", sorted(p.name for p in SAMPLES.iterdir()))
+def test_sample_files(tmp_path, name, target):
+    """Real files: each converts to every format, except for the failures listed here."""
+
+    def to_target():
+        return convert(SAMPLES / name, target, out_dir=tmp_path).output
+
+    if name == SEVERAL_DOCUMENTS:
+        with pytest.raises(errors.InvalidInputError, match="documents"):
+            to_target()
+    elif name == NULL_IN_YAML and target in {"toml", "plist"}:
+        with pytest.raises(errors.ConversionFailedError, match="null"):
+            to_target()
+    else:
+        # Reading the result back proves that it is a valid file of its format.
+        assert json.loads(
+            convert(to_target(), "json", out_dir=tmp_path / "json").output.read_bytes()
+        )
 
 
 @pytest.mark.parametrize("content", ["[1, 2]", "5"])
@@ -180,19 +233,115 @@ def test_attribute_prefix(run):
 
 
 @pytest.mark.parametrize(
-    ("content", "key"),
+    ("content", "expected"),
     [
-        ({"b c": 1}, "a.b c"),
-        ({"1": 1}, "a.1"),
-        ({"@types/node": 1}, "a.@types/node"),
-        ({"@b": [1]}, "a.@b"),
-        ({"b": "\x01"}, "a.b"),
+        ({"b c": 1}, {"key": {"@name": "b c", "#text": "1"}}),
+        ({"1": None}, {"key": {"@name": "1"}}),
+        ({"": "x"}, {"key": {"@name": "", "#text": "x"}}),
+        ({"$s": {"b": 1, "@c": 2}}, {"key": {"@name": "$s", "@c": "2", "b": "1"}}),
+        ({"$s": []}, {"key": {"@name": "$s"}}),
+        (
+            {"$s": [1, 2]},
+            {"key": [{"@name": "$s", "#text": "1"}, {"@name": "$s", "#text": "2"}]},
+        ),
+        (
+            {"key": 0, "$a": 1, "b": 2, "$c": 3},
+            {
+                "key": ["0", {"@name": "$a", "#text": "1"}, {"@name": "$c", "#text": "3"}],
+                "b": "2",
+            },
+        ),
+        # Only what can be an attribute is one.
+        ({"@types/node": 1}, {"key": {"@name": "@types/node", "#text": "1"}}),
+        ({"@b": {"c": 1}}, {"key": {"@name": "@b", "c": "1"}}),
+        ({"#text": [1]}, {"key": {"@name": "#text", "#text": "1"}}),
+        # The name of the key and an attribute called name do not overwrite each other.
+        (
+            {"$s": {"@name": "n"}},
+            {"key": {"@name": "$s", "key": {"@name": "@name", "#text": "n"}}},
+        ),
     ],
 )
-def test_what_xml_cannot_hold_names_the_key(run, content, key):
-    with pytest.raises(errors.ConversionFailedError) as caught:
-        run("a.json", json.dumps({"a": content}), "xml")
-    assert f"(at {key})" in str(caught.value)
+def test_keys_that_cannot_be_xml_names(run, content, expected):
+    out = run("a.json", json.dumps({"a": content}), "xml")
+    assert xmltodict.parse(out) == {"a": expected}
+
+
+@pytest.mark.parametrize("key", ["test:unit", "a:b:c", ":a", "\U0001f600", "\u0132"])
+def test_keys_that_xml_parsers_refuse_are_not_elements(run, key):
+    """An undeclared namespace prefix, and letters only the newest XML edition allows."""
+    out = run("a.json", json.dumps({"scripts": {key: "x"}}), "xml")
+    named = ET.fromstring(out).find("key")
+    assert named is not None
+    assert (named.get("name"), named.text) == (key, "x")
+
+
+def test_declared_namespaces_survive_a_round_trip(run):
+    xml = '<a:r xmlns:a="u"><a:b xmlns:x="v" x:y="1"><x:c>2</x:c></a:b><a:b>3</a:b></a:r>'
+    with_json = run("b.json", run("a.xml", xml, "json"), "xml")
+    ET.fromstring(with_json)
+    assert xmltodict.parse(with_json) == xmltodict.parse(xml)
+
+
+@pytest.mark.parametrize("encoding", ["windows-1251", "koi8-r", "utf-8"])
+@pytest.mark.parametrize(
+    ("name", "body", "expected"),
+    [
+        (
+            "a.xml",
+            "<r>\u043f\u0440\u0438\u0432\u0435\u0442</r>",
+            {"r": "\u043f\u0440\u0438\u0432\u0435\u0442"},
+        ),
+        (
+            "a.plist",
+            "<plist><string>\u043f\u0440\u0438\u0432\u0435\u0442</string></plist>",
+            "\u043f\u0440\u0438\u0432\u0435\u0442",
+        ),
+    ],
+)
+def test_declared_xml_encoding(run, encoding, name, body, expected):
+    content = f'<?xml version="1.0" encoding="{encoding}"?>{body}'.encode(encoding)
+    assert json.loads(run(name, content, "json")) == expected
+
+
+def test_unknown_declared_encoding_falls_back_to_utf8(run):
+    xml = '<?xml version="1.0" encoding="unicode_escape"?><r>\\x41</r>'
+    assert json.loads(run("a.xml", xml, "json")) == {"r": "\\x41"}
+
+
+@pytest.mark.parametrize("target", ["yaml", "toml", "xml", "plist"])
+def test_half_a_surrogate_pair_fails_naming_the_key(run, target):
+    with pytest.raises(errors.ConversionFailedError, match=r"surrogate pair \(at a\)"):
+        run("a.json", r'{"a": "\ud800"}', target)
+
+
+@pytest.mark.parametrize("number", [2**64, -(2**63) - 1])
+def test_plist_numbers_out_of_range_fail_naming_the_key(run, number):
+    with pytest.raises(errors.ConversionFailedError, match=r"\(at a\)"):
+        run("a.json", json.dumps({"a": number}), "plist")
+
+
+def test_empty_list_at_the_top_is_an_empty_root(run):
+    assert xmltodict.parse(run("a.json", "[]", "xml")) == {"root": None}
+
+
+def test_a_stray_yaml_separator_is_not_a_document(run):
+    assert json.loads(run("a.yaml", "a: 1\n---\n", "json")) == {"a": 1}
+
+
+def test_invalid_files_say_what_is_wrong(run):
+    with pytest.raises(errors.InvalidInputError, match="'!Ref' at line 1"):
+        run("a.yaml", "a: !Ref Foo", "json")
+
+
+def test_a_single_key_that_cannot_be_the_root_gets_one(run):
+    out = run("a.json", '{"b c": 1}', "xml")
+    assert xmltodict.parse(out) == {"root": {"key": {"@name": "b c", "#text": "1"}}}
+
+
+def test_control_characters_to_xml_name_the_key(run):
+    with pytest.raises(errors.ConversionFailedError, match=r"\(at a\.b\)"):
+        run("a.json", json.dumps({"a": {"b": "\x01"}}), "xml")
 
 
 def test_bad_root_is_an_option_error(run):

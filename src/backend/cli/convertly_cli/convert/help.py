@@ -1,5 +1,6 @@
 """The options part of `convert --help` and `clip --help`: flags in groups, the converter's first."""
 
+import inspect
 from typing import TYPE_CHECKING, Any
 
 from rich.padding import Padding
@@ -58,9 +59,10 @@ def write_options(  # noqa: PLR0913 - everything after `formatter` is keyword-on
     target: str | None,
     file: str | None,
 ) -> None:
-    """Write the converter's options, titled with the conversion, then the command's own groups.
+    """Write the converter's options under its description, then the command's own groups.
 
-    With a source and no target yet, a hint on how to see the converter's options comes first.
+    The converter's panel is titled with the conversion. With a source and no target yet, a
+    hint on how to see the converter's options comes first.
     """
     encoding = formatter.console.encoding
     own = None if cls is None else converter_panel(cls)
@@ -70,13 +72,26 @@ def write_options(  # noqa: PLR0913 - everything after `formatter` is keyword-on
     if source is not None and target is None:
         _write_hint(ctx, formatter, source, file)
     for panel in panels:
-        if panel.name == own and source is not None and target is not None:
-            arrow = "→" if _prints("→", encoding) else "to"
-            pair = f"{source.upper()} {arrow} {normalize_format(target).upper()}"
-            panel.name = f"{own} (only for {pair})"
+        if panel.name == own and cls is not None:
+            panel.help = _description(cls)
+            if source is not None and target is not None:
+                arrow = "→" if _prints("→", encoding) else "to"
+                pair = f"{source.upper()} {arrow} {normalize_format(target).upper()}"
+                panel.name = f"{own} (only for {pair})"
         shown = panel.render(command, ctx, formatter)
         if not isinstance(shown.renderable, Table) or shown.renderable.rows:
             formatter.write(shown)
+
+
+def _description(cls: type[Converter]) -> str | None:
+    """The converter's docstring, each paragraph on one line so that the panel wraps it.
+
+    The same text as the `description` of its JSON schema, which Pydantic takes from it.
+    """
+    if cls.__doc__ is None:
+        return None
+    paragraphs = inspect.cleandoc(cls.__doc__).split("\n\n")
+    return "\n\n".join(" ".join(paragraph.split()) for paragraph in paragraphs)
 
 
 def _write_hint(

@@ -111,8 +111,9 @@ convertly photo.png -t jpg --resize 1600x1600 --quality 85
 ```
 
 To list them, ask `--help` with a file and a target: the options of that converter come first, in
-their own panel, `Image options (only for PNG → JPG)` here. With a file and no target, `--help`
-shows how to ask for them.
+their own panel, `Image options (only for PNG → JPG)` here, under a short description of the
+converter: what it keeps and what it drops. With a file and no target, `--help` shows how to ask for
+them.
 
 ```sh
 convertly photo.png -t jpg --help
@@ -238,8 +239,11 @@ convertly config.yaml -t toml
 - What the target cannot hold fails and names the key, for example `null` in `toml` and `plist`:
 
   ```text
-  Error: TOML cannot hold null (at server.port)
+  Error: TOML cannot hold null (at server.port); set the null option to empty or omit to convert it anyway
   ```
+
+- `--null empty` writes `null` as an empty text, and `--null omit` leaves the key or list item out (only for
+  `toml` and `plist`). Check the result: a program may read a missing or empty value differently.
 
 - `toml` also needs a table at the top level, not a list.
 - Comments are not kept, also when a file is converted to its own format.
@@ -253,9 +257,18 @@ XML has only elements, attributes and text, so it follows a few rules:
   `--attribute-prefix` changes the `@`.
 - XML needs one root element. Data with a single top-level key uses that key; anything else goes into
   `<root>`, or the name given with `--root`.
+- A key that is not a valid XML name, such as `first name`, `$schema` or `test:unit` (a namespace prefix
+  that is not declared), becomes a `<key>` element with the
+  key in its `name` attribute. Reading that XML back gives `key` and `@name`, not the original key.
+
+  ```xml
+  <key name="first name">Ada</key>
+  ```
+
+- Spaces around a text are dropped when XML is read, and text between elements is joined into one `#text`.
 - A list repeats its element. A list without a key of its own, at the top or directly in another list,
   uses `<item>`. An empty list becomes an empty element.
-- From XML, every value is text (`"80"`, not `80`), an empty element is `null`, and an element that appears once
+- From XML, every value is text (`"80"`, not `80`), an empty element is `null` (an empty text in `toml` and `plist`), and an element that appears once
   is not a list. Files that declare entities are refused.
 
 ## Unlock a PDF
@@ -376,6 +389,55 @@ PS> convertly photo.png -t pdf --page-size letter --margin 400
 Error: Invalid options for image_to_pdf
   Value error, Margins must leave room for the image
 ```
+
+## Subtitles
+
+Choose `srt`, `vtt`, `ass`, `ssa` or `sub` (MicroDVD) as the target to convert subtitles, or the
+same format to shift or re-encode them:
+
+```sh
+convertly movie.srt -t vtt
+```
+
+```text
+movie.srt -> movie.vtt  1.7 kB -> 1.7 kB (0%)  0.1 s
+```
+
+The timings carry over to the millisecond, except that ASS and SSA store hundredths. The same
+format as target, such as `-t srt` for an `.srt` file, keeps the text of every subtitle as it is,
+tags and all. Going from another format to `srt` or `vtt` keeps italic, underline and strikeout
+but drops bold, colours, styles and positions. WebVTT cue settings (such as `align:start`), cue
+names, `NOTE` and `STYLE` blocks are not kept in any conversion. The result is always UTF-8. A subtitle file is recognized by its extension and then
+checked by how it starts; an `.ass` file must have a `[V4+ Styles]` section and an `.ssa` file a
+`[V4 Styles]` one, since that is what tells them apart.
+
+The options:
+
+- `--encoding NAME`: the encoding of a file without a byte-order mark, `utf-8` by default. Older
+  files are often in an 8-bit encoding such as `cp1251` (Cyrillic) or `cp1250` (Central European);
+  a file that is not valid in the chosen encoding fails. A byte-order mark always wins.
+- `--shift SECONDS`: moves every subtitle, such as `-1.5` for one and a half seconds earlier.
+  Subtitles that would end before the start are dropped and the rest start at `0` at the earliest.
+- `--fps N`: the frame rate of MicroDVD files, which count frames instead of time. It is needed for
+  `sub` output, and for `sub` input that does not state its rate on its first line; a rate the file
+  states wins. It applies only when one side is `sub`.
+
+```text
+PS> convertly old.srt -t vtt
+Error: The file is not valid utf-8 text; set the encoding option, such as cp1251.
+
+PS> convertly old.srt -t vtt --encoding cp1251 --shift -1.5 -o fixed
+old.srt -> old.vtt  1.7 kB -> 1.9 kB (+12%)  0.1 s
+
+PS> convertly movie.srt -t sub
+Error: Invalid options for subtitles
+  --fps: Value error, fps is needed for MicroDVD (sub) output
+
+PS> convertly movie.srt -t sub --fps 23.976
+movie.srt -> movie.sub  1.7 kB -> 779 B (-53%)  0.1 s
+```
+
+The `sub` file starts with `{1}{1}23.976`, so it can be read back without `--fps`.
 
 ## Choose where the result goes
 

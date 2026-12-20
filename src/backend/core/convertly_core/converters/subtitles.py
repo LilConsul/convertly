@@ -1,0 +1,159 @@
+"""Subtitle conversion with pysubs2."""
+
+import codecs
+from typing import TYPE_CHECKING, Annotated, override
+
+from pydantic import AfterValidator, Field, FiniteFloat, ValidationInfo, field_validator
+
+from convertly_core.errors import ErrorDetail, InvalidInputError, InvalidOptionsError
+from convertly_core.formats.detection import text_encoding
+from convertly_core.framework import Module, register
+from convertly_core.framework.converter import Converter
+from convertly_core.framework.models import ConverterOutput
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from pysubs2 import SSAFile
+
+_PYSUBS2_FORMATS = {"srt": "srt", "vtt": "vtt", "ass": "ass", "ssa": "ssa", "sub": "microdvd"}
+_HTML_FORMATS = frozenset({"srt", "vtt"})
+"""Formats with HTML-like cue markup, which pysubs2 maps to SubStation tags and back, keeping
+only italic, underline and strikeout."""
+
+
+def _text_codec(name: str) -> str:
+    try:
+        b"-".decode(name, "ignore")  # empty input would skip the codec lookup
+    except LookupError:
+        raise ValueError(f"{name} is not a text encoding") from None
+    return codecs.lookup(name).name
+
+
+TextCodec = Annotated[str, AfterValidator(_text_codec)]
+FrameRate = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+@register
+class SubtitleConverter(Converter):
+    """Convert between subtitle formats with pysubs2.
+
+    Timings carry over to the millisecond (ASS and SSA store hundredths). The same format as
+    target keeps the text of every subtitle as it is. Going from another format to srt or vtt
+    keeps italic, underline and strikeout but drops bold, colours, styles and positions. WebVTT
+    cue settings, notes and style blocks are not kept. The output is always UTF-8.
+    """
+
+    name = "subtitles"
+    sources = frozenset(_PYSUBS2_FORMATS)
+    targets = frozenset(_PYSUBS2_FORMATS)
+    requires = (Module("pysubs2", extra="subtitles"),)
+
+    encoding: TextCodec = "utf-8"
+    """Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files."""
+    fps: FrameRate | None = None
+    """MicroDVD frame rate. Needed for sub output, and for sub input that does not state it."""
+    shift: FiniteFloat = 0.0
+    """Seconds to move every subtitle by; negative is earlier."""
+
+    @field_validator("fps")
+    @classmethod
+    def _fps_for_microdvd(cls, value: float | None, info: ValidationInfo) -> float | None:
+        """Require fps for sub output, and reject it where no sub file is involved.
+
+        Everything passes when the source or target is not in the context.
+        """
+        context = info.context or {}
+        source, target = context.get("source"), context.get("target")
+        if source is None or target is None:
+            return value
+        if value is not None and "sub" not in (source, target):
+            raise ValueError("fps only applies to MicroDVD (sub) input or output")
+        if value is None and target == "sub" and source != "sub":
+            raise ValueError("fps is needed for MicroDVD (sub) output")
+        return value
+
+    @override
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
+        # Shifting or re-encoding must not touch the text, so its markup passes through as is.
+        keep_markup = source == target and source in _HTML_FORMATS
+        subs = self._read(self._decode(src.read_bytes()), source, keep_markup=keep_markup)
+        if self.shift:
+            self._shift(subs)
+
+        self.report_progress(0.5, "write")
+        if target == "sub" and self.fps is not None:
+            text = subs.to_string(_PYSUBS2_FORMATS[target], fps=self.fps)
+        elif keep_markup:
+            text = subs.to_string(target, keep_ssa_tags=True)
+        else:
+            text = subs.to_string(_PYSUBS2_FORMATS[target])
+        out = work_dir / f"{src.stem}.{target}"
+        out.write_bytes(text.encode("utf-8"))  # bytes: no newline translation on Windows
+        return ConverterOutput(files=[out])
+
+    def _decode(self, data: bytes) -> str:
+        """Decode by byte-order mark, or with the `encoding` option when there is none."""
+        encoding = text_encoding(data)
+        if encoding == "utf-8-sig" and not data.startswith(codecs.BOM_UTF8):
+            encoding = self.encoding
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            message = (
+                f"The file is not valid {encoding} text; set the encoding option, such as cp1251."
+            )
+            error = _option_error("encoding", message)
+        raise error
+
+    def _read(self, text: str, source: str, *, keep_markup: bool) -> SSAFile:
+        import pysubs2
+
+        try:
+            subs = _parse(text, source, keep_markup=keep_markup)
+        except pysubs2.UnknownFPSError:  # a sub file that does not state its frame rate
+            if self.fps is None:
+                raise _option_error(
+                    "fps", "The file does not state its frame rate; set fps."
+                ) from None
+            subs = _parse(text, source, fps=self.fps)
+        if not any(event.is_text for event in subs):
+            raise InvalidInputError("The file holds no subtitles.")
+        return subs
+
+    def _shift(self, subs: SSAFile) -> None:
+        """Move every subtitle; drop those that end up before the start, clip the rest to it."""
+        subs.shift(ms=round(self.shift * 1000))
+        subs.events = [event for event in subs if event.end > 0]
+        for event in subs:
+            event.start = max(event.start, 0)
+        if not any(event.is_text for event in subs):
+            raise _option_error("shift", "The shift moves every subtitle before the start.")
+
+
+def _parse(
+    text: str, source: str, fps: float | None = None, *, keep_markup: bool = False
+) -> SSAFile:
+    """Read with pysubs2.
+
+    `fps` is for sub files only; without it, the file must state it. `keep_markup` leaves the
+    tags of srt and vtt text as they are, for writing back to the same format.
+    """
+    import pysubs2
+
+    try:
+        if source == "sub":
+            return pysubs2.SSAFile.from_string(text, format_="microdvd", fps=fps)
+        if keep_markup:
+            return pysubs2.SSAFile.from_string(text, format_=source, keep_html_tags=True)
+        return pysubs2.SSAFile.from_string(text, format_=_PYSUBS2_FORMATS[source])
+    except pysubs2.UnknownFPSError:
+        raise
+    except pysubs2.Pysubs2Error, ValueError:  # bad timestamps raise a plain ValueError
+        raise InvalidInputError(f"Cannot read this {source} file.") from None
+
+
+def _option_error(name: str, message: str) -> InvalidOptionsError:
+    return InvalidOptionsError(
+        message, errors=[ErrorDetail(loc=(name,), msg=message, type="value_error")]
+    )

@@ -1,0 +1,154 @@
+import codecs
+
+import pytest
+
+from convertly_core import InvalidInputError, InvalidOptionsError, convert, validate_conversion
+
+pysubs2 = pytest.importorskip("pysubs2")
+
+# Whole frames at 25 fps and whole hundredths, so every format can keep them exactly.
+CUES = [(1000, 2520), (3000, 4760)]
+SRT = "1\n00:00:01,000 --> 00:00:02,520\nHello\n\n2\n00:00:03,000 --> 00:00:04,760\nWorld\n"
+
+
+def _write(path, text, encoding="utf-8"):
+    path.write_bytes(text.encode(encoding))
+    return path
+
+
+def _cues(path, fmt):
+    subs = pysubs2.SSAFile.from_string(path.read_text("utf-8"), format_=fmt)
+    return [(event.start, event.end) for event in subs if event.is_text]
+
+
+@pytest.mark.parametrize(
+    ("via", "options"), [("vtt", {}), ("ass", {}), ("ssa", {}), ("sub", {"fps": 25})]
+)
+def test_round_trip_keeps_timings(tmp_path, via, options):
+    there = convert(_write(tmp_path / "in.srt", SRT), via, options).output
+    back = convert(there, "srt", out_dir=tmp_path / "back").output
+    assert _cues(back, "srt") == CUES
+    assert "Hello" in back.read_text("utf-8")
+
+
+def test_srt_and_vtt_keep_milliseconds(tmp_path):
+    srt = _write(tmp_path / "in.srt", "1\n00:00:01,234 --> 00:00:02,501\nHi\n")
+    vtt = convert(srt, "vtt").output
+    assert "00:00:01.234 --> 00:00:02.501" in vtt.read_text("utf-8")
+    assert _cues(convert(vtt, "srt", out_dir=tmp_path / "back").output, "srt") == [(1234, 2501)]
+
+
+def test_source_format_comes_from_detection_not_the_name(tmp_path):
+    """A stored upload has no suffix; ASS and SSA must still be read with their own fields."""
+    subs = pysubs2.SSAFile()
+    subs.styles["Default"].alignment = pysubs2.Alignment.TOP_CENTER
+    subs.append(pysubs2.SSAEvent(start=1000, end=2000, text="Hi"))
+    blob = _write(tmp_path / "blob", subs.to_string("ssa"))
+    out = convert(blob, "ass", source_format="ssa", name="out.ass").output
+    styles = pysubs2.SSAFile.from_string(out.read_text("utf-8"), format_="ass").styles
+    assert styles["Default"].alignment == pysubs2.Alignment.TOP_CENTER
+
+
+def test_legacy_encoding_needs_the_option(tmp_path):
+    src = _write(tmp_path / "ru.srt", "1\n00:00:01,000 --> 00:00:02,000\nЖизнь\n", "cp1251")
+    with pytest.raises(InvalidOptionsError) as caught:
+        convert(src, "vtt")
+    assert caught.value.errors[0]["loc"] == ("encoding",)
+    out = convert(src, "vtt", {"encoding": "cp1251"}).output
+    assert "Жизнь" in out.read_bytes().decode("utf-8")
+
+
+def test_byte_order_mark_beats_the_encoding_option(tmp_path):
+    src = tmp_path / "bom.srt"
+    src.write_bytes(codecs.BOM_UTF8 + "1\n00:00:01,000 --> 00:00:02,000\nЖизнь\n".encode())
+    out = convert(src, "vtt", {"encoding": "cp1251"}).output
+    assert "Жизнь" in out.read_text("utf-8")
+
+
+@pytest.mark.parametrize("encoding", ["base64", "no-such-codec"])
+def test_rejects_what_is_not_a_text_encoding(encoding):
+    with pytest.raises(InvalidOptionsError):
+        validate_conversion("srt", "vtt", {"encoding": encoding})
+
+
+def test_shift_moves_every_cue(tmp_path):
+    early = "0\n00:00:00,500 --> 00:00:01,200\nGone\n\n"
+    out = convert(_write(tmp_path / "in.srt", early + SRT), "srt", {"shift": -1.5}).output
+    assert _cues(out, "srt") == [(0, 1020), (1500, 3260)]
+    assert "Gone" not in out.read_text("utf-8")
+
+
+def test_shift_past_every_cue_is_refused(tmp_path):
+    with pytest.raises(InvalidOptionsError) as caught:
+        convert(_write(tmp_path / "in.srt", SRT), "vtt", {"shift": -10})
+    assert caught.value.errors[0]["loc"] == ("shift",)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "head", "text"),
+    [
+        (
+            "srt",
+            "1\n00:00:01,000 --> 00:00:02,000\n",
+            '{\\an8}<b>Tom</b> &amp; <font color="red">Jerry</font>\nline two',
+        ),
+        (
+            "vtt",
+            "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\n",
+            "<v Bob>Tom</v> &amp; <c.yellow>Jerry</c>\nline two",
+        ),
+    ],
+)
+def test_same_format_keeps_the_text(tmp_path, fmt, head, text):
+    """Shifting must not strip the markup pysubs2 cannot map, such as {\\an8}, <font> or <v>."""
+    out = convert(_write(tmp_path / f"in.{fmt}", f"{head}{text}\n"), fmt, {"shift": 1}).output
+    assert text in out.read_text("utf-8")
+    assert _cues(out, fmt) == [(2000, 3000)]
+
+
+def test_other_formats_get_only_the_markup_they_understand(tmp_path):
+    src = _write(tmp_path / "in.srt", "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<i>Hi</i>\n")
+    assert "\n<i>Hi</i>\n" in convert(src, "vtt").output.read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "options"),
+    [("srt", "sub", {}), ("srt", "vtt", {"fps": 25}), ("ass", "srt", {"fps": 25})],
+)
+def test_fps_only_where_microdvd_needs_it(source, target, options):
+    with pytest.raises(InvalidOptionsError) as caught:
+        validate_conversion(source, target, options)
+    assert caught.value.errors[0]["loc"] == ("fps",)
+
+
+def test_microdvd_output_states_its_frame_rate(tmp_path):
+    out = convert(_write(tmp_path / "in.srt", SRT), "sub", {"fps": 25}).output
+    assert out.read_text("utf-8").splitlines()[:2] == ["{1}{1}25.0", "{25}{63}Hello"]
+
+
+def test_microdvd_input_without_frame_rate_needs_fps(tmp_path):
+    src = _write(tmp_path / "in.sub", "{25}{50}Hi\n")
+    with pytest.raises(InvalidOptionsError) as caught:
+        convert(src, "srt")
+    assert caught.value.errors[0]["loc"] == ("fps",)
+    assert _cues(convert(src, "srt", {"fps": 25}).output, "srt") == [(1000, 2000)]
+
+
+def test_microdvd_frame_rate_in_the_file_wins(tmp_path):
+    src = _write(tmp_path / "in.sub", "{1}{1}50\n{50}{100}Hi\n")
+    assert _cues(convert(src, "srt", {"fps": 25}).output, "srt") == [(1000, 2000)]
+
+
+BAD_TIMESTAMP_ASS = (
+    "[Script Info]\n\n[V4+ Styles]\n\n[Events]\n"
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    "Dialogue: 0,soon,0:00:02.00,Default,,0,0,0,,Hi\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"), [("bad.ass", BAD_TIMESTAMP_ASS), ("empty.vtt", "WEBVTT\n")]
+)
+def test_rejects_unreadable_or_empty_input(tmp_path, name, text):
+    with pytest.raises(InvalidInputError):
+        convert(_write(tmp_path / name, text), "srt")

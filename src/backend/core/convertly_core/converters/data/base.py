@@ -4,13 +4,12 @@ Every file is read into pandas DataFrames, one per sheet, and written out from t
 """
 
 import re
-from typing import TYPE_CHECKING, Annotated, Any, override
+from typing import TYPE_CHECKING, Annotated, override
 
-from pydantic import Field, PrivateAttr
+from pydantic import Field
 
 from convertly_core.converters.data.readers import ReadOptions, read_table
 from convertly_core.converters.data.writers import WriteOptions, write_table
-from convertly_core.formats import detect_format
 from convertly_core.framework import Converter, register
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.requirements import (
@@ -113,15 +112,8 @@ class DataConverter(Converter):
     table: str | None = None
     """The SQLite table to read, or to write (data when empty). Empty on reading: the only one."""
 
-    _source: str | None = PrivateAttr(default=None)
-
     @override
-    def model_post_init(self, context: Any, /) -> None:
-        # A stored file has no extension to tell the text formats apart by.
-        self._source = (context or {}).get("source")
-
-    @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         self.report_progress(0.1, "read")
         reading = ReadOptions(
             delimiter=self.delimiter,
@@ -131,7 +123,7 @@ class DataConverter(Converter):
             header=self.header,
             table=self.table,
         )
-        sheets = read_table(src, self._source or detect_format(src), reading)
+        sheets = read_table(src, source, reading)
         self.report_progress(0.6, "write")
         writing = WriteOptions(
             delimiter=self.delimiter, header=self.header, table=self.table or "data"

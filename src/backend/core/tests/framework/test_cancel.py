@@ -39,7 +39,7 @@ class Stepper(Converter):
     targets = frozenset({"jpg"})
 
     @override
-    def _convert(self, src, target, work_dir):
+    def _convert(self, src, source, target, work_dir):
         self.report_progress(0.5, "half")
         out = work_dir / "o.jpg"
         out.write_bytes(b"x")
@@ -48,7 +48,7 @@ class Stepper(Converter):
 
 def test_report_progress_raises_when_cancelled(tmp_path):
     with cancel_scope(lambda: True), pytest.raises(ConversionCancelledError):
-        Stepper().run(tmp_path / "in.png", "jpg", tmp_path)
+        Stepper().run(tmp_path / "in.png", "png", "jpg", tmp_path)
     assert not (tmp_path / "o.jpg").exists()
 
 

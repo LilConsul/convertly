@@ -383,14 +383,14 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
     progress: ProgressCallback,
     name: str | None = None,
 ) -> ConversionResult:
-    src, target = request.src, request.target
+    src, source, target = request.src, request.source, request.target
     temp_root = core_settings.temp_dir
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
     try:
         progress(Progress(0.0, "start"))
         raise_if_cancelled()
-        out = converter.run(src, target, work, progress=progress)
+        out = converter.run(src, source, target, work, progress=progress)
         members: list[str] = []
         dest_name = _output_name(src, target, several=len(out.files) != 1, name=name)
         if len(out.files) == 1:

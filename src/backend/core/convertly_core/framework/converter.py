@@ -38,7 +38,7 @@ class Converter(BaseModel, ABC):
             quality: Quality = 90  # + an attribute docstring describing it
 
             @override
-            def _convert(self, src, target, work_dir): ...
+            def _convert(self, src, source, target, work_dir): ...
         ```
 
     Attributes:
@@ -127,6 +127,7 @@ class Converter(BaseModel, ABC):
     def run(
         self,
         src: Path,
+        source: str,
         target: str,
         work_dir: Path,
         *,
@@ -136,6 +137,7 @@ class Converter(BaseModel, ABC):
 
         Args:
             src: Input file.
+            source: Canonical format of `src`, as detected.
             target: Canonical target format.
             work_dir: Private directory to write outputs into.
             progress: Receives what `_convert` passes to `report_progress`, during this run only.
@@ -153,7 +155,7 @@ class Converter(BaseModel, ABC):
                 raise MissingToolError(f"{self.name}: {reason}")
         self._progress = progress
         try:
-            out = self._convert(src, target, work_dir)
+            out = self._convert(src, source, target, work_dir)
         except ConvertlyError:
             raise
         except Exception as exc:
@@ -166,9 +168,11 @@ class Converter(BaseModel, ABC):
         return out
 
     @abstractmethod
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
-        """Convert `src` into one or more files inside `work_dir`. Implemented by subclasses.
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
+        """Convert `src`, in format `source`, into one or more files inside `work_dir`.
 
+        Implemented by subclasses. `source` matters where content alone cannot tell formats
+        apart (text formats are recognized by extension, and stored uploads have none).
         Raise a `ConvertlyError` subclass for expected problems (wrong password, bad
         input). Anything else is wrapped in `ConversionFailedError` by `run`.
         """

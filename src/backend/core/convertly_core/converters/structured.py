@@ -10,20 +10,23 @@ import math
 import plistlib
 import re
 from datetime import date, datetime, time
-from typing import TYPE_CHECKING, Annotated, Any, cast, override
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast, override
+from xml.parsers import expat
 
-from pydantic import AfterValidator, Field, PrivateAttr
+from pydantic import AfterValidator, Field
 
 from convertly_core.errors import ConversionFailedError, InvalidInputError
-from convertly_core.formats import FORMATS, detect_format
-from convertly_core.formats.detection import text_encoding
+from convertly_core.formats import FORMATS
+from convertly_core.formats.detection import decode_text
 from convertly_core.formats.parsing import parse_plist, parse_yaml
 from convertly_core.framework import Converter, Module, register
 from convertly_core.framework.models import ConverterOutput
-from convertly_core.framework.options import only_for
+from convertly_core.framework.options import choice_labels, only_for
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+type Null = Literal["error", "empty", "omit"]
 
 _NAMES = frozenset({"json", "yaml", "toml", "xml", "plist"})
 _NO_NULL = {"toml", "plist"}
@@ -36,6 +39,9 @@ _NO_WRAP = 1_000_000_000  # YAML otherwise folds long text at 80 columns
 
 _TEXT_KEY = "#text"
 _ITEM = "item"
+_KEY = "key"
+_NAME_ATTRIBUTE = "@name"
+_OMITTED = object()
 
 # https://www.w3.org/TR/xml/#NT-Name and #NT-Char
 _NAME_START = (
@@ -43,17 +49,33 @@ _NAME_START = (
     r"\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\U00010000-\U000EFFFF"
 )
 _XML_NAME = re.compile(rf"[{_NAME_START}][{_NAME_START}\-.0-9\xB7\u0300-\u036F\u203F\u2040]*")
+_SURROGATE = re.compile(r"[\uD800-\uDFFF]")
+_PLIST_INTEGERS = range(-(2**63), 2**64)
 _NOT_XML_TEXT = re.compile(r"[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]")
 
 
+def _is_xml_name(name: str) -> bool:
+    """Whether `name`, without a namespace prefix, can name an element or attribute."""
+    if ":" in name or not _XML_NAME.fullmatch(name):
+        return False
+    if name.isascii():
+        return True
+    # Many parsers, expat among them, still follow older editions of XML with fewer letters.
+    try:
+        expat.ParserCreate().Parse(f"<{name}/>", True)  # noqa: FBT003 - positional only
+    except expat.ExpatError:
+        return False
+    return True
+
+
 def _check_name(value: str) -> str:
-    if not _XML_NAME.fullmatch(value):
+    if not _is_xml_name(value):
         raise ValueError("must be a valid XML element name, such as root")
     return value
 
 
 def _cannot_hold(target: str, what: str, path: str) -> ConversionFailedError:
-    where = path or "the top level"
+    where = path.encode(errors="backslashreplace").decode() or "the top level"
     return ConversionFailedError(f"{FORMATS[target].label} cannot hold {what} (at {where})")
 
 
@@ -64,13 +86,20 @@ def _join(path: str, key: str) -> str:
 class _Fitter:
     """Copies data into what `target` can hold: text keys, and scalars the format has."""
 
-    def __init__(self, target: str, *, sort_keys: bool, limit: int) -> None:
+    def __init__(self, target: str, *, sort_keys: bool, null: Null, limit: int) -> None:
         self._target = target
         self._sort_keys = sort_keys
+        self._null = null
         self._limit = limit
         self._count = 0
 
-    def fit(self, value: object, path: str = "") -> object:
+    def fit(self, value: object) -> object:
+        fitted = self._fit(value, "")
+        if fitted is _OMITTED:
+            raise _cannot_hold(self._target, "null", "")
+        return fitted
+
+    def _fit(self, value: object, path: str) -> object:
         # YAML aliases and binary plists can repeat one value, so a tiny file may hold billions.
         self._count += 1
         if self._count > self._limit:
@@ -80,7 +109,8 @@ class _Fitter:
         if isinstance(value, set):
             value = sorted(value, key=str)  # YAML's !!set, in an order that does not change
         if isinstance(value, list | tuple):
-            return [self.fit(v, f"{path}[{i}]") for i, v in enumerate(value)]
+            items = [self._fit(v, f"{path}[{i}]") for i, v in enumerate(value)]
+            return [item for item in items if item is not _OMITTED]
         return self._scalar(value, path)
 
     def _table(self, value: dict[Any, object], path: str) -> dict[str, object]:
@@ -91,8 +121,9 @@ class _Fitter:
             if key in table:
                 raise ConversionFailedError(f"Two keys have the same text: {at}")
             self._check_text(key, at)
-            table[key] = self.fit(child, at)
-        return dict(sorted(table.items())) if self._sort_keys else table
+            table[key] = self._fit(child, at)
+        kept = {k: v for k, v in table.items() if v is not _OMITTED}
+        return dict(sorted(kept.items())) if self._sort_keys else kept
 
     def _key(self, key: object, path: str) -> str:
         """YAML keys may be any scalar; the other formats only have text."""
@@ -113,12 +144,14 @@ class _Fitter:
     def _scalar(self, value: object, path: str) -> object:
         match value:
             case None if self._target in _NO_NULL:
-                raise _cannot_hold(self._target, "null", path)
+                return self._replace_null(path)
             case float() if self._target == "json" and not math.isfinite(value):
                 raise _cannot_hold(self._target, str(value), path)
             case str():
                 self._check_text(value, path)
                 return value
+            case int() if self._target == "plist" and value not in _PLIST_INTEGERS:
+                raise _cannot_hold(self._target, "a number this large", path)
             case None | bool() | int() | float():
                 return value
             case bytes():
@@ -127,6 +160,16 @@ class _Fitter:
                 return value if self._has_type_of(value) else value.isoformat()
             case _:
                 raise _cannot_hold(self._target, f"a {type(value).__name__}", path)
+
+    def _replace_null(self, path: str) -> object:
+        match self._null:
+            case "empty":
+                return ""
+            case "omit":
+                return _OMITTED
+            case _:
+                hint = "set the null option to empty or omit to convert it anyway"
+                raise ConversionFailedError(f"{_cannot_hold(self._target, 'null', path)}; {hint}")
 
     def _has_type_of(self, value: date | time) -> bool:
         match self._target:
@@ -140,58 +183,113 @@ class _Fitter:
                 return False
 
     def _check_text(self, text: str, path: str) -> None:
+        if _SURROGATE.search(text):
+            raise _cannot_hold(self._target, "half of a surrogate pair", path)
         if self._target in _XML_BASED and _NOT_XML_TEXT.search(text):
             raise _cannot_hold(self._target, "control characters", path)
 
 
 class _XmlTree:
-    """Shapes fitted data for `xmltodict.unparse`, which writes attributes as ``@name``."""
+    """Shapes fitted data for `xmltodict.unparse`, which writes attributes as ``@name``.
+
+    A key that XML does not allow as a name becomes ``<key name="...">``.
+    """
 
     def __init__(self, root: str, prefix: str) -> None:
         self._root = root
         self._prefix = prefix
+        self._namespaces = frozenset({"xml"})  # the prefixes declared around the current element
 
     def document(self, tree: object) -> dict[str, object]:
         """`tree` under one root: its own only key when that can be an element, else `root`."""
         if isinstance(tree, dict) and len(tree) == 1:
             ((key, value),) = tree.items()
-            if not isinstance(value, list) and key != _TEXT_KEY and not self._is_attribute(key):
-                return {self._name(key, key): self._element(value, key)}
+            if not isinstance(value, list) and self._is_element(key, value):
+                return {key: self._element(value)}
         if isinstance(tree, list):
-            tree = {_ITEM: tree}
-        return {self._root: self._element(tree, "")}
+            tree = {_ITEM: tree} if tree else None
+        return {self._root: self._element(tree)}
 
-    def _is_attribute(self, key: str) -> bool:
-        return key.startswith(self._prefix)
+    def _is_element(self, key: str, value: object) -> bool:
+        if key.startswith(self._prefix):
+            return False
+        if ":" not in key:
+            return _is_xml_name(key)
+        items = value if isinstance(value, list) and value else [value]
+        return all(self._is_name(key, self._declared(item)) for item in items)
 
-    def _element(self, value: object, path: str) -> object:
-        if isinstance(value, dict):
-            return dict(self._child(str(k), v, _join(path, str(k))) for k, v in value.items())
+    def _is_name(self, name: str, declared: frozenset[str] = frozenset()) -> bool:
+        """Whether `name` is valid, and its namespace prefix, if any, is declared."""
+        prefix, colon, local = name.rpartition(":")
+        if colon and prefix not in self._namespaces | declared:
+            return False
+        return _is_xml_name(local)
+
+    def _declared(self, value: object) -> frozenset[str]:
+        """The namespace prefixes that the attributes of `value` declare."""
+        if not isinstance(value, dict):
+            return frozenset()
+        start = f"{self._prefix}xmlns:"
+        return frozenset(
+            name
+            for key, child in value.items()
+            if str(key).startswith(start)
+            and child
+            and not isinstance(child, dict | list)
+            and _is_xml_name(name := str(key).removeprefix(start))
+        )
+
+    def _element(self, value: object, name: str | None = None) -> object:
+        """`value` as the content of an element, with `name` in its name attribute if given."""
         if isinstance(value, list):
             if not value:
-                return None  # an empty element, so that the key is not lost
+                return self._element(None, name)  # an empty element, so that the key is not lost
             # A list directly in a list has no name of its own.
             return [
-                self._element({_ITEM: v} if isinstance(v, list) else v, f"{path}[{i}]")
-                for i, v in enumerate(value)
+                self._element(({_ITEM: v} if v else None) if isinstance(v, list) else v, name)
+                for v in value
             ]
-        return _xml_text(value)
+        tree: dict[str, object] = {} if name is None else {_NAME_ATTRIBUTE: name}
+        if isinstance(value, dict):
+            outer = self._namespaces
+            self._namespaces = outer | self._declared(value)
+            for key, child in value.items():
+                self._add(tree, str(key), child)
+            self._namespaces = outer
+            return tree
+        text = _xml_text(value)
+        if name is None:
+            return text
+        if text is not None:
+            tree[_TEXT_KEY] = text
+        return tree
 
-    def _child(self, key: str, value: object, path: str) -> tuple[str, object]:
-        is_attribute = self._is_attribute(key)
-        if not is_attribute and key != _TEXT_KEY:
-            return self._name(key, path), self._element(value, path)
-        if isinstance(value, dict | list):
-            raise _cannot_hold("xml", "a list or table in an attribute or text", path)
-        text = _xml_text(value) or ""
-        if not is_attribute:
-            return key, text
-        return f"@{self._name(key.removeprefix(self._prefix), path)}", text
+    def _add(self, tree: dict[str, object], key: str, value: object) -> None:
+        if not isinstance(value, dict | list):
+            special = self._text_or_attribute(key)
+            if special is not None and special not in tree:
+                tree[special] = _xml_text(value) or ""
+                return
+        tag, name = (key, None) if self._is_element(key, value) else (_KEY, key)
+        added = self._element(value, name)
+        if tag not in tree:
+            tree[tag] = added
+            return
+        # Several keys share the <key> element, which makes it a list.
+        present = tree[tag]
+        if not isinstance(present, list):
+            present = tree[tag] = [present]
+        present.extend(added if isinstance(added, list) else [added])
 
-    def _name(self, name: str, path: str) -> str:
-        if not _XML_NAME.fullmatch(name):
-            raise _cannot_hold("xml", f"the name {name!r}", path)
-        return name
+    def _text_or_attribute(self, key: str) -> str | None:
+        """How xmltodict spells `key` when it is the element's text or an attribute."""
+        if key == _TEXT_KEY:
+            return key
+        name = key.removeprefix(self._prefix)
+        if name == key:
+            return None
+        is_declaration = name.startswith("xmlns:") and _is_xml_name(name.removeprefix("xmlns:"))
+        return f"@{name}" if is_declaration or self._is_name(name) else None
 
 
 def _xml_text(value: object) -> str | None:
@@ -206,7 +304,8 @@ class StructuredDataConverter(Converter):
 
     Comments are not kept. What the target cannot hold, such as null in TOML, fails with the key
     it is at. Dates and binary data become text where the target has no such type. XML has only
-    text, so numbers read from it are text.
+    text, so numbers read from it are text, and a key it does not allow as a name becomes
+    ``<key name="...">``.
     """
 
     name = "structured"
@@ -235,21 +334,26 @@ class StructuredDataConverter(Converter):
     attribute_prefix: Annotated[str, Field(pattern=r"^[^#\s]+$")] = "@"
     """What marks a key as an XML attribute. Only matters when converting from or to XML."""
 
-    _source: str | None = PrivateAttr(default=None)
+    null: Null = Field(
+        "error",
+        json_schema_extra={
+            **only_for("toml", "plist"),
+            **choice_labels({"error": "Fail", "empty": "Empty text", "omit": "Leave out"}),
+        },
+    )
+    """What to do with null, which the target does not have. Empty XML elements become empty text
+    unless this is omit."""
 
     @override
-    def model_post_init(self, context: Any, /) -> None:
-        # A stored file has no extension to tell the text formats apart by.
-        self._source = (context or {}).get("source")
-
-    @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         self.report_progress(0.1, "read")
         data = src.read_bytes()
         limit = max(_MIN_LIMIT, _VALUES_PER_BYTE * len(data))
-        fitter = _Fitter(target, sort_keys=self.sort_keys, limit=limit)
+        # Null read from XML is only an empty element, which is as much an empty text.
+        null = "empty" if source == "xml" and self.null == "error" else self.null
+        fitter = _Fitter(target, sort_keys=self.sort_keys, null=null, limit=limit)
         try:
-            tree = fitter.fit(self._read(data, self._source or detect_format(src)))
+            tree = fitter.fit(self._read(data, source))
             self.report_progress(0.6, "write")
             written = self._write(tree, target)
         except RecursionError:
@@ -262,7 +366,7 @@ class StructuredDataConverter(Converter):
         try:
             if source == "plist" and data.startswith(b"bplist"):
                 return parse_plist(data)
-            return self._parse(data.decode(text_encoding(data)), source)
+            return self._parse(decode_text(data), source)
         except ValueError as exc:
             raise InvalidInputError(
                 f"Cannot read the {FORMATS[source].label} file: {exc}"
@@ -274,6 +378,8 @@ class StructuredDataConverter(Converter):
                 return json.loads(text)
             case "yaml":
                 documents = parse_yaml(text)
+                if len(documents) > 1:  # a stray `---` adds an empty one
+                    documents = [d for d in documents if d is not None]
                 if len(documents) > 1:
                     raise InvalidInputError(
                         f"The file holds {len(documents)} YAML documents; convert them one by one"

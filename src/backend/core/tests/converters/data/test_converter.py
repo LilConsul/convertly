@@ -121,12 +121,12 @@ def test_source_from_context(tmp_path, run):
     assert result.read_text(encoding="utf-8").split() == ["a,b", "1,2"]
 
 
-def test_source_falls_back_to_detected_format(tmp_path):
-    src = tmp_path / "table.csv"  # no context, as when the converter is made on its own
+def test_given_source_wins_over_the_extension(tmp_path):
+    src = tmp_path / "table.tsv"  # the source the engine passes decides, not the name
     src.write_text("a,b\n1,2\n", encoding="utf-8")
     work = tmp_path / "work"
     work.mkdir()
-    (out,) = DataConverter()._convert(src, "json", work).files
+    (out,) = DataConverter()._convert(src, "csv", "json", work).files
     assert json.loads(out.read_text(encoding="utf-8")) == [{"a": 1, "b": 2}]
 
 

@@ -34,7 +34,7 @@ class Encoder(MediaConverter):
     codec: str = "mpeg4"
 
     @override
-    def _convert(self, src, target, work_dir):
+    def _convert(self, src, source, target, work_dir):
         info = self._probe(src)
         out = work_dir / f"{src.stem}.{target}"
         args = ["-map", "0:V:0", "-c:v", self.codec]
@@ -65,7 +65,7 @@ def recorded(monkeypatch):
 
 def test_command_is_locked_down(make_video, work_dir, recorded, ffmpeg):
     src = make_video()
-    Encoder().run(src, "mkv", work_dir)
+    Encoder().run(src, "mp4", "mkv", work_dir)
     assert len(recorded) == 2
     for args, _ in recorded:
         assert args[0] == str(ffmpeg)
@@ -94,13 +94,13 @@ def test_playlist_bytes_behind_ts_packets(make_video, tmp_path, work_dir):
     packets = (b"\x47" + b"\xff" * 187) * 5
     fake.write_bytes(packets + f"\n#EXTM3U\n{secret.as_uri()}\n".encode())
     with pytest.raises(ConvertlyError):
-        Encoder().run(fake, "mkv", work_dir)
+        Encoder().run(fake, "ts", "mkv", work_dir)
     assert list(work_dir.iterdir()) == []
 
 
 @pytest.mark.parametrize("name", ["-i.mp4", "動画 1.mp4", "a%03d.mp4", "a'b.mp4"])
 def test_names(make_video, work_dir, name):
-    (out,) = Encoder().run(make_video(name, seconds=1), "mkv", work_dir).files
+    (out,) = Encoder().run(make_video(name, seconds=1), "mp4", "mkv", work_dir).files
     assert out.name == f"{name.removesuffix('.mp4')}.mkv"
     assert out.stat().st_size > 0
 
@@ -108,15 +108,16 @@ def test_names(make_video, work_dir, name):
 def test_too_long_is_refused_before_encoding(make_video, work_dir, recorded, use_core_settings):
     use_core_settings(CoreSettings(max_media_seconds=3))
     with pytest.raises(InputTooLargeError, match="limit is 3 s"):
-        Encoder().run(make_video(), "mkv", work_dir)
+        Encoder().run(make_video(), "mp4", "mkv", work_dir)
     assert len(recorded) == 1  # only the probe
 
 
 def test_a_short_part_of_a_long_file_is_fine(make_video, work_dir, use_core_settings):
     use_core_settings(CoreSettings(max_media_seconds=3))
-    (out,) = Encoder(duration=2).run(make_video(), "mkv", work_dir).files
+    (out,) = Encoder(duration=2).run(make_video(), "mp4", "mkv", work_dir).files
     assert out.exists()
-    (out,) = Encoder(start=3).run(make_video(), "mkv", work_dir).files  # only the rest counts
+    # only the rest counts
+    (out,) = Encoder(start=3).run(make_video(), "mp4", "mkv", work_dir).files
     assert out.exists()
 
 
@@ -126,14 +127,14 @@ def test_unknown_length_stops_at_the_limit(make_video, work_dir, monkeypatch, us
         base, "parse_probe", lambda _: MediaInfo(None, has_video=True, has_audio=True)
     )
     with pytest.raises(InputTooLargeError, match="limit is 3 s"):
-        Encoder().run(make_video(), "mkv", work_dir)
+        Encoder().run(make_video(), "mp4", "mkv", work_dir)
 
 
 def test_a_wrong_stated_length_never_cuts_the_output(make_video, work_dir, monkeypatch):
     monkeypatch.setattr(
         base, "parse_probe", lambda _: MediaInfo(1.0, has_video=True, has_audio=True)
     )
-    (out,) = Encoder().run(make_video(), "mkv", work_dir).files
+    (out,) = Encoder().run(make_video(), "mp4", "mkv", work_dir).files
     monkeypatch.undo()
     length = Encoder()._probe(out).duration
     assert length == pytest.approx(5, abs=0.2)
@@ -141,12 +142,12 @@ def test_a_wrong_stated_length_never_cuts_the_output(make_video, work_dir, monke
 
 def test_start_past_the_end(make_video, work_dir):
     with pytest.raises(InvalidInputError, match="start is 60 s, but the file is 5 s long"):
-        Encoder(start=60).run(make_video(audio=False), "mkv", work_dir)
+        Encoder(start=60).run(make_video(audio=False), "mp4", "mkv", work_dir)
 
 
 def test_progress_rises(make_video, work_dir):
     seen = []
-    Encoder().run(make_video(), "mkv", work_dir, progress=seen.append)
+    Encoder().run(make_video(), "mp4", "mkv", work_dir, progress=seen.append)
     fractions = [p.fraction for p in seen]
     assert fractions == sorted(fractions)
     assert len(fractions) > 2
@@ -165,7 +166,7 @@ def test_progress_lines_map_into_the_span():
 
 def test_missing_encoder(make_video, work_dir):
     with pytest.raises(MissingToolError) as err:
-        Encoder(codec="libnothing").run(make_video(seconds=1), "mkv", work_dir)
+        Encoder(codec="libnothing").run(make_video(seconds=1), "mp4", "mkv", work_dir)
     assert "libnothing" in str(err.value)
     assert "CONVERTLY_FFMPEG_PATH" in str(err.value)
 
@@ -174,7 +175,7 @@ def test_errors_hide_paths(make_video, tmp_path, work_dir):
     broken = tmp_path / "broken.mp4"
     broken.write_bytes(make_video(seconds=1).read_bytes()[:3000])
     with pytest.raises(InvalidInputError) as err:
-        Encoder().run(broken, "mkv", work_dir)
+        Encoder().run(broken, "mp4", "mkv", work_dir)
     assert str(err.value) == "broken.mp4 is not a readable media file"
 
 
@@ -204,7 +205,7 @@ def test_memory_error_is_kept(make_video, work_dir, monkeypatch):
 
     monkeypatch.setattr(base, "run_tool", fail)
     with pytest.raises(ConversionFailedError, match="out of memory"):
-        Encoder().run(src, "mkv", work_dir)
+        Encoder().run(src, "mp4", "mkv", work_dir)
 
 
 @pytest.mark.parametrize(
@@ -235,7 +236,7 @@ def test_threads_and_limits(
 @pytest.mark.parametrize("strip", [True, False])
 def test_metadata(make_video, work_dir, recorded, strip):
     src = make_video(seconds=1, args=["-metadata", "title=Holiday"])
-    (out,) = Encoder(strip_metadata=strip).run(src, "mkv", work_dir).files
+    (out,) = Encoder(strip_metadata=strip).run(src, "mp4", "mkv", work_dir).files
     assert (b"Holiday" in out.read_bytes()) is not strip
     args = recorded[-1][0]
     assert args[args.index("-map_metadata") + 1] == ("-1" if strip else "0")

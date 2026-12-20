@@ -25,7 +25,7 @@ class WebpConverter(RasterConverter):
     """Convert to WebP, searching for the smallest file that still looks the same.
 
     Tries lossy qualities (and lossless) and keeps the smallest result whose SSIM against the
-    original is at least `min_ssim`, or, with `target_size`, the best quality that fits.
+    original is at least the min SSIM, or, with a target size, the best quality that fits.
     Keeps animation (every frame of a GIF, WebP or APNG, its timing and the loop count) and
     transparency; a multi-page TIFF gives its first page.
     """
@@ -53,7 +53,7 @@ class WebpConverter(RasterConverter):
         return self
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         from convertly_core.optimize.webp import Animation, optimize
 
         frames, info, source_mode = self._read(src, all_frames=True, frames_from=_ANIMATED_SOURCES)

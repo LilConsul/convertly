@@ -72,6 +72,27 @@ def test_ico_has_standard_square_sizes(make_image):
         assert image.getchannel("A").getpixel((0, 0)) == 0
 
 
+def test_ico_padding_respects_resize_box(make_image):
+    src = make_image(size=(64, 16))
+    with Image.open(engine.convert(src, "ico", {"resize": "24x8"}).output) as image:
+        assert image.size == (8, 8)
+
+
+@pytest.mark.parametrize("target", ["avif", "tga", "jp2", "j2k"])
+def test_encoders_keep_png_transparent_color(tmp_path, target):
+    src = tmp_path / "input.png"
+    Image.new("RGB", (32, 32), "red").save(src, transparency=(255, 0, 0))
+    with Image.open(engine.convert(src, target).output) as image:
+        assert image.getchannel("A").getextrema() == (0, 0)
+
+
+def test_cmyk_to_j2k_keeps_color(make_image):
+    src = make_image("input.jpg", size=(16, 16), mode="CMYK", color=(0, 255, 255, 0))
+    with Image.open(engine.convert(src, "j2k").output) as image:
+        assert image.mode == "RGB"
+        assert image.getpixel((0, 0)) == (255, 0, 0)
+
+
 def test_webp_source(make_image):
     assert engine.convert(make_image("in.webp"), "png").output.suffix == ".png"
 

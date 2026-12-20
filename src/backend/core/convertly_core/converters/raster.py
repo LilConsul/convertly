@@ -165,7 +165,8 @@ def fit_mode(frame: Any, target: str) -> Any:
         return frame.convert("I;16") if target == "pgm" else frame
     if mode in ("I", "F") or mode.startswith("I;16"):
         frame = _to_8bit(frame)
-    elif mode == "YCbCr" or (mode == "CMYK" and target not in ("jpg", "jp2", "j2k")):
+    # The raw JPEG 2000 codestream has no colour-space box to identify CMYK.
+    elif mode == "YCbCr" or (mode == "CMYK" and target not in ("jpg", "jp2")):
         frame = frame.convert("RGB")
     elif target == "bmp" and mode in ("LA", "PA"):
         frame = frame.convert("RGBA")
@@ -180,12 +181,16 @@ def _encoder_mode(frame: Image, target: str) -> str:
     rgb = "RGBA" if frame.has_transparency_data else "RGB"
     if target in ("qoi", "webp", "heic"):
         return rgb
+    if (
+        target in ("avif", "tga", "jp2", "j2k")
+        and rgb == "RGBA"
+        and frame.mode not in ("LA", "RGBA")
+    ):
+        return "RGBA"
     if target == "pcx" and frame.mode not in ("1", "L", "P", "RGB"):
         return "RGB"
     if target in ("jp2", "j2k") and frame.mode not in _JPEG2000_MODES:
         return "L" if frame.mode == "1" else rgb
-    if target == "tga" and (frame.mode == "PA" or (frame.mode == "P" and rgb == "RGBA")):
-        return "RGBA"
     return frame.mode
 
 

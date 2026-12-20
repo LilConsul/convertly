@@ -83,6 +83,8 @@ class ImageConverter(RasterConverter):
         if target == "ico":
             # Pillow writes its standard sizes from this square, without stretching the image.
             side = min(max(frame.size), _ICO_MAX_SIZE)
+            if self.resize is not None:
+                side = min(side, *self.resize)
             return ImageOps.pad(frame, (side, side), color=(0, 0, 0, 0))
         if target == "jpg" and frame.mode not in _JPEG_MODES:
             rgba = frame.convert("RGBA")

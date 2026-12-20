@@ -91,7 +91,7 @@ def test_shift_past_every_cue_is_refused(tmp_path):
         (
             "srt",
             "1\n00:00:01,000 --> 00:00:02,000\n",
-            '{\\an8}<b>Tom</b> &amp; <font color="red">Jerry</font>\nline two',
+            '{\\an8}<b>Tom</b> &amp; <font color="red">Jerry</font>\nC:\\new folder',
         ),
         (
             "vtt",
@@ -101,7 +101,7 @@ def test_shift_past_every_cue_is_refused(tmp_path):
     ],
 )
 def test_same_format_keeps_the_text(tmp_path, fmt, head, text):
-    """Shifting must not strip the markup pysubs2 cannot map, such as {\\an8}, <font> or <v>."""
+    """Shifting must keep the text as it is: {\\an8}, <font> or <v>, and C:\\new is no line break."""
     out = convert(_write(tmp_path / f"in.{fmt}", f"{head}{text}\n"), fmt, {"shift": 1}).output
     assert text in out.read_text("utf-8")
     assert _cues(out, fmt) == [(2000, 3000)]
@@ -140,17 +140,15 @@ def test_webvtt_gives_other_formats_only_the_cue_text(tmp_path):
     ]
 
 
-def test_webvtt_to_webvtt_keeps_the_cue_text_but_not_notes_or_names(tmp_path):
-    """The text stays as it is, but for its timestamps, which move with the shift."""
+def test_webvtt_to_webvtt_keeps_everything_but_moves_the_timestamps(tmp_path):
+    """Cue names, notes and settings stay; inline timestamps move with the shift."""
     out = convert(_write(tmp_path / "in.vtt", VTT), "vtt", {"shift": 1}).output
-    text = out.read_text("utf-8")
-    assert (
-        "00:00:04.000 --> 00:00:05.000\n"
-        "<i.loud>two</i><00:00:04.500><c> three</c><00:00:04.800><c> four</c>\n"
-    ) in text
-    assert "\nTom &amp; Jerry &lt;3\n" in text
-    assert text.count("-->") == 3
-    assert not any(word in text for word in ("intro", "NOTE", "scene-2"))
+    assert out.read_text("utf-8") == (
+        "WEBVTT\n\nintro\n00:00:02.000 --> 00:00:03.000\none\n\nNOTE secret comment\n\n"
+        "scene-2\n00:00:04.000 --> 00:00:05.000 align:start\n"
+        "<i.loud>two</i><00:00:04.500><c> three</c><00:00:04.800><c> four</c>\n\n"
+        "00:00:06.000 --> 00:00:07.000\nTom &amp; Jerry &lt;3\n"
+    )
 
 
 @pytest.mark.filterwarnings("error")  # pysubs2 warns when it has to clip a timestamp itself
@@ -177,6 +175,77 @@ def test_webvtt_cues_are_read_as_a_browser_reads_them(tmp_path):
         (3000, 4000, "two"),
         (7000, 8000, "three"),
     ]
+
+
+def test_webvtt_timings_are_read_strictly(tmp_path):
+    """Two-digit milliseconds or text before the times make a browser skip the cue."""
+    vtt = (
+        "WEBVTT\n\n00:01.50 --> 00:02.000\nshort\n\nfoo 00:03.000 --> 00:04.000\nprefixed\n\n"
+        "00:05.000 --> 00:06.000 line:0 00:07.000\nkept\n"
+    )
+    out = convert(_write(tmp_path / "in.vtt", vtt), "ass").output
+    subs = pysubs2.SSAFile.from_string(out.read_text("utf-8"), format_="ass")
+    assert [(event.start, event.end, event.text) for event in subs] == [(5000, 6000, "kept")]
+
+
+def test_srt_cues_are_read_one_by_one(tmp_path):
+    """A cue with unreadable timings is left out with its text; the cue before keeps its own."""
+    srt = (
+        "1\n00:00:01,000 --> 00:00:02,000\none\n\n2\n00:03,000 --> 00:04,000\nbroken\n\n"
+        "3\n00:00:05,000 --> 00:00:06,000\nthree\n4\n00:00:07,000 --> 00:00:08,000\nfour\n"
+    )
+    out = convert(_write(tmp_path / "in.srt", srt), "vtt").output
+    assert out.read_text("utf-8") == (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\none\n\n"
+        "00:00:05.000 --> 00:00:06.000\nthree\n\n00:00:07.000 --> 00:00:08.000\nfour\n"
+    )
+
+
+HEADS = {
+    "srt": "1\n00:00:01,000 --> 00:00:02,000\n",
+    "vtt": "WEBVTT\n\n00:01.000 --> 00:02.000\n",
+    "sub": "{1}{1}25\n{25}{50}",
+}
+
+
+def _one_cue(fmt, text):
+    if fmt in HEADS:
+        return f"{HEADS[fmt]}{text}\n"
+    subs = pysubs2.SSAFile()
+    subs.append(pysubs2.SSAEvent(start=1000, end=2000, text=text))
+    return subs.to_string(fmt)
+
+
+def _cue_text(out, fmt):
+    text = out.read_text("utf-8")
+    if fmt == "ass":
+        return pysubs2.SSAFile.from_string(text, format_=fmt)[0].text
+    if fmt == "sub":
+        return text.splitlines()[1].split("}", 2)[2]
+    return text.split("-->", 1)[1].split("\n", 1)[1].rstrip("\n")
+
+
+@pytest.mark.parametrize(
+    ("source", "text", "target", "expected"),
+    [
+        ("srt", "<b>Bold</b> & {laughs}", "vtt", "<b>Bold</b> &amp; {laughs}"),
+        ("srt", "<i>C:\\</i>", "vtt", "<i>C:\\</i>"),
+        ("vtt", "<b>if</b> (x) { return y; }", "srt", "<b>if</b> (x) { return y; }"),
+        ("vtt", "{ return y; }", "ass", "\\{ return y; }"),
+        ("ass", "{\\b700}Bold{\\b0} \\{laughs\\}", "srt", "<b>Bold</b> {laughs}"),
+        ("sub", "{y:i}one|two {laughs}", "srt", "<i>one</i>\ntwo {laughs}"),
+        ("srt", "<i>one</i>\n<b>two</b> {laughs}", "sub", "{y:i}one|two {laughs}"),
+        ("ass", "{\\b1}a{\\i1}b{\\b0}c", "srt", "<b>a<i>b</i></b><i>c</i>"),
+        ("ass", "{\\i1}one{\\r}two", "srt", "<i>one</i>two"),
+        ("sub", "{Y:i}one|two", "srt", "<i>one</i>\n<i>two</i>"),
+    ],
+)
+def test_conversion_keeps_styles_and_braces(tmp_path, source, text, target, expected):
+    """Styles carry over properly nested, braces stay text, and so does a backslash unless it is
+    before N, n or h."""
+    src = _write(tmp_path / f"in.{source}", _one_cue(source, text))
+    options = {"fps": 25} if target == "sub" else {}
+    assert _cue_text(convert(src, target, options).output, target) == expected
 
 
 @pytest.mark.parametrize(
@@ -236,6 +305,7 @@ BAD_TIMESTAMP_ASS = (
     ("name", "text"),
     [
         ("bad.ass", BAD_TIMESTAMP_ASS),
+        ("bad.srt", "1\n00:00:01,000 --> soon\nHi\n"),
         ("bad.vtt", "WEBVTT\n\n00:01 --> 00:02\nHi\n"),
         ("empty.vtt", "WEBVTT\n"),
     ],

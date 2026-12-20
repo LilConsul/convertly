@@ -405,12 +405,19 @@ movie.srt -> movie.vtt  1.7 kB -> 1.7 kB (0%)  0.1 s
 
 The timings carry over to the millisecond, except that ASS and SSA store hundredths. The same
 format as target, such as `-t srt` for an `.srt` file, keeps the text of every subtitle as it is,
-tags and all. Going from another format to `srt` or `vtt` keeps italic, underline and strikeout
-but drops bold, colours, styles and positions. WebVTT cue settings (such as `align:start`), cue
-names, `NOTE` and `STYLE` blocks are not kept in any conversion, and a cue whose timings cannot be
-read is left out, as in a browser. The result is always UTF-8. A subtitle file is recognized by
-its extension and then checked by how it starts; an `.ass` file must have a `[V4+ Styles]` section
-and an `.ssa` file a `[V4 Styles]` one, since that is what tells them apart.
+tags and all, and WebVTT also keeps its header, `NOTE`, `STYLE` and `REGION` blocks, cue names and
+cue settings (such as `align:start`). Another format as target keeps bold, italic and underline,
+and strikeout where it has one (`vtt` has not), but drops colours, fonts and positions; only blocks
+such as `{\an8}` in `srt` text carry over to `ass` and `ssa`. A cue whose timings cannot be read is
+left out, as in a browser (`vtt` to `vtt` keeps it as it is). The result is always UTF-8. A
+subtitle file is recognized by its extension and then checked by how it starts; an `.ass` file
+must have a `[V4+ Styles]` section and an `.ssa` file a `[V4 Styles]` one, since that is what tells
+them apart.
+
+Some text cannot carry over exactly. In `srt`, `ass` and `ssa` text, a backslash before `N`, `n` or
+`h` is a line break or a space, so `C:\new` in an `srt` file becomes two lines in another format.
+`ass` and `ssa` get a brace as `\{`, which players built on libass show as a brace. MicroDVD styles
+whole lines only, so a style on part of a line is dropped, and its `|` becomes a line break.
 
 The options:
 

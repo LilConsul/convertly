@@ -932,6 +932,13 @@ in convertly_core. Do not edit. -->
 | `dpi` | integer | `150` | `(0, -]` | - | all | Rendering resolution in dots per inch. |
 | `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
 
+### PDF to text (`pdf_to_text`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
+| `check_fidelity` | boolean | `true` | - | - | `md` | Compare the Markdown with the PDF and report how close it is: an estimate. |
+
 ### Unlock PDF (`pdf_unlock`)
 
 No options.

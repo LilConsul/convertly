@@ -20,23 +20,35 @@ describe('conversionStatusText', () => {
 
 describe('uploadStatusText', () => {
   it('says an upload that has not started is waiting', () => {
-    expect(uploadStatusText({ status: 'idle' })).toBe('Waiting to upload')
+    expect(uploadStatusText({ status: 'idle' }, new Date())).toBe('Waiting to upload')
   })
 
   it('names the phase and the percentage', () => {
-    expect(uploadStatusText({ status: 'hashing', progress: 35 })).toBe('Preparing 35%')
-    expect(uploadStatusText({ status: 'uploading', progress: 63 })).toBe('Uploading 63%')
-    expect(uploadStatusText({ status: 'uploading', progress: null })).toBe('Uploading')
+    expect(uploadStatusText({ status: 'hashing', progress: 35 }, new Date())).toBe('Preparing 35%')
+    expect(uploadStatusText({ status: 'uploading', progress: 63 }, new Date())).toBe(
+      'Uploading 63%',
+    )
+    expect(uploadStatusText({ status: 'uploading', progress: null }, new Date())).toBe('Uploading')
   })
 
-  it('adds the detected format to Ready', () => {
-    const ready: UploadState = { status: 'ready', fileId: 'f1', format: 'jpg' }
-    expect(uploadStatusText(ready)).toBe('Ready')
-    expect(uploadStatusText(ready, 'JPEG')).toBe('Ready • Detected JPEG')
+  it('adds the detected format and the expiry to Ready', () => {
+    const now = new Date(2026, 11, 19, 9)
+    const ready: UploadState = {
+      status: 'ready',
+      fileId: 'f1',
+      format: 'jpg',
+      expiresAt: new Date(2026, 11, 19, 14, 30).toISOString(),
+    }
+    expect(uploadStatusText(ready, now)).toBe('Ready • Expires 2:30 PM')
+    expect(uploadStatusText(ready, now, 'JPEG')).toBe('Ready • Detected JPEG • Expires 2:30 PM')
+  })
+
+  it('says an upload that expired is expired', () => {
+    expect(uploadStatusText({ status: 'expired' }, new Date())).toBe('Expired')
   })
 
   it('has no text for a failed upload, whose reason is the error label', () => {
-    expect(uploadStatusText({ status: 'error', message: 'Nope.' })).toBeUndefined()
+    expect(uploadStatusText({ status: 'error', message: 'Nope.' }, new Date())).toBeUndefined()
   })
 })
 

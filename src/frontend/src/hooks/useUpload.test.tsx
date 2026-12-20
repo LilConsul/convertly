@@ -48,10 +48,21 @@ describe('useUpload', () => {
     act(() => run(0).onState({ status: 'hashing', progress: 40 }))
     expect(result.current.state).toEqual({ status: 'hashing', progress: 40 })
 
-    await act(async () => run(0).resolve({ fileId: 'f1', format: 'png' }))
+    await act(async () =>
+      run(0).resolve({ fileId: 'f1', format: 'png', expiresAt: '2999-01-01T00:00:00Z' }),
+    )
 
-    await expect(uploaded).resolves.toEqual({ fileId: 'f1', format: 'png' })
-    expect(result.current.state).toEqual({ status: 'ready', fileId: 'f1', format: 'png' })
+    await expect(uploaded).resolves.toEqual({
+      fileId: 'f1',
+      format: 'png',
+      expiresAt: '2999-01-01T00:00:00Z',
+    })
+    expect(result.current.state).toEqual({
+      status: 'ready',
+      fileId: 'f1',
+      format: 'png',
+      expiresAt: '2999-01-01T00:00:00Z',
+    })
   })
 
   it('shows the API’s error message and rejects with its body', async () => {
@@ -81,7 +92,7 @@ describe('useUpload', () => {
     act(() => result.current.abort())
     await act(async () => {
       run(0).onState({ status: 'uploading', progress: 10 })
-      run(0).resolve({ fileId: 'f1', format: 'png' })
+      run(0).resolve({ fileId: 'f1', format: 'png', expiresAt: '2999-01-01T00:00:00Z' })
     })
 
     expect(run(0).signal.aborted).toBe(true)
@@ -97,12 +108,17 @@ describe('useUpload', () => {
       result.current.upload(file).catch(() => undefined)
     })
     await act(async () => {
-      run(0).resolve({ fileId: 'old', format: 'png' })
-      run(1).resolve({ fileId: 'new', format: 'jpg' })
+      run(0).resolve({ fileId: 'old', format: 'png', expiresAt: '2999-01-01T00:00:00Z' })
+      run(1).resolve({ fileId: 'new', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
     })
 
     expect(run(0).signal.aborted).toBe(true)
-    expect(result.current.state).toEqual({ status: 'ready', fileId: 'new', format: 'jpg' })
+    expect(result.current.state).toEqual({
+      status: 'ready',
+      fileId: 'new',
+      format: 'jpg',
+      expiresAt: '2999-01-01T00:00:00Z',
+    })
   })
 
   it('keeps upload and abort stable across renders', () => {

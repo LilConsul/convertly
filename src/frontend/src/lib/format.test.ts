@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatDuration } from './format'
+import { formatBytes, formatDateTime, formatDuration } from './format'
 
 describe('formatBytes', () => {
   it.each([
@@ -32,5 +32,17 @@ describe('formatDuration', () => {
     [86_400 * 7, '7 days'],
   ])('formats %i seconds as %s', (seconds, expected) => {
     expect(formatDuration(seconds)).toBe(expected)
+  })
+})
+
+describe('formatDateTime', () => {
+  const date = new Date(2026, 11, 19, 14, 30)
+
+  it('gives only the time on the same day', () => {
+    expect(formatDateTime(date, new Date(2026, 11, 19, 9))).toBe('2:30 PM')
+  })
+
+  it('adds the date on another day', () => {
+    expect(formatDateTime(date, new Date(2026, 11, 18, 9))).toBe('Dec 19, 2:30 PM')
   })
 })

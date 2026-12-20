@@ -31,6 +31,7 @@ const STARTED_HINT: Record<ConversionState['status'], string> = {
   done: 'done',
   failed: 'failed',
   cancelled: 'cancelled',
+  expired: 'expired',
 }
 
 type Group = { value: string; items: string[] }

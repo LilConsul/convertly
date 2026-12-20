@@ -3,8 +3,9 @@ import { useEffect } from 'react'
 import { ConversionRow, RowButton, stateOfWorkspaceConversion } from '@/components/ConversionRow'
 import { FileUploadPreviewItem } from '@/components/FileUpload'
 import { FormatPicker } from '@/components/FormatPicker'
+import { useNow } from '@/hooks/useNow'
 import { useUpload } from '@/hooks/useUpload'
-import { useWorkspace, type WorkspaceItem } from '@/hooks/useWorkspace'
+import { liveUpload, useWorkspace, type WorkspaceItem } from '@/hooks/useWorkspace'
 import { useAppContext } from '@/lib/api/AppContext'
 import { conversionQuery } from '@/lib/converter/conversionState'
 import { detectedLabel, targetLabel, uploadStatusText } from '@/lib/converter/describe'
@@ -16,12 +17,14 @@ const UPLOAD_STATUS = {
   hashing: 'uploading',
   uploading: 'uploading',
   ready: 'success',
+  expired: undefined,
   error: 'error',
 } as const
 
 function uploadView(
   name: string,
   upload: UploadState,
+  now: number,
   detected: string | undefined,
   retry: () => void,
 ) {
@@ -31,9 +34,36 @@ function uploadView(
     progress:
       upload.status === 'hashing' || upload.status === 'uploading' ? upload.progress : undefined,
     progressLabel: `Uploading ${name}`,
-    text: uploadStatusText(upload, detected),
-    actions: upload.status === 'error' ? <RowButton onClick={retry}>Retry</RowButton> : null,
+    text: uploadStatusText(upload, new Date(now), detected),
+    actions: uploadAction(upload, retry),
   }
+}
+
+function uploadAction(upload: UploadState, retry: () => void) {
+  switch (upload.status) {
+    case 'error':
+      return <RowButton onClick={retry}>Retry</RowButton>
+    case 'expired':
+      return <RowButton onClick={retry}>Upload again</RowButton>
+    default:
+      return null
+  }
+}
+
+/**
+ * A running or failed upload first, so "Upload again" shows its progress and failure; then the
+ * workspace's upload, `expired` once it can no longer start conversions.
+ */
+function shownUploadOf(item: WorkspaceItem, now: number, uploadState: UploadState): UploadState {
+  const { status } = uploadState
+  if (status === 'hashing' || status === 'uploading' || status === 'error') {
+    return uploadState
+  }
+  const uploaded = liveUpload(item, now)
+  if (uploaded) {
+    return { status: 'ready', ...uploaded }
+  }
+  return item.uploaded ? { status: 'expired' } : uploadState
 }
 
 /**
@@ -47,6 +77,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
   const { state: uploadState, upload, abort } = useUpload()
   const live = useQueries({ queries: conversions.map(({ id }) => conversionQuery(id)) })
   const isUploaded = item.uploaded !== null
+  const now = useNow(item.uploaded ? [Date.parse(item.uploaded.expiresAt)] : [])
 
   useEffect(() => {
     if (!file || isUploaded) {
@@ -103,12 +134,11 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
     )
   }
 
-  const shownUpload: UploadState = item.uploaded
-    ? { status: 'ready', ...item.uploaded }
-    : uploadState
+  const shownUpload = shownUploadOf(item, now, uploadState)
   const { text, ...shown } = uploadView(
     item.name,
     shownUpload,
+    now,
     detectedLabel(item.name, item.uploaded?.format, rows),
     retryUpload,
   )
@@ -119,8 +149,12 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       file={file}
       getDescription={({ type, size }) => [type, size, text].filter(Boolean).join(' • ')}
       onRemove={() => remove(key)}
+      getRemoveLabel={(name) => `Delete ${name}`}
       {...shown}
     >
+      <p aria-live="polite" className="text-destructive text-sm empty:hidden">
+        {item.deleteError === null ? null : `Couldn't delete: ${item.deleteError}`}
+      </p>
       {shownUpload.status === 'error' ? null : (
         <FormatPicker
           fileName={item.name}

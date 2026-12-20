@@ -6,6 +6,7 @@ import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useUpload } from '@/hooks/useUpload'
 import { startConversion } from '@/lib/converter/startConversion'
 import type { ConversionState, RestoredConversion, UploadResult } from '@/lib/converter/types'
+import { fileList, fileOut } from '@/test/fileOut'
 import { renderWithClient } from '@/test/queryClient'
 import { stubApi } from '@/test/stubApi'
 import { ConverterWorkspace } from './ConverterWorkspace'
@@ -22,7 +23,11 @@ let restored: RestoredConversion[] = []
 beforeEach(() => {
   liveState = undefined
   restored = []
-  upload.mockImplementation(async (file) => ({ fileId: `id-${file.name}`, format: 'md' }))
+  upload.mockImplementation(async (file) => ({
+    fileId: `id-${file.name}`,
+    format: 'md',
+    expiresAt: '2999-01-01T00:00:00Z',
+  }))
   vi.mocked(useUpload).mockImplementation(() => ({
     state: { status: 'idle' },
     upload,
@@ -66,6 +71,7 @@ function stubWorkspaceApi(
     '/api/v1/limits': () =>
       Response.json({ max_upload_size: maxUploadSize, file_ttl_seconds: 86_400 }),
     '/api/v1/formats': () => Response.json(formats),
+    '/api/v1/files': () => fileList(fileOut({ id: 'out' })),
   })
 }
 
@@ -168,9 +174,9 @@ describe('ConverterWorkspace', () => {
     render()
     await addFiles(user, 'a.md')
 
-    await user.click(await screen.findByRole('button', { name: 'Remove a.md' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete a.md' }))
 
-    expect(screen.queryByText('a.md')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('a.md')).not.toBeInTheDocument())
     expect(screen.getByText('Choose files')).toBeInTheDocument()
   })
 
@@ -229,7 +235,11 @@ describe('ConverterWorkspace', () => {
       categories: [],
       converters: [],
     })
-    upload.mockImplementation(async (file) => ({ fileId: `id-${file.name}`, format: 'avif' }))
+    upload.mockImplementation(async (file) => ({
+      fileId: `id-${file.name}`,
+      format: 'avif',
+      expiresAt: '2999-01-01T00:00:00Z',
+    }))
     const user = userEvent.setup()
     render()
     await waitFor(() => expect(fileInput()).toBeEnabled())

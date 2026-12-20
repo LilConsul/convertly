@@ -52,3 +52,16 @@ export function formatDuration(seconds: number): string {
   }
   return `${decimal.format(seconds)} seconds`
 }
+
+const time = new Intl.DateTimeFormat('en', { timeStyle: 'short' })
+const dateTime = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+/** A moment in local time, without its date on `now`'s day: `"2:30 PM"` or `"Dec 20, 2:30 PM"`. */
+export function formatDateTime(date: Date, now: Date): string {
+  return date.toDateString() === now.toDateString() ? time.format(date) : dateTime.format(date)
+}

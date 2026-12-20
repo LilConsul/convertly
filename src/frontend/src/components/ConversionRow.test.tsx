@@ -5,14 +5,21 @@ import type { WorkspaceConversion } from '@/hooks/useWorkspace'
 import { conversionQuery } from '@/lib/converter/conversionState'
 import type { ConversionState } from '@/lib/converter/types'
 import { conversionOut } from '@/test/conversionOut'
+import { fileList, fileOut } from '@/test/fileOut'
 import { createTestQueryClient, renderWithClient } from '@/test/queryClient'
-import { requestedPaths, stubApi } from '@/test/stubApi'
+import { errorBody, requestedPaths, stubApi } from '@/test/stubApi'
 import { ConversionRow } from './ConversionRow'
 
 let fetchMock: ReturnType<typeof stubApi>
+let resultExpiresAt = '2999-01-01T00:00:00Z'
+let resultInfo = () => fileList(fileOut({ expires_at: resultExpiresAt }))
+const defaultResultInfo = resultInfo
 
 beforeEach(() => {
+  resultExpiresAt = '2999-01-01T00:00:00Z'
+  resultInfo = defaultResultInfo
   fetchMock = stubApi({
+    '/api/v1/files': () => resultInfo(),
     '/api/v1/formats': () =>
       Response.json({
         categories: [],
@@ -58,6 +65,71 @@ describe('ConversionRow', () => {
       'href',
       '/api/v1/files/r1/content',
     )
+  })
+
+  it('downloads under the name the server gives', async () => {
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    expect(await screen.findByRole('link', { name: 'Download WebP' })).toHaveAttribute(
+      'download',
+      '',
+    )
+  })
+
+  it('shows the result size and when it expires', async () => {
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    expect(await screen.findByText(/^Done • 48\.2 kB • Expires /)).toBeVisible()
+  })
+
+  it('shows Expired and Convert again once the result expired', async () => {
+    resultExpiresAt = new Date(Date.now() + 300).toISOString()
+    const onRetry = vi.fn<() => void>()
+    renderRow({ status: 'done', resultFileId: 'r1' }, onRetry)
+    const user = userEvent.setup()
+    expect(await screen.findByRole('link', { name: 'Download WebP' })).toBeVisible()
+
+    expect(await screen.findByText('Expired', {}, { timeout: 2000 })).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Download WebP' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Convert again' }))
+    expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  it('shows Expired when the API no longer has the result', async () => {
+    resultInfo = () => Response.json(errorBody('not_found', 404, 'Not found.'), { status: 404 })
+    renderRow({ status: 'done', resultFileId: 'r1' }, () => undefined)
+
+    expect(await screen.findByText('Expired')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Download WebP' })).not.toBeInTheDocument()
+  })
+
+  it('keeps Download when the result info cannot be fetched', async () => {
+    resultInfo = () =>
+      Response.json(errorBody('service_unavailable', 503, 'Down.'), { status: 503 })
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    await waitFor(() => expect(requestedPaths(fetchMock)).toContain('/api/v1/files'))
+    expect(await screen.findByText('Done')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Download WebP' })).toBeVisible()
+  })
+
+  it('never offers Download for a failed or cancelled conversion', async () => {
+    const { unmount } = renderRow({ status: 'failed', message: 'Boom' })
+    expect(await screen.findByText('Boom')).toBeVisible()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    unmount()
+
+    renderRow({ status: 'cancelled' })
+    expect(await screen.findByText('Cancelled')).toBeVisible()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('offers nothing for an expired restored result', async () => {
+    resultInfo = () => Response.json(errorBody('not_found', 404, 'Not found.'), { status: 404 })
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    expect(await screen.findByText('Expired')).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('cancels a running conversion', async () => {

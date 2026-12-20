@@ -1,8 +1,10 @@
 import type { components } from '@/lib/api/schema'
 import type { ConversionState, UploadState } from '@/lib/converter/types'
 import { extensionOf } from '@/lib/fileFormats'
+import { formatBytes, formatDateTime } from '@/lib/format'
 
 type FormatRow = components['schemas']['FormatRow']
+type FileOut = components['schemas']['FileOut']
 
 /** The API's label for `target`, from any format that converts to it; the key until one does. */
 export const targetLabel = (target: string, rows: FormatRow[] | undefined) =>
@@ -27,11 +29,17 @@ export function conversionStatusText(state: ConversionState) {
       return state.message
     case 'cancelled':
       return 'Cancelled'
+    case 'expired':
+      return 'Expired'
   }
 }
 
+/** A stored file's size and expiry: `"48.2 kB • Expires 2:30 PM"`. */
+export const fileDetailsText = (file: Pick<FileOut, 'size' | 'expires_at'>, now: Date) =>
+  `${formatBytes(file.size)} • Expires ${formatDateTime(new Date(file.expires_at), now)}`
+
 /** The upload part of a file's description; a failed upload is reported through `errorLabel`. */
-export function uploadStatusText(upload: UploadState, detected?: string) {
+export function uploadStatusText(upload: UploadState, now: Date, detected?: string) {
   switch (upload.status) {
     case 'idle':
       return 'Waiting to upload'
@@ -40,8 +48,12 @@ export function uploadStatusText(upload: UploadState, detected?: string) {
       const verb = upload.status === 'hashing' ? 'Preparing' : 'Uploading'
       return upload.progress === null ? verb : `${verb} ${upload.progress}%`
     }
-    case 'ready':
-      return detected ? `Ready • Detected ${detected}` : 'Ready'
+    case 'ready': {
+      const expires = `Expires ${formatDateTime(new Date(upload.expiresAt), now)}`
+      return ['Ready', detected && `Detected ${detected}`, expires].filter(Boolean).join(' • ')
+    }
+    case 'expired':
+      return 'Expired'
     case 'error':
       return undefined
   }

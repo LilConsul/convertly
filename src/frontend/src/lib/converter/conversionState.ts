@@ -13,7 +13,10 @@ const POLL_INTERVAL_MS = 1000
 
 /** Whether the conversion ended: done, failed or cancelled. */
 export const isFinished = (state: ConversionState | undefined) =>
-  state?.status === 'done' || state?.status === 'failed' || state?.status === 'cancelled'
+  state?.status === 'done' ||
+  state?.status === 'failed' ||
+  state?.status === 'cancelled' ||
+  state?.status === 'expired'
 
 /** Whether the API takes a cancel for the conversion now: it is queued or running. */
 export const isCancellable = (state: ConversionState | undefined) =>

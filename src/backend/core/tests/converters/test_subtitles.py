@@ -149,6 +149,22 @@ def test_webvtt_to_webvtt_keeps_the_cue_text_but_not_notes_or_names(tmp_path):
     assert not any(word in text for word in ("intro", "NOTE", "scene-2"))
 
 
+def test_webvtt_cues_are_read_as_a_browser_reads_them(tmp_path):
+    """A line with an arrow starts a cue even without a blank line before it, and a cue whose
+    timings cannot be read is left out with its text, so a stray arrow ends the cue before."""
+    vtt = (
+        "WEBVTT\n\n00:01.000 --> 00:02.000\none\n00:03.000 --> 00:04.000\ntwo\n\n"
+        "00:05 --> 00:06\nno milliseconds\n\n00:07.000 --> 00:08.000\nthree\nNext --> Finish\n"
+    )
+    out = convert(_write(tmp_path / "in.vtt", vtt), "ass").output
+    subs = pysubs2.SSAFile.from_string(out.read_text("utf-8"), format_="ass")
+    assert [(event.start, event.end, event.text) for event in subs] == [
+        (1000, 2000, "one"),
+        (3000, 4000, "two"),
+        (7000, 8000, "three"),
+    ]
+
+
 @pytest.mark.parametrize(
     "block",
     [f"NOTE {'x' * 100_000}", f"00:03.000 --> 00:04.000\n{'<' * 5_000}"],

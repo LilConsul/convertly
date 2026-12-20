@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -407,9 +407,10 @@ The timings carry over to the millisecond, except that ASS and SSA store hundred
 format as target, such as `-t srt` for an `.srt` file, keeps the text of every subtitle as it is,
 tags and all. Going from another format to `srt` or `vtt` keeps italic, underline and strikeout
 but drops bold, colours, styles and positions. WebVTT cue settings (such as `align:start`), cue
-names, `NOTE` and `STYLE` blocks are not kept in any conversion. The result is always UTF-8. A subtitle file is recognized by its extension and then
-checked by how it starts; an `.ass` file must have a `[V4+ Styles]` section and an `.ssa` file a
-`[V4 Styles]` one, since that is what tells them apart.
+names, `NOTE` and `STYLE` blocks are not kept in any conversion, and a cue whose timings cannot be
+read is left out, as in a browser. The result is always UTF-8. A subtitle file is recognized by
+its extension and then checked by how it starts; an `.ass` file must have a `[V4+ Styles]` section
+and an `.ssa` file a `[V4 Styles]` one, since that is what tells them apart.
 
 The options:
 

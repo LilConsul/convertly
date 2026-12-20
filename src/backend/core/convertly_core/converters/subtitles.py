@@ -47,7 +47,8 @@ class SubtitleConverter(Converter):
     Timings carry over to the millisecond (ASS and SSA store hundredths). The same format as
     target keeps the text of every subtitle as it is. Going from another format to srt or vtt
     keeps italic, underline and strikeout but drops bold, colours, styles and positions. WebVTT
-    cue settings, cue names, notes and style blocks are not kept. The output is always UTF-8.
+    cue settings, cue names, notes and style blocks are not kept, and a cue whose timings cannot
+    be read is left out, as in a browser. The output is always UTF-8.
     """
 
     name = "subtitles"
@@ -170,24 +171,29 @@ def _parse(
 def _parse_webvtt(text: str, *, keep_markup: bool) -> SSAFile:
     """Read WebVTT cue by cue: only the timing line of each cue and the text under it.
 
-    pysubs2 reads WebVTT as SRT, so a cue name or NOTE block ends up in the text of the cue before,
-    and a line with two inline timestamps reads as a new cue.
+    As in a browser, every line with `-->` starts a cue, even without a blank line before it, and
+    a cue whose timings cannot be read is left out. pysubs2 reads WebVTT as SRT, so a cue name or
+    NOTE block ends up in the text of the cue before, and a line with two inline timestamps reads
+    as a new cue.
     """
     import pysubs2
     from pysubs2.formats import WebVTTFormat
 
     subs = pysubs2.SSAFile()
     for block in re.split(r"\n[ \t]*\n", text):
-        # Anchored, so a long line is scanned once. The cue name, if any, is the line before.
-        timing = re.search(r"^.*-->.*", block, re.MULTILINE)
-        if timing is None:  # the header, or a NOTE, STYLE or REGION block
-            continue
-        # Not exactly two timestamps raises ValueError, which _parse reports as unreadable.
-        start, end = map(WebVTTFormat.timestamp_to_ms, WebVTTFormat.TIMESTAMP.findall(timing[0]))
-        cue = block[timing.end() :].strip()
-        if not keep_markup:
-            cue = html.unescape(_VTT_TAG.sub(_ssa_tag, cue))
-        subs.append(pysubs2.SSAEvent(start=start, end=end, text=cue.replace("\n", "\\N")))
+        # Anchored, so a long line is scanned once. Lines before the first timing line are the
+        # header, a NOTE, STYLE or REGION block, or the cue name.
+        parts = re.split(r"^(.*-->.*)$", block, flags=re.MULTILINE)
+        for timing, body in zip(parts[1::2], parts[2::2], strict=True):
+            timestamps = WebVTTFormat.TIMESTAMP.findall(timing)
+            try:
+                start, end = map(WebVTTFormat.timestamp_to_ms, timestamps)
+            except ValueError:  # not two timestamps it can read, so a browser skips the cue too
+                continue
+            cue = body.strip()
+            if not keep_markup:
+                cue = html.unescape(_VTT_TAG.sub(_ssa_tag, cue))
+            subs.append(pysubs2.SSAEvent(start=start, end=end, text=cue.replace("\n", "\\N")))
     return subs
 
 

@@ -33,6 +33,13 @@ export function formatOr(items: readonly string[]): string {
   return alternatives.format(items)
 }
 
+const numberFormat = new Intl.NumberFormat('en')
+
+/** A number as English text: `formatNumber(12500)` is `"12,500"`. */
+export function formatNumber(value: number): string {
+  return numberFormat.format(value)
+}
+
 const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 })
 
 const DURATION_UNITS = [

@@ -13,14 +13,17 @@ import { useConversionEvents } from '@/hooks/useConversionEvents'
 import { useNow } from '@/hooks/useNow'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useAppContext } from '@/lib/api/AppContext'
-import { hasErrorCode, messageOf } from '@/lib/api/errors'
+import { hasErrorCode, messageOf, messagesByField } from '@/lib/api/errors'
 import { cancelConversion } from '@/lib/converter/cancelConversion'
+import { conversionOptions } from '@/lib/converter/conversionOptions'
 import { conversionQuery, isCancellable, isFinished } from '@/lib/converter/conversionState'
 import { deleteFile } from '@/lib/converter/deleteFile'
 import { startConversion } from '@/lib/converter/startConversion'
 import { convertibleTargets } from '@/lib/converter/targets'
 import type { UploadResult } from '@/lib/converter/types'
+import type { OptionValues } from '@/lib/options'
 import { hasPassed } from '@/lib/time'
+import { pickEntries } from '@/lib/utils'
 
 /** One started format of a file; `id` is `null` until the server accepts it. */
 export type WorkspaceConversion = {
@@ -30,6 +33,10 @@ export type WorkspaceConversion = {
   /** Not sent yet: the session has `max_active_conversions` queued or running. */
   waiting: boolean
   error: string | null
+  /** What its start sends, and a retry sends again. */
+  options: OptionValues
+  /** The API's messages by option name when it refused the start with `invalid_options`, else `null`. */
+  optionErrors: Readonly<Record<string, string>> | null
 }
 
 export type WorkspaceItem = {
@@ -46,6 +53,8 @@ export type WorkspaceItem = {
   deleteError: string | null
   /** Formats picked and not started yet, in pick order. */
   targets: string[]
+  /** The options set for each picked format, until it starts. */
+  targetOptions: Readonly<Record<string, OptionValues>>
   /** Started formats, in start order. */
   conversions: WorkspaceConversion[]
 }
@@ -62,9 +71,12 @@ export type Workspace = {
   remove(key: string): void
   setUploaded(key: string, result: UploadResult): void
   setTargets(key: string, targets: string[]): void
+  setTargetOptions(key: string, target: string, values: OptionValues): void
+  /** Changes the options a failed conversion's retry sends. */
+  setConversionOptions(key: string, conversionKey: string, values: OptionValues): void
   /** Queues every picked format the uploaded file's detected format can still produce; each starts once a slot frees. */
   convert(): void
-  /** Queues one conversion of the item again with the same target. */
+  /** Queues one conversion of the item again with the same target and options. */
   retry(key: string, conversionKey: string): void
 }
 
@@ -103,6 +115,7 @@ function fileIdsOf(item: WorkspaceItem, queryClient: QueryClient): string[] {
 const withoutUnstarted = (item: WorkspaceItem): WorkspaceItem => ({
   ...item,
   targets: [],
+  targetOptions: {},
   conversions: item.conversions.filter(({ waiting }) => !waiting),
 })
 
@@ -158,7 +171,13 @@ function withRefusedStart(
   return changeConversion(items, key, conversionKey, (started) =>
     hasErrorCode(error, 'active_conversions_limit')
       ? { ...started, waiting: true }
-      : { ...started, error: messageOf(error) },
+      : {
+          ...started,
+          error: messageOf(error),
+          optionErrors: hasErrorCode(error, 'invalid_options')
+            ? messagesByField(error, 'invalid_options', 'options.')
+            : null,
+        },
   )
 }
 
@@ -200,6 +219,7 @@ function withRestored(
             deleteError: null,
             restoredFileId: entry.fileId,
             targets: [],
+            targetOptions: {},
             conversions: [conversion],
           },
         ]
@@ -252,7 +272,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const nextConversion = useCallback(
-    (target: string, id: string | null = null): WorkspaceConversion => {
+    (
+      target: string,
+      { id = null, options = {} }: { id?: string | null; options?: OptionValues } = {},
+    ): WorkspaceConversion => {
       conversionCounter.current += 1
       return {
         key: `conversion-${conversionCounter.current}`,
@@ -260,6 +283,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         id,
         waiting: id === null,
         error: null,
+        options,
+        optionErrors: null,
       }
     },
     [],
@@ -277,6 +302,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           deleteError: null,
           restoredFileId: null,
           targets: [],
+          targetOptions: {},
           conversions: [],
         }),
       )
@@ -329,8 +355,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const setTargets = useCallback((key: string, targets: string[]) => {
-    setItems((current) => changeItem(current, key, (item) => ({ ...item, targets })))
+    setItems((current) =>
+      changeItem(current, key, (item) => ({
+        ...item,
+        targets,
+        targetOptions: pickEntries(item.targetOptions, targets),
+      })),
+    )
   }, [])
+
+  const setTargetOptions = useCallback((key: string, target: string, values: OptionValues) => {
+    setItems((current) =>
+      changeItem(current, key, (item) => ({
+        ...item,
+        targetOptions: { ...item.targetOptions, [target]: values },
+      })),
+    )
+  }, [])
+
+  const setConversionOptions = useCallback(
+    (key: string, conversionKey: string, values: OptionValues) => {
+      setItems((current) =>
+        changeConversion(current, key, conversionKey, (conversion) => ({
+          ...conversion,
+          options: values,
+        })),
+      )
+    },
+    [],
+  )
 
   // A retry reuses the variables, so every attempt of one start sends the same idempotency key.
   const { mutateAsync: submit } = useMutation({
@@ -356,7 +409,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // Sends the conversion's start; it must already be marked not waiting.
   const start = useCallback(
     (key: string, fileId: string, conversion: WorkspaceConversion) => {
-      submit({ fileId, target: conversion.target, idempotencyKey: crypto.randomUUID() })
+      submit({
+        fileId,
+        target: conversion.target,
+        options: conversion.options,
+        idempotencyKey: crypto.randomUUID(),
+      })
         .then((id) => {
           seen.current.add(id)
           setItems((current) =>
@@ -387,20 +445,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!uploaded) {
           return []
         }
-        const targets = convertibleTargets(item.targets, uploaded.format, rows)
+        const targets = convertibleTargets(item.targets, uploaded.format, rows).map((target) => {
+          // Values set while the format was guessed from the name may belong to another converter.
+          const names = conversionOptions(uploaded.format, target, formats.data).map(
+            ({ name }) => name,
+          )
+          return { target, options: pickEntries(item.targetOptions[target] ?? {}, names) }
+        })
         return targets.length > 0 ? [{ key: item.key, fileId: uploaded.fileId, targets }] : []
       }),
-    [items, rows, now],
+    [items, rows, formats.data, now],
   )
 
   // New and retried conversions wait here; the effect below sends them as slots free.
   const convert = useCallback(() => {
     for (const { key, targets } of convertible) {
-      const added = targets.map((target) => nextConversion(target))
+      const added = targets.map(({ target, options }) => nextConversion(target, { options }))
       setItems((current) =>
         changeItem(current, key, (item) => ({
           ...item,
           targets: [],
+          targetOptions: {},
           conversions: [...item.conversions, ...added],
         })),
       )
@@ -414,6 +479,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         id: null,
         waiting: true,
         error: null,
+        optionErrors: null,
       })),
     )
   }, [])
@@ -457,7 +523,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
     const conversions = added.map((entry) => ({
       entry,
-      conversion: nextConversion(entry.target, entry.conversionId),
+      conversion: nextConversion(entry.target, { id: entry.conversionId }),
     }))
     setItems((current) => withRestored(current, conversions, nextKey))
   }, [restored, nextKey, nextConversion])
@@ -470,10 +536,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       remove,
       setUploaded,
       setTargets,
+      setTargetOptions,
+      setConversionOptions,
       convert,
       retry,
     }),
-    [items, convertible, add, remove, setUploaded, setTargets, convert, retry],
+    [
+      items,
+      convertible,
+      add,
+      remove,
+      setUploaded,
+      setTargets,
+      setTargetOptions,
+      setConversionOptions,
+      convert,
+      retry,
+    ],
   )
 
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>

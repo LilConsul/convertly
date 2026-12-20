@@ -17,6 +17,7 @@ import type {
   UploadState,
 } from '@/lib/converter/types'
 import { fileList, fileOut } from '@/test/fileOut'
+import { imageCatalog } from '@/test/formatsOut'
 import { createTestQueryClient } from '@/test/queryClient'
 import { errorBody, stubApi } from '@/test/stubApi'
 import { WorkspaceRow } from './WorkspaceRow'
@@ -53,6 +54,7 @@ beforeEach(() => {
     '/api/v1/formats': () =>
       Response.json({
         categories: [],
+        converters: [],
         formats: [
           {
             format: 'png',
@@ -270,6 +272,29 @@ describe('WorkspaceRow', () => {
     await waitFor(() => expect(startConversion).toHaveBeenCalledTimes(2))
     expect(startConversion).toHaveBeenLastCalledWith(
       expect.objectContaining({ fileId: 'f1', target: 'png' }),
+    )
+  })
+
+  it('starts a format with the options set under it', async () => {
+    const [png] = imageCatalog.formats
+    stubApi({
+      '/api/v1/files': () => fileList(fileOut()),
+      '/api/v1/formats': () =>
+        Response.json({
+          ...imageCatalog,
+          formats: [{ ...png, format: 'jpg', extensions: ['.jpg'] }],
+        }),
+    })
+    const { user } = await uploadedRow('JPEG')
+
+    await user.click(screen.getByRole('button', { name: 'Options for JPEG' }))
+    await user.type(screen.getByRole('spinbutton', { name: 'Quality' }), '85')
+    await user.click(screen.getByRole('button', { name: 'Go' }))
+
+    await waitFor(() =>
+      expect(startConversion).toHaveBeenCalledWith(
+        expect.objectContaining({ target: 'jpg', options: { quality: 85 } }),
+      ),
     )
   })
 

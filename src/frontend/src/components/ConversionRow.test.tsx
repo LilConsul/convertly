@@ -6,6 +6,7 @@ import { conversionQuery } from '@/lib/converter/conversionState'
 import type { ConversionState } from '@/lib/converter/types'
 import { conversionOut } from '@/test/conversionOut'
 import { fileList, fileOut } from '@/test/fileOut'
+import { imageCatalog } from '@/test/formatsOut'
 import { createTestQueryClient, renderWithClient } from '@/test/queryClient'
 import { errorBody, requestedPaths, stubApi } from '@/test/stubApi'
 import { ConversionRow } from './ConversionRow'
@@ -23,6 +24,7 @@ beforeEach(() => {
     '/api/v1/formats': () =>
       Response.json({
         categories: [],
+        converters: [],
         formats: [
           {
             format: 'png',
@@ -41,16 +43,29 @@ const conversion: WorkspaceConversion = {
   id: 'c1',
   waiting: false,
   error: null,
+  options: {},
+  optionErrors: null,
 }
 
-function renderRow(state: ConversionState | undefined, onRetry?: () => void) {
+function renderRow(
+  state: ConversionState | undefined,
+  onRetry?: () => void,
+  shown: WorkspaceConversion = conversion,
+  onOptionsChange?: () => void,
+) {
   const client = createTestQueryClient()
   if (state) {
     client.setQueryData(conversionQuery('c1').queryKey, state)
   }
   const rendered = renderWithClient(
     <ul>
-      <ConversionRow name="a.png" conversion={conversion} onRetry={onRetry} />
+      <ConversionRow
+        name="a.png"
+        source="png"
+        conversion={shown}
+        onRetry={onRetry}
+        onOptionsChange={onOptionsChange}
+      />
     </ul>,
     client,
   )
@@ -165,8 +180,10 @@ describe('ConversionRow', () => {
       <ul>
         <ConversionRow
           name="a.png"
+          source="png"
           conversion={{ ...conversion, id: null, waiting: true }}
           onRetry={() => undefined}
+          onOptionsChange={undefined}
         />
       </ul>,
     )
@@ -182,5 +199,50 @@ describe('ConversionRow', () => {
     client.setQueryData(conversionQuery('c1').queryKey, { status: 'done', resultFileId: 'r1' })
 
     expect(await screen.findByText('a.png to WebP is done')).toBeInTheDocument()
+  })
+
+  describe('refused for invalid options', () => {
+    const QUALITY_TOO_HIGH = '`options.quality`: Input should be less than or equal to 100.'
+    const refused: WorkspaceConversion = {
+      ...conversion,
+      target: 'jpg',
+      id: null,
+      error: QUALITY_TOO_HIGH,
+      options: { quality: 150 },
+      optionErrors: { quality: QUALITY_TOO_HIGH },
+    }
+
+    beforeEach(() => {
+      stubApi({ '/api/v1/formats': () => Response.json(imageCatalog) })
+    })
+
+    it('shows the form open with the value and the error under its field', async () => {
+      const user = userEvent.setup()
+      const onRetry = vi.fn()
+      renderRow(undefined, onRetry, refused, vi.fn())
+
+      const quality = await screen.findByRole('spinbutton', { name: 'Quality' })
+      expect(quality).toHaveValue(150)
+      expect(quality).toHaveAttribute('aria-invalid', 'true')
+      expect(quality).toHaveAccessibleDescription(expect.stringContaining(QUALITY_TOO_HIGH))
+
+      await user.click(screen.getByRole('button', { name: 'Retry' }))
+      expect(onRetry).toHaveBeenCalledOnce()
+    })
+
+    it('opens the form without a field error when the API named no field', async () => {
+      renderRow(undefined, vi.fn(), { ...refused, optionErrors: {} }, vi.fn())
+
+      const quality = await screen.findByRole('spinbutton', { name: 'Quality' })
+      expect(quality).not.toHaveAttribute('aria-invalid')
+      expect(screen.getByText(QUALITY_TOO_HIGH)).toBeVisible()
+    })
+
+    it('shows no form on a restored row', async () => {
+      renderRow(undefined, undefined, refused, undefined)
+
+      expect(await screen.findByText(QUALITY_TOO_HIGH)).toBeInTheDocument()
+      expect(screen.queryByRole('spinbutton', { name: 'Quality' })).not.toBeInTheDocument()
+    })
   })
 })

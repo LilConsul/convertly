@@ -34,6 +34,11 @@ beforeEach(() => {
         ],
       }),
     '/api/v1/conversions/c1': () => Response.json(conversionOut({ id: 'c1', status: 'cancelled' })),
+    '/api/v1/conversions/c1/share': () =>
+      Response.json(
+        { url: '/api/v1/shared/tok', expires_at: '2999-01-01T00:00:00Z' },
+        { status: 201 },
+      ),
   })
 })
 
@@ -73,6 +78,34 @@ function renderRow(
 }
 
 describe('ConversionRow', () => {
+  it('shows Share only for a done conversion', async () => {
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    expect(await screen.findByRole('button', { name: 'Share WebP' })).toBeEnabled()
+  })
+
+  it.each<ConversionState>([
+    { status: 'running', percent: 40 },
+    { status: 'failed', message: 'Broken.' },
+    { status: 'cancelled' },
+  ])('offers no Share while $status', async (state) => {
+    renderRow(state, () => undefined)
+
+    await screen.findByText(/WebP •/)
+    expect(screen.queryByRole('button', { name: 'Share WebP' })).not.toBeInTheDocument()
+  })
+
+  it('a restored done conversion can share', async () => {
+    const user = userEvent.setup()
+    renderRow({ status: 'done', resultFileId: 'r1' }, undefined)
+
+    await user.click(await screen.findByRole('button', { name: 'Share WebP' }))
+
+    expect(await screen.findByRole('textbox', { name: 'Share link for WebP' })).toHaveValue(
+      `${window.location.origin}/api/v1/shared/tok`,
+    )
+  })
+
   it('offers the result as a download named after the format', async () => {
     renderRow({ status: 'done', resultFileId: 'r1' })
 

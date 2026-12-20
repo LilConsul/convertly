@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
 import { FormatOptions } from '@/components/FormatOptions'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { RowButton } from '@/components/RowButton'
+import { ShareResult } from '@/components/ShareResult'
+import { buttonVariants } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useAnnouncement } from '@/hooks/useAnnouncement'
 import { useConversion } from '@/hooks/useConversion'
@@ -19,14 +20,6 @@ import type { ConversionState } from '@/lib/converter/types'
 import type { OptionValues } from '@/lib/options'
 import { hasPassed } from '@/lib/time'
 import { cn } from '@/lib/utils'
-
-export function RowButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={onClick}>
-      {children}
-    </Button>
-  )
-}
 
 /** A conversion as its row shows it; the live state only exists once the server has an id. */
 export function stateOfWorkspaceConversion(
@@ -53,6 +46,19 @@ function stateWithExpiry(
 ): ConversionState {
   const gone = info === null || (info !== undefined && hasPassed(info.expires_at, now))
   return state.status === 'done' && gone ? { status: 'expired' } : state
+}
+
+/** What the row adds after the status: a result's size and expiry, or a queued start's estimate. */
+function detailsText(
+  state: ConversionState,
+  info: Parameters<typeof fileDetailsText>[0] | null | undefined,
+  now: number,
+) {
+  if (state.status === 'done' && info) {
+    return ` • ${fileDetailsText(info, new Date(now))}`
+  }
+  const start = estimatedStartText(state, new Date(now))
+  return start ? ` • ${start}` : ''
 }
 
 /** The one action `state` allows: Cancel, Download, Retry or Convert again; nothing for none. */
@@ -96,10 +102,10 @@ function ConversionAction({
 }
 
 /**
- * One format of a file: its state, a progress bar while it runs, and the one action that state
- * allows. `onRetry` and `onOptionsChange` are `undefined` for a restored conversion, whose file
- * this tab cannot send again. A start refused for its options shows them open, so they can be fixed
- * before Retry.
+ * One format of a file: its state, a progress bar while it runs, the one action that state allows,
+ * and Share once it is done. `onRetry` and `onOptionsChange` are `undefined` for a restored
+ * conversion, whose file this tab cannot send again. A start refused for its options shows them
+ * open, so they can be fixed before Retry.
  */
 export function ConversionRow({
   name,
@@ -132,13 +138,7 @@ export function ConversionRow({
   // The conversion goes on after a refused cancel, so its state and Cancel stay.
   const refused = isCancellable(state) && live.cancelError !== null
 
-  const start = estimatedStartText(state, new Date(now))
-  const details =
-    state.status === 'done' && info
-      ? ` • ${fileDetailsText(info, new Date(now))}`
-      : start
-        ? ` • ${start}`
-        : ''
+  const details = detailsText(state, info, now)
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -160,6 +160,9 @@ export function ConversionRow({
         />
       ) : null}
       <ConversionAction state={state} label={label} onCancel={live.cancel} onRetry={onRetry} />
+      {state.status === 'done' && conversion.id !== null ? (
+        <ShareResult conversionId={conversion.id} label={label} />
+      ) : null}
       <span className="sr-only" aria-live="polite">
         {announcement}
       </span>

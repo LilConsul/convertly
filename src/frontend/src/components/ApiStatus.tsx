@@ -3,9 +3,10 @@ import { Button } from '@/components/ui/button'
 import { useAppContext } from '@/lib/api/AppContext'
 import { cn } from '@/lib/utils'
 
-/** API health from the app context, with a button to check again now. */
+/** API health from the app context, with a button to check health and readiness again now. */
 export function ApiStatus() {
-  const { isFetching, isSuccess, refetch, data } = useAppContext().health
+  const { health, ready } = useAppContext()
+  const { isFetching, isSuccess, data } = health
 
   return (
     <div className="flex items-center gap-2 text-sm">
@@ -24,7 +25,14 @@ export function ApiStatus() {
           {isFetching ? 'checking…' : isSuccess ? data.status : 'unreachable'}
         </span>
       </span>
-      <Button variant="ghost" size="sm" onClick={() => void refetch()}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          void health.refetch()
+          void ready.refetch()
+        }}
+      >
         <RotateCw data-icon="inline-start" />
         Check again
       </Button>

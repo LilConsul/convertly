@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { renderWithClient } from '@/test/queryClient'
@@ -50,5 +50,19 @@ describe('ApiStatus', () => {
 
     expect(await screen.findByText('ok')).toBeInTheDocument()
     expect(requestsTo(fetchMock, '/api/v1/health')).toEqual(['/api/v1/health', '/api/v1/health'])
+  })
+
+  it('checks readiness again when the button is clicked', async () => {
+    const user = userEvent.setup()
+    const fetchMock = stubApi({
+      '/api/v1/health': () => Response.json({ status: 'ok' }),
+      '/api/v1/ready': () => Response.json({ status: 'ready' }),
+    })
+    renderWithClient(<ApiStatus />)
+    expect(await screen.findByText('ok')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Check again' }))
+
+    await waitFor(() => expect(requestsTo(fetchMock, '/api/v1/ready')).toHaveLength(2))
   })
 })

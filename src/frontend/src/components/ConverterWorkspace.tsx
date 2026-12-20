@@ -7,6 +7,8 @@ import {
   useFileUpload,
 } from '@/components/FileUpload'
 import { QueueLoad } from '@/components/QueueLoad'
+import { ServiceWarning } from '@/components/ServiceWarning'
+import { SessionUsage } from '@/components/SessionUsage'
 import { Button } from '@/components/ui/button'
 import { WorkspaceRow } from '@/components/WorkspaceRow'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
@@ -36,7 +38,9 @@ function Workspace() {
         {health.isError ? (
           <p className="text-muted-foreground">The converter can’t be reached right now.</p>
         ) : null}
+        <ServiceWarning />
         <QueueLoad />
+        <SessionUsage />
       </div>
 
       <FileUpload

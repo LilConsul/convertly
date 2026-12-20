@@ -135,6 +135,10 @@ jobs:
       - run: uv sync --locked --all-extras
       # Without ffmpeg the tests of the video converters would skip.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The official build embeds the templates required by sandboxed document writers.
+      - uses: pandoc/actions/setup@86321b6dd4675f5014c611e05088e10d4939e09e # v1.1.1
+        with:
+          version: "3.10"
       # pytest runs in parallel (xdist, see pyproject.toml). The coverage table goes to the
       # run's summary page.
       - name: pytest
@@ -158,6 +162,9 @@ jobs:
         run: |
           uv build --package convertly-core -o "$RUNNER_TEMP/dist"
           uv build --package convertly-cli -o "$RUNNER_TEMP/dist"
+      - uses: pandoc/actions/setup@86321b6dd4675f5014c611e05088e10d4939e09e # v1.1.1
+        with:
+          version: "3.10"
       - name: Install and convert a file
         run: |
           for python in 3.14 3.15; do

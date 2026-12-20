@@ -131,7 +131,7 @@ def test_converter_options_image():
 
 def test_converter_options_carry_the_targets_an_option_is_limited_to():
     opts = {o.name: o for o in catalog.converter_options("image")}
-    assert opts["quality"].targets == ["jpg"]
+    assert opts["quality"].targets == ["avif", "jpg"]
     assert opts["strip_metadata"].targets is None
 
 
@@ -183,8 +183,8 @@ def test_resolve_category_and_converter_together():
 
 
 def test_resolve_category_only():
-    m = catalog.resolve("Video")
-    assert (m.via, m.categories, m.converters) == ("category", ("video",), ())
+    m = catalog.resolve("Archive")
+    assert (m.via, m.categories, m.converters) == ("category", ("archive",), ())
 
 
 @pytest.mark.usefixtures("isolated_registry")
@@ -393,3 +393,45 @@ def test_unknown_values_are_all_reported():
 def test_extensions_and_mime_types_are_not_formats_in_filters(value):
     with pytest.raises(catalog.CatalogFilterError):
         catalog.filter_catalog(catalog.catalog(), catalog.CatalogFilter(source=value))
+
+
+def test_installable_program(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001
+    from convertly_core.framework import requirements
+
+    monkeypatch.setattr(requirements, "locate", lambda _: None)
+    ffmpeg = requirements.Program("ffmpeg", managed=True)
+    other = requirements.Program("pandoc")
+    only = registry.register(make_converter("a", {"png"}, {"mp4"}, requires=(ffmpeg,)))
+    both = registry.register(make_converter("b", {"png"}, {"gif"}, requires=(ffmpeg, other)))
+    ready = registry.register(make_converter("c", {"png"}, {"jpg"}))
+    assert [catalog.installable(cls) for cls in (only, both, ready)] == [ffmpeg, None, None]
+    found = {t.format: t.installable for t in catalog.targets_for("png")}
+    assert found == {"jpg": None, "gif": None, "mp4": "ffmpeg"}
+
+
+def test_many_pairs_look_for_the_program_once(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001
+    """Looking through PATH is slow, and the completion catalog asks about every pair."""
+    from convertly_core.framework import requirements
+
+    looked = []
+    monkeypatch.setattr(requirements, "locate", looked.append)  # returns None: not found
+    ffmpeg = requirements.Program("ffmpeg", managed=True)
+    sources = {"mp4", "mkv", "webm", "avi"}
+    registry.register(make_converter("a", sources, {"gif", "webp", "mp3"}, requires=(ffmpeg,)))
+    for source in sources:
+        assert all(t.installable == "ffmpeg" for t in catalog.targets_for(source))
+    assert len(looked) <= 2  # why it is missing, and whether it can be installed
+
+
+def test_a_broken_setting_is_not_installable(
+    isolated_registry,  # noqa: ARG001
+    make_converter,
+    use_core_settings,
+    tmp_path,
+):
+    from convertly_core.core_settings import CoreSettings
+    from convertly_core.framework.requirements import Program
+
+    use_core_settings(CoreSettings(ffmpeg_path=tmp_path / "gone"))
+    cls = make_converter("a", {"png"}, {"mp4"}, requires=(Program("ffmpeg", managed=True),))
+    assert catalog.installable(cls) is None

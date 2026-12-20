@@ -7,65 +7,937 @@ in convertly_core. Do not edit. -->
 
 | Format | Category | Extensions | Aliases | MIME |
 |:--|:--|:--|:--|:--|
+| AVIF | Image | `.avif`, `.avifs` | `avifs` | `image/avif` |
 | BMP | Image | `.bmp` | - | `image/bmp` |
+| DDS | Image | `.dds` | - | `image/vnd.ms-dds` |
 | GIF | Image | `.gif` | - | `image/gif` |
+| HEIC / HEIF | Image | `.heic`, `.heif`, `.heics`, `.heifs` | `heif`, `heics`, `heifs` | `image/heic` |
+| ICO | Image | `.ico` | - | `image/vnd.microsoft.icon` |
+| JPEG 2000 codestream | Image | `.j2k`, `.j2c`, `.jpc` | `j2c`, `jpc` | `image/j2c` |
+| JPEG 2000 | Image | `.jp2` | - | `image/jp2` |
 | JPEG | Image | `.jpg`, `.jpeg`, `.jpe` | `jpeg`, `jpe` | `image/jpeg` |
+| PBM | Image | `.pbm` | - | `image/x-portable-bitmap` |
+| PCX | Image | `.pcx` | - | `image/vnd.zbrush.pcx` |
+| PGM | Image | `.pgm` | - | `image/x-portable-graymap` |
 | PNG | Image | `.png` | - | `image/png` |
+| PPM | Image | `.ppm` | - | `image/x-portable-pixmap` |
+| PSD | Image | `.psd` | - | `image/vnd.adobe.photoshop` |
+| QOI | Image | `.qoi` | - | `image/qoi` |
+| TGA | Image | `.tga` | - | `image/x-tga` |
 | TIFF | Image | `.tiff`, `.tif` | `tif` | `image/tiff` |
 | WebP | Image | `.webp` | - | `image/webp` |
+| AAC | Audio | `.aac` | - | `audio/aac` |
+| AC3 | Audio | `.ac3` | - | `audio/ac3` |
+| AIFF | Audio | `.aiff`, `.aif`, `.aifc` | `aif` | `audio/aiff` |
+| ALAC | Audio | `.alac` | - | `audio/mp4` |
+| AMR | Audio | `.amr`, `.awb` | - | `audio/amr` |
+| APE | Audio | `.ape` | - | `audio/x-ape` |
+| FLAC | Audio | `.flac` | - | `audio/flac` |
+| M4A | Audio | `.m4a` | - | `audio/mp4` |
+| MKA | Audio | `.mka` | - | `audio/x-matroska` |
+| MP3 | Audio | `.mp3` | - | `audio/mpeg` |
+| Ogg | Audio | `.ogg` | - | `audio/ogg` |
+| Opus | Audio | `.opus` | - | `audio/opus` |
+| WAV | Audio | `.wav` | - | `audio/wav` |
+| WMA | Audio | `.wma` | - | `audio/x-ms-wma` |
+| 3GP | Video | `.3gp`, `.3g2` | - | `video/3gpp` |
+| AVI | Video | `.avi` | - | `video/x-msvideo` |
+| FLV | Video | `.flv` | - | `video/x-flv` |
+| M4V | Video | `.m4v` | - | `video/x-m4v` |
+| MKV | Video | `.mkv` | - | `video/x-matroska` |
+| MOV | Video | `.mov`, `.qt` | - | `video/quicktime` |
+| MP4 | Video | `.mp4` | - | `video/mp4` |
+| MPEG | Video | `.mpeg`, `.mpg` | `mpg` | `video/mpeg` |
+| OGV | Video | `.ogv` | - | `video/ogg` |
+| MPEG-TS | Video | `.ts`, `.mts`, `.m2ts` | - | `video/mp2t` |
+| WebM | Video | `.webm` | - | `video/webm` |
+| WMV | Video | `.wmv` | - | `video/x-ms-wmv` |
+| ODS | Document | `.ods` | - | `application/vnd.oasis.opendocument.spreadsheet` |
 | PDF | Document | `.pdf` | - | `application/pdf` |
+| XLS | Document | `.xls` | - | `application/vnd.ms-excel` |
+| XLSX | Document | `.xlsx` | - | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| ASS | Text | `.ass` | - | `text/x-ssa` |
+| CSV | Text | `.csv` | - | `text/csv` |
+| HTML | Text | `.html`, `.htm` | `htm` | `text/html` |
+| JSON | Text | `.json` | - | `application/json` |
+| JSON Lines | Text | `.jsonl`, `.ndjson` | `ndjson` | `application/x-ndjson` |
+| Property list | Text | `.plist` | - | `application/x-plist` |
+| SubRip | Text | `.srt` | `subrip` | `application/x-subrip` |
+| SSA | Text | `.ssa` | - | `text/x-ssa` |
+| MicroDVD | Text | `.sub` | `microdvd` | `text/x-microdvd` |
+| TOML | Text | `.toml` | - | `application/toml` |
+| TSV | Text | `.tsv`, `.tab` | - | `text/tab-separated-values` |
+| WebVTT | Text | `.vtt` | `webvtt` | `text/vtt` |
+| XML | Text | `.xml` | - | `application/xml` |
+| YAML | Text | `.yaml`, `.yml` | `yml` | `application/yaml` |
+| Feather | Data | `.feather`, `.arrow`, `.ipc` | `arrow` | `application/vnd.apache.arrow.file` |
+| PARQUET | Data | `.parquet` | - | `application/vnd.apache.parquet` |
+| SQLite | Data | `.sqlite`, `.sqlite3`, `.db` | - | `application/vnd.sqlite3` |
 
 ## Conversions
 
 | Source | Target | Converter |
 |:--|:--|:--|
+| `avif` | `avif` | `image` |
+| `avif` | `bmp` | `image` |
+| `avif` | `gif` | `image` |
+| `avif` | `heic` | `heic_image` |
+| `avif` | `ico` | `image` |
+| `avif` | `j2k` | `image` |
+| `avif` | `jp2` | `image` |
+| `avif` | `jpg` | `image` |
+| `avif` | `pbm` | `image` |
+| `avif` | `pcx` | `image` |
+| `avif` | `pdf` | `image_to_pdf` |
+| `avif` | `pgm` | `image` |
+| `avif` | `png` | `image` |
+| `avif` | `ppm` | `image` |
+| `avif` | `qoi` | `image` |
+| `avif` | `tga` | `image` |
+| `avif` | `tiff` | `image` |
+| `avif` | `webp` | `webp` |
+| `bmp` | `avif` | `image` |
 | `bmp` | `bmp` | `image` |
 | `bmp` | `gif` | `image` |
+| `bmp` | `heic` | `heic_image` |
+| `bmp` | `ico` | `image` |
+| `bmp` | `j2k` | `image` |
+| `bmp` | `jp2` | `image` |
 | `bmp` | `jpg` | `image` |
+| `bmp` | `pbm` | `image` |
+| `bmp` | `pcx` | `image` |
+| `bmp` | `pdf` | `image_to_pdf` |
+| `bmp` | `pgm` | `image` |
 | `bmp` | `png` | `image` |
+| `bmp` | `ppm` | `image` |
+| `bmp` | `qoi` | `image` |
+| `bmp` | `tga` | `image` |
 | `bmp` | `tiff` | `image` |
 | `bmp` | `webp` | `webp` |
+| `dds` | `avif` | `image` |
+| `dds` | `bmp` | `image` |
+| `dds` | `gif` | `image` |
+| `dds` | `heic` | `heic_image` |
+| `dds` | `ico` | `image` |
+| `dds` | `j2k` | `image` |
+| `dds` | `jp2` | `image` |
+| `dds` | `jpg` | `image` |
+| `dds` | `pbm` | `image` |
+| `dds` | `pcx` | `image` |
+| `dds` | `pdf` | `image_to_pdf` |
+| `dds` | `pgm` | `image` |
+| `dds` | `png` | `image` |
+| `dds` | `ppm` | `image` |
+| `dds` | `qoi` | `image` |
+| `dds` | `tga` | `image` |
+| `dds` | `tiff` | `image` |
+| `dds` | `webp` | `webp` |
+| `gif` | `avi` | `animation` |
+| `gif` | `avif` | `image` |
 | `gif` | `bmp` | `image` |
 | `gif` | `gif` | `image` |
+| `gif` | `heic` | `heic_image` |
+| `gif` | `ico` | `image` |
+| `gif` | `j2k` | `image` |
+| `gif` | `jp2` | `image` |
 | `gif` | `jpg` | `image` |
+| `gif` | `mkv` | `animation` |
+| `gif` | `mov` | `animation` |
+| `gif` | `mp4` | `animation` |
+| `gif` | `pbm` | `image` |
+| `gif` | `pcx` | `image` |
+| `gif` | `pdf` | `image_to_pdf` |
+| `gif` | `pgm` | `image` |
 | `gif` | `png` | `image` |
+| `gif` | `ppm` | `image` |
+| `gif` | `qoi` | `image` |
+| `gif` | `tga` | `image` |
 | `gif` | `tiff` | `image` |
+| `gif` | `webm` | `animation` |
 | `gif` | `webp` | `webp` |
+| `heic` | `avif` | `heic_image` |
+| `heic` | `bmp` | `heic_image` |
+| `heic` | `gif` | `heic_image` |
+| `heic` | `heic` | `heic_image` |
+| `heic` | `ico` | `heic_image` |
+| `heic` | `j2k` | `heic_image` |
+| `heic` | `jp2` | `heic_image` |
+| `heic` | `jpg` | `heic_image` |
+| `heic` | `pbm` | `heic_image` |
+| `heic` | `pcx` | `heic_image` |
+| `heic` | `pdf` | `heic_to_pdf` |
+| `heic` | `pgm` | `heic_image` |
+| `heic` | `png` | `heic_image` |
+| `heic` | `ppm` | `heic_image` |
+| `heic` | `qoi` | `heic_image` |
+| `heic` | `tga` | `heic_image` |
+| `heic` | `tiff` | `heic_image` |
+| `heic` | `webp` | `heic_to_webp` |
+| `ico` | `avif` | `image` |
+| `ico` | `bmp` | `image` |
+| `ico` | `gif` | `image` |
+| `ico` | `heic` | `heic_image` |
+| `ico` | `ico` | `image` |
+| `ico` | `j2k` | `image` |
+| `ico` | `jp2` | `image` |
+| `ico` | `jpg` | `image` |
+| `ico` | `pbm` | `image` |
+| `ico` | `pcx` | `image` |
+| `ico` | `pdf` | `image_to_pdf` |
+| `ico` | `pgm` | `image` |
+| `ico` | `png` | `image` |
+| `ico` | `ppm` | `image` |
+| `ico` | `qoi` | `image` |
+| `ico` | `tga` | `image` |
+| `ico` | `tiff` | `image` |
+| `ico` | `webp` | `webp` |
+| `j2k` | `avif` | `image` |
+| `j2k` | `bmp` | `image` |
+| `j2k` | `gif` | `image` |
+| `j2k` | `heic` | `heic_image` |
+| `j2k` | `ico` | `image` |
+| `j2k` | `j2k` | `image` |
+| `j2k` | `jp2` | `image` |
+| `j2k` | `jpg` | `image` |
+| `j2k` | `pbm` | `image` |
+| `j2k` | `pcx` | `image` |
+| `j2k` | `pdf` | `image_to_pdf` |
+| `j2k` | `pgm` | `image` |
+| `j2k` | `png` | `image` |
+| `j2k` | `ppm` | `image` |
+| `j2k` | `qoi` | `image` |
+| `j2k` | `tga` | `image` |
+| `j2k` | `tiff` | `image` |
+| `j2k` | `webp` | `webp` |
+| `jp2` | `avif` | `image` |
+| `jp2` | `bmp` | `image` |
+| `jp2` | `gif` | `image` |
+| `jp2` | `heic` | `heic_image` |
+| `jp2` | `ico` | `image` |
+| `jp2` | `j2k` | `image` |
+| `jp2` | `jp2` | `image` |
+| `jp2` | `jpg` | `image` |
+| `jp2` | `pbm` | `image` |
+| `jp2` | `pcx` | `image` |
+| `jp2` | `pdf` | `image_to_pdf` |
+| `jp2` | `pgm` | `image` |
+| `jp2` | `png` | `image` |
+| `jp2` | `ppm` | `image` |
+| `jp2` | `qoi` | `image` |
+| `jp2` | `tga` | `image` |
+| `jp2` | `tiff` | `image` |
+| `jp2` | `webp` | `webp` |
+| `jpg` | `avif` | `image` |
 | `jpg` | `bmp` | `image` |
 | `jpg` | `gif` | `image` |
+| `jpg` | `heic` | `heic_image` |
+| `jpg` | `ico` | `image` |
+| `jpg` | `j2k` | `image` |
+| `jpg` | `jp2` | `image` |
 | `jpg` | `jpg` | `image` |
+| `jpg` | `pbm` | `image` |
+| `jpg` | `pcx` | `image` |
+| `jpg` | `pdf` | `image_to_pdf` |
+| `jpg` | `pgm` | `image` |
 | `jpg` | `png` | `image` |
+| `jpg` | `ppm` | `image` |
+| `jpg` | `qoi` | `image` |
+| `jpg` | `tga` | `image` |
 | `jpg` | `tiff` | `image` |
 | `jpg` | `webp` | `webp` |
+| `pbm` | `avif` | `image` |
+| `pbm` | `bmp` | `image` |
+| `pbm` | `gif` | `image` |
+| `pbm` | `heic` | `heic_image` |
+| `pbm` | `ico` | `image` |
+| `pbm` | `j2k` | `image` |
+| `pbm` | `jp2` | `image` |
+| `pbm` | `jpg` | `image` |
+| `pbm` | `pbm` | `image` |
+| `pbm` | `pcx` | `image` |
+| `pbm` | `pdf` | `image_to_pdf` |
+| `pbm` | `pgm` | `image` |
+| `pbm` | `png` | `image` |
+| `pbm` | `ppm` | `image` |
+| `pbm` | `qoi` | `image` |
+| `pbm` | `tga` | `image` |
+| `pbm` | `tiff` | `image` |
+| `pbm` | `webp` | `webp` |
+| `pcx` | `avif` | `image` |
+| `pcx` | `bmp` | `image` |
+| `pcx` | `gif` | `image` |
+| `pcx` | `heic` | `heic_image` |
+| `pcx` | `ico` | `image` |
+| `pcx` | `j2k` | `image` |
+| `pcx` | `jp2` | `image` |
+| `pcx` | `jpg` | `image` |
+| `pcx` | `pbm` | `image` |
+| `pcx` | `pcx` | `image` |
+| `pcx` | `pdf` | `image_to_pdf` |
+| `pcx` | `pgm` | `image` |
+| `pcx` | `png` | `image` |
+| `pcx` | `ppm` | `image` |
+| `pcx` | `qoi` | `image` |
+| `pcx` | `tga` | `image` |
+| `pcx` | `tiff` | `image` |
+| `pcx` | `webp` | `webp` |
+| `pgm` | `avif` | `image` |
+| `pgm` | `bmp` | `image` |
+| `pgm` | `gif` | `image` |
+| `pgm` | `heic` | `heic_image` |
+| `pgm` | `ico` | `image` |
+| `pgm` | `j2k` | `image` |
+| `pgm` | `jp2` | `image` |
+| `pgm` | `jpg` | `image` |
+| `pgm` | `pbm` | `image` |
+| `pgm` | `pcx` | `image` |
+| `pgm` | `pdf` | `image_to_pdf` |
+| `pgm` | `pgm` | `image` |
+| `pgm` | `png` | `image` |
+| `pgm` | `ppm` | `image` |
+| `pgm` | `qoi` | `image` |
+| `pgm` | `tga` | `image` |
+| `pgm` | `tiff` | `image` |
+| `pgm` | `webp` | `webp` |
+| `png` | `avif` | `image` |
 | `png` | `bmp` | `image` |
 | `png` | `gif` | `image` |
+| `png` | `heic` | `heic_image` |
+| `png` | `ico` | `image` |
+| `png` | `j2k` | `image` |
+| `png` | `jp2` | `image` |
 | `png` | `jpg` | `image` |
+| `png` | `pbm` | `image` |
+| `png` | `pcx` | `image` |
+| `png` | `pdf` | `image_to_pdf` |
+| `png` | `pgm` | `image` |
 | `png` | `png` | `image` |
+| `png` | `ppm` | `image` |
+| `png` | `qoi` | `image` |
+| `png` | `tga` | `image` |
 | `png` | `tiff` | `image` |
 | `png` | `webp` | `webp` |
+| `ppm` | `avif` | `image` |
+| `ppm` | `bmp` | `image` |
+| `ppm` | `gif` | `image` |
+| `ppm` | `heic` | `heic_image` |
+| `ppm` | `ico` | `image` |
+| `ppm` | `j2k` | `image` |
+| `ppm` | `jp2` | `image` |
+| `ppm` | `jpg` | `image` |
+| `ppm` | `pbm` | `image` |
+| `ppm` | `pcx` | `image` |
+| `ppm` | `pdf` | `image_to_pdf` |
+| `ppm` | `pgm` | `image` |
+| `ppm` | `png` | `image` |
+| `ppm` | `ppm` | `image` |
+| `ppm` | `qoi` | `image` |
+| `ppm` | `tga` | `image` |
+| `ppm` | `tiff` | `image` |
+| `ppm` | `webp` | `webp` |
+| `psd` | `avif` | `image` |
+| `psd` | `bmp` | `image` |
+| `psd` | `gif` | `image` |
+| `psd` | `heic` | `heic_image` |
+| `psd` | `ico` | `image` |
+| `psd` | `j2k` | `image` |
+| `psd` | `jp2` | `image` |
+| `psd` | `jpg` | `image` |
+| `psd` | `pbm` | `image` |
+| `psd` | `pcx` | `image` |
+| `psd` | `pdf` | `image_to_pdf` |
+| `psd` | `pgm` | `image` |
+| `psd` | `png` | `image` |
+| `psd` | `ppm` | `image` |
+| `psd` | `qoi` | `image` |
+| `psd` | `tga` | `image` |
+| `psd` | `tiff` | `image` |
+| `psd` | `webp` | `webp` |
+| `qoi` | `avif` | `image` |
+| `qoi` | `bmp` | `image` |
+| `qoi` | `gif` | `image` |
+| `qoi` | `heic` | `heic_image` |
+| `qoi` | `ico` | `image` |
+| `qoi` | `j2k` | `image` |
+| `qoi` | `jp2` | `image` |
+| `qoi` | `jpg` | `image` |
+| `qoi` | `pbm` | `image` |
+| `qoi` | `pcx` | `image` |
+| `qoi` | `pdf` | `image_to_pdf` |
+| `qoi` | `pgm` | `image` |
+| `qoi` | `png` | `image` |
+| `qoi` | `ppm` | `image` |
+| `qoi` | `qoi` | `image` |
+| `qoi` | `tga` | `image` |
+| `qoi` | `tiff` | `image` |
+| `qoi` | `webp` | `webp` |
+| `tga` | `avif` | `image` |
+| `tga` | `bmp` | `image` |
+| `tga` | `gif` | `image` |
+| `tga` | `heic` | `heic_image` |
+| `tga` | `ico` | `image` |
+| `tga` | `j2k` | `image` |
+| `tga` | `jp2` | `image` |
+| `tga` | `jpg` | `image` |
+| `tga` | `pbm` | `image` |
+| `tga` | `pcx` | `image` |
+| `tga` | `pdf` | `image_to_pdf` |
+| `tga` | `pgm` | `image` |
+| `tga` | `png` | `image` |
+| `tga` | `ppm` | `image` |
+| `tga` | `qoi` | `image` |
+| `tga` | `tga` | `image` |
+| `tga` | `tiff` | `image` |
+| `tga` | `webp` | `webp` |
+| `tiff` | `avif` | `image` |
 | `tiff` | `bmp` | `image` |
 | `tiff` | `gif` | `image` |
+| `tiff` | `heic` | `heic_image` |
+| `tiff` | `ico` | `image` |
+| `tiff` | `j2k` | `image` |
+| `tiff` | `jp2` | `image` |
 | `tiff` | `jpg` | `image` |
+| `tiff` | `pbm` | `image` |
+| `tiff` | `pcx` | `image` |
+| `tiff` | `pdf` | `image_to_pdf` |
+| `tiff` | `pgm` | `image` |
 | `tiff` | `png` | `image` |
+| `tiff` | `ppm` | `image` |
+| `tiff` | `qoi` | `image` |
+| `tiff` | `tga` | `image` |
 | `tiff` | `tiff` | `image` |
 | `tiff` | `webp` | `webp` |
+| `webp` | `avif` | `image` |
 | `webp` | `bmp` | `image` |
 | `webp` | `gif` | `image` |
+| `webp` | `heic` | `heic_image` |
+| `webp` | `ico` | `image` |
+| `webp` | `j2k` | `image` |
+| `webp` | `jp2` | `image` |
 | `webp` | `jpg` | `image` |
+| `webp` | `pbm` | `image` |
+| `webp` | `pcx` | `image` |
+| `webp` | `pdf` | `image_to_pdf` |
+| `webp` | `pgm` | `image` |
 | `webp` | `png` | `image` |
+| `webp` | `ppm` | `image` |
+| `webp` | `qoi` | `image` |
+| `webp` | `tga` | `image` |
 | `webp` | `tiff` | `image` |
 | `webp` | `webp` | `webp` |
+| `aac` | `aac` | `audio` |
+| `aac` | `aiff` | `audio` |
+| `aac` | `alac` | `audio` |
+| `aac` | `flac` | `audio` |
+| `aac` | `m4a` | `audio` |
+| `aac` | `mp3` | `audio` |
+| `aac` | `ogg` | `audio` |
+| `aac` | `opus` | `audio` |
+| `aac` | `wav` | `audio` |
+| `ac3` | `aac` | `audio` |
+| `ac3` | `aiff` | `audio` |
+| `ac3` | `alac` | `audio` |
+| `ac3` | `flac` | `audio` |
+| `ac3` | `m4a` | `audio` |
+| `ac3` | `mp3` | `audio` |
+| `ac3` | `ogg` | `audio` |
+| `ac3` | `opus` | `audio` |
+| `ac3` | `wav` | `audio` |
+| `aiff` | `aac` | `audio` |
+| `aiff` | `aiff` | `audio` |
+| `aiff` | `alac` | `audio` |
+| `aiff` | `flac` | `audio` |
+| `aiff` | `m4a` | `audio` |
+| `aiff` | `mp3` | `audio` |
+| `aiff` | `ogg` | `audio` |
+| `aiff` | `opus` | `audio` |
+| `aiff` | `wav` | `audio` |
+| `alac` | `aac` | `audio` |
+| `alac` | `aiff` | `audio` |
+| `alac` | `alac` | `audio` |
+| `alac` | `flac` | `audio` |
+| `alac` | `m4a` | `audio` |
+| `alac` | `mp3` | `audio` |
+| `alac` | `ogg` | `audio` |
+| `alac` | `opus` | `audio` |
+| `alac` | `wav` | `audio` |
+| `amr` | `aac` | `audio` |
+| `amr` | `aiff` | `audio` |
+| `amr` | `alac` | `audio` |
+| `amr` | `flac` | `audio` |
+| `amr` | `m4a` | `audio` |
+| `amr` | `mp3` | `audio` |
+| `amr` | `ogg` | `audio` |
+| `amr` | `opus` | `audio` |
+| `amr` | `wav` | `audio` |
+| `ape` | `aac` | `audio` |
+| `ape` | `aiff` | `audio` |
+| `ape` | `alac` | `audio` |
+| `ape` | `flac` | `audio` |
+| `ape` | `m4a` | `audio` |
+| `ape` | `mp3` | `audio` |
+| `ape` | `ogg` | `audio` |
+| `ape` | `opus` | `audio` |
+| `ape` | `wav` | `audio` |
+| `flac` | `aac` | `audio` |
+| `flac` | `aiff` | `audio` |
+| `flac` | `alac` | `audio` |
+| `flac` | `flac` | `audio` |
+| `flac` | `m4a` | `audio` |
+| `flac` | `mp3` | `audio` |
+| `flac` | `ogg` | `audio` |
+| `flac` | `opus` | `audio` |
+| `flac` | `wav` | `audio` |
+| `m4a` | `aac` | `audio` |
+| `m4a` | `aiff` | `audio` |
+| `m4a` | `alac` | `audio` |
+| `m4a` | `flac` | `audio` |
+| `m4a` | `m4a` | `audio` |
+| `m4a` | `mp3` | `audio` |
+| `m4a` | `ogg` | `audio` |
+| `m4a` | `opus` | `audio` |
+| `m4a` | `wav` | `audio` |
+| `mka` | `aac` | `audio` |
+| `mka` | `aiff` | `audio` |
+| `mka` | `alac` | `audio` |
+| `mka` | `flac` | `audio` |
+| `mka` | `m4a` | `audio` |
+| `mka` | `mp3` | `audio` |
+| `mka` | `ogg` | `audio` |
+| `mka` | `opus` | `audio` |
+| `mka` | `wav` | `audio` |
+| `mp3` | `aac` | `audio` |
+| `mp3` | `aiff` | `audio` |
+| `mp3` | `alac` | `audio` |
+| `mp3` | `flac` | `audio` |
+| `mp3` | `m4a` | `audio` |
+| `mp3` | `mp3` | `audio` |
+| `mp3` | `ogg` | `audio` |
+| `mp3` | `opus` | `audio` |
+| `mp3` | `wav` | `audio` |
+| `ogg` | `aac` | `audio` |
+| `ogg` | `aiff` | `audio` |
+| `ogg` | `alac` | `audio` |
+| `ogg` | `flac` | `audio` |
+| `ogg` | `m4a` | `audio` |
+| `ogg` | `mp3` | `audio` |
+| `ogg` | `ogg` | `audio` |
+| `ogg` | `opus` | `audio` |
+| `ogg` | `wav` | `audio` |
+| `opus` | `aac` | `audio` |
+| `opus` | `aiff` | `audio` |
+| `opus` | `alac` | `audio` |
+| `opus` | `flac` | `audio` |
+| `opus` | `m4a` | `audio` |
+| `opus` | `mp3` | `audio` |
+| `opus` | `ogg` | `audio` |
+| `opus` | `opus` | `audio` |
+| `opus` | `wav` | `audio` |
+| `wav` | `aac` | `audio` |
+| `wav` | `aiff` | `audio` |
+| `wav` | `alac` | `audio` |
+| `wav` | `flac` | `audio` |
+| `wav` | `m4a` | `audio` |
+| `wav` | `mp3` | `audio` |
+| `wav` | `ogg` | `audio` |
+| `wav` | `opus` | `audio` |
+| `wav` | `wav` | `audio` |
+| `wma` | `aac` | `audio` |
+| `wma` | `aiff` | `audio` |
+| `wma` | `alac` | `audio` |
+| `wma` | `flac` | `audio` |
+| `wma` | `m4a` | `audio` |
+| `wma` | `mp3` | `audio` |
+| `wma` | `ogg` | `audio` |
+| `wma` | `opus` | `audio` |
+| `wma` | `wav` | `audio` |
+| `3gp` | `avi` | `video` |
+| `3gp` | `flac` | `soundtrack` |
+| `3gp` | `gif` | `video` |
+| `3gp` | `m4a` | `soundtrack` |
+| `3gp` | `mkv` | `video` |
+| `3gp` | `mov` | `video` |
+| `3gp` | `mp3` | `soundtrack` |
+| `3gp` | `mp4` | `video` |
+| `3gp` | `ogg` | `soundtrack` |
+| `3gp` | `opus` | `soundtrack` |
+| `3gp` | `wav` | `soundtrack` |
+| `3gp` | `webm` | `video` |
+| `3gp` | `webp` | `video` |
+| `avi` | `avi` | `video` |
+| `avi` | `flac` | `soundtrack` |
+| `avi` | `gif` | `video` |
+| `avi` | `m4a` | `soundtrack` |
+| `avi` | `mkv` | `video` |
+| `avi` | `mov` | `video` |
+| `avi` | `mp3` | `soundtrack` |
+| `avi` | `mp4` | `video` |
+| `avi` | `ogg` | `soundtrack` |
+| `avi` | `opus` | `soundtrack` |
+| `avi` | `wav` | `soundtrack` |
+| `avi` | `webm` | `video` |
+| `avi` | `webp` | `video` |
+| `flv` | `avi` | `video` |
+| `flv` | `flac` | `soundtrack` |
+| `flv` | `gif` | `video` |
+| `flv` | `m4a` | `soundtrack` |
+| `flv` | `mkv` | `video` |
+| `flv` | `mov` | `video` |
+| `flv` | `mp3` | `soundtrack` |
+| `flv` | `mp4` | `video` |
+| `flv` | `ogg` | `soundtrack` |
+| `flv` | `opus` | `soundtrack` |
+| `flv` | `wav` | `soundtrack` |
+| `flv` | `webm` | `video` |
+| `flv` | `webp` | `video` |
+| `m4v` | `avi` | `video` |
+| `m4v` | `flac` | `soundtrack` |
+| `m4v` | `gif` | `video` |
+| `m4v` | `m4a` | `soundtrack` |
+| `m4v` | `mkv` | `video` |
+| `m4v` | `mov` | `video` |
+| `m4v` | `mp3` | `soundtrack` |
+| `m4v` | `mp4` | `video` |
+| `m4v` | `ogg` | `soundtrack` |
+| `m4v` | `opus` | `soundtrack` |
+| `m4v` | `wav` | `soundtrack` |
+| `m4v` | `webm` | `video` |
+| `m4v` | `webp` | `video` |
+| `mkv` | `avi` | `video` |
+| `mkv` | `flac` | `soundtrack` |
+| `mkv` | `gif` | `video` |
+| `mkv` | `m4a` | `soundtrack` |
+| `mkv` | `mkv` | `video` |
+| `mkv` | `mov` | `video` |
+| `mkv` | `mp3` | `soundtrack` |
+| `mkv` | `mp4` | `video` |
+| `mkv` | `ogg` | `soundtrack` |
+| `mkv` | `opus` | `soundtrack` |
+| `mkv` | `wav` | `soundtrack` |
+| `mkv` | `webm` | `video` |
+| `mkv` | `webp` | `video` |
+| `mov` | `avi` | `video` |
+| `mov` | `flac` | `soundtrack` |
+| `mov` | `gif` | `video` |
+| `mov` | `m4a` | `soundtrack` |
+| `mov` | `mkv` | `video` |
+| `mov` | `mov` | `video` |
+| `mov` | `mp3` | `soundtrack` |
+| `mov` | `mp4` | `video` |
+| `mov` | `ogg` | `soundtrack` |
+| `mov` | `opus` | `soundtrack` |
+| `mov` | `wav` | `soundtrack` |
+| `mov` | `webm` | `video` |
+| `mov` | `webp` | `video` |
+| `mp4` | `avi` | `video` |
+| `mp4` | `flac` | `soundtrack` |
+| `mp4` | `gif` | `video` |
+| `mp4` | `m4a` | `soundtrack` |
+| `mp4` | `mkv` | `video` |
+| `mp4` | `mov` | `video` |
+| `mp4` | `mp3` | `soundtrack` |
+| `mp4` | `mp4` | `video` |
+| `mp4` | `ogg` | `soundtrack` |
+| `mp4` | `opus` | `soundtrack` |
+| `mp4` | `wav` | `soundtrack` |
+| `mp4` | `webm` | `video` |
+| `mp4` | `webp` | `video` |
+| `mpeg` | `avi` | `video` |
+| `mpeg` | `flac` | `soundtrack` |
+| `mpeg` | `gif` | `video` |
+| `mpeg` | `m4a` | `soundtrack` |
+| `mpeg` | `mkv` | `video` |
+| `mpeg` | `mov` | `video` |
+| `mpeg` | `mp3` | `soundtrack` |
+| `mpeg` | `mp4` | `video` |
+| `mpeg` | `ogg` | `soundtrack` |
+| `mpeg` | `opus` | `soundtrack` |
+| `mpeg` | `wav` | `soundtrack` |
+| `mpeg` | `webm` | `video` |
+| `mpeg` | `webp` | `video` |
+| `ogv` | `avi` | `video` |
+| `ogv` | `flac` | `soundtrack` |
+| `ogv` | `gif` | `video` |
+| `ogv` | `m4a` | `soundtrack` |
+| `ogv` | `mkv` | `video` |
+| `ogv` | `mov` | `video` |
+| `ogv` | `mp3` | `soundtrack` |
+| `ogv` | `mp4` | `video` |
+| `ogv` | `ogg` | `soundtrack` |
+| `ogv` | `opus` | `soundtrack` |
+| `ogv` | `wav` | `soundtrack` |
+| `ogv` | `webm` | `video` |
+| `ogv` | `webp` | `video` |
+| `ts` | `avi` | `video` |
+| `ts` | `flac` | `soundtrack` |
+| `ts` | `gif` | `video` |
+| `ts` | `m4a` | `soundtrack` |
+| `ts` | `mkv` | `video` |
+| `ts` | `mov` | `video` |
+| `ts` | `mp3` | `soundtrack` |
+| `ts` | `mp4` | `video` |
+| `ts` | `ogg` | `soundtrack` |
+| `ts` | `opus` | `soundtrack` |
+| `ts` | `wav` | `soundtrack` |
+| `ts` | `webm` | `video` |
+| `ts` | `webp` | `video` |
+| `webm` | `avi` | `video` |
+| `webm` | `flac` | `soundtrack` |
+| `webm` | `gif` | `video` |
+| `webm` | `m4a` | `soundtrack` |
+| `webm` | `mkv` | `video` |
+| `webm` | `mov` | `video` |
+| `webm` | `mp3` | `soundtrack` |
+| `webm` | `mp4` | `video` |
+| `webm` | `ogg` | `soundtrack` |
+| `webm` | `opus` | `soundtrack` |
+| `webm` | `wav` | `soundtrack` |
+| `webm` | `webm` | `video` |
+| `webm` | `webp` | `video` |
+| `wmv` | `avi` | `video` |
+| `wmv` | `flac` | `soundtrack` |
+| `wmv` | `gif` | `video` |
+| `wmv` | `m4a` | `soundtrack` |
+| `wmv` | `mkv` | `video` |
+| `wmv` | `mov` | `video` |
+| `wmv` | `mp3` | `soundtrack` |
+| `wmv` | `mp4` | `video` |
+| `wmv` | `ogg` | `soundtrack` |
+| `wmv` | `opus` | `soundtrack` |
+| `wmv` | `wav` | `soundtrack` |
+| `wmv` | `webm` | `video` |
+| `wmv` | `webp` | `video` |
+| `ods` | `csv` | `data` |
+| `ods` | `feather` | `data` |
+| `ods` | `html` | `data` |
+| `ods` | `json` | `data` |
+| `ods` | `jsonl` | `data` |
+| `ods` | `md` | `data` |
+| `ods` | `parquet` | `data` |
+| `ods` | `sqlite` | `data` |
+| `ods` | `tsv` | `data` |
+| `ods` | `xlsx` | `data` |
+| `ods` | `xml` | `data` |
+| `pdf` | `jpg` | `pdf_to_image` |
+| `pdf` | `md` | `pdf_to_text` |
 | `pdf` | `pdf` | `pdf_unlock` |
+| `pdf` | `png` | `pdf_to_image` |
+| `pdf` | `tiff` | `pdf_to_image` |
+| `pdf` | `txt` | `pdf_to_text` |
+| `pdf` | `webp` | `pdf_to_image` |
+| `xls` | `csv` | `data` |
+| `xls` | `feather` | `data` |
+| `xls` | `html` | `data` |
+| `xls` | `json` | `data` |
+| `xls` | `jsonl` | `data` |
+| `xls` | `md` | `data` |
+| `xls` | `ods` | `data` |
+| `xls` | `parquet` | `data` |
+| `xls` | `sqlite` | `data` |
+| `xls` | `tsv` | `data` |
+| `xls` | `xlsx` | `data` |
+| `xls` | `xml` | `data` |
+| `xlsx` | `csv` | `data` |
+| `xlsx` | `feather` | `data` |
+| `xlsx` | `html` | `data` |
+| `xlsx` | `json` | `data` |
+| `xlsx` | `jsonl` | `data` |
+| `xlsx` | `md` | `data` |
+| `xlsx` | `ods` | `data` |
+| `xlsx` | `parquet` | `data` |
+| `xlsx` | `sqlite` | `data` |
+| `xlsx` | `tsv` | `data` |
+| `xlsx` | `xml` | `data` |
+| `ass` | `ass` | `subtitles` |
+| `ass` | `srt` | `subtitles` |
+| `ass` | `ssa` | `subtitles` |
+| `ass` | `sub` | `subtitles` |
+| `ass` | `vtt` | `subtitles` |
+| `csv` | `feather` | `data` |
+| `csv` | `html` | `data` |
+| `csv` | `json` | `data` |
+| `csv` | `jsonl` | `data` |
+| `csv` | `md` | `data` |
+| `csv` | `ods` | `data` |
+| `csv` | `parquet` | `data` |
+| `csv` | `sqlite` | `data` |
+| `csv` | `tsv` | `data` |
+| `csv` | `xlsx` | `data` |
+| `csv` | `xml` | `data` |
+| `html` | `csv` | `data` |
+| `html` | `feather` | `data` |
+| `html` | `json` | `data` |
+| `html` | `jsonl` | `data` |
+| `html` | `md` | `data` |
+| `html` | `ods` | `data` |
+| `html` | `parquet` | `data` |
+| `html` | `sqlite` | `data` |
+| `html` | `tsv` | `data` |
+| `html` | `xlsx` | `data` |
+| `html` | `xml` | `data` |
+| `json` | `csv` | `data` |
+| `json` | `feather` | `data` |
+| `json` | `html` | `data` |
+| `json` | `json` | `structured` |
+| `json` | `jsonl` | `data` |
+| `json` | `md` | `data` |
+| `json` | `ods` | `data` |
+| `json` | `parquet` | `data` |
+| `json` | `plist` | `structured` |
+| `json` | `sqlite` | `data` |
+| `json` | `toml` | `structured` |
+| `json` | `tsv` | `data` |
+| `json` | `xlsx` | `data` |
+| `json` | `xml` | `structured` |
+| `json` | `yaml` | `structured` |
+| `jsonl` | `csv` | `data` |
+| `jsonl` | `feather` | `data` |
+| `jsonl` | `html` | `data` |
+| `jsonl` | `json` | `data` |
+| `jsonl` | `md` | `data` |
+| `jsonl` | `ods` | `data` |
+| `jsonl` | `parquet` | `data` |
+| `jsonl` | `sqlite` | `data` |
+| `jsonl` | `tsv` | `data` |
+| `jsonl` | `xlsx` | `data` |
+| `jsonl` | `xml` | `data` |
+| `plist` | `json` | `structured` |
+| `plist` | `plist` | `structured` |
+| `plist` | `toml` | `structured` |
+| `plist` | `xml` | `structured` |
+| `plist` | `yaml` | `structured` |
+| `srt` | `ass` | `subtitles` |
+| `srt` | `srt` | `subtitles` |
+| `srt` | `ssa` | `subtitles` |
+| `srt` | `sub` | `subtitles` |
+| `srt` | `vtt` | `subtitles` |
+| `ssa` | `ass` | `subtitles` |
+| `ssa` | `srt` | `subtitles` |
+| `ssa` | `ssa` | `subtitles` |
+| `ssa` | `sub` | `subtitles` |
+| `ssa` | `vtt` | `subtitles` |
+| `sub` | `ass` | `subtitles` |
+| `sub` | `srt` | `subtitles` |
+| `sub` | `ssa` | `subtitles` |
+| `sub` | `sub` | `subtitles` |
+| `sub` | `vtt` | `subtitles` |
+| `toml` | `json` | `structured` |
+| `toml` | `plist` | `structured` |
+| `toml` | `toml` | `structured` |
+| `toml` | `xml` | `structured` |
+| `toml` | `yaml` | `structured` |
+| `tsv` | `csv` | `data` |
+| `tsv` | `feather` | `data` |
+| `tsv` | `html` | `data` |
+| `tsv` | `json` | `data` |
+| `tsv` | `jsonl` | `data` |
+| `tsv` | `md` | `data` |
+| `tsv` | `ods` | `data` |
+| `tsv` | `parquet` | `data` |
+| `tsv` | `sqlite` | `data` |
+| `tsv` | `xlsx` | `data` |
+| `tsv` | `xml` | `data` |
+| `vtt` | `ass` | `subtitles` |
+| `vtt` | `srt` | `subtitles` |
+| `vtt` | `ssa` | `subtitles` |
+| `vtt` | `sub` | `subtitles` |
+| `vtt` | `vtt` | `subtitles` |
+| `xml` | `csv` | `data` |
+| `xml` | `feather` | `data` |
+| `xml` | `html` | `data` |
+| `xml` | `json` | `structured` |
+| `xml` | `jsonl` | `data` |
+| `xml` | `md` | `data` |
+| `xml` | `ods` | `data` |
+| `xml` | `parquet` | `data` |
+| `xml` | `plist` | `structured` |
+| `xml` | `sqlite` | `data` |
+| `xml` | `toml` | `structured` |
+| `xml` | `tsv` | `data` |
+| `xml` | `xlsx` | `data` |
+| `xml` | `xml` | `structured` |
+| `xml` | `yaml` | `structured` |
+| `yaml` | `json` | `structured` |
+| `yaml` | `plist` | `structured` |
+| `yaml` | `toml` | `structured` |
+| `yaml` | `xml` | `structured` |
+| `yaml` | `yaml` | `structured` |
+| `feather` | `csv` | `data` |
+| `feather` | `html` | `data` |
+| `feather` | `json` | `data` |
+| `feather` | `jsonl` | `data` |
+| `feather` | `md` | `data` |
+| `feather` | `ods` | `data` |
+| `feather` | `parquet` | `data` |
+| `feather` | `sqlite` | `data` |
+| `feather` | `tsv` | `data` |
+| `feather` | `xlsx` | `data` |
+| `feather` | `xml` | `data` |
+| `parquet` | `csv` | `data` |
+| `parquet` | `feather` | `data` |
+| `parquet` | `html` | `data` |
+| `parquet` | `json` | `data` |
+| `parquet` | `jsonl` | `data` |
+| `parquet` | `md` | `data` |
+| `parquet` | `ods` | `data` |
+| `parquet` | `sqlite` | `data` |
+| `parquet` | `tsv` | `data` |
+| `parquet` | `xlsx` | `data` |
+| `parquet` | `xml` | `data` |
+| `sqlite` | `csv` | `data` |
+| `sqlite` | `feather` | `data` |
+| `sqlite` | `html` | `data` |
+| `sqlite` | `json` | `data` |
+| `sqlite` | `jsonl` | `data` |
+| `sqlite` | `md` | `data` |
+| `sqlite` | `ods` | `data` |
+| `sqlite` | `parquet` | `data` |
+| `sqlite` | `tsv` | `data` |
+| `sqlite` | `xlsx` | `data` |
+| `sqlite` | `xml` | `data` |
 
 ## Converters
+
+### Tabular data (`data`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `delimiter` | text | - | - | - | all | Character between the fields of a CSV or TSV source or target. Empty: guessed when reading, a comma (CSV) or a tab (TSV) when writing. |
+| `encoding` | text | `"utf-8"` | - | - | all | Text encoding of CSV and TSV input, such as cp1251. A byte-order mark in the file wins. |
+| `sheet` | text | - | - | - | all | The sheet to read from XLSX, XLS and ODS: its name, or its number counted from 0. Empty: the first. |
+| `all_sheets` | boolean | `false` | - | - | all | Read every sheet of XLSX, XLS and ODS, not only one. |
+| `header` | boolean | `true` | - | - | all | The first row holds the column names. Off: columns are named column_1, column_2, ... when reading, and CSV, TSV, XLSX and ODS are written without a header row. |
+| `table` | text | - | - | - | all | The SQLite table to read, or to write (data when empty). Empty on reading: the only one. |
 
 ### Image (`image`)
 
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. |
-| `quality` | integer | - | `[1, 100]` | - | `jpg` | JPEG quality. Only for jpg output. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `quality` | integer | - | `[1, 100]` | - | `avif`, `jpg` | Encoding quality for JPEG and AVIF. |
+
+### Image to PDF (`image_to_pdf`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
+| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
+
+### PDF to image (`pdf_to_image`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `dpi` | integer | `150` | `(0, -]` | - | all | Rendering resolution in dots per inch. |
+| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
+
+### PDF to text (`pdf_to_text`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `pages` | text | - | - | - | all | One-based page numbers or ranges, such as 1-3,5. Defaults to all pages. |
+| `check_fidelity` | boolean | `true` | - | - | `md` | Compare the Markdown with the PDF and report how close it is: an estimate. |
 
 ### Unlock PDF (`pdf_unlock`)
 
@@ -76,7 +948,96 @@ No options.
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
 | `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
-| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF metadata (camera, GPS). The colour profile is kept: it is colour data. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
 | `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
 | `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
 | `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |
+
+### HEIC image (`heic_image`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `quality` | integer | - | `[1, 100]` | - | `avif`, `heic`, `jpg` | Encoding quality for JPEG, AVIF and HEIC. |
+
+### HEIC to WebP (`heic_to_webp`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `mode` | choice | `"auto"` | - | `auto`, `lossy`, `lossless` | all | auto tries lossy and lossless and keeps the smaller; lossy and lossless force one. |
+| `min_ssim` | number | - | `[0.5, 1]` | - | all | Lowest similarity to the original the result may have. Default: CONVERTLY_DEFAULT_MIN_SSIM (0.97). |
+| `target_size` | text | - | - | - | all | Largest size the result may have (e.g. 200kB); picks the best quality that fits. |
+
+### HEIC to PDF (`heic_to_pdf`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept. |
+| `page_size` | choice | `"fit"` | - | `fit`, `a4`, `letter` | all | Fit the page to the image or center it proportionally on A4 or Letter. |
+| `margin` | number | `0` | `[0, -]` | - | all | Minimum margin on each side in PDF points (72 points per inch). |
+
+### Audio (`audio`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `false` | - | - | all | Remove the tags (title, artist, album) and the cover picture. |
+| `bitrate` | text | - | - | - | `aac`, `m4a`, `mp3`, `ogg`, `opus` | Audio bitrate in kbit/s, such as 192k. The default depends on the format. |
+| `sample_rate` | integer | - | `[8000, 192000]` | - | all | Samples per second, such as 44100. By default as in the input, if the format has that rate. |
+| `channels` | integer | - | `[1, 2]` | - | all | 1 for mono, 2 for stereo. By default as in the input; ogg is always stereo then. |
+| `normalize` | boolean | `false` | - | - | all | Bring the loudness to the broadcast level (EBU R128, -23 LUFS). |
+| `start` | text | - | - | - | all | Where to begin: seconds, or a time such as 1:30. |
+| `duration` | text | - | - | - | all | How much to convert: seconds, or a time such as 1:30. By default up to the end. |
+
+### Soundtrack (`soundtrack`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
+| `start` | text | - | - | - | all | Where to begin: seconds, or a time such as 1:30. |
+| `duration` | text | - | - | - | all | How much to convert: seconds, or a time such as 1:30. By default up to the end. |
+| `audio_bitrate` | text | - | - | - | `m4a`, `mp3`, `ogg`, `opus` | Audio bitrate in kbit/s, such as 192k. The default depends on the format. |
+
+### Video (`video`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `crf` | integer | - | `[0, 51]` | - | `mkv`, `mov`, `mp4`, `webm` | Quality, from 0 (best, largest file) to 51. The default is 23, and 32 for webm. |
+| `preset` | text | `"medium"` | - | - | `mkv`, `mov`, `mp4`, `webm` | Encoding speed: slow makes smaller files, fast larger ones. |
+| `fps` | number | - | `(0, 120]` | - | all | Frames per second. By default as in the input, but 12 for gif and 15 for webp. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
+| `start` | text | - | - | - | all | Where to begin: seconds, or a time such as 1:30. |
+| `duration` | text | - | - | - | all | How much to convert: seconds, or a time such as 1:30. By default up to the end. |
+| `mute` | boolean | `false` | - | - | `avi`, `mkv`, `mov`, `mp4`, `webm` | Leave the sound out. |
+| `audio_bitrate` | text | - | - | - | `avi`, `mkv`, `mov`, `mp4`, `webm` | Audio bitrate in kbit/s, such as 192k. The default depends on the format. |
+
+### Animation (`animation`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `resize` | text | - | - | - | all | Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales. |
+| `crf` | integer | - | `[0, 51]` | - | `mkv`, `mov`, `mp4`, `webm` | Quality, from 0 (best, largest file) to 51. The default is 23, and 32 for webm. |
+| `preset` | text | `"medium"` | - | - | `mkv`, `mov`, `mp4`, `webm` | Encoding speed: slow makes smaller files, fast larger ones. |
+| `fps` | number | - | `(0, 120]` | - | all | Frames per second. By default as in the input, but 12 for gif and 15 for webp. |
+| `strip_metadata` | boolean | `true` | - | - | all | Remove metadata such as the title, the camera and GPS coordinates. |
+
+### Structured data (`structured`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `indent` | integer | `2` | `[1, 8]` | - | `json`, `toml`, `xml`, `yaml` | Spaces per level. |
+| `sort_keys` | boolean | `false` | - | - | all | Sort the keys of every table. |
+| `root` | text | `"root"` | - | - | `xml` | Root element, added when the data does not have a single top-level key of its own. |
+| `attribute_prefix` | text | `"@"` | - | - | all | What marks a key as an XML attribute. Only matters when converting from or to XML. |
+| `null` | text | `"error"` | - | - | `plist`, `toml` | What to do with null, which the target does not have. Empty XML elements become empty text unless this is omit. |
+
+### Subtitles (`subtitles`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `encoding` | text | `"utf-8"` | - | - | all | Encoding of input without a byte-order mark, such as cp1251 for old Cyrillic files. |
+| `fps` | number | - | `(0, -]` | - | all | MicroDVD frame rate. Needed for sub output, and for sub input that does not state it. |
+| `shift` | number | `0.0` | - | - | all | Seconds to move every subtitle by; negative is earlier. |

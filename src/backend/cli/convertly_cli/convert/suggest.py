@@ -60,13 +60,24 @@ def available_targets(source: str) -> list[str]:
     return ordered
 
 
+def pickable_targets(source: str) -> list[str]:
+    """`available_targets`, then those that work once their program is downloaded (`install`)."""
+    from convertly_cli.install import installer  # only the pickers need it
+
+    targets = available_targets(source)
+    if installer.build_for_this_system() is None:
+        return targets
+    waiting = [t.format for t in catalog.targets_for(source) if t.installable is not None]
+    return list(dict.fromkeys([*targets, *waiting]))
+
+
 def _labelled(source: str, targets: list[str]) -> list[str]:
     return [f"{t} ({KEEP_FORMAT})" if t == source else t for t in targets]
 
 
 def has_targets(source: str) -> bool:
-    """True when `source` has a target available here: the picker and the wizard need one."""
-    return bool(available_targets(source))
+    """True when the picker and the wizard have a target to offer for `source`."""
+    return bool(pickable_targets(source))
 
 
 def can_become(file_name: str, source: str) -> str:

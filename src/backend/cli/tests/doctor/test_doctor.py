@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -34,9 +35,7 @@ def needs(isolated_registry, make_converter, monkeypatch):  # noqa: ARG001 - reg
     def register(req):
         registry.register(make_converter("fake", {"txt"}, {"md"}, requires=(req,)))
         if isinstance(req, Program):
-            monkeypatch.setattr(
-                "convertly_core.framework.requirements.shutil.which", lambda _: None
-            )
+            monkeypatch.setattr("convertly_core.framework.requirements.locate", lambda _: None)
 
     return register
 
@@ -187,3 +186,39 @@ def test_doctor_strict_ignores_missing_optional_package(monkeypatch, needs):
     optional = [Package("numpy", "==2.5.5", None, "convertly-core", "image")]
     monkeypatch.setattr(installation, "packages", lambda: optional)
     assert run_main("doctor", "--strict").exit_code == 0
+
+
+def test_doctor_shows_where_a_program_is(needs, monkeypatch, tmp_path):
+    from convertly_core.framework.programs import Found
+
+    needs(FFMPEG)
+    program = tmp_path / "ffmpeg"
+    monkeypatch.setattr(
+        "convertly_core.framework.requirements.locate", lambda _: Found(program, "managed")
+    )
+    monkeypatch.setattr(Program, "version", lambda _: "ffmpeg version 9.0.2")
+    assert f"ok ffmpeg ffmpeg version 9.0.2  fake  (convertly install: {program})" in (
+        run("doctor", "--no-color").stdout
+    )
+    (row,) = json.loads(run_main("doctor", "--json").stdout)["requirements"]
+    assert (row["path"], row["origin"]) == (str(program), "managed")
+
+
+def test_doctor_rich_renders_four_styled_panels(fixed_install, needs, monkeypatch):  # noqa: ARG001
+    from convertly_cli.common.output import Mode
+    from convertly_cli.doctor import command
+
+    needs(Module("json", extra="none"))
+    monkeypatch.setattr(command, "choose_mode", lambda **_: Mode.RICH)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    raw = run("doctor").stdout
+    out = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    titles = ("Environment", "Python packages", "Tab completion", "Requirements")
+    matches = [re.search(rf"[╭┌+]─ {title} ", out) for title in titles]  # corner varies by terminal
+    assert all(matches)
+    positions = [m.start() for m in matches if m]
+    assert positions == sorted(positions)
+    assert "\x1b[" in raw  # coloured, not plain text
+    assert "✗" in out
+    assert "package(s) to fix" in out
+    assert "ok click" not in out

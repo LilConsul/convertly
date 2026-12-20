@@ -32,6 +32,7 @@ from convertly_core.framework import Converter, catalog, registry
 from convertly_core.framework.cancel import raise_if_cancelled
 from convertly_core.framework.models import ConversionResult
 from convertly_core.framework.options import FormatName
+from convertly_core.framework.process import remove_tree
 from convertly_core.framework.progress import Progress, ProgressCallback, guarded
 from convertly_core.framework.requirements import check
 
@@ -322,10 +323,10 @@ def _check_name(name: str | None) -> None:
 
 
 def _output_name(src: Path, target: str, *, several: bool = False, name: str | None = None) -> str:
-    """The result's file name: `name`, else `<stem>.<target>`; `<stem>.zip` for several files."""
+    """The result's file name: `name`, else the stem and the target's extension; `<stem>.zip` for several files."""
     if name is not None:
         return f"{Path(name).stem}.zip" if several else name
-    return f"{src.stem}.zip" if several else f"{src.stem}.{target}"
+    return f"{src.stem}.zip" if several else f"{src.stem}.{FORMATS[target].saved_as}"
 
 
 def _destination(src: Path, folder: Path, name: str) -> Path:
@@ -382,14 +383,14 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
     progress: ProgressCallback,
     name: str | None = None,
 ) -> ConversionResult:
-    src, target = request.src, request.target
+    src, source, target = request.src, request.source, request.target
     temp_root = core_settings.temp_dir
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="convertly-", dir=temp_root))
     try:
         progress(Progress(0.0, "start"))
         raise_if_cancelled()
-        out = converter.run(src, target, work, progress=progress)
+        out = converter.run(src, source, target, work, progress=progress)
         members: list[str] = []
         dest_name = _output_name(src, target, several=len(out.files) != 1, name=name)
         if len(out.files) == 1:
@@ -405,7 +406,7 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
         raise_if_cancelled()
         _place(produced, dest)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        remove_tree(work)
     progress(Progress(1.0, "done"))
     return ConversionResult(
         output=dest,

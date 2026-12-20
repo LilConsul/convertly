@@ -15,10 +15,9 @@ def test_info_shows_format_size_and_can_become(png):
     assert r.exit_code == 0
     assert "PNG (png), image" in r.stdout
     assert re.search(r"Dimensions +8 x 8", r.stdout)
-    can_become = next(line for line in r.stdout.splitlines() if "Can become" in line)
     expected = [t.format for t in catalog.targets_for("png") if t.available and t.format != "png"]
     assert "jpg" in expected
-    assert can_become.split(maxsplit=2)[-1] == ", ".join(expected)
+    assert f"Can become {', '.join(expected)}" in " ".join(r.stdout.split())
     assert all(ord(c) < 128 for c in r.stdout)
 
 
@@ -100,3 +99,18 @@ def test_info_error_text_matches_convert(tmp_path, monkeypatch):
     r = run("info", "nope.png", "--no-color")
 
     assert r.stdout.startswith("Error: nope.png: cannot read nope.png")
+
+
+def test_info_takes_alac_in_an_m4a_as_it_is(tmp_path):
+    def box(kind: bytes, content: bytes) -> bytes:
+        return (8 + len(content)).to_bytes(4, "big") + kind + content
+
+    tracks = box(b"stsd", b"\x00" * 8 + box(b"alac", b"\x00" * 28))
+    for kind in (b"stbl", b"minf", b"mdia", b"trak", b"moov"):
+        tracks = box(kind, tracks)
+    song = tmp_path / "song.m4a"
+    song.write_bytes(box(b"ftyp", b"M4A \x00\x00\x00\x00") + tracks)
+
+    data = json.loads(run("info", song, "--json").stdout)
+    assert data["format"] == "alac"
+    assert data["extension_matches"] is True

@@ -1,7 +1,7 @@
 """What converters hand back to the engine, and what the engine hands back to callers."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import MISSING, BaseModel, ByteSize, Field, computed_field
 
@@ -40,9 +40,41 @@ class WebpReport(BaseModel):
         return f"{self.mode}, quality {self.quality}, SSIM {self.ssim:.3f}"
 
 
-Report = WebpReport
-"""Any converter report. A plain alias while there is one kind: pydantic rejects a discriminator
-on a single type. The next report turns it into a union discriminated by ``kind``."""
+class StructureCount(BaseModel):
+    """How many of one kind of element the source had, and how many the result kept."""
+
+    source: int = Field(ge=0, description="How many the source has.")
+    result: int = Field(ge=0, description="How many the result has.")
+
+
+class FidelityReport(BaseModel):
+    """How close extracted text is to the PDF it came from. An estimate, not a guarantee."""
+
+    kind: Literal["fidelity"] = Field(
+        default="fidelity",
+        description="Which report this is; the tag that tells reports apart once there are several.",
+    )
+    text_match: float = Field(
+        ge=0, le=1, description="Similarity of the result's words to the PDF's words, 0 to 1."
+    )
+    structure: dict[str, StructureCount] = Field(
+        description="Counts in the PDF and in the result, by kind: `words`, `tables`, `images`."
+    )
+    order_ok: bool = Field(description="Whether the text keeps the reading order of the PDF.")
+    warnings: list[str] = Field(description="What looks lost or out of place, one phrase each.")
+    disclaimer: str = Field(
+        default="Similarity estimate, not a guarantee.",
+        description="A reminder that the scores are heuristics.",
+    )
+
+    def describe(self) -> str:
+        """One phrase for the result line: "text match 96%, structure OK (Similarity ...)"."""
+        found = ", ".join(self.warnings) or "structure OK"
+        return f"text match {int(self.text_match * 100)}%, {found} ({self.disclaimer})"
+
+
+Report = Annotated[WebpReport | FidelityReport, Field(discriminator="kind")]
+"""Any converter report, told apart by its ``kind``."""
 
 
 class ConverterOutput(BaseModel):
@@ -79,15 +111,17 @@ class ConversionResult(BaseModel):
     def summary(self) -> str:
         """One line for the CLI, e.g. "png -> photo.jpg (image)".
 
-        A result with a report adds the sizes and the report, e.g.
+        A WebP report adds the sizes, and any report its description, e.g.
         "jpg -> photo.webp (webp), 1.2 MB -> 410 kB (-66%), lossy, quality 78, SSIM 0.973".
         """
         line = f"{self.source_format} -> {self.output.name} ({self.converter})"
         if self.files:
             line += f", {len(self.files)} files zipped"
-        if (report := self.report) is not None:
+        if isinstance(report := self.report, WebpReport):
             line += (
                 f", {human_size(report.original_size)} -> {human_size(report.new_size)}"
-                f" ({percent_text(-report.saved_percent)}), {report.describe()}"
+                f" ({percent_text(-report.saved_percent)})"
             )
+        if report is not None:
+            line += f", {report.describe()}"
         return line

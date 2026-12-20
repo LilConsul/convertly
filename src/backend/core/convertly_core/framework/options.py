@@ -133,6 +133,87 @@ Dimensions = Annotated[
     ),
 ]
 
+# Seconds, or [hours:]minutes:seconds; every part may have more digits than a clock shows.
+TIMESTAMP_PATTERN = r"^\s*(?:(?:\d+:)?\d+:)?\d+(?:\.\d+)?\s*$"
+_SIXTY = 60
+
+
+def parse_timestamp(v: object) -> object:
+    """Read a typed time: '90', '2.5', '1:30' or '0:01:30.5' -> seconds."""
+    if not isinstance(v, str):
+        return v
+    if not re.match(TIMESTAMP_PATTERN, v):
+        raise ValueError("expected seconds (90 or 2.5) or a time (1:30 or 0:01:30.5)")
+    seconds = 0.0
+    first, *rest = v.strip().split(":")
+    if any(float(part) >= _SIXTY for part in rest):
+        raise ValueError("minutes and seconds after a colon must be below 60")
+    for part in (first, *rest):
+        seconds = seconds * _SIXTY + float(part)
+    return seconds
+
+
+Timestamp = Annotated[
+    float,
+    BeforeValidator(parse_timestamp),
+    Field(ge=0, allow_inf_nan=False),
+    PlainSerializer(lambda v: f"{v:.3f}".rstrip("0").rstrip("."), return_type=str),
+    WithJsonSchema({"type": "string", "pattern": TIMESTAMP_PATTERN, "examples": ["1:30"]}),
+]
+"""A time in a file, in seconds: 2, "2.5", "1:30" or "0:01:30.5"."""
+
+BITRATE_PATTERN = r"^\s*\d+[kK]?\s*$"
+
+
+def parse_bitrate(v: object) -> object:
+    """Read a typed bitrate: '192' or '192k' -> 192."""
+    if not isinstance(v, str):
+        return v
+    if not re.match(BITRATE_PATTERN, v):
+        raise ValueError("expected kilobits per second, such as 192k")
+    return int(v.strip().lower().removesuffix("k"))
+
+
+Bitrate = Annotated[
+    int,
+    BeforeValidator(parse_bitrate),
+    Field(ge=32, le=512),
+    PlainSerializer(lambda v: f"{v}k", return_type=str),
+    WithJsonSchema({"type": "string", "pattern": BITRATE_PATTERN, "examples": ["192k"]}),
+]
+"""An audio bitrate in kbit/s, 32 to 512: 192 or "192k"."""
+
+_PAGE_SPAN = r"[1-9][0-9]*(?:-[1-9][0-9]*)?"
+_PAGES_PATTERN = rf"^\s*{_PAGE_SPAN}(?:\s*,\s*{_PAGE_SPAN})*\s*$"
+
+
+def parse_pages(value: object) -> list[tuple[int, int]]:
+    """Keep spans compact until the document's page count is known."""
+    if not isinstance(value, str) or not re.fullmatch(_PAGES_PATTERN, value):
+        raise ValueError("Expected page numbers or ranges such as 1-3,5")
+    spans = []
+    for part in value.split(","):
+        first, _, last = part.strip().partition("-")
+        start, end = int(first), int(last or first)
+        if start > end:
+            raise ValueError("Page ranges must be ascending")
+        spans.append((start, end))
+    return spans
+
+
+def _format_pages(spans: list[tuple[int, int]]) -> str:
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+
+PageRange = Annotated[
+    list[tuple[int, int]],
+    Field(fail_fast=True),
+    BeforeValidator(parse_pages),
+    PlainSerializer(_format_pages, return_type=str),
+    WithJsonSchema({"type": "string", "pattern": _PAGES_PATTERN, "examples": ["1-3,5"]}),
+]
+
+
 FormatName = Annotated[str, AfterValidator(normalize_format)]
 """A format name or alias in any case (" JPEG "), validated to its canonical name ("jpg")."""
 
@@ -148,3 +229,10 @@ class Resizable(OptionGroup):
 
     resize: Dimensions | None = None
     """Fit within WIDTHxHEIGHT, keeping aspect ratio. Never upscales."""
+
+
+class StripMetadata(OptionGroup):
+    """Adds a ``strip_metadata`` option, on by default, to converters that write images."""
+
+    strip_metadata: bool = True
+    """Remove EXIF (camera, GPS), comments and other metadata. The colour profile is kept."""

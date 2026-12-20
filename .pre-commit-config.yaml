@@ -15,11 +15,15 @@ repos:
       - id: trailing-whitespace
         name: "[Repo] Trim trailing whitespace"
         args: [--markdown-linebreak-ext=md]
+        # MPEG-TS video, which pre-commit takes for TypeScript.
+        exclude: &video_ts ^test-files/video/.*\.ts$
       - id: end-of-file-fixer
         name: "[Repo] Fix end of file"
+        exclude: *video_ts
       - id: mixed-line-ending
         name: "[Repo] Line endings (LF only)"
         args: [--fix=lf]
+        exclude: *video_ts
       - id: check-merge-conflict
         name: "[Repo] Check merge conflict markers"
       - id: check-added-large-files
@@ -29,6 +33,8 @@ repos:
         name: "[Repo] Check file name case conflicts"
       - id: check-yaml
         name: "[Repo] Check YAML"
+        # A sample with several documents, which this hook does not read.
+        exclude: ^test-files/structured/several-documents\.yaml$
       - id: check-toml
         name: "[Repo] Check TOML"
       - id: check-json

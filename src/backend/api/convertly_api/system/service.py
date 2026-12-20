@@ -112,6 +112,7 @@ def limits() -> LimitsOut:
         max_zip_ratio=settings.max_zip_ratio,
         max_input_size=int(settings.core.max_input_size),
         max_image_pixels=settings.core.max_image_pixels,
+        max_media_duration=settings.core.max_media_seconds,
         conversion_timeout_seconds=settings.conversion_timeout_seconds,
         queue_timeout_seconds=settings.queue_timeout_seconds,
         rate_limits=rate_limits,

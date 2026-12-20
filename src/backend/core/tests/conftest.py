@@ -1,4 +1,6 @@
 import os
+import struct
+import subprocess
 import sys
 from typing import Any, override
 
@@ -94,6 +96,39 @@ def make_image(tmp_path):
 
 
 @pytest.fixture
+def make_psd(tmp_path):
+    """An 8x8 PSD with a red composite and a hidden blue layer."""
+    plane = bytes(64)
+    full = b"\xff" * 64
+    records = []
+    for flags, name in ((0, b"Red"), (2, b"Blue")):
+        channels = b"".join(struct.pack(">HI", channel, 66) for channel in range(3))
+        extra = bytes(8) + bytes((len(name),)) + name  # empty mask and blending ranges
+        extra += bytes(-len(extra) % 4)  # layer name padded to a multiple of four bytes
+        records.append(
+            struct.pack(">4iH", 0, 0, 8, 8, 3)
+            + channels
+            + struct.pack(">8s4BI", b"8BIMnorm", 255, 0, flags, 0, len(extra))
+            + extra
+        )
+    pixels = b"".join(b"\x00\x00" + band for band in (full, plane, plane, plane, plane, full))
+    layers = struct.pack(">h", len(records)) + b"".join(records) + pixels
+    layer_and_mask = struct.pack(">I", len(layers)) + layers + bytes(4)
+    header = struct.pack(">4sH6xHIIHH", b"8BPS", 1, 3, 8, 8, 8, 3)
+    path = tmp_path / "image.psd"
+    path.write_bytes(
+        header
+        + struct.pack(">III", 0, 0, len(layer_and_mask))
+        + layer_and_mask
+        + b"\x00\x00"
+        + full
+        + plane
+        + plane
+    )
+    return path
+
+
+@pytest.fixture
 def make_converter():
     """Factory for throwaway Converter subclasses (not registered)."""
     from pydantic import create_model
@@ -105,7 +140,7 @@ def make_converter():
 
         class Made(Converter):
             @override
-            def _convert(self, src, target, work_dir):
+            def _convert(self, src, source, target, work_dir):
                 return run_body(self, src, target, work_dir)
 
         cls = create_model(name, __base__=Made, **(fields or {}))
@@ -114,5 +149,41 @@ def make_converter():
         cls.targets = frozenset(targets)
         cls.requires = tuple(requires)
         return cls
+
+    return factory
+
+
+@pytest.fixture
+def ffmpeg():
+    """The ffmpeg of this machine: from PATH, or installed with `convertly install ffmpeg`."""
+    from convertly_core.framework.programs import locate
+
+    found = locate("ffmpeg")
+    if found is None:
+        pytest.skip("ffmpeg is not installed")
+    return found.path
+
+
+@pytest.fixture
+def run_ffmpeg(ffmpeg):
+    """Run ffmpeg to prepare a sample; fails the test when ffmpeg does."""
+
+    def run(*args):
+        subprocess.run([ffmpeg, "-y", "-v", "error", "-nostdin", *args], check=True)
+
+    return run
+
+
+@pytest.fixture
+def make_video(tmp_path, run_ffmpeg):
+    """Write a test video with a moving picture and a tone; the format comes from the extension."""
+
+    def factory(name="in.mp4", *, seconds=5, size="320x240", audio=True, args=()):
+        path = tmp_path / name
+        inputs = ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate=25"]
+        if audio:
+            inputs += ["-f", "lavfi", "-i", "sine"]
+        run_ffmpeg(*inputs, "-t", str(seconds), *args, f"file:{path}")
+        return path
 
     return factory

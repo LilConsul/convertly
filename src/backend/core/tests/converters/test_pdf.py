@@ -65,7 +65,7 @@ def test_unlock_real_pdfs(sample, password, error, tmp_path):
     assert source.read_bytes() == original
 
 
-def test_base_reads_restricted_pdf_and_keeps_its_permissions():
+def test_open_pdf_reads_restricted_pdf_and_keeps_its_permissions():
     converter = PdfUnlockConverter()
     with converter.open_pdf(SAMPLES / "restrictions-only.pdf") as pdf:
         assert pdf.is_encrypted

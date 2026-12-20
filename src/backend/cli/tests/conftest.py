@@ -26,6 +26,12 @@ def _cache_dir(tmp_path, monkeypatch):
     return tmp_path / "cache"
 
 
+@pytest.fixture(autouse=True)
+def _tools_dir(tmp_path, monkeypatch):
+    """Every CLI test gets its own folder for installed programs, empty at the start."""
+    monkeypatch.setenv("CONVERTLY_TOOLS_DIR", str(tmp_path / "tools"))
+
+
 def _isolate_data_dir(monkeypatch, folder):
     """Put convertly's data folder (completion scripts, the right-click menu's record) in `folder`.
 
@@ -200,7 +206,7 @@ def make_converter():
 
         class Made(Converter):
             @override
-            def _convert(self, src, target, work_dir):
+            def _convert(self, src, source, target, work_dir):
                 return run_body(self, src, target, work_dir)
 
         cls = create_model(name, __base__=Made, **(fields or {}))

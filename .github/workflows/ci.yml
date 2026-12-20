@@ -53,6 +53,8 @@ jobs:
               - src/backend/**
               - .env.example
               - .github/scripts/** # smoke_cli.py and bump_version.py
+              - test-files/structured/** # converted by test_structured.py
+              - test-files/images/iphone-13-pro.heic # converted by test_heic.py
             frontend:
               - *ci
               - src/frontend/**
@@ -132,6 +134,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: src/backend/uv.lock
       - run: uv sync --locked --all-extras
+      # Without ffmpeg the tests of the video converters would skip.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # pytest runs in parallel (xdist, see pyproject.toml). The coverage table goes to the
       # run's summary page.
       - name: pytest
@@ -304,10 +308,11 @@ jobs:
           tags: ${{ matrix.image == 'worker' && 'convertly-worker:ci' || '' }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,scope=${{ matrix.image }},mode=max
+      # The last stage is the slow worker's, so it runs with that one's limits and converts a video.
       # --network none stands in for the compose internal network: same check, no egress.
       - name: Check the worker sandbox
         if: matrix.image == 'worker'
         run: >
-          docker run --rm --read-only --tmpfs /tmp --network none --memory 2g --pids-limit 512
-          -e CONVERTLY_TOOL_MEMORY_LIMIT=1GB -v sandbox-data:/data
+          docker run --rm --read-only --tmpfs /tmp --network none --memory 4g --pids-limit 512
+          -e WORKER_QUEUE=slow -e CONVERTLY_TOOL_MEMORY_LIMIT=3GB -v sandbox-data:/data
           convertly-worker:ci python /app/worker/sandbox_check.py

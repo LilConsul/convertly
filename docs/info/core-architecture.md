@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-11-30 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-11-30 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 What the conversion engine looks like today and how its parts depend on each other.
 To add formats, converters or options, see [How to extend the core](../howto/extend-core.md).
@@ -141,7 +141,7 @@ sequenceDiagram
     Engine->>Registry: find("png", "jpg")
     Registry-->>Engine: ImageConverter
     Engine->>Conv: validate options (context: source, target)
-    Engine->>Conv: run(src, "jpg", work_dir)
+    Engine->>Conv: run(src, "png", "jpg", work_dir)
     Conv->>Conv: requirements met? → else MissingToolError
     Conv->>Conv: _convert() → ConverterOutput(files)
     Conv->>Conv: crash → ConversionFailedError · empty output → ConversionFailedError
@@ -204,7 +204,7 @@ current `run()`; `ImageConverter` reports `decode` (0.1) and `encode` (0.5). The
 called synchronously and every time: throttling is the worker's job, not the core's.
 
 **External programs** (`framework/process.py`): converters call
-`run_tool(args, *, timeout=None, cwd=None) -> CompletedProcess[bytes]` instead of
+`run_tool(args, *, timeout, cwd, cpu_seconds, ok_codes, on_line) -> CompletedProcess[bytes]` instead of
 `subprocess`. It runs an argument list (never a shell) with no stdin and captured output, in a
 new process group. After `timeout` (default `tool_timeout_seconds`) it kills the whole
 process tree (`killpg` on POSIX, `taskkill /T` on Windows) and raises `ToolTimeoutError`. Each
@@ -212,10 +212,35 @@ call runs with a private `HOME` and `TMPDIR` inside a temporary directory under 
 system temp dir), removed afterwards. On Linux, when `CONVERTLY_TOOL_MEMORY_LIMIT` is set (the
 worker sets it), the program starts under `prlimit` with an address-space limit and a CPU limit
 equal to the timeout; the CPU limit counts all of the program's threads, so a multithreaded tool
-can hit it before the wall timeout. A tool killed for memory fails with a message naming the limit;
+can hit it before the wall timeout, unless it gets its own `cpu_seconds`. With `on_line` the lines of
+its stdout arrive while it runs. A tool killed for memory fails with a message naming the limit;
 elsewhere (Windows, macOS: the CLI) no limits apply. A
 program that is not installed raises `MissingToolError`; a non-zero exit raises
 `ConversionFailedError` with the end of its stderr.
+
+**Finding a program** (`framework/programs.py`): `locate("ffmpeg")` looks at its setting
+(`CONVERTLY_FFMPEG_PATH`; leading nowhere, it is an error, not a reason to look further), then PATH
+(never the current folder), then convertly's own copy, which `convertly install` makes in the user's data
+folder. Core holds no download code.
+
+**Video** (`converters/media/`): `video`, `animation` (from gif) and `soundtrack` share `MediaConverter`.
+The input is untrusted, so ffmpeg gets the demuxer of the detected format and may open only local files: a
+playlist that poses as a video reads nothing else. `CONVERTLY_MAX_MEDIA_SECONDS` limits the part that is
+converted and `CONVERTLY_MEDIA_TIMEOUT_SECONDS` each run. They are `slow` converters, so in the services
+they run on `worker-slow`.
+
+**Audio** (`converters/media/audio.py`): `audio` shares that base too, but keeps the tags and the cover by
+default. Formats that share a container are told apart by what is inside (`formats/containers.py`): `alac`
+from `m4a` by the codec, `mka` from `mkv` and `wma` from `wmv` by having no video. `aac` and `mp3` differ in
+the layer bits of the first frame, which is looked up after an ID3 tag.
+
+**Raster images** share Pillow decoding, orientation and pixel mode handling in `converters/raster.py`.
+PSD conversions read the flattened composite. `formats/bmff.py` reads the container brands used to
+distinguish AVIF and HEIC images from MP4. `converters/heic.py` registers separate HEIC converters for
+raster images, WebP and PDF. They reuse the existing conversion code and register the `pillow-heif`
+plugin when conversion starts. The `heif` extra installs the plugin and `all` includes it, so the CLI
+and workers get HEIC support with their other converters. Availability follows the plugin requirement
+for HEIC pairs only.
 
 ## What the services share
 
@@ -284,17 +309,26 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `infra/logs.py` | `request_id` context variable, `configure_logging` |
 | `framework/progress.py` | `Progress`, `ProgressCallback` |
 | `errors.py` | Error family with stable codes |
-| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
+| `core_settings.py` | `CoreSettings` (`temp_dir`, `max_input_size`, `max_image_pixels`, `tool_timeout_seconds`, `max_media_seconds`, `media_timeout_seconds`, `ffmpeg_path`; from `CONVERTLY_*` env, `.env`, `convertly.toml`) and its `core_settings` singleton, built on import; what the engine and the CLI read |
 | `settings.py` | The service `Settings` (API, worker, scheduler), which composes `CoreSettings` as `settings.core`, and its `settings` singleton, built on import; the engine never imports it |
 | `framework/models.py` | `ConverterOutput` (from a converter), `ConversionResult` (to the caller) |
-| `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, `Resizable` |
+| `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, the option groups `Resizable` and `StripMetadata` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
-| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
+| `formats/bmff.py` | ISO media brand detection shared by AVIF, HEIC and video format sniffers |
+| `formats/parsing.py` | Safe parsers for YAML, XML and property lists, shared by `check_text` and the structured converter |
+| `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py`, `data.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
+| `formats/ole.py` | Reads the stream names of an OLE2 file, so `Xls` tells an Excel workbook from other OLE files |
 | `framework/converter.py` | `Converter` base: fields are options; `run()` wraps `_convert()` |
 | `framework/registry.py` | `register`, `find`, `supported`, `unavailable`, `describe` |
 | `framework/catalog.py` | `Target`, `targets_for`, `sources_for`, `format_names`, `suggest_format`: the lookups the CLI and its picker use; `catalog()` and `resolve()` for `convertly formats` |
 | `framework/catalog_schemas.py` | The Pydantic models of the public catalog shape (`Catalog`, `FormatRow`, `ConverterInfo`, `OptionInfo`), with no logic |
-| `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra) |
+| `framework/requirements.py` | `Requirement`, `Module` (a Python module from an extra), `Program` (an external program) |
+| `framework/programs.py` | `locate()`: where an external program is, from its setting, PATH or convertly's own copy |
 | `framework/process.py` | `run_tool()`: run an external program with a timeout that kills its process tree |
+| `converters/media/` | `VideoConverter`, `AnimationConverter`, `SoundtrackConverter`, `AudioConverter` on `MediaConverter`: video, gif, soundtracks and audio with ffmpeg |
+| `converters/structured.py` | `StructuredDataConverter`: JSON, YAML, TOML, XML and property lists through plain Python data (`[structured]` extra) |
+| `converters/data/` | `DataConverter`: tables between CSV, TSV, JSON, JSON Lines, XLSX, XLS, ODS, Parquet, Feather, HTML, Markdown, XML and SQLite, through pandas DataFrames (`[data]` extra); `ods.py` is our own ODS writer, `extents.py` counts a spreadsheet's cells from its XML so that `max_table_cells` is checked before calamine reads it |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |
+| `converters/raster.py` | Shared Pillow decoding, orientation, resize and pixel mode handling |
+| `converters/heic.py` | HEIC conversion to and from raster formats, plus WebP and PDF output (`[heif]` extra) |

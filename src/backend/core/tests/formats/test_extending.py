@@ -39,17 +39,17 @@ def restore_formats():
 
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
-    class Qoi(ImageFormat):
-        extensions = (".qoi",)
-        mime = "image/qoi"
-        aliases = ("quiteok",)
-        magic = (b"qoif",)
+    class Farbfeld(ImageFormat):
+        extensions = (".ff",)
+        mime = "image/x-farbfeld"
+        aliases = ("ff",)
+        magic = (b"farbfeld",)
 
-    assert FORMATS["qoi"] is Qoi
-    assert normalize_format("QuiteOK") == "qoi"
+    assert FORMATS["farbfeld"] is Farbfeld
+    assert normalize_format("FF") == "farbfeld"
     p = tmp_path / "a.bin"
-    p.write_bytes(b"qoif" + b"\x00" * 16)
-    assert detect_format(p) == "qoi"
+    p.write_bytes(b"farbfeld" + b"\x00" * 16)
+    assert detect_format(p) == "farbfeld"
 
 
 def test_custom_sniff_overrides_magic(tmp_path):
@@ -68,22 +68,21 @@ def test_custom_sniff_overrides_magic(tmp_path):
 
 
 def test_new_text_format_uses_extension_and_check(tmp_path):
-    class Toml(TextFormat):
-        extensions = (".toml",)
-        mime = "application/toml"
+    class Ini(TextFormat):
+        extensions = (".ini",)
+        mime = "text/x-ini"
 
         @classmethod
         @override
         def check_text(cls, text):
-            import tomllib
+            if not text.startswith("["):
+                raise ValueError("no section")
 
-            tomllib.loads(text)
-
-    good = tmp_path / "a.toml"
-    good.write_text("a = 1\n")
-    assert detect_format(good) == "toml"
-    bad = tmp_path / "b.toml"
-    bad.write_text("a = = 1\n")
+    good = tmp_path / "a.ini"
+    good.write_text("[s]\na = 1\n")
+    assert detect_format(good) == "ini"
+    bad = tmp_path / "b.ini"
+    bad.write_text("a = 1\n")
     from convertly_core.errors import InvalidInputError
 
     with pytest.raises(InvalidInputError):
@@ -151,7 +150,7 @@ def test_category_comes_from_the_family_base(base, category):
 
 
 def test_families_register_their_categories_in_order():
-    assert list(CATEGORIES) == ["image", "audio", "video", "document", "archive", "text"]
+    assert list(CATEGORIES) == ["image", "audio", "video", "document", "archive", "text", "data"]
 
 
 def test_a_new_family_adds_a_category():
@@ -182,17 +181,17 @@ def test_format_outside_a_family_is_rejected():
 
 
 def test_label_defaults_to_upper_name():
-    class Heic(ImageFormat):
-        extensions = (".heic",)
+    class Pict(ImageFormat):
+        extensions = (".pict",)
 
-    assert Heic.label == "HEIC"
+    assert Pict.label == "PICT"
 
 
 def test_label_override():
-    class Avif(ImageFormat):
-        label = "AVIF image"
+    class Sgi(ImageFormat):
+        label = "Silicon Graphics"
 
-    assert Avif.label == "AVIF image"
+    assert Sgi.label == "Silicon Graphics"
 
 
 def test_label_is_not_inherited_from_a_concrete_format():

@@ -125,7 +125,8 @@ class Settings(BaseSettings):
     # How long taskiq-redis's `autoclaim:*` lock lives, so a worker killed while holding it
     # cannot stall the others (it is held for one XAUTOCLAIM, milliseconds).
     autoclaim_lock_seconds: float = Field(default=30, gt=0)
-    # Longest a whole conversion may run in the worker; at least core.tool_timeout_seconds (below).
+    # Longest a whole conversion may run in the worker; at least core.tool_timeout_seconds
+    # and core.media_timeout_seconds (below).
     conversion_timeout_seconds: float = Field(default=900, gt=0)
     # Lifetime of idem:{owner}:{key}: how long a retried POST returns the original conversion.
     idempotency_ttl_seconds: int = Field(default=24 * 60 * 60, gt=0)
@@ -208,11 +209,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _conversion_outlasts_a_tool(self) -> Self:
-        if self.conversion_timeout_seconds < self.core.tool_timeout_seconds:
-            raise ValueError(
-                f"conversion_timeout_seconds ({self.conversion_timeout_seconds}) must be at least "
-                f"CONVERTLY_TOOL_TIMEOUT_SECONDS ({self.core.tool_timeout_seconds})"
-            )
+        for name, seconds in (
+            ("CONVERTLY_TOOL_TIMEOUT_SECONDS", self.core.tool_timeout_seconds),
+            ("CONVERTLY_MEDIA_TIMEOUT_SECONDS", self.core.media_timeout_seconds),
+        ):
+            if self.conversion_timeout_seconds < seconds:
+                raise ValueError(
+                    f"conversion_timeout_seconds ({self.conversion_timeout_seconds}) must be at "
+                    f"least {name} ({seconds})"
+                )
         return self
 
     @model_validator(mode="after")

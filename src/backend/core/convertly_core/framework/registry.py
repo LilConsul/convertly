@@ -67,7 +67,7 @@ def register[C: type[Converter]](cls: C) -> C:
         raise ValueError(f"{cls.__name__} uses non-canonical formats: {sorted(unknown)}")
     if cls.name in _by_name:
         raise ValueError(f"A converter named {cls.name!r} is already registered")
-    pairs = {(s, t) for s in cls.sources for t in cls.targets}
+    pairs = cls.pairs()
     taken = sorted(p for p in pairs if p in _by_pair)
     if taken:
         raise ValueError(f"{cls.name!r} claims pairs already registered: {taken}")

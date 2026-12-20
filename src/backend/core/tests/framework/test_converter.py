@@ -21,7 +21,7 @@ class Dummy(Converter):
     """Bytes written."""
 
     @override
-    def _convert(self, src, target, work_dir):
+    def _convert(self, src, source, target, work_dir):
         out = work_dir / "o.jpg"
         if self.payload != b"none":
             out.write_bytes(self.payload)
@@ -69,35 +69,35 @@ def test_nice_title(name, title):
 
 
 def test_run_happy(tmp_path):
-    out = Dummy().run(tmp_path / "in.png", "jpg", tmp_path)
+    out = Dummy().run(tmp_path / "in.png", "png", "jpg", tmp_path)
     assert out.files == [tmp_path / "o.jpg"]
 
 
 def test_run_wraps_unexpected(tmp_path):
     class Boom(Dummy):
         @override
-        def _convert(self, src, target, work_dir):
+        def _convert(self, src, source, target, work_dir):
             raise RuntimeError("boom")
 
     with pytest.raises(ConversionFailedError) as exc:
-        Boom().run(tmp_path / "in.png", "jpg", tmp_path)
+        Boom().run(tmp_path / "in.png", "png", "jpg", tmp_path)
     assert isinstance(exc.value.__cause__, RuntimeError)
 
 
 def test_run_passes_convertly_errors(tmp_path):
     class Picky(Dummy):
         @override
-        def _convert(self, src, target, work_dir):
+        def _convert(self, src, source, target, work_dir):
             raise InvalidInputError("nope")
 
     with pytest.raises(InvalidInputError):
-        Picky().run(tmp_path / "in.png", "jpg", tmp_path)
+        Picky().run(tmp_path / "in.png", "png", "jpg", tmp_path)
 
 
 @pytest.mark.parametrize("payload", [b"", b"none"])
 def test_run_rejects_empty_or_missing_output(tmp_path, payload):
     with pytest.raises(ConversionFailedError):
-        Dummy(payload=payload).run(tmp_path / "in.png", "jpg", tmp_path)
+        Dummy(payload=payload).run(tmp_path / "in.png", "png", "jpg", tmp_path)
 
 
 def test_run_checks_requirements_first(tmp_path):
@@ -105,7 +105,7 @@ def test_run_checks_requirements_first(tmp_path):
         requires = (Module("no_such_mod_xyz", extra="x"),)
 
     with pytest.raises(MissingToolError, match="no_such_mod_xyz not installed"):
-        Needy().run(tmp_path / "in.png", "jpg", tmp_path)
+        Needy().run(tmp_path / "in.png", "png", "jpg", tmp_path)
     assert not (tmp_path / "o.jpg").exists()
 
 
@@ -123,7 +123,7 @@ class Reporting(Converter):
     targets = frozenset({"jpg"})
 
     @override
-    def _convert(self, src, target, work_dir):
+    def _convert(self, src, source, target, work_dir):
         self.report_progress(0.5, "half")
         out = work_dir / "o.jpg"
         out.write_bytes(b"x")
@@ -133,14 +133,14 @@ class Reporting(Converter):
 def test_report_progress_is_a_noop_without_callback(tmp_path):
     src = tmp_path / "a.png"
     src.write_bytes(b"x")
-    Reporting().run(src, "jpg", tmp_path)  # no callback: must not fail
+    Reporting().run(src, "png", "jpg", tmp_path)  # no callback: must not fail
 
 
 def test_report_progress_forwards_to_run_callback(tmp_path):
     src = tmp_path / "a.png"
     src.write_bytes(b"x")
     seen = []
-    Reporting().run(src, "jpg", tmp_path, progress=seen.append)
+    Reporting().run(src, "png", "jpg", tmp_path, progress=seen.append)
     assert seen == [Progress(0.5, "half")]
 
 
@@ -149,7 +149,7 @@ def test_callback_is_uninstalled_after_run(tmp_path):
     src.write_bytes(b"x")
     seen = []
     conv = Reporting()
-    conv.run(src, "jpg", tmp_path, progress=seen.append)
+    conv.run(src, "png", "jpg", tmp_path, progress=seen.append)
     conv.report_progress(0.9, "late")
     assert seen == [Progress(0.5, "half")]
 

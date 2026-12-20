@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `convert` turns files into another format. Give it one file for a single conversion, or several
 files, globs or folders for a batch that runs in parallel.
@@ -21,7 +21,13 @@ The examples below were run in the demo folder described in the [CLI overview](R
 - [Convert a link](#convert-a-link)
 - [Converter options](#converter-options)
 - [WebP](#webp)
+- [Video](#video)
+- [Audio](#audio)
+- [Structured data](#structured-data)
 - [Unlock a PDF](#unlock-a-pdf)
+- [PDF to images](#pdf-to-images)
+- [PDF to text and Markdown](#pdf-to-text-and-markdown)
+- [Images to PDF](#images-to-pdf)
 - [Choose where the result goes](#choose-where-the-result-goes)
 - [Convert many files at once](#convert-many-files-at-once)
 - [Name the results](#name-the-results)
@@ -55,7 +61,7 @@ Leave `-t` out in a terminal and convertly asks for the target: see
 it stops with the list of targets instead:
 
 ```text
-Error: --to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
+Error: --to needs a format. photo.png (png) can become: png (keep format), avif, bmp, gif, heic, ico, j2k, jp2, jpg, pbm, pcx, pdf, pgm, ppm, qoi, tga, tiff, webp
 ```
 
 To find out what a file can become before converting it, use
@@ -105,8 +111,10 @@ convertly photo.png -t jpg --resize 1600x1600 --quality 85
 ✓ photo.png → photo.jpg  102 kB → 397 kB (+290%)  0.1 s
 ```
 
-To list them, ask `--help` with a file and a target: the options of that converter show up in their
-own panel, `Image options` here.
+To list them, ask `--help` with a file and a target: the options of that converter come first, in
+their own panel, `Image options (only for PNG → JPG)` here, under a short description of the
+converter: what it keeps and what it drops. With a file and no target, `--help` shows how to ask for
+them.
 
 ```sh
 convertly photo.png -t jpg --help
@@ -118,7 +126,7 @@ not apply to the target is an error, and a typo gets a "did you mean":
 ```text
 PS> convertly photo.png -t png --quality 80
 Error: Invalid options for image
-  --quality: Value error, quality only applies to jpg output
+  --quality: Value error, quality only applies to avif, jpg output
 
 PS> convertly photo.png -t jpg --qualty 80
 Error: No such option '--qualty'. (Did you mean one of: '--quality', '--quiet', '--update'?)
@@ -166,6 +174,104 @@ A file that is already well compressed can come out bigger: the line then shows 
 per-item `report` in `--json`, and the single-file `--json` object carry the same report
 (`kind`, `mode`, `quality`, `ssim`, `saved_percent`).
 
+## Video
+
+A video becomes another video, a `gif` or animated `webp`, or only its sound (`mp3`, `m4a`, `opus`, ...);
+a `gif` becomes a video. It needs ffmpeg: when there is none, convertly offers to download it
+([`convertly install`](install.md)).
+
+```sh
+convertly "clip 1.mp4" -t webm
+```
+
+```text
+✓ clip 1.mp4 → clip 1.webm  2.4 MB → 2.6 MB (+10%)  3.4 s
+```
+
+- `--start` and `--duration` take a part of it: `--start 1:30 --duration 10`.
+- `--resize 1280x720` makes the picture smaller, never larger. Turned phone videos come out upright.
+- `--crf` sets the quality and `--preset fast` or `slow` trades time for size. `--mute` leaves the sound out.
+- The picture is always encoded again, so a long video takes a while, also from `mkv` to `mp4`. The first
+  video and the first audio stream are used; subtitles are left out.
+- A gif is at most 480 pixels wide at 12 frames a second unless `--resize` or `--fps` says otherwise; long
+  ones get very large.
+- Title, camera and GPS data are removed, like in images; `--no-strip-metadata` keeps them.
+
+At most one hour of a video is converted (`CONVERTLY_MAX_MEDIA_SECONDS`), for at most 15 minutes
+(`CONVERTLY_MEDIA_TIMEOUT_SECONDS`); of a longer file, take a part.
+
+```text
+Error: start is 99 s, but the file is 6 s long
+```
+
+[`convertly formats video`](formats.md) lists every pair and option.
+
+## Audio
+
+An audio file becomes `mp3`, `m4a`, `aac`, `ogg`, `opus`, `wav`, `flac`, `alac` or `aiff`. Like video, it needs
+ffmpeg ([`convertly install`](install.md)).
+
+```sh
+convertly song.flac -t mp3 --bitrate 320k
+```
+
+- `--bitrate` sets the size and quality of `mp3`, `m4a`, `aac`, `ogg` and `opus`. The other formats are
+  lossless and refuse it.
+- `--sample-rate 44100` and `--channels 1` (mono) or `2` (stereo) change the sound itself. A rate the format
+  does not have is refused with the list of those it has.
+- `--normalize` brings the loudness to the broadcast level (EBU R128, -23 LUFS).
+- `--start` and `--duration` take a part of it: `--start 1:30 --duration 10`.
+- Title, artist and other tags are kept, unlike in video, and so is a JPEG or PNG cover in `mp3`, `m4a`,
+  `flac`, `alac` and `aiff`. `--strip-metadata` removes them.
+- `alac` (Apple Lossless) is written as an `.m4a` file. `wav` and `aiff` have 16 bits per sample.
+
+The limits on length and time are those of [video](#video). [`convertly formats audio`](formats.md) lists
+every pair and option.
+
+## Structured data
+
+`json`, `yaml`, `toml`, `xml` and `plist` (Apple property list) convert into each other:
+
+```sh
+convertly config.yaml -t toml
+```
+
+- `--indent 4` sets the spaces per level (not for `plist`), and `--sort-keys` sorts the keys.
+- What the target cannot hold fails and names the key, for example `null` in `toml` and `plist`:
+
+  ```text
+  Error: TOML cannot hold null (at server.port); set the null option to empty or omit to convert it anyway
+  ```
+
+- `--null empty` writes `null` as an empty text, and `--null omit` leaves the key or list item out (only for
+  `toml` and `plist`). Check the result: a program may read a missing or empty value differently.
+
+- `toml` also needs a table at the top level, not a list.
+- Comments are not kept, also when a file is converted to its own format.
+- Dates and binary data (as base64) become text where the target has no such type, and so do YAML keys that
+  are not text.
+- A YAML file with several documents is refused, and so are tags that ask for anything but plain data.
+
+XML has only elements, attributes and text, so it follows a few rules:
+
+- A key starting with `@` is an attribute, and `#text` is the text next to attributes or elements.
+  `--attribute-prefix` changes the `@`.
+- XML needs one root element. Data with a single top-level key uses that key; anything else goes into
+  `<root>`, or the name given with `--root`.
+- A key that is not a valid XML name, such as `first name`, `$schema` or `test:unit` (a namespace prefix
+  that is not declared), becomes a `<key>` element with the
+  key in its `name` attribute. Reading that XML back gives `key` and `@name`, not the original key.
+
+  ```xml
+  <key name="first name">Ada</key>
+  ```
+
+- Spaces around a text are dropped when XML is read, and text between elements is joined into one `#text`.
+- A list repeats its element. A list without a key of its own, at the top or directly in another list,
+  uses `<item>`. An empty list becomes an empty element.
+- From XML, every value is text (`"80"`, not `80`), an empty element is `null` (an empty text in `toml` and `plist`), and an element that appears once
+  is not a list. Files that declare entities are refused.
+
 ## Unlock a PDF
 
 Choose PDF as the target to write a decrypted copy. A PDF that already opens without a password
@@ -187,6 +293,190 @@ file's error. Other batch failures use exit code 4.
 For multiple PDFs, use `--replace` to unlock them in place. Each successfully converted original
 moves to the trash. Ordinary batches skip files already in the target format. To keep the originals
 and write separate copies, run the single-file command for each PDF.
+
+## PDF to images
+
+Choose `png`, `jpg`, `webp` or `tiff` as the target to render the pages of a PDF:
+
+```sh
+convertly report.pdf -t png
+```
+
+```text
+report.pdf -> report.zip  1.1 MB -> 482 kB (-57%)  0.8 s, 12 files zipped
+```
+
+Each page becomes one image, and several pages come back as one ZIP. The page numbers in the names
+are padded to the same width, so they sort in page order: `page-01.png` to `page-12.png`. A single
+page is written as it is (`report.png`), and `tiff` puts every page into one multi-page TIFF
+(`report.tiff`) instead of a ZIP. Each `webp` page is the smallest WebP that keeps the
+`CONVERTLY_DEFAULT_MIN_SSIM` similarity, as in [WebP](#webp); the WebP options do not apply here.
+
+The options:
+
+- `--dpi N`: the rendering resolution, 150 by default. An A4 page at 150 DPI is 1240 × 1754 pixels.
+  A page that would have more pixels than `CONVERTLY_MAX_IMAGE_PIXELS` (100 million by default)
+  fails as too large, and so do selected pages that together have more than five times that
+  (500 million, about 230 A4 pages at 150 DPI). Both are checked before any page is rendered.
+- `--pages LIST`: the one-based pages to render, such as `1-3,5`, each once. Spaces around the
+  commas are fine. Without it, every page is rendered.
+
+```sh
+convertly report.pdf -t jpg --pages "1-3, 12" --dpi 72 -o small
+```
+
+```text
+report.pdf -> report.zip  1.1 MB -> 112 kB (-90%)  0.3 s, 4 files zipped
+```
+
+The ZIP holds `page-01.jpg`, `page-02.jpg`, `page-03.jpg` and `page-12.jpg`: the padding follows the
+document's page count, not the selection's. A page the document does not have, or a range that runs
+backwards, is a usage error (exit `2`):
+
+```text
+PS> convertly report.pdf -t png --pages 13
+Error: Page numbers must be between 1 and 12.
+
+PS> convertly report.pdf -t png --pages 3-1
+Error: Invalid options for pdf_to_image
+  --pages: Value error, Page ranges must be ascending
+```
+
+An encrypted PDF asks for its password as in [Unlock a PDF](#unlock-a-pdf), and with `--json` or
+without a terminal it reports `password_required`.
+
+## PDF to text and Markdown
+
+Choose `md` or `txt` as the target to extract the text of a PDF. This run used
+`test-files/documents/basic.pdf` from the repository:
+
+```sh
+convertly basic.pdf -t md
+```
+
+```text
+basic.pdf -> basic.md  106 kB -> 263 B (-100%)  0.3 s, text match 100%, structure OK (Similarity estimate, not a guarantee.)
+```
+
+Markdown keeps the headings (from larger fonts), bulleted and numbered lists, and tables drawn with
+ruling lines, as pipe tables. Plain text keeps the same blocks without markup, with table cells
+separated by tabs. Words split across lines by a hyphen are joined, and two-column pages are read
+column by column. Images are dropped, and there is no OCR: a scanned PDF, whose pages are pictures
+of text, fails with `invalid_input`.
+
+The options:
+
+- `--pages LIST`: the one-based pages to extract, as in [PDF to images](#pdf-to-images).
+- `--check-fidelity` / `--no-check-fidelity` (`md` only, on by default): compare the Markdown with
+  the PDF's text and add a report to the summary: how many of the words match, and warnings for
+  a page whose text is mostly missing, tables or images not kept, text out of order and characters
+  that could not be decoded. It is an estimate, not a guarantee.
+
+An encrypted PDF asks for its password as in [Unlock a PDF](#unlock-a-pdf).
+
+## Images to PDF
+
+Choose `pdf` as the target to place an image on a PDF page:
+
+```sh
+convertly photo.png -t pdf
+```
+
+```text
+photo.png -> photo.pdf  116 kB -> 117 kB (+1%)  0.4 s
+```
+
+Every image format convertly reads can become a PDF. Each
+image becomes its own one-page PDF, made from its first frame (of an animated GIF or WebP, or of a
+multi-page TIFF), and turned upright as its EXIF orientation asks. A JPEG's compressed image is
+copied in as it is, unless its EXIF asks for a mirror, so it loses no quality. Other images, JPEG
+2000 included, are stored losslessly.
+
+The options:
+
+- `--strip-metadata/--no-strip-metadata`: on by default, it leaves out the image's EXIF (camera
+  details, GPS location), XMP, comments and anything appended after a JPEG's image data; the colour
+  profile stays. `--no-strip-metadata` copies a JPEG in whole, metadata included.
+- `--page-size fit|a4|letter`: `fit` (the default) makes the page the size of the image at its DPI,
+  or at 96 DPI when the file names none. `a4` and `letter` scale the image to the largest size that
+  fits the page and centre it. A PDF page is at least 3 points (about 1 mm) on each side, so a
+  tiny image, such as an icon saved at 300 DPI, needs `a4` or `letter`.
+- `--margin POINTS`: the smallest space left on each side, in PDF points (72 per inch, so `36` is
+  half an inch); 0 by default. With `fit` it adds a border around the image.
+
+```sh
+convertly photo.jpg -t pdf --page-size a4 --margin 36 -o a4
+```
+
+```text
+photo.jpg -> photo.pdf  155 kB -> 157 kB (+1%)  0.3 s
+```
+
+On A4 or Letter, margins that leave no room for the image are a usage error (exit `2`):
+
+```text
+PS> convertly photo.png -t pdf --page-size letter --margin 400
+Error: Invalid options for image_to_pdf
+  Value error, Margins must leave room for the image
+```
+
+## Subtitles
+
+Choose `srt`, `vtt`, `ass`, `ssa` or `sub` (MicroDVD) as the target to convert subtitles, or the
+same format to shift or re-encode them:
+
+```sh
+convertly movie.srt -t vtt
+```
+
+```text
+movie.srt -> movie.vtt  1.7 kB -> 1.7 kB (0%)  0.1 s
+```
+
+The timings carry over to the millisecond, except that ASS and SSA store hundredths. The same
+format as target, such as `-t srt` for an `.srt` file, keeps the text of every subtitle as it is,
+tags and all, and WebVTT also keeps its header, `NOTE`, `STYLE` and `REGION` blocks, cue names and
+cue settings (such as `align:start`). Another format as target keeps bold, italic and underline,
+and strikeout where it has one (`vtt` has not), but drops colours, fonts and positions; only blocks
+such as `{\an8}` in `srt` text carry over to `ass` and `ssa`. A cue whose timings cannot be read is
+left out, as in a browser (`vtt` to `vtt` keeps it as it is). The result is always UTF-8. A
+subtitle file is recognized by its extension and then checked by how it starts; an `.ass` file
+must have a `[V4+ Styles]` section and an `.ssa` file a `[V4 Styles]` one, since that is what tells
+them apart.
+
+Some text cannot carry over exactly. In `srt`, `ass` and `ssa` text, a backslash before `N`, `n` or
+`h` is a line break or a space, so `C:\new` in an `srt` file becomes two lines in another format.
+`ass` and `ssa` get a brace as `\{`, which players built on libass show as a brace. MicroDVD styles
+whole lines only, so a style on part of a line is dropped, and its `|` becomes a line break.
+
+The options:
+
+- `--encoding NAME`: the encoding of a file without a byte-order mark, `utf-8` by default. Older
+  files are often in an 8-bit encoding such as `cp1251` (Cyrillic) or `cp1250` (Central European);
+  a file that is not valid in the chosen encoding fails. A byte-order mark always wins.
+- `--shift SECONDS`: moves every subtitle, such as `-1.5` for one and a half seconds earlier.
+  Timestamps inside WebVTT text, such as `<00:03.500>`, move with it. Subtitles that would end
+  before the start are dropped and the rest start at `0` at the earliest.
+- `--fps N`: the frame rate of MicroDVD files, which count frames instead of time. It is needed for
+  `sub` output, and for `sub` input that does not state its rate on its first line; a rate the file
+  states wins. It applies only when one side is `sub`.
+
+```text
+PS> convertly old.srt -t vtt
+Error: The file is not valid utf-8 text; set the encoding option, such as cp1251.
+
+PS> convertly old.srt -t vtt --encoding cp1251 --shift -1.5 -o fixed
+old.srt -> old.vtt  1.7 kB -> 1.9 kB (+12%)  0.1 s
+
+PS> convertly movie.srt -t sub
+Error: Invalid options for subtitles
+  --fps: Value error, fps is needed for MicroDVD (sub) output
+
+PS> convertly movie.srt -t sub --fps 23.976
+movie.srt -> movie.sub  1.7 kB -> 779 B (-53%)  0.1 s
+```
+
+The `sub` file starts with `{1}{1}23.976`, so it can be read back without `--fps`.
 
 ## Choose where the result goes
 
@@ -493,7 +783,7 @@ skipped notes.txt  txt -> jpg is not supported
 photo.png -> photo.jpg  (image, strip_metadata=true)
 skipped photos/2025/trip_1.jpg  already jpg
 ...
-фото_日本.png -> фото_日本.jpg  (image, strip_metadata=true)
+日本_photo.png -> 日本_photo.jpg  (image, strip_metadata=true)
 ```
 
 A dry run exits like the real run would as far as planning can tell: `0` when the plan is fine, `4`
@@ -515,7 +805,7 @@ convertly "*.png" icons -r -t jpg -o out
 ✓ a.png            → a.jpg  +284%
 ✓ icons/home.png   → home.jpg  +126%
 ✓ icons/arrow.bmp  → arrow.jpg  -94%
-✓ фото_日本.png      → фото_日本.jpg  +79%
+✓ 日本_photo.png     → 日本_photo.jpg  +79%
 ✓ icons/logo.png   → logo.jpg  +106%
 ✓ icons/gear.png   → gear.jpg  +178%
 ✓ photo.png        → photo.jpg  +529%
@@ -586,7 +876,7 @@ A skipped file adds `"skipped": true` and a `reason` (`exists` or `up_to_date`).
 object with a code, the message, field errors and suggestions:
 
 ```json
-{"error": {"code": "unsupported", "message": "No conversion from png to webp", "errors": [], "suggestions": ["png", "bmp", "gif", "jpg", "tiff"]}}
+{"error": {"code": "unsupported", "message": "No conversion from png to mp4", "errors": [], "suggestions": ["png", "bmp", "gif", "jpg", "pdf", "tiff", "webp"]}}
 ```
 
 For a batch it is one object with every file and a summary. `status` is `converted`, `skipped`,
@@ -617,9 +907,9 @@ a file.
 Every error says what went wrong and, when it can, what would work:
 
 ```text
-PS> convertly photo.png -t pdf
-Error: No conversion from png to pdf
-photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp
+PS> convertly photo.png -t mp4
+Error: No conversion from png to mp4
+photo.png (png) can become: png (keep format), avif, bmp, gif, heic, ico, j2k, jp2, jpg, pbm, pcx, pdf, pgm, ppm, qoi, tga, tiff, webp
 
 PS> convertly missing.png -t jpg
 Error: missing.png not found
@@ -638,25 +928,42 @@ Error: missing.png not found
 
 ## All flags
 
-From `convertly convert --help`:
+From `convertly convert --help`, in the same groups:
+
+### Output
 
 | Flag                    | Value                  | Description                                                                        |
 | ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
 | `-t`, `--to`            | TEXT                   | Target format, e.g. jpg.                                                           |
 | `-o`, `--output-dir`    | PATH                   | Where to write.                                                                    |
+| `--name`                | TEMPLATE               | Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added. |
 | `--overwrite`           |                        | Replace an existing output file.                                                   |
 | `--skip-existing`       |                        | Leave a file alone when its output exists.                                         |
 | `--update`              |                        | Convert a file only when it is newer than its output.                              |
+| `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
+| `--keep-times`          |                        | Give the result the source's access and modification times.                        |
+
+### Several files
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
 | `-r`, `--recursive`     |                        | Convert the files in folders, and in their folders.                                |
 | `-j`, `--jobs`          | INTEGER RANGE [x>=1]   | How many files to convert at once. Default: one per CPU.                           |
-| `--name`                | TEMPLATE               | Output file name, or a template in quotes, e.g. '{stem}-small'; also {ext}, {source_ext} and {n}. No dot: .{ext} is added. |
 | `--fail-fast`           |                        | Stop starting files after the first failure.                                       |
-| `--replace`             |                        | Convert in place; each original goes to the trash, never deleted.                  |
-| `--dry-run`             |                        | Show what would be written, without writing it.                                    |
-| `--keep-times`          |                        | Give the result the source's access and modification times.                        |
+
+### When done
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
 | `--open`                |                        | Open the result when the conversion is done.                                       |
 | `--reveal`              |                        | Show the result in the file manager when done.                                     |
 | `--notify`              |                        | Show desktop notifications when the conversion starts and ends.                    |
+
+### General
+
+| Flag                    | Value                  | Description                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
+| `--dry-run`             |                        | Show what would be written, without writing it.                                    |
 | `-q`, `--quiet`         |                        | Print nothing on success.                                                          |
 | `-v`, `--verbose`       |                        | Show how long each stage took.                                                     |
 | `--json`                |                        | Print the result as JSON on stdout.                                                |
@@ -664,4 +971,6 @@ From `convertly convert --help`:
 | `--no-color`            |                        | Print without colour or escapes.                                                   |
 | `-h`, `--help`          |                        | Show this message and exit.                                                        |
 
-Converter options come on top; `convertly FILE -t FORMAT --help` lists the ones for that pair.
+### The converter's own
+
+`convertly FILE -t FORMAT --help` lists the options for that pair above these groups.

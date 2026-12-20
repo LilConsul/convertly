@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, override
 
 from pydantic import MISSING, ByteSize, model_validator
 
+from convertly_core.converters.image import ImageConverter
 from convertly_core.converters.raster import RasterConverter, colour_space, fit_mode
 from convertly_core.core_settings import core_settings
 from convertly_core.framework import register
@@ -25,14 +26,14 @@ class WebpConverter(RasterConverter):
     """Convert to WebP, searching for the smallest file that still looks the same.
 
     Tries lossy qualities (and lossless) and keeps the smallest result whose SSIM against the
-    original is at least `min_ssim`, or, with `target_size`, the best quality that fits.
+    original is at least the min SSIM, or, with a target size, the best quality that fits.
     Keeps animation (every frame of a GIF, WebP or APNG, its timing and the loop count) and
     transparency; a multi-page TIFF gives its first page.
     """
 
     name = "webp"
     label = "WebP"
-    sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
+    sources = ImageConverter.sources
     targets = frozenset({"webp"})
     requires = (PILLOW, NUMPY)
 
@@ -53,7 +54,7 @@ class WebpConverter(RasterConverter):
         return self
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         from convertly_core.optimize.webp import Animation, optimize
 
         frames, info, source_mode = self._read(src, all_frames=True, frames_from=_ANIMATED_SOURCES)
@@ -107,9 +108,7 @@ class WebpConverter(RasterConverter):
 
 def webp_frame(frame: Any) -> Any:
     """A frame WebP can store: RGBA when it has transparency (a palette's too), else RGB."""
-    frame = fit_mode(frame, "webp")
-    has_alpha = "A" in frame.getbands() or "transparency" in frame.info
-    return frame.convert("RGBA" if has_alpha else "RGB")
+    return fit_mode(frame, "webp")
 
 
 def _webp_loop(info: dict[Any, Any], frame_count: int) -> int | None:

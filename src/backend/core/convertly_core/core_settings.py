@@ -41,12 +41,19 @@ class CoreSettings(BaseSettings):
     Attributes:
         temp_dir: Where per-conversion work directories are created.
         max_input_size: Largest accepted input file (accepts "200MB").
-        max_image_pixels: Pillow decompression-bomb guard.
+        max_image_pixels: Pillow decompression-bomb guard. PDF to image renders at most five
+            times this over all selected pages.
         tool_timeout_seconds: Longest an external program (ffmpeg, LibreOffice, ...) may run.
         tool_memory_limit: Address-space limit per external program (accepts "1GB"); unset
             means none. Applied on Linux only, through ``prlimit``.
+        max_media_seconds: Longest part of a video or recording one conversion may read.
+        media_timeout_seconds: Longest one ffmpeg run may take, instead of
+            ``tool_timeout_seconds``: encoding video takes longer than other tools.
+        ffmpeg_path: The ffmpeg to run; unset means the one on PATH, else the copy
+            ``convertly install ffmpeg`` made.
         default_min_ssim: How close to the original a WebP must look (SSIM, 0.5-1.0) when no
             ``min_ssim`` is given.
+        max_table_cells: Most cells (rows times columns) a table conversion may read.
     """
 
     model_config = SettingsConfigDict(
@@ -58,7 +65,11 @@ class CoreSettings(BaseSettings):
     max_image_pixels: int = 100_000_000
     tool_timeout_seconds: float = Field(default=300, gt=0)
     tool_memory_limit: ByteSize | None = None
+    max_media_seconds: float = Field(default=3600, gt=0)
+    media_timeout_seconds: float = Field(default=900, gt=0)
+    ffmpeg_path: Path | None = None
     default_min_ssim: float = Field(default=0.97, ge=LOWEST_MIN_SSIM, le=HIGHEST_MIN_SSIM)
+    max_table_cells: int = Field(default=50_000_000, gt=0)
 
     @classmethod
     @override

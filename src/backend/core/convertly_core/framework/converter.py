@@ -38,7 +38,7 @@ class Converter(BaseModel, ABC):
             quality: Quality = 90  # + an attribute docstring describing it
 
             @override
-            def _convert(self, src, target, work_dir): ...
+            def _convert(self, src, source, target, work_dir): ...
         ```
 
     Attributes:
@@ -47,6 +47,7 @@ class Converter(BaseModel, ABC):
             of `name`; read it with `display_label()`.
         sources: Canonical formats it reads.
         targets: Canonical formats it writes.
+        skip_pairs: (source, target) pairs of `sources` x `targets` it leaves to others.
         requires: What it needs (Python modules); missing ones make it unavailable.
         queue: ``slow`` for converters that run long or need heavy system tools; the rest
             run on ``fast``.
@@ -60,10 +61,16 @@ class Converter(BaseModel, ABC):
     label: ClassVar[str] = ""
     sources: ClassVar[frozenset[str]]
     targets: ClassVar[frozenset[str]]
+    skip_pairs: ClassVar[frozenset[tuple[str, str]]] = frozenset()
     requires: ClassVar[tuple[Requirement, ...]] = ()
     queue: ClassVar[Literal["fast", "slow"]] = "fast"
 
     _progress: ProgressCallback | None = PrivateAttr(default=None)
+
+    @classmethod
+    def pairs(cls) -> frozenset[tuple[str, str]]:
+        """Every (source, target) pair it converts: `sources` x `targets` without `skip_pairs`."""
+        return frozenset((s, t) for s in cls.sources for t in cls.targets) - cls.skip_pairs
 
     @classmethod
     def display_label(cls) -> str:
@@ -120,6 +127,7 @@ class Converter(BaseModel, ABC):
     def run(
         self,
         src: Path,
+        source: str,
         target: str,
         work_dir: Path,
         *,
@@ -129,6 +137,7 @@ class Converter(BaseModel, ABC):
 
         Args:
             src: Input file.
+            source: Canonical format of `src`, as detected.
             target: Canonical target format.
             work_dir: Private directory to write outputs into.
             progress: Receives what `_convert` passes to `report_progress`, during this run only.
@@ -146,7 +155,7 @@ class Converter(BaseModel, ABC):
                 raise MissingToolError(f"{self.name}: {reason}")
         self._progress = progress
         try:
-            out = self._convert(src, target, work_dir)
+            out = self._convert(src, source, target, work_dir)
         except ConvertlyError:
             raise
         except Exception as exc:
@@ -159,9 +168,11 @@ class Converter(BaseModel, ABC):
         return out
 
     @abstractmethod
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
-        """Convert `src` into one or more files inside `work_dir`. Implemented by subclasses.
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
+        """Convert `src`, in format `source`, into one or more files inside `work_dir`.
 
+        Implemented by subclasses. `source` matters where content alone cannot tell formats
+        apart (text formats are recognized by extension, and stored uploads have none).
         Raise a `ConvertlyError` subclass for expected problems (wrong password, bad
         input). Anything else is wrapped in `ConversionFailedError` by `run`.
         """

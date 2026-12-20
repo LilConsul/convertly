@@ -179,7 +179,7 @@ services:
       SESSION_SECRET: ""
       JOB_SECRET_KEY: *job-secret-key
       WORKER_CONCURRENCY: ${WORKER_SLOW_CONCURRENCY:-1}
-      CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_SLOW_TOOL_MEMORY_LIMIT:-2GB}
+      CONVERTLY_TOOL_MEMORY_LIMIT: ${WORKER_SLOW_TOOL_MEMORY_LIMIT:-3GB}
     volumes:
       - storage:/data
     # Sandbox for the converters, which run untrusted input through system tools: nothing is writable

@@ -19,7 +19,7 @@ from convertly_core.framework.catalog_schemas import (
     TargetInfo,
 )
 from convertly_core.framework.options import CHOICE_LABELS_KEY, TARGETS_KEY, sentence_case
-from convertly_core.framework.requirements import check
+from convertly_core.framework.requirements import Program, check, setting_is_broken
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -43,11 +43,14 @@ class Target:
         format: Canonical name of the other format.
         converter: Name of the converter that does the conversion.
         reason: What is missing on this machine, or None if it works.
+        installable: The program that `convertly install` can add to make it work, if that is
+            all that is missing.
     """
 
     format: str
     converter: str
     reason: str | None = None
+    installable: str | None = None
 
     @property
     def available(self) -> bool:
@@ -64,16 +67,15 @@ def _canonical(name: str) -> str | None:
 
 def _collect(name: str, *, forward: bool) -> list[Target]:
     """Targets of source `name` when `forward`, else sources of target `name`."""
-    found = [
-        Target(c.target if forward else c.source, c.converter)
-        for c in registry.supported()
-        if (c.source if forward else c.target) == name
-    ]
-    found += [
-        Target(u.target if forward else u.source, u.converter, u.reason)
-        for u in registry.unavailable()
-        if (u.source if forward else u.target) == name
-    ]
+    found: list[Target] = []
+    for cls in registry.classes():  # not every pair: this runs once per format for completion
+        far = [t if forward else s for s, t in cls.pairs() if (s if forward else t) == name]
+        if not far:
+            continue
+        reason = local_availability(cls)
+        program = None if reason is None else installable(cls)
+        install = None if program is None else program.program
+        found += [Target(fmt, cls.name, reason, install) for fmt in far]
     return sorted(found, key=lambda t: (not t.available, t.format))
 
 
@@ -145,6 +147,19 @@ def local_availability(cls: type[Converter]) -> str | None:
     return None
 
 
+def installable(cls: type[Converter]) -> Program | None:
+    """The program `convertly install` can add to make `cls` work here.
+
+    None when nothing is missing, when something else is missing too, and when the program's
+    setting leads nowhere: the setting comes first, so a new copy would not be used.
+    """
+    match [req for req in cls.requires if check(req) is not None]:
+        case [Program(managed=True) as program] if not setting_is_broken(program):
+            return program
+        case _:
+            return None
+
+
 def converter_categories(cls: type[Converter]) -> list[str]:
     """The categories a converter reads, in family order, without repeats."""
     return sorted({FORMATS[s].category for s in cls.sources}, key=_category_rank)
@@ -176,8 +191,8 @@ def catalog(available: Availability = local_availability) -> Catalog:
     converters: list[ConverterInfo] = []
     for cls in registry.classes():
         reason = available(cls)
-        for source in cls.sources:
-            by_source.setdefault(source, []).extend(
+        for source, t in cls.pairs():
+            by_source.setdefault(source, []).append(
                 TargetInfo(
                     format=t,
                     label=FORMATS[t].label,
@@ -185,7 +200,6 @@ def catalog(available: Availability = local_availability) -> Catalog:
                     available=reason is None,
                     reason=reason,
                 )
-                for t in cls.targets
             )
         converters.append(
             ConverterInfo(

@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-17 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-20 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `formats` answers "what can this become?". With no arguments it lists every conversion this
 machine can run. With a QUERY it looks one thing up: a file, a format, an extension, a MIME type,
@@ -21,19 +21,15 @@ convertly formats
 ```
 
 ```text
-╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ bmp   →  gif jpg png tiff                                                                        │
-│ gif   →  bmp jpg png tiff                                                                        │
-│ jpg   →  bmp gif png tiff                                                                        │
-│ png   →  bmp gif jpg tiff                                                                        │
-│ tiff  →  bmp gif jpg png                                                                         │
-│ webp  →  bmp gif jpg png tiff                                                                    │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+╭─ Image ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ avif  →  bmp gif heic ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp                                │
+│ bmp   →  avif gif heic ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp                               │
+│ dds   →  avif bmp gif heic ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp                           │
+...
 ```
 
 Each panel is a category. The left column is the source format, the right one what it can become.
-`webp` can be read but not written, so it has a row but never shows up as a target.
+PSD and DDS appear as sources. JPEG 2000 can be written as `jp2` or as a raw `j2k` codestream.
 
 ## Look one thing up
 
@@ -56,11 +52,11 @@ convertly formats photo.png
 
 ```text
 photo.png: png (image)
-╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ png  →  bmp gif jpg tiff                                                                         │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Image ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ png  →  avif bmp gif heic ico j2k jp2 jpg pbm pcx pdf pgm ppm qoi tga tiff webp                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 png can also be re-encoded to itself (same format, new options).
-These convert to png: bmp gif jpg tiff webp
+These convert to png: avif bmp dds gif heic ico j2k jp2 jpg pbm pcx pgm ppm psd qoi tga tiff webp pdf
 ```
 
 An extension or MIME type says which format it is first:
@@ -71,11 +67,11 @@ convertly formats .tif
 
 ```text
 .tif is tiff (image)
-╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ tiff  →  bmp gif jpg png                                                                         │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Image ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ tiff  →  avif bmp gif heic ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga webp                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 tiff can also be re-encoded to itself (same format, new options).
-These convert to tiff: bmp gif jpg png webp
+These convert to tiff: avif bmp dds gif heic ico j2k jp2 jpg pbm pcx pgm png ppm psd qoi tga webp pdf
 ```
 
 A known format with nothing to convert it to says so, and still exits `0`:
@@ -103,25 +99,24 @@ convertly formats image
 ```
 
 ```text
-╭─ Image ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ bmp   →  gif jpg png tiff                                                                        │
+╭─ Image ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ avif  →  bmp gif heic ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp                                │
+│ bmp   →  avif gif heic ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp                               │
 ...
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
-╭─ Image options ──────────────────────────────────────────────────────────────────────────────────╮
-│ --resize                              TEXT                       Fit within WIDTHxHEIGHT,        │
-│                                                                  keeping aspect ratio. Never     │
-│                                                                  upscales.                       │
-│ --quality                             INTEGER RANGE [1<=x<=100]  JPEG quality. Only for jpg      │
-│                                                                  output.                         │
-│ --strip-metadata/--no-strip-metadata                             Remove EXIF metadata (camera,   │
-│                                                                  GPS). The colour profile is     │
-│                                                                  kept: it is colour data.        │
-│                                                                  [default: on]                   │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Image options ────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ --resize                              TEXT                       Fit within WIDTHxHEIGHT, keeping aspect       │
+│                                                                  ratio. Never upscales.                        │
+│ --strip-metadata/--no-strip-metadata                             Remove EXIF (camera, GPS), comments and other │
+│                                                                  metadata. The colour profile is kept.         │
+│                                                                  [default: on]                                 │
+│ --quality                             INTEGER RANGE [1<=x<=100]  Encoding quality for JPEG and AVIF.           │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+...
 ```
 
-`--converter NAME` does the same without the QUERY.
+A category also brings the options of every other converter that reads it, here
+`Image to PDF options`, `WebP options` and the HEIC converters’ options. `--converter NAME` shows one converter alone: its rows
+and its options.
 
 ## Filter with flags
 
@@ -138,12 +133,13 @@ convertly formats --converter image     # one converter, with its options
 installed:
 
 ```sh
-convertly formats --all
+convertly formats --from heic --all
 ```
 
 ```text
-...
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+From  To                                                                      Group
+heic  avif bmp gif ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp  image
+heic can also be re-encoded to itself (same format, new options).
 Missing tools: none, every conversion can run here.
 ```
 
@@ -153,18 +149,13 @@ In a terminal, `formats` draws the rounded panels above. When stdout is not a te
 `--no-color` or `NO_COLOR` set, it prints a borderless table instead:
 
 ```sh
-convertly formats --no-color
+convertly formats --from heic --no-color
 ```
 
 ```text
-From  To                    Group
-bmp   gif jpg png tiff      image
-gif   bmp jpg png tiff      image
-jpg   bmp gif png tiff      image
-png   bmp gif jpg tiff      image
-tiff  bmp gif jpg png       image
-webp  bmp gif jpg png tiff  image
-bmp, gif, jpg, png and tiff can also be re-encoded to themselves (same format, new options).
+From  To                                                                      Group
+heic  avif bmp gif ico j2k jp2 jpg pbm pcx pdf pgm png ppm qoi tga tiff webp  image
+heic can also be re-encoded to itself (same format, new options).
 ```
 
 `--json` prints one object for scripts. It is the same shape the API returns from its formats
@@ -173,11 +164,13 @@ endpoint: `categories` with every category, `formats` with each source and its t
 people; the keys (`format`, `name`, a choice's `value`) are what you type.
 
 ```sh
-convertly formats --from webp --json
+convertly formats --from pdf --json
 ```
 
 ```json
-{"query": null, "categories": [{"name": "image", "label": "Image"}, {"name": "audio", "label": "Audio"}, {"name": "video", "label": "Video"}, {"name": "document", "label": "Document"}, {"name": "archive", "label": "Archive"}, {"name": "text", "label": "Text"}], "formats": [{"format": "webp", "label": "WebP", "category": "image", "aliases": [], "extensions": [".webp"], "mime": "image/webp", "targets": [{"format": "bmp", "label": "BMP", "converter": "image", "available": true, "reason": null}, {"format": "gif", "label": "GIF", "converter": "image", "available": true, "reason": null}, {"format": "jpg", "label": "JPEG", "converter": "image", "available": true, "reason": null}, {"format": "png", "label": "PNG", "converter": "image", "available": true, "reason": null}, {"format": "tiff", "label": "TIFF", "converter": "image", "available": true, "reason": null}]}], "converters": []}
+From  To                 Group
+pdf   jpg png tiff webp  document
+pdf can also be re-encoded to itself (same format, new options).
 ```
 
 `formats` has no quiet mode.

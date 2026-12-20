@@ -80,3 +80,33 @@ class Odt(ZipFormat):
         if "mimetype" not in z.namelist():
             return False
         return z.read("mimetype").decode(errors="replace") == cls.mime
+
+
+class Ods(ZipFormat):
+    extensions = (".ods",)
+    mime = "application/vnd.oasis.opendocument.spreadsheet"
+
+    @override
+    @classmethod
+    def contains(cls, z: zipfile.ZipFile) -> bool:
+        if "mimetype" not in z.namelist():
+            return False
+        return z.read("mimetype").decode(errors="replace") == cls.mime
+
+
+class Xls(DocumentFormat):
+    extensions = (".xls",)
+    mime = "application/vnd.ms-excel"
+    magic = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",)
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        if not head.startswith(cls.magic):
+            return False
+        from convertly_core.formats.ole import stream_names
+
+        names = stream_names(path)
+        if names is None:
+            return False
+        return bool({"Workbook", "Book"} & set(names))

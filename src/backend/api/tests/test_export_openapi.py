@@ -57,6 +57,7 @@ def test_responses_use_named_models():
         "max_open_batches",
         "max_input_size",
         "max_image_pixels",
+        "max_media_duration",
         "conversion_timeout_seconds",
         "queue_timeout_seconds",
         "rate_limits",

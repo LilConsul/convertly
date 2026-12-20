@@ -42,6 +42,8 @@ class Format:
         label: Display name in its official spelling (``JPEG``, ``WebP``). Defaults to
             ``name.upper()``; not inherited from a concrete parent format.
         extensions: File extensions, with the leading dot.
+        saved_as: Extension of the files convertly writes, without the dot. Defaults to the name;
+            set it when programs expect another one (ALAC is saved as ``.m4a``).
         mime: MIME type.
         aliases: Other names users may type (``jpeg`` for ``jpg``).
         category: What kind of file it is (image, audio, ...), set by the family base the
@@ -54,6 +56,7 @@ class Format:
     name: ClassVar[str]
     label: ClassVar[str]
     extensions: ClassVar[tuple[str, ...]] = ()
+    saved_as: ClassVar[str]
     mime: ClassVar[str] = "application/octet-stream"
     aliases: ClassVar[tuple[str, ...]] = ()
     category: ClassVar[str]
@@ -99,6 +102,7 @@ class Format:
             raise TypeError(f"Format {cls.__name__} must subclass a family: {families}")
         cls.name = cls.__dict__.get("name", cls.__name__.lower())
         cls.label = cls.__dict__.get("label", cls.name.upper())
+        cls.saved_as = cls.__dict__.get("saved_as", cls.name)
         keys = (cls.name, *cls.aliases)
         taken = [k for k in keys if k in _lookup]
         if taken:
@@ -149,9 +153,16 @@ class ArchiveFormat(Format, family="archive"):
 
 
 class TextFormat(Format, family="text"):
-    """Base for text formats: chosen by extension, then confirmed by content."""
+    """Base for text formats: chosen by extension, then confirmed by content.
+
+    Attributes:
+        legacy_encodings: Files may be in a legacy 8-bit encoding (cp1251, ...) that only the
+            converter can decode, once told which. Content that is not valid UTF-8 is then
+            checked as Latin-1, which keeps the ASCII structure intact.
+    """
 
     compressed = False
+    legacy_encodings: ClassVar[bool] = False
 
     @override
     @classmethod
@@ -160,10 +171,11 @@ class TextFormat(Format, family="text"):
 
     @classmethod
     def check_text(cls, text: str) -> None:
-        """Validate decoded file content. The default accepts any UTF-8 text.
+        """Validate decoded file content. The default accepts any text.
 
         Args:
-            text: The whole file, decoded as UTF-8.
+            text: The whole file, decoded by its byte-order mark (UTF-8 without one), or as
+                Latin-1 when it is not UTF-8 and `legacy_encodings` is set.
 
         Raises:
             ValueError: If `text` is not valid for this format.

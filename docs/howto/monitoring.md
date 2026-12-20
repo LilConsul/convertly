@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-18 | 2026-12-18 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
+| Current | 2026-12-18 | 2026-12-20 | [Yehor Karabanov](https://github.com/yehorkarabanov) |
 
 The API serves Prometheus metrics at `/metrics`. Both compose files have a `monitoring` profile
 that starts Prometheus, Grafana (with the Convertly dashboard) and a Redis exporter next to the
@@ -65,6 +65,64 @@ from outside (a test checks the nginx config). `METRICS_ENABLED=false` turns the
 
 The recording rules in `src/monitoring/prometheus/rules.yml` add p50 and p95 of wait and run time
 per converter (`convertly:conversion_run_seconds:p95`, ...) and the failure ratio.
+
+## Handy queries
+
+Paste these into the Prometheus UI (`http://localhost:9090/`, Graph tab) or a Grafana panel. They
+are examples to start from, not part of the dashboard.
+
+Throughput and errors:
+
+```promql
+# Conversions per second, by converter
+sum by (converter) (rate(convertly_conversions_total[5m]))
+
+# Top 5 converters by failures over the last hour
+topk(5, sum by (converter) (increase(convertly_conversion_failures_total[1h])))
+
+# Why conversions fail: the error codes behind the failures, last 24 h
+sort_desc(sum by (code) (increase(convertly_conversion_failures_total[24h])))
+
+# Success rate over 30 min (1 = everything worked)
+sum(rate(convertly_conversions_total{status="succeeded"}[30m]))
+  / sum(rate(convertly_conversions_total[30m]))
+
+# Converters that retry the most (flaky tools or inputs)
+topk(5, sum by (converter) (rate(convertly_conversion_retries_total[1h])))
+```
+
+Latency:
+
+```promql
+# p99 run time per converter (the recording rules stop at p95)
+histogram_quantile(0.99, sum by (converter, le) (rate(convertly_conversion_run_seconds_bucket[10m])))
+
+# Slowest converters by p95 run time
+topk(5, convertly:conversion_run_seconds:p95)
+
+# Mean run time per converter
+sum by (converter) (rate(convertly_conversion_run_seconds_sum[10m]))
+  / sum by (converter) (rate(convertly_conversion_run_seconds_count[10m]))
+
+# How long jobs sit in the queue before a worker takes them, p95 per queue
+histogram_quantile(0.95, sum by (queue, le) (rate(convertly_conversion_wait_seconds_bucket[5m])))
+```
+
+Capacity:
+
+```promql
+# Worker slot utilisation per queue (1 = saturated, time to add workers)
+convertly_queue_running / convertly_worker_slots
+
+# Jobs waiting per worker slot (above 1 and growing: the queue is building up)
+convertly_queue_waiting / convertly_worker_slots
+
+# Returns a series only if the volume runs out of space within 4 h at the last hour's trend
+predict_linear(convertly_storage_free_bytes[1h], 4 * 3600) < 0
+
+# Free space above the refuse-uploads threshold
+convertly_storage_free_bytes - convertly_storage_min_free_bytes
+```
 
 ## Alerts
 

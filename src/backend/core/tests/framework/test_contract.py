@@ -26,5 +26,5 @@ def test_metadata_is_classvar(cls):
 
 
 def test_pairs_unique():
-    pairs = [(s, t) for c in CLASSES for s in c.sources for t in c.targets]
+    pairs = [pair for c in CLASSES for pair in c.pairs()]
     assert len(pairs) == len(set(pairs))

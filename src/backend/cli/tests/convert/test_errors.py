@@ -7,7 +7,7 @@ import convertly_cli.convert.command as convert_mod
 from cli.tests.conftest import run, run_main
 from convertly_cli.common.output import Failure, Mode, Printer, _option_label
 from convertly_cli.convert import prompts
-from convertly_cli.convert.suggest import can_become, unknown_option
+from convertly_cli.convert.suggest import available_targets, can_become, unknown_option
 from convertly_core.converters.image import ImageConverter
 from convertly_core.errors import ErrorDetail
 from convertly_core.framework import catalog, registry, requirements
@@ -41,30 +41,28 @@ def test_missing_file_shows_the_path_as_typed(png, monkeypatch):
 def test_missing_target_in_script_lists_targets(png, tail):
     r = run(png, *tail)
     assert r.exit_code == 2
-    assert (
-        "--to needs a format. photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp"
-        in r.stderr
-    )
+    assert f"--to needs a format. {can_become(png.name, 'png')}" in r.stderr
 
 
 def test_unknown_target_did_you_mean(png):
     r = run(png, "-t", "jepg")
     assert r.exit_code == 2
     assert "Did you mean: jpg?" in r.stderr
-    assert "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp" in r.stderr
+    assert can_become(png.name, "png") in r.stderr
 
 
-@pytest.mark.parametrize("typed", ["ap", "jpad"])
+@pytest.mark.parametrize("typed", ["zzz", "jpad"])
 def test_unknown_target_without_a_close_match_lists_what_the_file_can_become(png, typed):
     r = run(png, "-t", typed)
     assert r.exit_code == 2
     assert f"unknown format '{typed}'" in r.stderr
-    assert "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp" in r.stderr
+    assert "Did you mean:" not in r.stderr
+    assert can_become(png.name, "png") in r.stderr
 
 
 def test_unknown_target_in_json_lists_the_targets(png):
-    error = json.loads(run(png, "-t", "ap", "--json").stdout)["error"]
-    assert error["suggestions"] == ["png", "bmp", "gif", "jpg", "tiff", "webp"]
+    error = json.loads(run(png, "-t", "jpad", "--json").stdout)["error"]
+    assert error["suggestions"] == available_targets("png")
 
 
 def test_dot_and_case_in_target(png):  # Review Focus 2
@@ -100,7 +98,7 @@ def test_unknown_option_did_you_mean(png):
 def test_invalid_value_names_option(png):
     r = run(png, "-t", "png", "--quality", "80")
     assert r.exit_code == 2
-    assert "quality only applies to jpg output" in r.stderr
+    assert "quality only applies to avif, jpg output" in r.stderr
 
 
 def test_json_error_for_usage(png):
@@ -144,9 +142,12 @@ def test_typo_option_before_file_reports_the_option(png):  # deferred review not
 
 
 def test_can_become_offers_keep_format_first():
+    targets = ", ".join(
+        t.format for t in catalog.targets_for("png") if t.available and t.format != "png"
+    )
     assert (
         can_become("photo.png", "png")
-        == "photo.png (png) can become: png (keep format), bmp, gif, jpg, tiff, webp"
+        == f"photo.png (png) can become: png (keep format), {targets}"
     )
 
 

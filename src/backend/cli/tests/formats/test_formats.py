@@ -51,8 +51,8 @@ def test_query_extension_and_mime():
 
 
 def test_query_known_category_without_rows():
-    r = run("formats", "video")
-    assert (r.exit_code, r.stdout.strip()) == (0, "No conversions from video files yet.")
+    r = run("formats", "archive")
+    assert (r.exit_code, r.stdout.strip()) == (0, "No conversions from archive files yet.")
 
 
 def test_query_typo():

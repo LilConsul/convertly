@@ -1,6 +1,6 @@
 """Raster image conversion with Pillow (WebP output belongs to the WebP optimizer)."""
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from pydantic import MISSING, Field
 
@@ -13,10 +13,28 @@ from convertly_core.framework.requirements import PILLOW
 if TYPE_CHECKING:
     from pathlib import Path
 
-PIL_NAMES = {"png": "PNG", "jpg": "JPEG", "gif": "GIF", "bmp": "BMP", "tiff": "TIFF"}
+PIL_NAMES = {
+    "png": "PNG",
+    "jpg": "JPEG",
+    "gif": "GIF",
+    "bmp": "BMP",
+    "tiff": "TIFF",
+    "avif": "AVIF",
+    "ico": "ICO",
+    "tga": "TGA",
+    "pbm": "PPM",
+    "pgm": "PPM",
+    "ppm": "PPM",
+    "jp2": "JPEG2000",
+    "j2k": "JPEG2000",
+    "pcx": "PCX",
+    "qoi": "QOI",
+}
 _ANIMATED_TARGETS = {"gif", "tiff"}
-_METADATA_TARGETS = {"png", "jpg", "tiff"}
+_METADATA_TARGETS = {"png", "jpg", "tiff", "avif", "heic"}
 _JPEG_MODES = {"RGB", "L", "CMYK"}
+_ICO_MAX_SIZE = 256
+QUALITY_TARGETS = ("jpg", "avif")
 
 
 @register
@@ -25,19 +43,20 @@ class ImageConverter(RasterConverter):
 
     Applies EXIF orientation, keeps animation for gif/tiff output (other targets get the
     first frame), flattens transparency onto white for JPEG, and strips metadata unless
-    asked not to. WebP output belongs to the WebP optimizer, not here.
+    asked not to.
     """
 
     name = "image"
-    sources = frozenset({"png", "jpg", "gif", "bmp", "tiff", "webp"})
-    targets = frozenset({"png", "jpg", "gif", "bmp", "tiff"})
+    sources = frozenset(PIL_NAMES) | {"webp", "psd", "dds"}
+    targets = frozenset(PIL_NAMES)
     requires = (PILLOW,)
+    pillow_formats: ClassVar[dict[str, str]] = PIL_NAMES
 
-    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for("jpg"))
-    """JPEG quality. Only for jpg output."""
+    quality: Quality | MISSING = Field(MISSING, json_schema_extra=only_for(*QUALITY_TARGETS))
+    """Encoding quality for JPEG and AVIF."""
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         frames, info, source_mode = self._read(src, all_frames=target in _ANIMATED_TARGETS)
 
         self.report_progress(0.5, "encode")
@@ -46,16 +65,27 @@ class ImageConverter(RasterConverter):
         # to another colour space (CMYK -> RGB, colour -> gray), where it would be wrong.
         if colour_space(frames[0].mode) != colour_space(source_mode):
             info.pop("icc_profile", None)
-        for f in frames:  # we pass it explicitly; stop Pillow from re-adding it on its own
-            f.info.pop("icc_profile", None)
+        for f in frames:
+            f.info.pop("icc_profile", None)  # passed explicitly; stop Pillow re-adding it
+            if self.strip_metadata:
+                for key in ("comment", "exif", "xmp", "id_section"):
+                    f.info.pop(key, None)  # some encoders copy these from a frame automatically
         out = work_dir / f"{src.stem}.{target}"
-        frames[0].save(out, format=PIL_NAMES[target], **self._save_kwargs(target, info, frames))
+        frames[0].save(
+            out, format=self.pillow_formats[target], **self._save_kwargs(target, info, frames)
+        )
         return ConverterOutput(files=[out])
 
     def _prepare(self, frame: Any, target: str) -> Any:
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         frame = fit_mode(self._resized(frame), target)
+        if target == "ico":
+            # Pillow writes its standard sizes from this square, without stretching the image.
+            side = min(max(frame.size), _ICO_MAX_SIZE)
+            if self.resize is not None:
+                side = min(side, *self.resize)
+            return ImageOps.pad(frame, (side, side), color=(0, 0, 0, 0))
         if target == "jpg" and frame.mode not in _JPEG_MODES:
             rgba = frame.convert("RGBA")
             background = Image.new("RGB", rgba.size, (255, 255, 255))

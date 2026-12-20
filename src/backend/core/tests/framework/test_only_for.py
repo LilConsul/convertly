@@ -23,7 +23,7 @@ class _Shrink(Converter):
     """Keep."""
 
     @override
-    def _convert(self, src: Path, target: str, work_dir: Path) -> ConverterOutput:
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
         raise NotImplementedError
 
 

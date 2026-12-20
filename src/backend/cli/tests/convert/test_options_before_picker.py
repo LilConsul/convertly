@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 from cli.tests.conftest import run
 from convertly_cli.convert import prompts
+from convertly_cli.convert.suggest import available_targets
 
 
 def _interactive(monkeypatch, answer="png"):
@@ -31,13 +32,15 @@ def test_picker_offers_only_targets_the_options_fit(png, monkeypatch):
     picker = _interactive(monkeypatch, answer="jpg")
     r = run(png, "--quality", "80")
     assert r.exit_code == 0, r.output
-    assert picker.call_args.args[2] == ["jpg"]
+    assert picker.call_args.args[2] == [
+        t for t in available_targets("png") if t in {"avif", "heic", "jpg"}
+    ]
 
 
 def test_picker_offers_every_target_without_options(png, monkeypatch):
     picker = _interactive(monkeypatch, answer="gif")
     assert run(png).exit_code == 0
-    assert picker.call_args.args[2] == ["png", "bmp", "gif", "jpg", "tiff", "webp"]
+    assert picker.call_args.args[2] == available_targets("png")
 
 
 def test_option_error_comes_first_in_a_script_too(png):

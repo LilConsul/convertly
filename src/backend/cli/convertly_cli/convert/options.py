@@ -1,6 +1,7 @@
 """Converter options as Click options, generated from each converter's JSON schema (spec 5.5)."""
 
 import re
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -18,14 +19,23 @@ if TYPE_CHECKING:
 _BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
 
 
+def converter_panel(cls: type[Converter]) -> str:
+    """The title of the help panel with the converter's options, e.g. "Image options"."""
+    return f"{cls.display_label()} options"
+
+
+@cache
+def _public_properties(cls: type[Converter]) -> dict[str, Any]:
+    return registry.public_properties(cls.model_json_schema(by_alias=False))
+
+
 def converter_options(cls: type[Converter]) -> list[click.Option]:
     """One Click option per public converter field, named after the field (snake_case).
 
-    The options share a help panel titled with the converter's label, e.g. "Image options".
+    The options share a help panel, see `converter_panel`.
     """
-    schema = cls.model_json_schema(by_alias=False)
-    panel = f"{cls.display_label()} options"
-    return [_option(name, prop, panel) for name, prop in registry.public_properties(schema).items()]
+    panel = converter_panel(cls)
+    return [_option(name, prop, panel) for name, prop in _public_properties(cls).items()]
 
 
 def takes_value(flag: str) -> bool | None:
@@ -44,8 +54,7 @@ def dimension_flags() -> frozenset[str]:
     """The flags of every registered converter's dimension options, e.g. `--resize`."""
     flags: set[str] = set()
     for cls in registry.classes():
-        props = registry.public_properties(cls.model_json_schema(by_alias=False))
-        for name, prop in props.items():
+        for name, prop in _public_properties(cls).items():
             if _resolve(prop).get("pattern") == DIMS_PATTERN:
                 flags.add(f"--{kebab(name)}")
     return frozenset(flags)

@@ -458,10 +458,11 @@ def _planned_path(
         folder = src.parent
     else:
         folder = out_dir / entry.relative if entry.relative is not None else out_dir
+    extension = FORMATS[target].saved_as
     file_name = (
-        f"{src.stem}.{target}"
+        f"{src.stem}.{extension}"
         if name is None
-        else render_name(name, src=src, target_ext=target, n=n)
+        else render_name(name, src=src, target_ext=extension, n=n)
     )
     return folder / file_name
 

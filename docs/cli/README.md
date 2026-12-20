@@ -26,7 +26,8 @@ python -m pip install convertly-cli
 
 There is no conda package: in a conda environment with Python 3.14 or newer, use the pip command.
 
-Each of them installs everything the converters need. The package is `convertly-cli` and the command is
+Each of them installs every Python package the converters need. Video also needs ffmpeg, which convertly
+offers to download when you first convert one ([`convertly install`](install.md)). The package is `convertly-cli` and the command is
 `convertly`; the `convertly` package on PyPI is a different tool.
 
 | Installed with | Upgrade                                            | Uninstall                               |
@@ -37,7 +38,7 @@ Each of them installs everything the converters need. The package is `convertly-
 
 Before uninstalling, run `convertly completion uninstall` if you installed Tab completion, and
 `convertly integrate uninstall` if you added the [right-click menu](integrate.md): uv, pipx and pip leave
-both behind.
+both behind. `convertly uninstall ffmpeg` deletes the ffmpeg convertly downloaded.
 
 ### From a clone
 
@@ -48,7 +49,7 @@ convertly completion install
 
 `make install-cli` installs the command from this checkout, so code changes are live. Rerun it when
 dependencies or the entry points in `src/backend/{cli,core}/pyproject.toml` change; `make
-uninstall-cli` removes it with its tab completion and right-click menu. Without a global install, run
+uninstall-cli` removes it with its tab completion, right-click menu and ffmpeg. Without a global install, run
 it from `src/backend` as `uv run convertly`.
 
 ## Commands
@@ -62,6 +63,8 @@ it from `src/backend` as `uv run convertly`.
 | [`convertly compare`](compare.md)              | compare two files: size difference and, for images, similarity    |
 | [`convertly benchmark`](benchmark.md)          | measure the WebP optimizer against one fixed quality              |
 | [`convertly doctor`](doctor.md)                | check the tools and modules the converters need, and how to install them |
+| [`convertly install`](install.md)              | download ffmpeg, which video conversions need                     |
+| [`convertly uninstall`](uninstall.md)          | delete the ffmpeg that `install` downloaded                       |
 | [`convertly docs`](docs.md)                    | print every format, conversion and option as Markdown             |
 | [`convertly completion`](completion.md)        | set up Tab completion for bash, zsh, fish and PowerShell          |
 | [`convertly integrate`](integrate.md)          | convert from the right-click menu of Windows Explorer             |
@@ -83,6 +86,7 @@ convertly photos -r -t jpg -o thumbs --skip-existing    # finish what a run left
 convertly photos -r -t jpg --dry-run                    # see what would be written
 convertly "https://example.com/photo.png" -t jpg        # download and convert
 convertly clip -t png                                   # convert the copied image
+convertly clip.mov -t mp4                               # a video; also webm, mkv, gif, mp3, ...
 convertly formats photo.png                             # what can this file become?
 convertly formats image                                 # the image converter's options
 convertly                                               # not sure? the wizard asks
@@ -99,7 +103,7 @@ Every command prints for a person in a terminal and for a program everywhere els
 | JSON  | `--json`                                                      | one JSON object on stdout, errors included         |
 | quiet | `-q` (`convert` and `clip` only)                              | nothing on success, errors on stderr               |
 
-Questions (the wizard, the target picker, PDF passwords) are asked only in a terminal and never with `--json`.
+Questions (the wizard, the target picker, PDF passwords, downloading ffmpeg) are asked only in a terminal and never with `--json`.
 
 ## Exit codes
 
@@ -136,7 +140,7 @@ photos/2025/*.jpg      five jpgs
 icons/                 gear.png, home.png, logo.png, arrow.bmp, banner.gif
 a.png, A.bmp           two files whose results clash
 already.webp           a webp, which convertly reads but cannot write
-фото_日本.png          a non-ASCII name
+日本_photo.png         a non-ASCII name
 broken.png             not really an image, so it fails
 notes.txt              a file no converter reads
 .hidden.png, .cache/   hidden, left out of batches

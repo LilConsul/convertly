@@ -34,6 +34,15 @@ def test_register_rejects(make_converter, name, sources, targets, error):
         registry.register(make_converter(name, sources, targets))
 
 
+def test_register_leaves_skip_pairs_out(make_converter):
+    first = registry.register(make_converter("first", {"png"}, {"jpg"}))
+    second = make_converter("second", {"png"}, {"jpg", "gif"})
+    second.skip_pairs = frozenset({("png", "jpg")})
+    registry.register(second)
+    assert registry.find("png", "jpg") is first
+    assert registry.find("png", "gif") is second
+
+
 def test_register_rejects_abstract():
     from convertly_core.framework.converter import Converter
 

@@ -1230,10 +1230,11 @@ export interface components {
             progress: components["schemas"]["ProgressOut"];
             queue: components["schemas"]["QueueOut"];
             /**
+             * Report
              * @description What the converter reports about the result, e.g. a WebP's savings and SSIM; null when it reports nothing.
              * @example null
              */
-            report: components["schemas"]["WebpReport"] | null;
+            report: (components["schemas"]["WebpReport"] | components["schemas"]["FidelityReport"]) | null;
             /** @example null */
             result: components["schemas"]["ResultOut"] | null;
             source: components["schemas"]["SourceOut"];
@@ -1572,6 +1573,45 @@ export interface components {
          */
         EventOut: components["schemas"]["SnapshotOut"] | components["schemas"]["ProgressEventOut"] | components["schemas"]["DoneEventOut"] | components["schemas"]["BatchEventOut"] | components["schemas"]["BatchDoneEventOut"];
         /**
+         * FidelityReport
+         * @description How close extracted text is to the PDF it came from. An estimate, not a guarantee.
+         */
+        FidelityReport: {
+            /**
+             * Disclaimer
+             * @description A reminder that the scores are heuristics.
+             * @default Similarity estimate, not a guarantee.
+             */
+            disclaimer: string;
+            /**
+             * @description Which report this is; the tag that tells reports apart once there are several. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "fidelity";
+            /**
+             * Order Ok
+             * @description Whether the text keeps the reading order of the PDF.
+             */
+            order_ok: boolean;
+            /**
+             * Structure
+             * @description Counts in the PDF and in the result, by kind: `words`, `tables`, `images`.
+             */
+            structure: {
+                [key: string]: components["schemas"]["StructureCount"];
+            };
+            /**
+             * Text Match
+             * @description Similarity of the result's words to the PDF's words, 0 to 1.
+             */
+            text_match: number;
+            /**
+             * Warnings
+             * @description What looks lost or out of place, one phrase each.
+             */
+            warnings: string[];
+        };
+        /**
          * FileListOut
          * @description One page of this session's files.
          */
@@ -1785,6 +1825,12 @@ export interface components {
              * @example 200000000
              */
             max_input_size: number;
+            /**
+             * Max Media Duration
+             * @description Longest part of a video one conversion may read, in seconds; of a longer file, a part can be converted with the `start` and `duration` options.
+             * @example 3600
+             */
+            max_media_duration: number;
             /**
              * Max Open Batches
              * @description Unfinished batches one session may have at once; their items beyond `max_active_conversions` wait as `held`.
@@ -2242,6 +2288,22 @@ export interface components {
          */
         StageOut: "held" | "queued" | "converting" | "packaging" | "succeeded" | "failed" | "cancelled";
         /**
+         * StructureCount
+         * @description How many of one kind of element the source had, and how many the result kept.
+         */
+        StructureCount: {
+            /**
+             * Result
+             * @description How many the result has.
+             */
+            result: number;
+            /**
+             * Source
+             * @description How many the source has.
+             */
+            source: number;
+        };
+        /**
          * TargetInfo
          * @description A format one source converts to.
          */
@@ -2289,10 +2351,8 @@ export interface components {
          */
         WebpReport: {
             /**
-             * Kind
-             * @description Which report this is; the tag that tells reports apart once there are several.
-             * @default webp
-             * @constant
+             * @description Which report this is; the tag that tells reports apart once there are several. (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
             kind: "webp";
             /**

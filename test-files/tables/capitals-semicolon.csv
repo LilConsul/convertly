@@ -1,0 +1,21 @@
+﻿country;capital;population;area_km2;founded;eu
+Austria;Vienna;2005760;414.87;1137-01-01;True
+Belgium;Brussels;1249597;32.61;0979-01-01;True
+Czechia;Prague;1384732;496.21;0885-01-01;True
+Denmark;Copenhagen;;88.25;1167-01-01;True
+Estonia;Tallinn;461679;159.37;1248-01-01;True
+Finland;Helsinki;674963;715.48;1550-06-12;True
+France;Paris;2102650;;;True
+Germany;Berlin;3878100;891.3;1237-10-28;True
+Ireland;Dublin;592713;117.8;0841-01-01;True
+Italy;Rome;2748109;1285.0;-0752-04-21;True
+Japan;Tokyo;14192184;2194.07;1457-01-01;False
+Norway;Oslo;717710;454.12;1040-01-01;False
+Poland;Warsaw;1863056;517.24;1300-01-01;True
+Portugal;Lisbon;567131;;;True
+Spain;Madrid;3460491;604.31;0865-01-01;True
+Sweden;Stockholm;1001787;188.0;1252-01-01;True
+Switzerland;Bern;146051;51.62;1191-01-01;False
+Ukraine;Kyiv;2952301;839.0;0482-01-01;False
+United Kingdom;London;8945309;1572.0;0047-01-01;False
+United States;Washington;702250;177.0;1790-07-16;False

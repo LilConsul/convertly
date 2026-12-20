@@ -25,6 +25,7 @@ from convertly_cli.convert.batch_output import RichOutput, batch_output, print_p
 from convertly_cli.convert.command import TARGET_MISSING, converter_class
 from convertly_cli.convert.inputs import InputsError, expand
 from convertly_cli.convert.runner import run_batch
+from convertly_cli.install import offer
 from convertly_core.engine import Failed, ItemFinished, Skipped, plan_batch
 from convertly_core.errors import ConvertlyError, ErrorCode, SkipCode
 
@@ -86,6 +87,15 @@ def run_batch_command(ctx: click.Context, printer: Printer, request: BatchReques
     options = options_by_converter(ctx.args, classes)
     if isinstance(options, Failure):
         printer.fail(options)
+    if not request.dry_run:
+        # A file already in the target format is skipped, so it needs no program.
+        used = {
+            cls
+            for source in set(sources)
+            if (source != target or request.in_place)
+            and (cls := converter_class(source, target)) is not None
+        }
+        offer.ensure(used, printer, can_prompt=request.can_prompt)
     try:
         plan = plan_batch(
             inputs,
@@ -166,11 +176,13 @@ def _target(
             return plan_batch([], request.target, {}, name=request.name).target
         except ConvertlyError as err:
             printer.fail(suggest.failure_from(err, file_name=None, typed=request.target))
+    can_install = offer.allowed(printer, can_prompt=request.can_prompt) and not request.dry_run
+    find_targets = suggest.pickable_targets if can_install else suggest.available_targets
     counts = Counter(
         target
         for source in sources
         if source is not None
-        for target in suggest.available_targets(source)
+        for target in find_targets(source)
         if target != source or request.in_place  # own format: skipped, unless re-encoded in place
     )
     if not request.can_prompt or not counts:

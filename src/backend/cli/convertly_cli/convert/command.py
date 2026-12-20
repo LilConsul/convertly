@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, Any, cast, override
 
 import click
 import rich_click
@@ -31,6 +31,7 @@ from convertly_cli.common.output import (
 from convertly_cli.completion import values
 from convertly_cli.convert import notices, prompts, runner, suggest, undo
 from convertly_cli.convert.download import fetch, is_url, url_name
+from convertly_cli.convert.help import option_panels, write_options
 from convertly_cli.convert.inputs import is_batch
 from convertly_cli.convert.options import (
     converter_options,
@@ -38,6 +39,7 @@ from convertly_cli.convert.options import (
     takes_value,
     user_set,
 )
+from convertly_cli.install import offer
 from convertly_core.core_settings import core_settings
 from convertly_core.engine.batch import check_name_template, render_name
 from convertly_core.engine.conversion import convert as core_convert
@@ -57,6 +59,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 TARGET_MISSING = "\0"  # flag_value of a bare -t: the target was not given
 CONVERTER_KEY = "convertly.converter"
+SOURCE_KEY = "convertly.source"  # the format of the one FILE, when it can be told
+TARGET_KEY = "convertly.target"  # the target as typed
 FILE_KEY = "convertly.file"
 BATCH_KEY = "convertly.batch"
 LINK_KEY = "convertly.link"  # the files as typed, when one of them is a link
@@ -227,6 +231,10 @@ def converter_class(source: str | None, target: str | None) -> type[Converter] |
 class ConvertCommand(rich_click.RichCommand):
     """Pre-scans the arguments so the converter's options are known before parsing."""
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.panels = option_panels()
+
     @override
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         """One plain FILE gets its converter's options; anything else parses leniently.
@@ -251,7 +259,10 @@ class ConvertCommand(rich_click.RichCommand):
             and (in_place or is_batch(scan.files, recursive=recursive, literal=literal))
         )
         one = None if batch or not scan.files else scan.files[0]
-        cls = converter_class(detect_source(one), scan.target)
+        source = detect_source(one)
+        cls = converter_class(source, scan.target)
+        ctx.meta[SOURCE_KEY] = source
+        ctx.meta[TARGET_KEY] = scan.target
         ctx.meta[FILE_KEY] = scan.files[0] if scan.files else None
         ctx.meta[BATCH_KEY] = batch
         ctx.meta[LINK_KEY] = scan.files if link else None
@@ -310,6 +321,18 @@ class ConvertCommand(rich_click.RichCommand):
         if cls is None:
             return params
         return [*params, *converter_options(cls)]
+
+    @override
+    def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        write_options(
+            self,
+            cast("rich_click.RichContext", ctx),
+            cast("rich_click.RichHelpFormatter", formatter),
+            cls=converter_of(ctx),
+            source=ctx.meta.get(SOURCE_KEY),
+            target=ctx.meta.get(TARGET_KEY),
+            file=ctx.meta.get(FILE_KEY),
+        )
 
 
 def converter_of(ctx: click.Context) -> type[Converter] | None:
@@ -447,7 +470,7 @@ def _try_target(
     except click.UsageError as err:
         return 2, suggest.from_click(err, cls)
     try:
-        validate_conversion(source, target, options)
+        validate_conversion(source, target, options, check_requirements=False)
     except ConvertlyError as err:
         rank = 0 if all(cls.applies(name, target) for name in options) else 1
         return rank, suggest.failure_from(err, file_name=file_name, typed=target, source=source)
@@ -455,14 +478,15 @@ def _try_target(
 
 
 def _fitting_targets(
-    args: Sequence[str], file_name: str, source: str, printer: Printer
+    args: Sequence[str], file_name: str, source: str, printer: Printer, *, can_install: bool
 ) -> list[str]:
     """Step 2a, with no target: the targets the typed options fit, checked before any question.
 
     When they fit none, the most telling failure is reported at once, so a bad `--resize` never
-    waits behind the picker.
+    waits behind the picker. With `can_install`, targets that need a download count as well.
     """
-    targets = suggest.available_targets(source)
+    find_targets = suggest.pickable_targets if can_install else suggest.available_targets
+    targets = find_targets(source)
     if not args:
         return targets
     fitting: list[str] = []
@@ -477,13 +501,23 @@ def _fitting_targets(
     return fitting
 
 
-def converter_for(
-    path: Path, target: str | None, printer: Printer, *, can_prompt: bool, args: Sequence[str]
+def converter_for(  # noqa: PLR0913 - everything after `printer` is keyword-only
+    path: Path,
+    target: str | None,
+    printer: Printer,
+    *,
+    can_prompt: bool,
+    args: Sequence[str],
+    can_install: bool = False,
 ) -> tuple[str, type[Converter]]:
-    """Step 2: a target must be given (or picked), and it must name a registered pair."""
+    """Step 2: a target must be given (or picked), and it must name a registered pair.
+
+    `can_install`: the caller goes on to `offer.ensure`, so the picker may offer targets that
+    need a download.
+    """
     source = _source(path, printer)
     if target is None or target == TARGET_MISSING:
-        fitting = _fitting_targets(args, path.name, source, printer)
+        fitting = _fitting_targets(args, path.name, source, printer, can_install=can_install)
         if not can_prompt or not fitting:
             printer.fail(suggest.missing_target(path.name, source))
         target = prompts.pick_target(path.name, source, fitting)
@@ -606,7 +640,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
     """Convert FILE to another format; several files, globs or folders (-r) make a batch.
 
     FILE may be a link (http or https); its result goes to the current folder.
-    Converter options are listed under their own heading.
+    Add FILE and -t to --help to see the options of that conversion.
     Encrypted PDFs prompt for a password in an interactive terminal.
     """
     mode = choose_mode(
@@ -676,7 +710,10 @@ def convert(  # noqa: PLR0913 - one parameter per flag
         else _download(ctx, link, printer, in_place=in_place)
     )
     no_strays(ctx, printer)
-    target, cls = converter_for(path, target, printer, can_prompt=can_prompt, args=ctx.args)
+    can_install = offer.allowed(printer, can_prompt=can_prompt) and not dry_run
+    target, cls = converter_for(
+        path, target, printer, can_prompt=can_prompt, args=ctx.args, can_install=can_install
+    )
     options = typed_options(ctx, cls, printer)
     file_name = render_file_name(name_template, path, target, printer)
     overwrite_output = _replace_output(
@@ -703,6 +740,7 @@ def convert(  # noqa: PLR0913 - one parameter per flag
             printer.fail(suggest.failure_from(err, file_name=path.name, typed=target))
         printer.plan(plan)
         return
+    offer.ensure([cls], printer, can_prompt=can_prompt)
     _notify_starting(path, target, output_dir or path.parent, tag=tag)
     logger.debug("converting %s to %s with %s", path, target, cls.__name__)
     outcome = convert_one(

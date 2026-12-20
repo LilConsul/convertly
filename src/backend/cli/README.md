@@ -26,6 +26,7 @@ different tool.
 ```sh
 convertly photo.png -t jpg                              # one file
 convertly photos -r -t jpg -o thumbs --resize 320x320   # a whole folder
+convertly clip.mov -t mp4                               # a video; offers to download ffmpeg
 convertly "https://example.com/photo.png" -t jpg        # download and convert
 convertly clip -t png                                   # the copied image
 convertly formats photo.png                             # what can this file become?
@@ -42,13 +43,72 @@ right-click menu of Explorer.
 
 | Category | From | To | Converter |
 |:--|:--|:--|:--|
-| Image | BMP | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | GIF | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | JPEG | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | PNG | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | TIFF | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Image | WebP | BMP, GIF, JPEG, PNG, TIFF, WebP | Image, WebP |
-| Document | PDF | PDF | Unlock PDF |
+| Image | AVIF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | BMP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | DDS | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | GIF | AVI, AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, MKV, MOV, MP4, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebM, WebP | Animation, Image, HEIC image, Image to PDF, WebP |
+| Image | HEIC / HEIF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | HEIC image, HEIC to PDF, HEIC to WebP |
+| Image | ICO | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG 2000 codestream | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG 2000 | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PBM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PCX | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PGM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PNG | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PPM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PSD | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | QOI | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | TGA | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | TIFF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | WebP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Audio | AAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AC3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AIFF | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | ALAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | AMR | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | APE | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | FLAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | M4A | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | MKA | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | MP3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | Ogg | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | Opus | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | WAV | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Audio | WMA | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
+| Video | 3GP | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | AVI | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | FLV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | M4V | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MKV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MOV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MP4 | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MPEG | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | OGV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | MPEG-TS | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Document | ODS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Document | PDF | JPEG, Markdown, PDF, PNG, TIFF, TXT, WebP | PDF to image, PDF to text, Unlock PDF |
+| Document | XLS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Document | XLSX | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XML | Tabular data |
+| Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | CSV | Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | HTML | CSV, Feather, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | JSON | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
+| Text | JSON Lines | CSV, Feather, HTML, JSON, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | Property list | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | SubRip | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | SSA | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | MicroDVD | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | TOML | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | TSV | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, XLSX, XML | Tabular data |
+| Text | WebVTT | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | XML | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
+| Text | YAML | JSON, Property list, TOML, XML, YAML | Structured data |
+| Data | Feather | CSV, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Data | PARQUET | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, SQLite, TSV, XLSX, XML | Tabular data |
+| Data | SQLite | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, TSV, XLSX, XML | Tabular data |
 
 <!-- formats:end -->
 

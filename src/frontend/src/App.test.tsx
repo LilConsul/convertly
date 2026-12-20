@@ -5,7 +5,7 @@ import App from './App'
 import { requestedPaths, stubApi } from './test/stubApi'
 
 describe('App', () => {
-  it('loads health, formats and limits and starts the session on start', async () => {
+  it('loads health, readiness, formats, limits and the queue and starts the session on start', async () => {
     const fetchMock = stubApi({
       '/api/v1/health': () => Response.json({ status: 'ok' }),
       '/api/v1/formats': () =>
@@ -28,6 +28,8 @@ describe('App', () => {
         }),
       '/api/v1/limits': () =>
         Response.json({ max_upload_size: 100_000_000, file_ttl_seconds: 3600 }),
+      '/api/v1/queue': () => Response.json({ queues: [] }),
+      '/api/v1/ready': () => Response.json({ status: 'ready' }),
     })
 
     renderWithClient(<App />)
@@ -38,6 +40,8 @@ describe('App', () => {
       '/api/v1/formats',
       '/api/v1/health',
       '/api/v1/limits',
+      '/api/v1/queue',
+      '/api/v1/ready',
       '/api/v1/session',
     ])
   })
@@ -47,7 +51,9 @@ describe('App', () => {
 
     renderWithClient(<App />)
 
-    expect(screen.getByRole('heading', { name: 'Convert a file' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Choose files, or drag and drop them here' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'What it handles' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Supported conversions' })).not.toBeInTheDocument()
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()

@@ -7,6 +7,7 @@ const OUTCOME: Partial<Record<ConversionState['status'], string>> = {
   done: 'is done',
   failed: 'failed',
   cancelled: 'was cancelled',
+  expired: 'expired',
 }
 
 /**

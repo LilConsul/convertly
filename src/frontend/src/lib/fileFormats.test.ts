@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extensionOf } from './fileFormats'
+import { extensionLabel, extensionOf } from './fileFormats'
 
 describe('extensionOf', () => {
   it.each([
@@ -10,5 +10,16 @@ describe('extensionOf', () => {
     ['.env', ''],
   ])('%s → "%s"', (name, extension) => {
     expect(extensionOf(name)).toBe(extension)
+  })
+})
+
+describe('extensionLabel', () => {
+  it.each([
+    ['report.docx', 'DOCX'],
+    ['photo.tar.gz', 'GZ'],
+    ['README', ''],
+    ['.env', ''],
+  ])('%s → "%s"', (name, label) => {
+    expect(extensionLabel(name)).toBe(label)
   })
 })

@@ -61,7 +61,9 @@ describe('useRestoredConversions', () => {
     )
 
     await waitFor(() =>
-      expect(result.current).toEqual([{ conversionId: 'c1', name: 'photo.png', target: 'jpg' }]),
+      expect(result.current).toEqual([
+        { conversionId: 'c1', fileId: 'f1', name: 'photo.png', target: 'jpg' },
+      ]),
     )
     const [request] = fetchMock.mock.calls
       .map(([input]) => input)

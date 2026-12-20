@@ -105,15 +105,10 @@ def _subcommands(ctx: click.Context, dims: frozenset[str]) -> dict[str, object]:
 
 def _targets(pairs: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
     """Keep the available pairs, with targets in the order Click offers them."""
-    available = set(registry.available_names())
-    return {
-        source: {
-            target: converter
-            for target, converter in sorted(targets.items())
-            if converter in available
-        }
-        for source, targets in pairs.items()
-    }
+    found: dict[str, dict[str, str]] = {source: {} for source in pairs}
+    for source, target, converter in registry.conversions_for(registry.available_names()):
+        found[source][target] = converter
+    return found
 
 
 def build(root: click.Group) -> cache.Catalog:

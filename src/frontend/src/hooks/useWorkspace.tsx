@@ -14,6 +14,7 @@ import { useNow } from '@/hooks/useNow'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useAppContext } from '@/lib/api/AppContext'
 import { hasErrorCode, messageOf, messagesByField } from '@/lib/api/errors'
+import { refreshUsage } from '@/lib/api/usage'
 import { cancelConversion } from '@/lib/converter/cancelConversion'
 import { conversionOptions } from '@/lib/converter/conversionOptions'
 import { conversionQuery, isCancellable, isFinished } from '@/lib/converter/conversionState'
@@ -336,23 +337,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // Neither step rejects: a refused cancel is dropped and a refused delete becomes `deleteError`.
       void cancelled
         .then(() => deleteFiles(ids))
-        .then((failure) =>
-          failure === null
-            ? drop()
-            : setItems((current) =>
-                changeItem(current, key, (other) => ({ ...other, deleteError: failure })),
-              ),
-        )
+        .then((failure) => {
+          // Even a refused delete may have removed some of the files.
+          void refreshUsage(queryClient)
+          if (failure === null) {
+            drop()
+            return
+          }
+          setItems((current) =>
+            changeItem(current, key, (other) => ({ ...other, deleteError: failure })),
+          )
+        })
     },
     [queryClient],
   )
 
   // Keeps its identity across renders: a row's upload effect depends on it.
-  const setUploaded = useCallback((key: string, result: UploadResult) => {
-    setItems((current) =>
-      changeItem(current, key, (item) => ({ ...item, uploaded: result, sourceGone: false })),
-    )
-  }, [])
+  const setUploaded = useCallback(
+    (key: string, result: UploadResult) => {
+      setItems((current) =>
+        changeItem(current, key, (item) => ({ ...item, uploaded: result, sourceGone: false })),
+      )
+      void refreshUsage(queryClient)
+    },
+    [queryClient],
+  )
 
   const setTargets = useCallback((key: string, targets: string[]) => {
     setItems((current) =>
@@ -426,6 +435,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               (started) => ({ ...started, id }),
             ),
           )
+          void refreshUsage(queryClient)
         })
         .catch((error: unknown) => {
           if (hasErrorCode(error, 'active_conversions_limit')) {
@@ -435,7 +445,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           setItems((current) => withRefusedStart(current, key, conversion.key, error))
         })
     },
-    [submit],
+    [submit, queryClient],
   )
 
   const convertible = useMemo(

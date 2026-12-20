@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { AppContextProvider, useAppContext } from '@/lib/api/AppContext'
+import { usageQuery } from '@/lib/api/usage'
 import { conversionQuery } from '@/lib/converter/conversionState'
 import { startConversion } from '@/lib/converter/startConversion'
 import type { RestoredConversion } from '@/lib/converter/types'
@@ -763,6 +764,68 @@ describe('useWorkspace', () => {
     expect(after.setConversionOptions).toBe(before.setConversionOptions)
     expect(after.remove).toBe(before.remove)
     expect(after.add).toBe(before.add)
+  })
+
+  describe('usage', () => {
+    const usageKey = usageQuery(true).queryKey
+    const seedUsage = () =>
+      queryClient.setQueryData(usageKey, {
+        expires_at: LATER,
+        storage_used: 0,
+        active_conversions: 0,
+      })
+    const usageStale = () => queryClient.getQueryState(usageKey)?.isInvalidated
+
+    it('refreshes usage after an upload', async () => {
+      const rendered = await renderWorkspace()
+      act(() => rendered.result.current[0].add([new File(['x'], 'a.jpg')]))
+      const key = rendered.result.current[0].items[0]?.key ?? ''
+      seedUsage()
+
+      act(() =>
+        rendered.result.current[0].setUploaded(key, {
+          fileId: 'f1',
+          format: 'jpg',
+          expiresAt: LATER,
+        }),
+      )
+
+      expect(usageStale()).toBe(true)
+    })
+
+    it('refreshes usage after a start', async () => {
+      vi.mocked(startConversion).mockResolvedValueOnce('c1')
+      const { workspace } = await uploadedItem()
+      seedUsage()
+
+      await act(async () => workspace().convert())
+
+      await waitFor(() => expect(usageStale()).toBe(true))
+    })
+
+    it('refreshes usage after a delete', async () => {
+      const { workspace, key } = await uploadedItem()
+      seedUsage()
+
+      act(() => workspace().remove(key))
+
+      await waitFor(() => expect(workspace().items).toEqual([]))
+      expect(usageStale()).toBe(true)
+    })
+
+    it('refreshes usage after a refused delete', async () => {
+      fileDelete = () =>
+        Response.json(errorBody('file_in_use', 409, 'A conversion still uses this file.'), {
+          status: 409,
+        })
+      const { workspace, key } = await uploadedItem()
+      seedUsage()
+
+      act(() => workspace().remove(key))
+
+      await waitFor(() => expect(workspace().items[0]?.deleteError).not.toBeNull())
+      expect(usageStale()).toBe(true)
+    })
   })
 
   it('throws outside the provider', () => {

@@ -135,7 +135,7 @@ jobs:
           cache-dependency-glob: src/backend/uv.lock
       - run: uv sync --locked --all-extras
       # Without ffmpeg the tests of the video converters would skip.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libcairo2
       # pytest runs in parallel (xdist, see pyproject.toml). The coverage table goes to the
       # run's summary page.
       - name: pytest

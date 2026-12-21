@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from convertly_core.framework.options import Resizable
     from convertly_core.framework.progress import Progress, ProgressCallback
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "JOB_SCHEMA_VERSION",

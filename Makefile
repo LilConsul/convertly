@@ -133,8 +133,15 @@ endif
 
 # Both compose files use the same project and service names, so `down` and `logs` work for either.
 .PHONY: up up-prod down logs env-file
+# $(file) needs GNU Make 4.0+; on older make it silently writes nothing. macOS ships make 3.81 in
+# /usr/bin, so there (and only there: every Windows make is 4.x) fall back to cp.
+MAKE_HAS_FILE := $(filter-out 3.%,$(MAKE_VERSION))
 env-file:
+ifneq ($(MAKE_HAS_FILE),)
 	$(if $(wildcard .env),,$(file >.env,$(file <.env.example))$(info Created .env from .env.example))
+else
+	$(if $(wildcard .env),,$(info Created .env from .env.example)cp .env.example .env)
+endif
 	@exit 0
 
 up: check-docker env-file

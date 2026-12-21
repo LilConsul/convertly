@@ -142,6 +142,17 @@ def check_cpu_limit() -> None:
     raise CheckFailedError("a CPU-bound tool was not stopped")
 
 
+def check_pandoc() -> None:
+    """Exercise the runtime and embedded templates under the worker's address space limit."""
+    with tempfile.TemporaryDirectory(dir=_WORK_DIR) as folder:
+        sample = Path(folder) / "sample.md"
+        sample.write_text("# Sandbox check\n", encoding="utf-8")
+        document = convert(sample, "docx", out_dir=Path(folder)).output
+        result = convert(document, "txt", out_dir=Path(folder)).output
+        if "Sandbox check" not in result.read_text(encoding="utf-8"):
+            raise CheckFailedError("Pandoc lost the heading during the DOCX round trip")
+
+
 def check_video() -> None:
     """The slow worker converts 4K video within its limits; the fast one has no ffmpeg."""
     if os.environ.get("WORKER_QUEUE") != "slow":
@@ -168,6 +179,7 @@ CHECKS: tuple[FunctionType, ...] = (
     check_memory_limit,
     check_tool_timeout,
     check_cpu_limit,
+    check_pandoc,
     check_video,
 )
 

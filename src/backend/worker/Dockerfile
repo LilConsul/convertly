@@ -1,4 +1,8 @@
-FROM pandoc/minimal:3.10.0.0 AS pandoc
+FROM python:3.14-slim AS pandoc
+WORKDIR /build
+COPY cli/convertly_cli/install/builds.py cli/convertly_cli/install/pandoc_builds.py convertly_cli/install/
+COPY cli/convertly_cli/install/archive.py convertly_cli/install/
+RUN python -m convertly_cli.install.archive
 
 # What both queues' images share and no code change touches.
 FROM python:3.14-slim AS base

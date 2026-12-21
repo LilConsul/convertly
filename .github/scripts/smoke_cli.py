@@ -126,7 +126,9 @@ def check(
     if version != wanted:
         raise SmokeError(f"convertly --version prints {version!r}, the wheel is {wanted}")
     # A real download, so this also checks the pinned link and its SHA-256 on this system.
-    run([str(convertly), "install", "ffmpeg", "--force"], work, env)
+    for program in ("ffmpeg", "pandoc"):
+        run([str(convertly), "install", program, "--force"], work, env)
+    env["PATH"] = os.pathsep.join([str(work / "tools" / "pandoc"), env["PATH"]])
     report = json.loads(run([str(convertly), "doctor", "--strict", "--json"], work, env))
     if not report["convertly"]["python"].startswith(f"{python}."):
         raise SmokeError(f"installed on Python {report['convertly']['python']}, not {python}")
@@ -146,7 +148,10 @@ def check(
     video = work / "in.mp4"
     if not video.is_file() or video.read_bytes()[4:8] != b"ftyp":
         raise SmokeError("in.mp4 is missing or not an mp4 file")
-    run([str(convertly), "uninstall", "ffmpeg"], work, env)
+    (work / "sample.md").write_text("# A sample document\n", encoding="utf-8")
+    run([str(convertly), "convert", "sample.md", "-t", "docx"], work, env)
+    for program in ("ffmpeg", "pandoc"):
+        run([str(convertly), "uninstall", program], work, env)
 
 
 def smoke(dist: Path, installer: str, python: str) -> None:

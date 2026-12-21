@@ -16,13 +16,20 @@ export function formatBytes(bytes: number, options: ByteFormatOptions = {}): str
     value /= 1000
     unit += 1
   }
+  const number = {
+    // Intl throws when the minimum exceeds the maximum, so the default maximum yields to it.
+    maximumFractionDigits: Math.max(1, options.minimumFractionDigits ?? 0),
+    ...options,
+  }
+  if (unit === 0) {
+    // Intl's short `byte` is the whole word ("0 byte"), so the symbol is added here.
+    return `${new Intl.NumberFormat('en', number).format(value)} B`
+  }
   return new Intl.NumberFormat('en', {
     style: 'unit',
     unit: BYTE_UNITS[unit],
     unitDisplay: 'short',
-    // Intl throws when the minimum exceeds the maximum, so the default maximum yields to it.
-    maximumFractionDigits: Math.max(1, options.minimumFractionDigits ?? 0),
-    ...options,
+    ...number,
   }).format(value)
 }
 
@@ -31,6 +38,13 @@ const alternatives = new Intl.ListFormat('en', { type: 'disjunction' })
 /** Items as an "or" list: `formatOr(['PNG', 'JPG', 'GIF'])` is `"PNG, JPG, or GIF"`. */
 export function formatOr(items: readonly string[]): string {
   return alternatives.format(items)
+}
+
+const numberFormat = new Intl.NumberFormat('en')
+
+/** A number as English text: `formatNumber(12500)` is `"12,500"`. */
+export function formatNumber(value: number): string {
+  return numberFormat.format(value)
 }
 
 const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 })
@@ -51,4 +65,17 @@ export function formatDuration(seconds: number): string {
     }
   }
   return `${decimal.format(seconds)} seconds`
+}
+
+const time = new Intl.DateTimeFormat('en', { timeStyle: 'short' })
+const dateTime = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+/** A moment in local time, without its date on `now`'s day: `"2:30 PM"` or `"Dec 20, 2:30 PM"`. */
+export function formatDateTime(date: Date, now: Date): string {
+  return date.toDateString() === now.toDateString() ? time.format(date) : dateTime.format(date)
 }

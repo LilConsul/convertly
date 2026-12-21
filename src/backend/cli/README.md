@@ -114,6 +114,11 @@ right-click menu of Explorer.
 | Data | Feather | CSV, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Data | PARQUET | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, SQLite, TSV, XLSX, XML | Tabular data |
 | Data | SQLite | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, TSV, XLSX, XML | Tabular data |
+| Font | OTF | OTF, WOFF, WOFF2 | Fonts |
+| Font | TTC | OTF, TTF, WOFF, WOFF2 | Fonts |
+| Font | TTF | TTF, WOFF, WOFF2 | Fonts |
+| Font | WOFF | OTF, TTF, WOFF, WOFF2 | Fonts |
+| Font | WOFF2 | OTF, TTF, WOFF, WOFF2 | Fonts |
 
 <!-- formats:end -->
 

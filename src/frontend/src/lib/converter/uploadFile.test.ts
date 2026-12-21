@@ -58,7 +58,7 @@ describe('uploadFile', () => {
 
     const result = await uploadFile(file, new AbortController().signal, vi.fn())
 
-    expect(result).toEqual({ fileId: 'f1', format: 'jpg' })
+    expect(result).toEqual({ fileId: 'f1', format: 'jpg', expiresAt: '2026-12-18T00:00:00Z' })
     expect(FakeXhr.last).toBeUndefined()
     expect(requestsTo(fetchMock, '/api/v1/session')).toHaveLength(1)
     const lookup = fetchMock.mock.calls.at(-1)?.[0]
@@ -73,7 +73,11 @@ describe('uploadFile', () => {
     const request = await uploadOpened()
     request.answer(201, JSON.stringify(fileOut('f2', 'png')))
 
-    await expect(running).resolves.toEqual({ fileId: 'f2', format: 'png' })
+    await expect(running).resolves.toEqual({
+      fileId: 'f2',
+      format: 'png',
+      expiresAt: '2026-12-18T00:00:00Z',
+    })
     expect(request.method).toBe('POST')
     expect(request.url).toBe(`${globalThis.location.origin}/api/v1/files`)
     expect(request.headers['Content-Digest']).toBe(DIGEST)
@@ -124,6 +128,19 @@ describe('uploadFile', () => {
     )
   })
 
+  it('refuses an upload answer without expires_at', async () => {
+    stubSessionAndLookup(notFound)
+
+    const running = uploadFile(file, new AbortController().signal, vi.fn())
+    const request = await uploadOpened()
+    const { expires_at: _, ...withoutExpiry } = fileOut('f2', 'png')
+    request.answer(201, JSON.stringify(withoutExpiry))
+
+    await expect(running).rejects.toEqual(
+      errorBody('internal_error', 201, 'The server answered 201 without the expected data.'),
+    )
+  })
+
   it('starts a new session once when the old one expired', async () => {
     let lookups = 0
     const fetchMock = stubSessionAndLookup(() => {
@@ -142,6 +159,7 @@ describe('uploadFile', () => {
     await expect(uploadFile(file, new AbortController().signal, vi.fn())).resolves.toEqual({
       fileId: 'f1',
       format: 'jpg',
+      expiresAt: '2026-12-18T00:00:00Z',
     })
     expect(requestsTo(fetchMock, '/api/v1/session')).toHaveLength(2)
     expect(hashFile).toHaveBeenCalledOnce()
@@ -157,7 +175,11 @@ describe('uploadFile', () => {
     const retried = await uploadOpened()
     retried.answer(201, JSON.stringify(fileOut('f3', 'png')))
 
-    await expect(running).resolves.toEqual({ fileId: 'f3', format: 'png' })
+    await expect(running).resolves.toEqual({
+      fileId: 'f3',
+      format: 'png',
+      expiresAt: '2026-12-18T00:00:00Z',
+    })
     expect(requestsTo(fetchMock, '/api/v1/session')).toHaveLength(2)
   })
 

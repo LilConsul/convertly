@@ -5,21 +5,24 @@ show files but not the subcommands. This one adds the matching paths to the word
 completes a word that can only be a path (`./ph`, `sub/`) without starting convertly at all.
 """
 
-from typing import ClassVar
+from typing import ClassVar, override
 
-from click.shell_completion import BashComplete, add_completion_class
+from click.shell_completion import BashComplete, ShellComplete, add_completion_class
 
 _SOURCE = """\
 %(complete_func)s() {
     local IFS=$'\\n'
     local response
 
+    # `compopt -o filenames` (a trailing / on folders, escaped spaces) needs bash 4.0: on an older
+    # bash it fails quietly and paths still complete, only plainer.
+
     # A word that can only be a path (and is not an option's value) is completed by bash itself:
     # starting convertly for it costs a Python start-up on every Tab.
     # '~'* is quoted so bash compares a literal ~ instead of expanding it to $HOME.
     local cur="${COMP_WORDS[COMP_CWORD]}" prev="${COMP_WORDS[COMP_CWORD-1]}"
     if [[ ( $cur == */* || $cur == .* || $cur == '~'* ) && $prev != -* ]]; then
-        compopt -o filenames
+        compopt -o filenames 2>/dev/null
         COMPREPLY=($(compgen -f -- "$cur"))
         return 0
     fi
@@ -33,10 +36,10 @@ _SOURCE = """\
         IFS=',' read type value <<< "$completion"
 
         if [[ $type == 'dir' ]]; then
-            compopt -o filenames
+            compopt -o filenames 2>/dev/null
             COMPREPLY+=($(compgen -d -- "$value"))
         elif [[ $type == 'file' ]]; then
-            compopt -o filenames
+            compopt -o filenames 2>/dev/null
             COMPREPLY+=($(compgen -f -- "$value"))
         elif [[ $type == 'plain' ]]; then
             COMPREPLY+=($value)
@@ -47,7 +50,10 @@ _SOURCE = """\
 }
 
 %(complete_func)s_setup() {
-    complete -o nosort -F %(complete_func)s %(prog_name)s
+    # nosort keeps convertly's order and needs bash 4.4; an older bash (macOS /bin/bash is 3.2)
+    # refuses it, so register without it there and let bash sort the items.
+    complete -o nosort -F %(complete_func)s %(prog_name)s 2>/dev/null ||
+        complete -F %(complete_func)s %(prog_name)s
 }
 
 %(complete_func)s_setup;
@@ -58,6 +64,11 @@ class MixedBashComplete(BashComplete):
     """Click's bash completion, with path items added to the other items rather than replacing them."""
 
     source_template: ClassVar[str] = _SOURCE
+
+    @override
+    def source(self) -> str:
+        """The script, without Click's warning that bash older than 4.4 is unsupported: ours runs on 3.2."""
+        return ShellComplete.source(self)
 
 
 add_completion_class(MixedBashComplete)

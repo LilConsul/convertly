@@ -2,8 +2,8 @@ import { vi } from 'vitest'
 
 /**
  * Stands in for `EventSource`, which jsdom lacks; `setup.ts` installs it for every test.
- * `instances` lists the streams opened since, `emit` delivers a server event and `fail` closes
- * the stream for good, as a browser does after an error response.
+ * `instances` lists the streams opened since, `open` connects one, `emit` delivers a server event
+ * and `fail` closes the stream for good, as a browser does after an error response.
  */
 export class FakeEventSource extends EventTarget {
   static readonly CONNECTING = 0
@@ -22,6 +22,11 @@ export class FakeEventSource extends EventTarget {
 
   emit(type: string, data: unknown) {
     this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) }))
+  }
+
+  open() {
+    this.readyState = FakeEventSource.OPEN
+    this.dispatchEvent(new Event('open'))
   }
 
   fail() {

@@ -150,20 +150,29 @@ def test_category_comes_from_the_family_base(base, category):
 
 
 def test_families_register_their_categories_in_order():
-    assert list(CATEGORIES) == ["image", "audio", "video", "document", "archive", "text", "data"]
+    assert list(CATEGORIES) == [
+        "image",
+        "audio",
+        "video",
+        "document",
+        "archive",
+        "text",
+        "data",
+        "font",
+    ]
 
 
 def test_a_new_family_adds_a_category():
-    class FontFormat(Format, family="font"):
-        """Base for font formats."""
+    class ModelFormat(Format, family="model"):
+        """Base for 3D models."""
 
-    class Woff2(FontFormat):
-        extensions = (".woff2",)
-        mime = "font/woff2"
+    class Stl(ModelFormat):
+        extensions = (".stl",)
+        mime = "model/stl"
 
-    assert CATEGORIES["font"] is FontFormat
-    assert Woff2.category == "font"
-    assert "fontformat" not in FORMATS  # a family is not a format
+    assert CATEGORIES["model"] is ModelFormat
+    assert Stl.category == "model"
+    assert "modelformat" not in FORMATS  # a family is not a format
 
 
 def test_a_category_belongs_to_one_family():
@@ -204,9 +213,6 @@ def test_label_is_not_inherited_from_a_concrete_format():
 
 
 def test_family_label_default_and_override():
-    class FontFormat(Format, family="font"):
-        """Base for font formats."""
-
     class ModelFormat(Format, family="model3d", label="3D model"):
         """Base for 3D model formats."""
 

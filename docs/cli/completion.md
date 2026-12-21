@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-13 | 2026-12-13 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-13 | 2026-12-21 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `completion` sets up Tab completion for bash, zsh, fish and PowerShell. Once it is on, Tab
 completes commands, flags, file paths, the formats a file can become after `-t`, and the options of
@@ -19,6 +19,12 @@ It has three subcommands:
 Each takes an optional SHELL: `bash`, `zsh`, `fish` or `powershell`. Left out, `show` and `install`
 use the shell in `$SHELL`, or PowerShell on Windows when `$SHELL` is not set; `uninstall` cleans up
 every shell.
+
+Bash completion works on Bash 3.2 and newer, so also on the `/bin/bash` that macOS ships. Bash
+older than 4.4 completes a little more plainly: items come in alphabetical order instead of
+convertly's, and on Bash 3.2 folders get no trailing `/` and spaces in file names are not escaped.
+For the full behaviour, install a newer Bash (for example with `brew install bash`) or use zsh, the
+default macOS shell. Check your version with `bash --version`.
 
 ## Install
 

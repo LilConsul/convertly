@@ -170,6 +170,16 @@ make down                   # stop
 
 `make up` and `make up-prod` first check that Docker is installed and the daemon is running, and create `.env` from `.env.example` if it is missing.
 
+### Configuration (`.env`)
+
+Both compose files read their settings from `.env` in the repo root, and Compose refuses to start without it. The file is git-ignored; [`.env.example`](../../.env.example) is the committed template with every setting and its default. `make up`, `make up-prod` and `make sandbox-check` copy the template to `.env` on first run and never overwrite an existing one, so after pulling a change that adds a setting, compare your `.env` with `.env.example` (or delete `.env` to start over). Without `make`, create it by hand:
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env` to change a setting for your machine; a new setting goes into `.env.example` as well (see `AGENTS.md`).
+
 Only the `nginx` service is published, on port 80:
 
 - `http://localhost/` serves the frontend: proxied to the Vite dev server in the dev stack; in prod the edge nginx builds the frontend and serves the static files itself (no frontend container).

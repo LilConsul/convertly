@@ -40,6 +40,29 @@ export function isErrorResponse(value: unknown): value is ErrorResponseOut {
   return Array.isArray(errors) && errors.every(isErrorOut)
 }
 
+/** Whether `error` is an API error with `code` among its errors. */
+export function hasErrorCode(error: unknown, code: ErrorCode) {
+  return isErrorResponse(error) && error.errors.some((candidate) => candidate.code === code)
+}
+
+/**
+ * The messages of `error`'s errors that have `code` and a `field` target named under `prefix`,
+ * keyed by that name without the prefix; the first message wins for a field named twice.
+ */
+export function messagesByField(error: unknown, code: ErrorCode, prefix: string) {
+  const messages: Record<string, string> = {}
+  if (!isErrorResponse(error)) {
+    return messages
+  }
+  for (const { code: candidate, message, target } of error.errors) {
+    const name = target?.type === 'field' ? target.name : undefined
+    if (candidate === code && name?.startsWith(prefix)) {
+      messages[name.slice(prefix.length)] ??= message
+    }
+  }
+  return messages
+}
+
 /** The HTTP status an error carries in `status_code`, `undefined` when it has none. */
 export function statusOf(error: unknown) {
   const status: unknown = isObject(error) ? Reflect.get(error, 'status_code') : undefined

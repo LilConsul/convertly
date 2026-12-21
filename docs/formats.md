@@ -75,6 +75,11 @@ in convertly_core. Do not edit. -->
 | Feather | Data | `.feather`, `.arrow`, `.ipc` | `arrow` | `application/vnd.apache.arrow.file` |
 | PARQUET | Data | `.parquet` | - | `application/vnd.apache.parquet` |
 | SQLite | Data | `.sqlite`, `.sqlite3`, `.db` | - | `application/vnd.sqlite3` |
+| OTF | Font | `.otf` | - | `font/otf` |
+| TTC | Font | `.ttc` | - | `font/collection` |
+| TTF | Font | `.ttf` | - | `font/ttf` |
+| WOFF | Font | `.woff` | - | `font/woff` |
+| WOFF2 | Font | `.woff2` | - | `font/woff2` |
 
 ## Conversions
 
@@ -905,6 +910,24 @@ in convertly_core. Do not edit. -->
 | `sqlite` | `tsv` | `data` |
 | `sqlite` | `xlsx` | `data` |
 | `sqlite` | `xml` | `data` |
+| `otf` | `otf` | `fonts` |
+| `otf` | `woff` | `fonts` |
+| `otf` | `woff2` | `fonts` |
+| `ttc` | `otf` | `fonts` |
+| `ttc` | `ttf` | `fonts` |
+| `ttc` | `woff` | `fonts` |
+| `ttc` | `woff2` | `fonts` |
+| `ttf` | `ttf` | `fonts` |
+| `ttf` | `woff` | `fonts` |
+| `ttf` | `woff2` | `fonts` |
+| `woff` | `otf` | `fonts` |
+| `woff` | `ttf` | `fonts` |
+| `woff` | `woff` | `fonts` |
+| `woff` | `woff2` | `fonts` |
+| `woff2` | `otf` | `fonts` |
+| `woff2` | `ttf` | `fonts` |
+| `woff2` | `woff` | `fonts` |
+| `woff2` | `woff2` | `fonts` |
 
 ## Converters
 
@@ -918,6 +941,14 @@ in convertly_core. Do not edit. -->
 | `all_sheets` | boolean | `false` | - | - | all | Read every sheet of XLSX, XLS and ODS, not only one. |
 | `header` | boolean | `true` | - | - | all | The first row holds the column names. Off: columns are named column_1, column_2, ... when reading, and CSV, TSV, XLSX and ODS are written without a header row. |
 | `table` | text | - | - | - | all | The SQLite table to read, or to write (data when empty). Empty on reading: the only one. |
+
+### Fonts (`fonts`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `subset` | text | - | - | - | all | Keep literal characters, comma-separated ranges like U+0041-005A,U+00E9 or latin (U+0000-00FF). |
+| `drop_hinting` | boolean | `false` | - | - | all | Remove glyph hints used for rendering at small sizes. |
+| `index` | integer | `0` | `[0, -]` | - | all | Zero-based font index in a TTC collection. Defaults to the first font. |
 
 ### Image (`image`)
 

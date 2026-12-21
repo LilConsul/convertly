@@ -1,5 +1,5 @@
 import { $api } from './client'
-import { isErrorResponse } from './errors'
+import { hasErrorCode } from './errors'
 import { queryClient } from './queryClient'
 
 /**
@@ -29,8 +29,7 @@ async function renewSession(expiredAt: number | undefined) {
   await ensureSession()
 }
 
-const isSessionExpired = (error: unknown) =>
-  isErrorResponse(error) && error.errors[0]?.code === 'session_expired'
+const isSessionExpired = (error: unknown) => hasErrorCode(error, 'session_expired')
 
 /**
  * Runs `run` once the session exists. If it fails with `401 session_expired`, runs it once more in

@@ -235,20 +235,11 @@ def _stream(
     deadline = time.monotonic() + limit
     lines: queue.SimpleQueue[str | None] = queue.SimpleQueue()
     errors: list[bytes] = []
-
-    def read_lines(pipe: IO[bytes]) -> None:
-        for line in pipe:
-            lines.put(line.decode(errors="replace").rstrip("\r\n"))
-        lines.put(None)
-
-    def read_errors(pipe: IO[bytes]) -> None:
-        errors.append(pipe.read())
-
     if proc.stdout is None or proc.stderr is None:
         raise ValueError("streaming needs both pipes")
     readers = [
-        threading.Thread(target=read_lines, args=(proc.stdout,), daemon=True),
-        threading.Thread(target=read_errors, args=(proc.stderr,), daemon=True),
+        threading.Thread(target=_read_lines, args=(proc.stdout, lines), daemon=True),
+        threading.Thread(target=_read_errors, args=(proc.stderr, errors), daemon=True),
     ]
     for reader in readers:
         reader.start()
@@ -265,6 +256,25 @@ def _stream(
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=_step(deadline))
     return b"".join(errors)
+
+
+# Once a streamed program is stopped (timeout, cancel, Ctrl+C), `run_tool` kills it and closes its
+# pipes without waiting for these threads, as a child that escaped the kill may hold them open. A
+# read after that raises ValueError (or OSError); the reader ends quietly instead.
+
+
+def _read_lines(pipe: IO[bytes], lines: queue.SimpleQueue[str | None]) -> None:
+    """Put each line of `pipe` on `lines`, then None."""
+    with contextlib.suppress(ValueError, OSError):
+        for line in pipe:
+            lines.put(line.decode(errors="replace").rstrip("\r\n"))
+    lines.put(None)
+
+
+def _read_errors(pipe: IO[bytes], errors: list[bytes]) -> None:
+    """Append all of `pipe` to `errors`."""
+    with contextlib.suppress(ValueError, OSError):
+        errors.append(pipe.read())
 
 
 def _kill_tree(proc: subprocess.Popen[bytes], *, streamed: bool = False) -> None:

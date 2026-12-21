@@ -27,7 +27,7 @@ import logging
 import shutil
 import threading
 import uuid
-from pathlib import PurePath, PurePosixPath
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue, ValidationError
@@ -180,9 +180,12 @@ async def _convert(
         secrets = (
             open_options(conv.id, conv.sealed_secrets) if conv.sealed_secrets is not None else None
         )
-        result = await _run_cancellable(job, redis, reporter, secrets=secrets)
+        source_name = await _source_name(redis, conv)
+        result = await _run_cancellable(
+            job, redis, reporter, secrets=secrets, source_name=source_name.name
+        )
         await reporter.packaging()
-        await _succeed(redis, storage, conv, result, worker_id)
+        await _succeed(redis, storage, conv, result, worker_id, source_name=source_name)
     except DeadlineError:
         seconds = settings.conversion_timeout_seconds
         logger.warning(f"Conversion {conv.id} ran past the {seconds:g} s conversion timeout")
@@ -206,7 +209,12 @@ async def _convert(
 
 
 async def _run_cancellable(
-    job: Job, redis: Redis, reporter: ProgressReporter, *, secrets: dict[str, str] | None
+    job: Job,
+    redis: Redis,
+    reporter: ProgressReporter,
+    *,
+    source_name: str,
+    secrets: dict[str, str] | None,
 ) -> ConversionResult:
     """Run `job` in a thread while a poller watches its cancel flag; the core polls the event.
 
@@ -220,7 +228,12 @@ async def _run_cancellable(
         try:
             work = asyncio.ensure_future(
                 asyncio.to_thread(
-                    run_job, job, secrets=secrets, cancelled=cancelled.is_set, progress=reporter
+                    run_job,
+                    job,
+                    source_name=source_name,
+                    secrets=secrets,
+                    cancelled=cancelled.is_set,
+                    progress=reporter,
                 )
             )
             work.add_done_callback(_consume)
@@ -292,25 +305,26 @@ async def _finish(
     await FINISH(redis, conv, status, worker=worker, errors=errors, now=now_ms())
 
 
-async def _result_name(redis: Redis, conv: ConversionRecord, output: PurePath) -> str:
+async def _source_name(redis: Redis, conv: ConversionRecord) -> PurePosixPath:
     source_name = await redis.hget(keys.file(conv.source_file), "name")
     # A file taken from a zip is named by its path there (`photos/a.png`): keep the folders.
-    named = PurePosixPath(str(source_name) if source_name is not None else "result")
-    return str(named.with_suffix(output.suffix))
+    return PurePosixPath(str(source_name) if source_name is not None else "result")
 
 
-async def _succeed(
+async def _succeed(  # noqa: PLR0913 - upload name is separate from the storage path
     redis: Redis,
     storage: Storage,
     conv: ConversionRecord,
     result: ConversionResult,
     worker_id: str,
+    *,
+    source_name: PurePosixPath,
 ) -> None:
     output = result.output
     sha = await asyncio.to_thread(sha256_file, output)
     size = (await asyncio.to_thread(output.stat)).st_size
     fmt = Zip.name if result.files else result.target_format  # several outputs are zipped
-    name = await _result_name(redis, conv, output)
+    name = str(source_name.with_suffix(output.suffix))
     now = now_ms()
     record = FileRecord(
         id=_new_id(),

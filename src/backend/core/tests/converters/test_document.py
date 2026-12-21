@@ -45,7 +45,7 @@ def test_embedded_images_are_bundled(tmp_path, make_image, container):
     assert result.output.suffix == ".zip"
     with ZipFile(result.output) as archive:
         assert archive.namelist() == result.files
-        markdown = archive.read("out.md").decode()
+        markdown = archive.read("picture.md").decode()
         (media,) = [name for name in archive.namelist() if name.startswith("media/")]
         assert media in markdown
         assert archive.read(media) == png.read_bytes()

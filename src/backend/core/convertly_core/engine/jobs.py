@@ -81,6 +81,7 @@ def run_job(
     job: Job,
     *,
     secrets: Mapping[str, str] | None = None,
+    source_name: str | None = None,
     progress: ProgressCallback | None = None,
     cancelled: CancelCheck | None = None,
 ) -> ConversionResult:
@@ -88,6 +89,7 @@ def run_job(
 
     Args:
         job: What to convert.
+        source_name: Original file name for the main document in a media archive.
         secrets: Secret options (e.g. ``{"password": ...}``), merged over `job.options` for
             this run only; they are never stored on the job.
         progress: Receives progress reports; see `convert`.
@@ -109,6 +111,7 @@ def run_job(
             {**job.options, **(secrets or {})},
             out_dir=job.out_dir,
             source_format=job.source_format,
+            source_name=source_name,
             overwrite=True,
             progress=progress,
         )

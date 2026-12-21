@@ -107,7 +107,7 @@ class PandocConverter(Converter, MarkdownOptions):
         files = [out]
         if extract:
             files.extend(sorted(path for path in (work_dir / "media").rglob("*") if path.is_file()))
-        return ConverterOutput(files=files)
+        return ConverterOutput(files=files, primary=out)
 
     def _format_name(self, name: str) -> str:
         return self.markdown_flavor if name == "md" else _FORMAT_NAMES.get(name, name)

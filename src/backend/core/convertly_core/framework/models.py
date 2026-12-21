@@ -82,10 +82,12 @@ class ConverterOutput(BaseModel):
 
     Attributes:
         files: Produced files; at least one. Several are zipped by the engine.
+        primary: The archive member to name after the source, if any.
         report: What the converter found out about its work, if it reports anything.
     """
 
     files: list[Path] = Field(min_length=1)
+    primary: Path | None = None
     report: Report | None = None
 
 

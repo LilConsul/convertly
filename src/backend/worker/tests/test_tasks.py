@@ -4,7 +4,6 @@ import json
 import logging
 import threading
 import time
-from pathlib import PurePath
 from typing import TYPE_CHECKING, override
 
 import pytest
@@ -98,13 +97,11 @@ def test_success_stores_the_result_and_finishes_the_conversion(seed, redis, stor
     assert run(redis.zscore(keys.FILES_EXPIRY, result.id)) == result.expires_at
 
 
-def test_result_name_keeps_zip_folders(seed, redis):
-    seed()
+def test_result_name_keeps_zip_folders(seed, redis, storage):
+    job = seed()
     run(redis.hset(keys.file("src1"), "name", "photos/a.png"))
-
-    name = run(tasks._result_name(redis, conversion(redis), PurePath("a.jpg")))
-
-    assert name == "photos/a.jpg"
+    process(job, redis, storage)
+    assert run(redis.hget(keys.file(conversion(redis).result_file), "name")) == "photos/a.jpg"
 
 
 def jpg_bytes() -> bytes:
@@ -678,3 +675,28 @@ def test_stuck_thread_finished_after_grace(seed, redis, storage, monkeypatch, ca
     assert_timed_out(redis, 0.2)
     assert any(r.levelno == logging.ERROR for r in caplog.records)
     assert run(redis.zscore(keys.CONVS_RUNNING, "conv1")) is None
+
+
+@pytest.mark.integration
+def test_media_zip_uses_the_uploaded_name(seed, redis, storage, tmp_path):
+    import base64
+    from zipfile import ZipFile
+
+    from convertly_core import convert
+    from convertly_core.framework.requirements import PANDOC
+
+    if (reason := PANDOC.missing_reason()) is not None:
+        pytest.skip(reason)
+    image = base64.b64encode(jpg_bytes()).decode("ascii")
+    source = tmp_path / "input.md"
+    source.write_text(f"![Image](data:image/jpeg;base64,{image})\n", encoding="utf-8")
+    document = convert(source, "docx").output
+    job = seed(document.read_bytes(), target="md")
+    run(redis.hset(keys.file("src1"), "name", "reports/Q1 results.docx"))
+    process(job, redis, storage)
+    result_id = conversion(redis).result_file
+    assert result_id is not None
+    result = FileRecord.from_hash(result_id, run(redis.hgetall(keys.file(result_id))))
+    assert result.name == "reports/Q1 results.zip"
+    with ZipFile(storage.path(result.sha256)) as archive:
+        assert b"media/" in archive.read("Q1 results.md")

@@ -1,6 +1,7 @@
 import json
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -314,9 +315,8 @@ def test_sqlite_needs_columns(tmp_path):
 
 def test_sqlite_table_name(tmp_path):
     out = _write(tmp_path, _plain(), "sqlite", table="people")
-    with sqlite3.connect(out) as conn:
+    with closing(sqlite3.connect(out)) as conn:
         rows = conn.execute("select count(*) from people").fetchone()
-    conn.close()
     assert rows == (3,)
 
 
@@ -460,7 +460,7 @@ def test_sqlite_columns_equal_but_for_case_are_told_apart(tmp_path: Path) -> Non
     write_table(
         {"data": frame}, "sqlite", out, WriteOptions(delimiter=None, header=True, table="data")
     )
-    with sqlite3.connect(out) as conn:
+    with closing(sqlite3.connect(out)) as conn:  # a bare `with` commits but never closes
         columns = [row[1] for row in conn.execute('pragma table_info("data")')]
     assert columns == ["Name", "name_2"]
 

@@ -390,7 +390,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-cli"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "cli" }
 dependencies = [
     { name = "click" },
@@ -413,7 +413,7 @@ requires-dist = [
 
 [[package]]
 name = "convertly-core"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "core" }
 dependencies = [
     { name = "pydantic" },

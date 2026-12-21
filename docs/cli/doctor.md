@@ -2,7 +2,7 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-14 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-14 | 2026-12-21 | [Denys Shevchenko](https://github.com/LilConsul) |
 
 `doctor` answers "why can't I convert this?" and "is convertly installed right?". It reports the
 installation (version, Python, environment, and the checkout of an editable install), checks every
@@ -58,6 +58,8 @@ An installed package shows `Source: installed package`. Versions are judged only
 other specifiers (`>=2.2.0`) are not compared. In a terminal the markers are `✓` and `✗` and the
 output is coloured; piped, with `--no-color` or with `NO_COLOR` set, it is plain text as above. The
 last line is `All requirements found.` when no requirement is missing.
+
+For Pandoc, the check requires version 3.1.6 or newer. Use [`convertly install pandoc`](install.md) if no compatible copy is available.
 
 ## When convertly cannot start
 

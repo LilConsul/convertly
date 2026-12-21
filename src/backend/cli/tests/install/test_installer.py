@@ -39,7 +39,7 @@ def test_install_places_the_program(serve, runs):
     assert found is not None
     assert (found.path, found.origin) == (path, "managed")
     assert path.read_bytes() == PROGRAM
-    assert installer.installed_version() == "9.0.2"
+    assert installer.installed_version("ffmpeg") == "9.0.2"
     assert len(runs) == 1
     assert temporary_files() == []
 
@@ -112,7 +112,7 @@ def test_a_program_in_use(serve, runs, old_copy, monkeypatch, action):  # noqa: 
         raise PermissionError(errno.EACCES, "Access is denied")
 
     install = partial(installer.install, serve(wheel()), progress=ignore)
-    run = install if action == "install" else installer.remove
+    run = install if action == "install" else partial(installer.remove, "ffmpeg")
     monkeypatch.setattr(Path, "replace", busy)
     monkeypatch.setattr(Path, "unlink", busy)
     with pytest.raises(InstallError, match="ffmpeg is in use; stop running conversions"):
@@ -122,14 +122,14 @@ def test_a_program_in_use(serve, runs, old_copy, monkeypatch, action):  # noqa: 
 
 def test_remove(serve, runs):  # noqa: ARG001
     installer.install(serve(wheel()), progress=ignore)
-    assert installer.remove() is True
+    assert installer.remove("ffmpeg") is True
     assert not managed_path("ffmpeg").parent.exists()
-    assert installer.installed_version() is None
-    assert installer.remove() is False
+    assert installer.installed_version("ffmpeg") is None
+    assert installer.remove("ffmpeg") is False
 
 
 def test_version_of_a_copy_without_a_record(old_copy):  # noqa: ARG001
-    assert installer.installed_version() is None
+    assert installer.installed_version("ffmpeg") is None
 
 
 @pytest.mark.parametrize(
@@ -153,4 +153,33 @@ def test_build_for_this_system(monkeypatch, system, machine, libc, key):
     monkeypatch.setattr(sysconfig, "get_platform", lambda: machine)
     monkeypatch.setattr(platform, "machine", lambda: machine)
     monkeypatch.setattr(platform, "libc_ver", lambda: ("glibc" if libc else "", libc))
-    assert installer.build_for_this_system() == (None if key is None else FFMPEG[key])
+    assert installer.build_for_this_system("ffmpeg") == (None if key is None else FFMPEG[key])
+
+
+def test_static_pandoc_on_linux(serve, runs, monkeypatch):
+    import io
+    import tarfile
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(platform, "libc_ver", lambda: ("", ""))
+    build = installer.build_for_this_system("pandoc")
+    assert build is not None
+    assert build.url.endswith("-linux-arm64.tar.gz")
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        member = tarfile.TarInfo(f"pandoc-{build.version}/bin/pandoc")
+        member.size = len(PROGRAM)
+        archive.addfile(member, io.BytesIO(PROGRAM))
+    local = replace(
+        serve(data.getvalue(), "pandoc.tar.gz"), program="pandoc", version=build.version
+    )
+    path = installer.install(local, progress=ignore)
+    assert path.read_bytes() == PROGRAM
+    assert len(runs) == 1
+
+
+def test_windows_arm_python_has_no_pandoc_build(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sysconfig, "get_platform", lambda: "win-arm64")
+    assert installer.build_for_this_system("pandoc") is None

@@ -44,7 +44,7 @@ Setup
   api-types      Regenerate docs/openapi.json and the frontend API types from it
   formats-docs   Regenerate docs/formats.md and the formats table in the CLI README
   install-cli    Install the `convertly` CLI globally (uv tool)
-  uninstall-cli  Remove the globally installed `convertly` CLI, its tab completion, right-click menu and ffmpeg
+  uninstall-cli  Remove the globally installed `convertly` CLI, its tab completion, right-click menu and downloaded tools
   bump           Set the CLI and core version, e.g. make bump VERSION=0.2.0
   release        Publish the version on master to PyPI and GitHub Releases, asks first
 
@@ -127,6 +127,7 @@ ifeq ($(OS),Windows_NT)
 endif
 	-convertly completion uninstall
 	-convertly uninstall ffmpeg
+	-convertly uninstall pandoc
 	uv tool uninstall convertly-cli
 
 # --- Docker -----------------------------------------------------------------------------------

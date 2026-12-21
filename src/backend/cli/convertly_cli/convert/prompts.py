@@ -57,7 +57,6 @@ def _target_choices(source: str, only: Collection[str] | None = None) -> list[qu
     """
     from convertly_cli.install import installer
 
-    build = installer.build_for_this_system()
     seen: set[str] = set()
     choices: list[questionary.Choice] = []
     targets = sorted(catalog.targets_for(source), key=lambda t: t.format != source)
@@ -67,7 +66,10 @@ def _target_choices(source: str, only: Collection[str] | None = None) -> list[qu
         seen.add(target.format)
         notes = [suggest.KEEP_FORMAT] if target.format == source else []
         reason = target.reason
-        if target.installable is not None and build is not None:
+        if (
+            target.installable is not None
+            and (build := installer.build_for_this_system(target.installable)) is not None
+        ):
             size = installer.download_size(build)
             notes.append(f"needs {target.installable}, {size} download")
             reason = None

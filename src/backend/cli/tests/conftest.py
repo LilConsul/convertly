@@ -230,9 +230,9 @@ def _default_body(_self, _src, target, work_dir):
     return ConverterOutput(files=[out])
 
 
-# The bash script uses `complete -o nosort` and `compopt`, which need bash 4.4, the oldest bash Click
-# supports. macOS still ships bash 3.2 as /bin/bash.
-MIN_BASH = (4, 4)
+# The bash script runs on bash 3.2 (macOS /bin/bash) and newer: it uses `complete -o nosort` (4.4)
+# and `compopt` (4.0) only where bash has them. test_command.py checks the 3.2 path on any bash.
+MIN_BASH = (3, 2)
 
 
 @functools.cache

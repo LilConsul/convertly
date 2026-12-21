@@ -20,7 +20,7 @@ from convertly_core.errors import (
 from convertly_core.formats import detect_format
 from convertly_core.framework import Converter
 from convertly_core.framework.process import run_tool
-from convertly_core.framework.requirements import Program
+from convertly_core.framework.requirements import FFMPEG
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
     from convertly_core.converters.media.probe import MediaInfo
 
-FFMPEG: Final = Program("ffmpeg", version_args=("-version",), managed=True)
 
 VIDEO_SOURCES: Final = frozenset(
     {"mp4", "mov", "m4v", "mkv", "webm", "avi", "flv", "wmv", "mpeg", "ts", "3gp", "ogv"}

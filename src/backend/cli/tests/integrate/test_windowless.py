@@ -20,6 +20,7 @@ from convertly_cli.convert import undo
 from convertly_cli.integrate import gather, installed, windowless
 from convertly_core import install_hint
 from convertly_core.formats import FORMATS
+from convertly_core.framework.requirements import Program
 from convertly_core.install_hint import reinstall_command
 
 _POPEN = subprocess.Popen
@@ -87,6 +88,8 @@ def begun(monkeypatch):
 def started(monkeypatch):
     """The programs a click would start, as (arguments, options), instead of starting them."""
     programs = []
+    # Catalog version probes must not go through the click launcher stub.
+    monkeypatch.setattr(Program, "_version", lambda *_: None)
     monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: programs.append((argv, kw)))
     return programs
 

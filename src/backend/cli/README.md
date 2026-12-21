@@ -93,21 +93,33 @@ right-click menu of Explorer.
 | Video | MPEG-TS | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WebM | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
 | Video | WMV | AVI, FLAC, GIF, M4A, MKV, MOV, MP3, MP4, Ogg, Opus, WAV, WebM, WebP | Video, Soundtrack |
+| Document | DOCX | AsciiDoc, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
+| Document | EPUB | AsciiDoc, DOCX, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
 | Document | ODS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Document | ODT | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
 | Document | PDF | JPEG, Markdown, PDF, PNG, TIFF, TXT, WebP | PDF to image, PDF to text, Unlock PDF |
 | Document | XLS | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Document | XLSX | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XML | Tabular data |
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | CSV | Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
-| Text | HTML | CSV, Feather, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | FictionBook | AsciiDoc, DOCX, EPUB, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
+| Text | HTML | AsciiDoc, CSV, DOCX, EPUB, FictionBook, Feather, Jupyter notebook, JSON, JSON Lines, Markdown, MediaWiki, ODS, ODT, Org mode, PARQUET, PPTX, reStructuredText, RTF, SQLite, LaTeX, TSV, TXT, XLSX, XML | Pandoc, Tabular data, HTML to Markdown |
+| Text | Jupyter notebook | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
 | Text | JSON | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
 | Text | JSON Lines | CSV, Feather, HTML, JSON, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
+| Text | Markdown | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
+| Text | MediaWiki | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
+| Text | Org mode | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
 | Text | Property list | JSON, Property list, TOML, XML, YAML | Structured data |
+| Text | reStructuredText | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, RTF, LaTeX, TXT | Pandoc |
+| Text | RTF | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, LaTeX, TXT | Pandoc |
 | Text | SubRip | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | SSA | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | MicroDVD | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
+| Text | LaTeX | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, TXT | Pandoc |
 | Text | TOML | JSON, Property list, TOML, XML, YAML | Structured data |
 | Text | TSV | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, XLSX, XML | Tabular data |
+| Text | TXT | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX | Pandoc |
 | Text | WebVTT | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | XML | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
 | Text | YAML | JSON, Property list, TOML, XML, YAML | Structured data |

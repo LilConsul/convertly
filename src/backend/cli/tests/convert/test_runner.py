@@ -203,11 +203,8 @@ def thread_pool(monkeypatch):
 
 
 @pytest.fixture
-def register(monkeypatch, make_converter):
-    """Register txt -> html converters on a copy of the registry; returns the factory."""
-    registry.classes()  # load the real converters first, so _load() won't refill the copies
-    monkeypatch.setattr(registry, "_by_name", dict(registry._by_name))
-    monkeypatch.setattr(registry, "_by_pair", dict(registry._by_pair))
+def register(isolated_registry, make_converter):  # noqa: ARG001 - registers into it
+    """Register a test-only converter for txt -> html."""
 
     def add(name, body, *, queue="fast"):
         cls = make_converter(name, {"txt"}, {"html"}, body=body)

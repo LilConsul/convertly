@@ -65,9 +65,11 @@ def pickable_targets(source: str) -> list[str]:
     from convertly_cli.install import installer  # only the pickers need it
 
     targets = available_targets(source)
-    if installer.build_for_this_system() is None:
-        return targets
-    waiting = [t.format for t in catalog.targets_for(source) if t.installable is not None]
+    waiting = [
+        t.format
+        for t in catalog.targets_for(source)
+        if t.installable is not None and installer.build_for_this_system(t.installable) is not None
+    ]
     return list(dict.fromkeys([*targets, *waiting]))
 
 

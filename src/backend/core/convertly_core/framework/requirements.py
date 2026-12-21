@@ -1,19 +1,20 @@
 """What a converter needs to run: Python modules (`convertly-core` extras) and programs on PATH.
 
-Each requirement checks itself and explains a failure in a way the user can act on. Versions are
-for display only (`convertly doctor`) and are never computed on the conversion path.
+Each requirement checks itself and explains a failure in a way the user can act on. Only programs
+with a minimum version need a version probe during conversion.
 """
 
 import functools
 import importlib.metadata
 import importlib.util
+import re
 import subprocess
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, override
 
-from convertly_core.framework.programs import Found, ProgramPathError, locate
+from convertly_core.framework.programs import Found, ProgramPathError, locate, locate_managed
 from convertly_core.install_hint import reinstall_command
 
 type OsName = Literal["windows", "macos", "linux"]
@@ -159,6 +160,7 @@ class Program(Requirement):
     version_args: tuple[str, ...] = ("--version",)
     install: tuple[tuple[str, str], ...] = ()
     managed: bool = False
+    minimum_version: tuple[int, ...] = ()
 
     def locate(self) -> Found | None:
         """The program this machine would run, or None when there is none.
@@ -166,7 +168,35 @@ class Program(Requirement):
         Raises:
             ProgramPathError: Its setting leads to no program.
         """
-        return locate(self.program)
+        found, _ = self._resolve()
+        return found
+
+    def _resolve(self) -> tuple[Found | None, str | None]:
+        found = locate(self.program)
+        if found is None or not self.minimum_version:
+            return found, None
+        problem = self._version_problem(found)
+        if problem is None:
+            return found, None
+        if found.origin == "setting":
+            variable = f"CONVERTLY_{self.program.upper()}_PATH"
+            raise ProgramPathError(f"{problem}. Update or unset {variable} ({self.install_hint()})")
+        if found.origin == "path" and self.managed:
+            own = locate_managed(self.program)
+            if own is not None and self._version_problem(own) is None:
+                return own, None
+        return None, f"{problem} (install: {self.install_hint()})"
+
+    def _version_problem(self, found: Found) -> str | None:
+        version = self._version(found)
+        if (
+            version is not None
+            and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)
+            and tuple(map(int, version.split("."))) >= self.minimum_version
+        ):
+            return None
+        minimum = ".".join(map(str, self.minimum_version))
+        return f"{self.program} {minimum} or newer required, found {version or 'unknown version'}"
 
     def _command(self) -> str | None:
         if self.managed:
@@ -176,8 +206,9 @@ class Program(Requirement):
     @override
     def missing_reason(self) -> str | None:
         try:
-            if self.locate() is not None:
-                return None
+            found, problem = self._resolve()
+            if found is not None or problem is not None:
+                return problem
         except ProgramPathError as exc:
             return str(exc)
         command = self._command()
@@ -200,8 +231,9 @@ class Program(Requirement):
             found = self.locate()
         except ProgramPathError:
             return None
-        if found is None:
-            return None
+        return self._version(found) if found else None
+
+    def _version(self, found: Found) -> str | None:
         try:
             done = subprocess.run(  # noqa: S603
                 [str(found.path), *self.version_args],
@@ -214,11 +246,13 @@ class Program(Requirement):
         except OSError, subprocess.SubprocessError:
             return None
         lines = (done.stdout or done.stderr).strip().splitlines()
-        if not lines:
+        if done.returncode or not lines:
             return None
         # "ffmpeg version 9.0.2 Copyright ..." names the program again and more; keep the version.
         match lines[0].split():
             case [name, "version", version, *_] if name == self.program:
+                return version
+            case [name, version, *_] if name == self.program and self.minimum_version:
                 return version
             case _:
                 return lines[0].strip()
@@ -226,6 +260,10 @@ class Program(Requirement):
     @override
     def install_hint(self) -> str:
         return self._command() or f"install {self.program} and put it on PATH"
+
+
+FFMPEG = Program("ffmpeg", version_args=("-version",), managed=True)
+PANDOC = Program("pandoc", managed=True, minimum_version=(3, 1, 6))
 
 
 @functools.cache

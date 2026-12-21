@@ -71,6 +71,11 @@ def locate(name: str) -> Found | None:
         return Found(setting.absolute(), "setting")
     if (on_path := _on_path(name)) is not None:
         return Found(on_path, "path")
+    return locate_managed(name)
+
+
+def locate_managed(name: str) -> Found | None:
+    """Find only the executable installed by convertly."""
     own = managed_path(name)
     return Found(own, "managed") if _is_program(own) else None
 

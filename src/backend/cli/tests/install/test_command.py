@@ -15,7 +15,7 @@ pytestmark = pytest.mark.usefixtures("empty_path", "runs")
 @pytest.fixture
 def build(serve, monkeypatch):
     made = serve(wheel())
-    monkeypatch.setattr(installer, "build_for_this_system", lambda: made)
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: made)
     return made
 
 
@@ -98,7 +98,7 @@ def test_uninstall_json(build):  # noqa: ARG001
 
 
 def test_uninstall_error(build, monkeypatch):  # noqa: ARG001
-    def in_use():
+    def in_use(_name):
         raise InstallError("ffmpeg is in use; stop running conversions and try again")
 
     monkeypatch.setattr(installer, "remove", in_use)
@@ -111,9 +111,9 @@ def test_uninstall_error(build, monkeypatch):  # noqa: ARG001
     "args",
     [
         ["install", "--force"],
-        ["install", "pandoc"],
+        ["install", "unknown"],
         ["uninstall"],
-        ["uninstall", "pandoc"],
+        ["uninstall", "unknown"],
     ],
 )
 def test_usage_errors(args):
@@ -139,7 +139,8 @@ def test_json(build):  # noqa: ARG001
                 "version": "9.0.2",
                 "path": str(managed_path("ffmpeg")),
                 "origin": "managed",
-            }
+            },
+            {"program": "pandoc", "version": None, "path": None, "origin": None},
         ]
     }
 
@@ -153,7 +154,7 @@ def test_json(build):  # noqa: ARG001
     ],
 )
 def test_no_build_for_this_system(monkeypatch, os_name, hint):
-    monkeypatch.setattr(installer, "build_for_this_system", lambda: None)
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: None)
     monkeypatch.setattr(installer, "current_os", lambda: os_name)
     r = run_main("install", "ffmpeg")
     assert r.exit_code == 5
@@ -164,7 +165,7 @@ def test_failed_download(build, monkeypatch):
     from dataclasses import replace
 
     broken = replace(build, sha256="00" * 32)
-    monkeypatch.setattr(installer, "build_for_this_system", lambda: broken)
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: broken)
     r = run_main("install", "ffmpeg")
     assert r.exit_code == 5
     assert "does not match" in r.stderr
@@ -202,3 +203,38 @@ def test_a_change_refreshes_completion_and_the_menu(build, refreshes):  # noqa: 
     assert refreshes("install", "ffmpeg") == []  # nothing changed
     assert refreshes("uninstall", "ffmpeg") == ["completion", "menu"]
     assert refreshes("install") == []
+
+
+def test_pandoc_install_and_uninstall(serve, monkeypatch, runs):
+    from dataclasses import replace
+
+    from convertly_core.framework.requirements import Program
+
+    target = managed_path("pandoc")
+    package = wheel(f"pandoc-3.15/bin/{target.name}")
+    build = replace(serve(package, "pandoc.zip"), program="pandoc", version="3.15")
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: build)
+    monkeypatch.setattr(Program, "_version", lambda *_: "3.15")
+    assert run_main("install", "pandoc").stdout == "pandoc 3.15 installed\n"
+    assert target.is_file()
+    assert "pandoc  installed 3.15" in run_main("install").stdout
+    assert "already installed" in run_main("install", "pandoc").stdout
+    assert len(runs) == 1
+    assert run_main("uninstall", "pandoc").stdout == "pandoc uninstalled\n"
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    ("system", "hint"),
+    [
+        ("windows", "winget install --id JohnMacFarlane.Pandoc"),
+        ("macos", "brew install pandoc"),
+        ("linux", "package manager"),
+    ],
+)
+def test_no_pandoc_build(monkeypatch, system, hint):
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: None)
+    monkeypatch.setattr(installer, "current_os", lambda: system)
+    result = run_main("install", "pandoc")
+    assert result.exit_code == 5
+    assert hint in result.stderr

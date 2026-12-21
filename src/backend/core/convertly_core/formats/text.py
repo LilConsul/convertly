@@ -136,6 +136,77 @@ class Txt(TextFormat):
     mime = "text/plain"
 
 
+class Rtf(TextFormat):
+    extensions = (".rtf",)
+    mime = "application/rtf"
+    legacy_encodings = True
+
+    @override
+    @classmethod
+    def check_text(cls, text: str) -> None:
+        if not re.match(r"\s*\{\\rtf\d", text):
+            raise ValueError("Missing RTF header")
+
+
+class Rst(TextFormat):
+    label = "reStructuredText"
+    extensions = (".rst",)
+    mime = "text/x-rst"
+    aliases = ("restructuredtext",)
+
+
+class Tex(TextFormat):
+    label = "LaTeX"
+    extensions = (".tex",)
+    mime = "application/x-tex"
+    aliases = ("latex",)
+
+
+class Org(TextFormat):
+    label = "Org mode"
+    extensions = (".org",)
+    mime = "text/org"
+
+
+class Adoc(TextFormat):
+    label = "AsciiDoc"
+    extensions = (".adoc", ".asciidoc")
+    mime = "text/asciidoc"
+    aliases = ("asciidoc",)
+
+
+class Ipynb(TextFormat):
+    label = "Jupyter notebook"
+    extensions = (".ipynb",)
+    mime = "application/x-ipynb+json"
+
+    @override
+    @classmethod
+    def check_text(cls, text: str) -> None:
+        notebook = json.loads(text)
+        if not isinstance(notebook, dict) or not isinstance(notebook.get("nbformat"), int):
+            raise ValueError("Missing notebook format version")  # noqa: TRY004
+
+
+class Mediawiki(TextFormat):
+    label = "MediaWiki"
+    extensions = (".mediawiki", ".wiki")
+    mime = "text/x-mediawiki"
+    aliases = ("wiki",)
+
+
+class Fb2(TextFormat):
+    label = "FictionBook"
+    extensions = (".fb2",)
+    mime = "application/x-fictionbook+xml"
+
+    @override
+    @classmethod
+    def check_text(cls, text: str) -> None:
+        if re.search(r"<(?:[\w.-]+:)?FictionBook[\s>]", text) is None:
+            raise ValueError("Missing FictionBook root element")
+
+
 class SubtitleFormat(TextFormat, abstract=True):
     """Subtitles, confirmed by how the file starts. Old files are often cp1250, cp1251, ...
 

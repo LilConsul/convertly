@@ -2,9 +2,9 @@
 
 | Status | Created | Updated | Owner |
 |:--|:--|:--|:--|
-| Current | 2026-12-19 | 2026-12-19 | [Denys Shevchenko](https://github.com/LilConsul) |
+| Current | 2026-12-19 | 2026-12-21 | [Denys Shevchenko](https://github.com/LilConsul) |
 
-`uninstall` deletes the ffmpeg that [`convertly install`](install.md) downloaded.
+`uninstall` deletes the copy of ffmpeg or Pandoc that [`convertly install`](install.md) downloaded.
 
 ```sh
 convertly uninstall ffmpeg
@@ -14,8 +14,8 @@ convertly uninstall ffmpeg
 ffmpeg uninstalled
 ```
 
-An ffmpeg that you installed yourself, on PATH or at `CONVERTLY_FFMPEG_PATH`, is never touched, and convertly
-goes on using it. Without any, the next video conversion offers the download again. When there is no copy, the
+Use `convertly uninstall pandoc` to remove Pandoc. Copies installed separately stay in place.
+When a conversion needs a missing program, Convertly offers the download again. When there is no copy, the
 command prints `nothing to uninstall` and still exits `0`.
 
 Run it before you uninstall convertly itself: uv, pipx and pip leave the copy behind.

@@ -1,3 +1,9 @@
+FROM python:3.14-slim AS pandoc
+WORKDIR /build
+COPY cli/convertly_cli/install/builds.py cli/convertly_cli/install/pandoc_builds.py convertly_cli/install/
+COPY cli/convertly_cli/install/archive.py convertly_cli/install/
+RUN python -m convertly_cli.install.archive
+
 # What both queues' images share and no code change touches.
 FROM python:3.14-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
@@ -11,6 +17,9 @@ RUN groupadd --gid 10001 convertly \
     && mkdir -p /data && chown 10001:10001 /data
 
 ENV PATH="/app/.venv/bin:$PATH"
+
+# The official static build embeds the templates needed by DOCX and other sandboxed writers.
+COPY --from=pandoc /usr/local/bin/pandoc /usr/local/bin/pandoc
 
 # Both queues render SVG with CairoSVG.
 RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 fonts-dejavu-core \

@@ -44,8 +44,10 @@ _SOURCES = frozenset(
     }
 )
 _TARGETS = (_SOURCES - {"xls"}) | {"md"}
-# A file of the same format is no conversion, and `structured` owns json <-> xml.
-_SKIPPED = frozenset({("json", "xml"), ("xml", "json")}) | {(f, f) for f in _SOURCES & _TARGETS}
+# Structured data owns JSON ↔ XML, and HTML → Markdown has a document and table converter.
+_SKIPPED = frozenset({("json", "xml"), ("xml", "json"), ("html", "md")}) | {
+    (f, f) for f in _SOURCES & _TARGETS
+}
 _WORKBOOKS = frozenset({"xlsx", "ods"})  # hold every sheet in one file
 
 _UNSAFE_FILE_NAME = re.compile(r'[/\\:*?"<>|]')

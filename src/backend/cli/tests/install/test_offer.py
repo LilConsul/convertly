@@ -41,7 +41,7 @@ def installs(monkeypatch):
 
     made = Mock(side_effect=place)
     monkeypatch.setattr(installer, "install", made)
-    monkeypatch.setattr(installer, "build_for_this_system", lambda: BUILD)
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: BUILD)
     return made
 
 
@@ -136,7 +136,7 @@ def test_batch_with_ready_targets_is_not_asked(gifs, png, answer, installs):  # 
 
 
 def test_no_build_for_this_system(png, answer, installs, monkeypatch):  # noqa: ARG001
-    monkeypatch.setattr(installer, "build_for_this_system", lambda: None)
+    monkeypatch.setattr(installer, "build_for_this_system", lambda _: None)
     assert run_main(png, "-t", "mp4").exit_code == 5
     assert not answer.called
     assert suggest.pickable_targets("gif") == []
@@ -181,3 +181,13 @@ def test_quiet_picker_offers_only_what_works(gifs, answer, installs):  # noqa: A
     r = run_main(gifs[0], "--json")
     assert r.exit_code == 2
     assert json.loads(r.stdout)["error"]["suggestions"] == []
+
+
+def test_pandoc_question_names_the_official_release(monkeypatch, capsys):
+    from convertly_cli.install.pandoc_builds import PANDOC
+
+    confirm = Mock(return_value=True)
+    monkeypatch.setattr(prompts, "confirm", confirm)
+    assert offer._confirm(PANDOC["linux-x86_64"]) is True
+    assert "Pandoc" in capsys.readouterr().err
+    assert "official release from GitHub" in confirm.call_args.args[0]

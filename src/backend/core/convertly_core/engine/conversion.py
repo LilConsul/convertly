@@ -35,9 +35,12 @@ from convertly_core.framework.options import FormatName
 from convertly_core.framework.process import remove_tree
 from convertly_core.framework.progress import Progress, ProgressCallback, guarded
 from convertly_core.framework.requirements import check
+from convertly_core.infra.names import sanitize_filename
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from convertly_core.framework.models import ConverterOutput
 
 
 def _safe_errors(exc: ValidationError) -> list[ErrorDetail]:
@@ -55,6 +58,7 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
     options_are_strings: bool = False,
     progress: ProgressCallback | None = None,
     source_format: str | None = None,
+    source_name: str | None = None,
     name: str | None = None,
 ) -> ConversionResult:
     """Convert `src` to `target`. `options_are_strings=True` parses CLI-style string values.
@@ -65,7 +69,8 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
 
     `source_format` is the format of `src` when the caller already knows it (the worker: the
     API detected it on upload, and a stored blob has no extension to detect a text format by).
-    None detects it from the file.
+    None detects it from the file. `source_name` supplies the original upload name for an
+    archive member when the storage path is a hash.
 
     `progress` receives `Progress(0.0, "start")` before the converter runs, whatever the
     converter reports, and `Progress(1.0, "done")` once the output is in place. An error
@@ -81,6 +86,7 @@ def convert(  # noqa: PLR0913 - public API; everything after `options` is keywor
             options_are_strings=options_are_strings,
             progress=progress,
             source_format=source_format,
+            source_name=source_name,
             name=name,
         )
     except ValidationError as exc:
@@ -114,6 +120,7 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
     options_are_strings: bool,
     progress: ProgressCallback | None,
     source_format: FormatName | None,
+    source_name: str | None,
     name: str | None,
 ) -> ConversionResult:
     _check_name(name)
@@ -123,6 +130,7 @@ def _convert_validated(  # noqa: PLR0913 - mirrors convert()
     return _execute(
         converter,
         request,
+        source_name=source_name or src.name,
         out_dir=out_dir or src.parent,
         overwrite=overwrite,
         progress=guarded(progress) if progress else _ignore_progress,
@@ -345,12 +353,17 @@ def _destination(src: Path, folder: Path, name: str) -> Path:
     return candidate
 
 
-def _zip(files: list[Path], dest: Path, *, compress: bool) -> Path:
+def _zip(
+    out: ConverterOutput, dest: Path, *, root: Path, source_name: str, compress: bool
+) -> list[str]:
     method = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
     with zipfile.ZipFile(dest, "w", compression=method) as z:
-        for f in files:
-            z.write(f, arcname=f.name)
-    return dest
+        for f in out.files:
+            member = f.relative_to(root).as_posix()
+            if f == out.primary:
+                member = Path(sanitize_filename(source_name)).with_suffix(f.suffix).name
+            z.write(f, arcname=member)
+        return z.namelist()
 
 
 def _place(produced: Path, dest: Path) -> None:
@@ -378,6 +391,7 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
     converter: Converter,
     request: _Request,
     *,
+    source_name: str,
     out_dir: Path,
     overwrite: bool,
     progress: ProgressCallback,
@@ -396,10 +410,16 @@ def _execute(  # noqa: PLR0913 - one keyword per `convert` setting
         if len(out.files) == 1:
             produced = out.files[0]
         else:
-            members = [f.name for f in out.files]
             package = work / "_package"
             package.mkdir()
-            produced = _zip(out.files, package / dest_name, compress=not FORMATS[target].compressed)
+            produced = package / dest_name
+            members = _zip(
+                out,
+                produced,
+                root=work,
+                source_name=source_name,
+                compress=not FORMATS[target].compressed,
+            )
         dest = _destination(src, out_dir, dest_name)
         if dest.exists() and not overwrite:
             raise OutputExistsError(f"{dest} already exists")

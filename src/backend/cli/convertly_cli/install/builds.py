@@ -9,12 +9,13 @@ from typing import Final
 
 @dataclass(frozen=True, slots=True)
 class Build:
-    """A wheel that carries ffmpeg `version`: where it is, its size in bytes and its hash."""
+    """A pinned archive, its size in bytes and the program it carries."""
 
     url: str
     size: int
     sha256: str
     version: str
+    program: str = "ffmpeg"
 
 
 FFMPEG: Final[dict[str, Build]] = {

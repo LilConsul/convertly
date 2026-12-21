@@ -2,6 +2,7 @@
 
 from convertly_core.converters import (  # noqa: F401
     data,
+    document,
     fonts,
     heic,
     image,

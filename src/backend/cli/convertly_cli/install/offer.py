@@ -26,25 +26,28 @@ def allowed(printer: Printer, *, can_prompt: bool) -> bool:
 
 
 def ensure(classes: Iterable[type[Converter]], printer: Printer, *, can_prompt: bool) -> None:
-    """Offer ffmpeg, once, if it is all that one of `classes` needs to run here.
-
-    After a "no", and where it may not ask, it does nothing: the conversion then fails with the
-    usual error, which names `convertly install ffmpeg`.
-    """
+    """Ask once per missing program, including in mixed batches."""
     if not allowed(printer, can_prompt=can_prompt):
         return
-    if not any(catalog.installable(cls) for cls in classes):
-        return
-    build = installer.build_for_this_system()
-    if build is None or not _confirm(build):
-        return
-    try:
-        download(printer)
-    except InstallError as err:
-        printer.fail(Failure(ErrorCode.MISSING_TOOL, str(err), [], [], None))
+    programs = dict.fromkeys(
+        req.program for cls in classes if (req := catalog.installable(cls)) is not None
+    )
+    for program in programs:
+        build = installer.build_for_this_system(program)
+        if build is None or not _confirm(build):
+            continue
+        try:
+            download(printer, program)
+        except InstallError as err:
+            printer.fail(Failure(ErrorCode.MISSING_TOOL, str(err), [], [], None))
 
 
 def _confirm(build: Build) -> bool:
-    click.echo("ffmpeg is needed for video and was not found on PATH.", err=True)
+    if build.program == "pandoc":
+        click.echo("Document conversion needs Pandoc 3.1.6 or newer.", err=True)
+        source = "official release from GitHub"
+    else:
+        click.echo("ffmpeg is needed for video and was not found on PATH.", err=True)
+        source = "GPL build from PyPI"
     size = installer.download_size(build)
-    return prompts.confirm(f"Download it now ({size}, GPL build from PyPI)?")
+    return prompts.confirm(f"Download it now ({size}, {source})?")

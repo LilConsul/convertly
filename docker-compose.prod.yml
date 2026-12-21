@@ -196,7 +196,7 @@ services:
   # See docs/howto/monitoring.md. Prometheus scrapes the API's /metrics on the internal network;
   # Grafana reads Prometheus over the monitoring network. Both bind to 127.0.0.1 only.
   prometheus:
-    image: prom/prometheus:v3.7.3
+    image: prom/prometheus:v3.17.0
     profiles: [monitoring]
     restart: unless-stopped
     command:
@@ -215,7 +215,7 @@ services:
       - monitoring
 
   redis-exporter:
-    image: oliver006/redis_exporter:v1.80.0
+    image: oliver006/redis_exporter:v1.100.0
     profiles: [monitoring]
     restart: unless-stopped
     environment:
@@ -228,7 +228,7 @@ services:
 
   # Reach it over an SSH tunnel; it is never behind the public nginx.
   grafana:
-    image: grafana/grafana:12.2.1
+    image: grafana/grafana:13.4.0
     profiles: [monitoring]
     restart: unless-stopped
     # Never start with the default admin password.

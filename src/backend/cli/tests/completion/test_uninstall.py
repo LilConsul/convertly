@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from cli.tests.conftest import run
+from cli.tests.conftest import bash_path, needs_bash, run
 from convertly_cli.completion import cache
 
 MARKER = "# convertly completion"
@@ -122,23 +122,13 @@ def test_uninstall_leaves_a_foreign_line_after_the_marker(home):
 # --- Leftovers stay quiet ---------------------------------------------------------------------
 
 
-def _real_bash():
-    found = shutil.which("bash")
-    return None if found is None or "system32" in found.lower() else found
-
-
-needs_bash = pytest.mark.skipif(_real_bash() is None, reason="needs bash")
-
-
 @needs_bash
 def test_bash_hook_line_is_quiet_when_the_script_is_gone(tmp_path):
     from convertly_cli.completion import install
 
     found = install.hook("bash", tmp_path / "gone" / "completion.bash")
     assert found is not None
-    out = subprocess.run(
-        [_real_bash(), "-c", found[1]], capture_output=True, text=True, check=False
-    )
+    out = subprocess.run([bash_path(), "-c", found[1]], capture_output=True, text=True, check=False)
     assert (out.returncode, out.stderr) == (0, "")
 
 
@@ -151,7 +141,7 @@ def test_bash_script_is_quiet_without_convertly(tmp_path):
         "_convertly_completion convertly\n"
     )
     out = subprocess.run(
-        [_real_bash(), "-c", body], cwd=tmp_path, capture_output=True, text=True, check=False
+        [bash_path(), "-c", body], cwd=tmp_path, capture_output=True, text=True, check=False
     )
     assert (out.returncode, out.stderr) == (0, "")
 

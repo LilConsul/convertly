@@ -89,4 +89,33 @@ describe('useAppContext', () => {
 
     await waitFor(() => expect(formatsCalls()).toBe(2))
   })
+
+  it('refetches readiness every 30 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetchMock = stubApi(routes)
+    const { result } = renderHookWithClient(() => useAppContext())
+    await waitFor(() => expect(result.current.ready.isSuccess).toBe(true))
+    const readyCalls = () => requestsTo(fetchMock, '/api/v1/ready').length
+    expect(readyCalls()).toBe(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+
+    await waitFor(() => expect(readyCalls()).toBe(2))
+  })
+
+  it('refetches a failing health check every 30 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetchMock = stubApi({
+      ...routes,
+      '/api/v1/health': () => new Response(null, { status: 502 }),
+    })
+    const { result } = renderHookWithClient(() => useAppContext())
+    await waitFor(() => expect(result.current.health.isError).toBe(true))
+    const healthCalls = () => requestsTo(fetchMock, '/api/v1/health').length
+    expect(healthCalls()).toBe(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+
+    await waitFor(() => expect(healthCalls()).toBe(2))
+  })
 })

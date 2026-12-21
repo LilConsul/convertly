@@ -170,6 +170,50 @@ describe('FormatPicker', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
+  it('keeps the picks on Escape, with the list open or closed', async () => {
+    stubFormats()
+    const onPendingChange = renderPicker({ pending: ['jpg', 'bmp'] })
+    const { user } = await open()
+    expect(await screen.findByRole('listbox')).toBeVisible()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    expect(onPendingChange).not.toHaveBeenCalled()
+  })
+
+  it("leaves the file's own format out of the popular group but offers it", async () => {
+    stubFormats(() =>
+      Response.json({
+        categories: [{ name: 'image', label: 'Image' }],
+        formats: [
+          {
+            format: 'webp',
+            category: 'image',
+            extensions: ['.webp'],
+            targets: [
+              { format: 'webp', label: 'WebP', available: true },
+              { format: 'jpg', label: 'JPEG', available: true },
+            ],
+          },
+        ],
+      }),
+    )
+    renderPicker({ source: 'webp' })
+    await open()
+
+    const popular = await screen.findByRole('group', { name: 'Popular for images' })
+    expect(
+      within(popular)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['JPEGphotos, works everywhere'])
+    expect(
+      within(screen.getByRole('group', { name: 'Other' })).getByRole('option', { name: 'WebP' }),
+    ).toBeVisible()
+  })
+
   it('says so for a file type the server does not know', async () => {
     stubFormats()
     renderPicker({ source: undefined })

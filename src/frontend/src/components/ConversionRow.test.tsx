@@ -69,6 +69,7 @@ function renderRow(
         name="a.png"
         source="png"
         conversion={shown}
+        uploadLive
         onRetry={onRetry}
         onOptionsChange={onOptionsChange}
       />
@@ -174,6 +175,16 @@ describe('ConversionRow', () => {
     )
   })
 
+  it('says a zipped result downloads as a ZIP', async () => {
+    resultInfo = () => fileList(fileOut({ name: 'a.zip', format: 'zip', category: 'archive' }))
+    renderRow({ status: 'done', resultFileId: 'r1' })
+
+    expect(await screen.findByRole('link', { name: 'Download WebP (ZIP)' })).toHaveAttribute(
+      'href',
+      '/api/v1/files/r1/content',
+    )
+  })
+
   it('downloads under the name the server gives', async () => {
     renderRow({ status: 'done', resultFileId: 'r1' })
 
@@ -275,6 +286,7 @@ describe('ConversionRow', () => {
           name="a.png"
           source="png"
           conversion={{ ...conversion, id: null, waiting: true }}
+          uploadLive
           onRetry={() => undefined}
           onOptionsChange={undefined}
         />
@@ -282,6 +294,24 @@ describe('ConversionRow', () => {
     )
 
     expect(await screen.findByText('Waiting for a free slot')).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('says a format waits for the file to be uploaded again once the upload is gone', async () => {
+    renderWithClient(
+      <ul>
+        <ConversionRow
+          name="a.png"
+          source="png"
+          conversion={{ ...conversion, id: null, waiting: true }}
+          uploadLive={false}
+          onRetry={() => undefined}
+          onOptionsChange={undefined}
+        />
+      </ul>,
+    )
+
+    expect(await screen.findByText('Waiting for the file to be uploaded again')).toBeVisible()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 

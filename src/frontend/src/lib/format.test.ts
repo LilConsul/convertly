@@ -3,8 +3,8 @@ import { formatBytes, formatDateTime, formatDuration, formatNumber } from './for
 
 describe('formatBytes', () => {
   it.each([
-    [0, '0 byte'],
-    [512, '512 byte'],
+    [0, '0 B'],
+    [512, '512 B'],
     [1500, '1.5 kB'],
     [100_000_000, '100 MB'],
     [2_000_000_000, '2 GB'],

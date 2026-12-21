@@ -14,6 +14,7 @@ import { conversionQuery } from '@/lib/converter/conversionState'
 import { detectedLabel, targetLabel, uploadStatusText } from '@/lib/converter/describe'
 import { convertibleTargets, sourceFormatOf } from '@/lib/converter/targets'
 import type { UploadState } from '@/lib/converter/types'
+import { cn } from '@/lib/utils'
 
 /** Rows sit in the card, split by neutral hairlines; an error shows inside the row, not on its border. */
 const ROW_CLASS = 'border-border rounded-none border-x-0 border-t-0 p-4'
@@ -73,9 +74,16 @@ function shownUploadOf(item: WorkspaceItem, now: number, uploadState: UploadStat
   return item.uploaded ? { status: 'expired' } : uploadState
 }
 
+function deleteStatusText({ deleting, deleteError }: WorkspaceItem) {
+  if (deleting) {
+    return 'Deleting…'
+  }
+  return deleteError === null ? null : `Couldn't delete: ${deleteError}`
+}
+
 /**
  * One file of the workspace: uploads it, offers its formats and lists one row per format. Restored
- * conversions (`file` is `null`) only show their rows.
+ * conversions (`file` is `null`) only show their rows and can be deleted.
  */
 export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
   const { key, file, conversions } = item
@@ -106,12 +114,13 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
     }
   }
 
+  const uploadLive = liveUpload(item, now) !== null
   const source = item.uploaded?.format ?? sourceFormatOf(item.name, rows)
   const pending = convertibleTargets(item.targets, source, rows)
   const started = new Map(
     conversions.map((conversion, index) => [
       conversion.target,
-      stateOfWorkspaceConversion(conversion, live[index]?.data).status,
+      stateOfWorkspaceConversion(conversion, live[index]?.data, uploadLive).status,
     ]),
   )
 
@@ -124,7 +133,8 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
             name={item.name}
             source={source}
             conversion={conversion}
-            onRetry={file ? () => retry(key, conversion.key) : undefined}
+            uploadLive={uploadLive}
+            onRetry={file && !item.deleting ? () => retry(key, conversion.key) : undefined}
             onOptionsChange={
               file ? (values) => setConversionOptions(key, conversion.key, values) : undefined
             }
@@ -150,6 +160,21 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       </ul>
     ) : null
 
+  const deleteNote = (
+    <p
+      aria-live="polite"
+      className={cn(
+        'text-sm empty:hidden',
+        item.deleting ? 'text-muted-foreground' : 'text-destructive',
+      )}
+    >
+      {deleteStatusText(item)}
+    </p>
+  )
+  const getRemoveLabel = (name: string) => `Delete ${name}`
+  // A delete can wait seconds for a cancel to land, so a second one would only race it.
+  const removal = item.deleting ? {} : { onRemove: () => remove(key) }
+
   if (!file) {
     return (
       <FileUploadPreviewItem
@@ -157,7 +182,10 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
         className={ROW_CLASS}
         name={item.name}
         getDescription={() => ''}
+        {...removal}
+        getRemoveLabel={getRemoveLabel}
       >
+        {deleteNote}
         {formats}
       </FileUploadPreviewItem>
     )
@@ -177,11 +205,11 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       role="listitem"
       file={file}
       getDescription={({ type, size }) => [type, size, text].filter(Boolean).join(' • ')}
-      onRemove={() => remove(key)}
-      getRemoveLabel={(name) => `Delete ${name}`}
+      {...removal}
+      getRemoveLabel={getRemoveLabel}
       className={ROW_CLASS}
       aside={
-        shownUpload.status === 'error' ? undefined : (
+        shownUpload.status === 'error' || item.deleting ? undefined : (
           <FormatPicker
             fileName={item.name}
             source={source}
@@ -193,9 +221,7 @@ export function WorkspaceRow({ item }: { item: WorkspaceItem }) {
       }
       {...shown}
     >
-      <p aria-live="polite" className="text-destructive text-sm empty:hidden">
-        {item.deleteError === null ? null : `Couldn't delete: ${item.deleteError}`}
-      </p>
+      {deleteNote}
       {formats}
     </FileUploadPreviewItem>
   )

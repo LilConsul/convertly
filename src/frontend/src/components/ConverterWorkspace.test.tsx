@@ -250,13 +250,13 @@ describe('ConverterWorkspace', () => {
     const user = userEvent.setup()
     render()
 
-    expect(await screen.findByText(/up to 10 byte/i)).toBeInTheDocument()
+    expect(await screen.findByText(/up to 10 B/i)).toBeInTheDocument()
     await waitFor(() => expect(fileInput()).toBeEnabled())
     await user.upload(fileInput(), [
       new File(['x'.repeat(11)], 'big.md', { type: 'text/markdown' }),
     ])
 
-    expect(await screen.findByText(/big\.md is .* over the 10 byte limit/)).toBeInTheDocument()
+    expect(await screen.findByText(/big\.md is .* over the 10 B limit/)).toBeInTheDocument()
     expect(screen.getByText('Choose files')).toBeInTheDocument()
     expect(upload).not.toHaveBeenCalled()
   })

@@ -16,7 +16,9 @@ export const targetLabel = (target: string, rows: FormatRow[] | undefined) =>
 export function conversionStatusText(state: ConversionState) {
   switch (state.status) {
     case 'waiting':
-      return 'Waiting for a free slot'
+      return state.for === 'slot'
+        ? 'Waiting for a free slot'
+        : 'Waiting for the file to be uploaded again'
     case 'submitting':
       return 'Starting…'
     case 'queued':
@@ -90,6 +92,14 @@ export function uploadStatusText(upload: UploadState, now: Date, detected?: stri
     case 'error':
       return undefined
   }
+}
+
+/**
+ * The name of a download: the target's `label`, plus "(ZIP)" when the result came zipped (a target
+ * that makes several files, such as a multi-page PDF to PNG).
+ */
+export function downloadLabel(label: string, resultFormat: string | undefined) {
+  return resultFormat === 'zip' ? `${label} (ZIP)` : label
 }
 
 /** The label of the detected format, only when it is not what the file name says. */

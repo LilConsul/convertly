@@ -15,6 +15,7 @@ import { useAppContext } from '@/lib/api/AppContext'
 import { isCancellable } from '@/lib/converter/conversionState'
 import {
   conversionStatusText,
+  downloadLabel,
   estimatedStartText,
   fileDetailsText,
   targetLabel,
@@ -33,12 +34,13 @@ const STATUS_TONE: Partial<Record<ConversionState['status'], 'success' | 'error'
 export function stateOfWorkspaceConversion(
   conversion: WorkspaceConversion,
   live: ConversionState | undefined,
+  uploadLive: boolean,
 ): ConversionState {
   if (conversion.error !== null) {
     return { status: 'failed', message: conversion.error }
   }
   if (conversion.waiting) {
-    return { status: 'waiting' }
+    return { status: 'waiting', for: uploadLive ? 'slot' : 'upload' }
   }
   if (conversion.id === null) {
     return { status: 'submitting' }
@@ -110,7 +112,7 @@ function ConversionAction({
   onRetry,
 }: {
   state: ConversionState
-  /** The format's label, which names the download. */
+  /** Names the download. */
   label: string
   onCancel: () => void
   onRetry: (() => void) | undefined
@@ -152,6 +154,7 @@ export function ConversionRow({
   name,
   source,
   conversion,
+  uploadLive,
   onRetry,
   onOptionsChange,
 }: {
@@ -160,12 +163,14 @@ export function ConversionRow({
   /** The file's format, which with the target picks the options. */
   source: string | undefined
   conversion: WorkspaceConversion
+  /** Whether the file's upload can still start conversions; a waiting one says so otherwise. */
+  uploadLive: boolean
   onRetry: (() => void) | undefined
   onOptionsChange: ((values: OptionValues) => void) | undefined
 }) {
   const rows = useAppContext().formats.data?.formats
   const live = useConversion(conversion.id)
-  const tracked = stateOfWorkspaceConversion(conversion, live.state)
+  const tracked = stateOfWorkspaceConversion(conversion, live.state, uploadLive)
   const info = useFileInfo(tracked.status === 'done' ? tracked.resultFileId : null)
   const now = useNow([
     ...(info ? [Date.parse(info.expires_at)] : []),
@@ -196,7 +201,12 @@ export function ConversionRow({
           className="[&_[data-slot=progress-indicator]]:bg-brand min-w-16 flex-1"
         />
       ) : null}
-      <ConversionAction state={state} label={label} onCancel={live.cancel} onRetry={onRetry} />
+      <ConversionAction
+        state={state}
+        label={downloadLabel(label, info?.format)}
+        onCancel={live.cancel}
+        onRetry={onRetry}
+      />
       {state.status === 'done' && conversion.id !== null ? (
         <ShareResult conversionId={conversion.id} label={label} />
       ) : null}

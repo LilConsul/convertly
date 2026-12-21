@@ -138,6 +138,25 @@ Converting a single file to its own format (`-t png` for a png) re-encodes it wi
 such as a smaller size. The result is `photo-1.png`, because an output never replaces its input.
 In a batch, files already in the target format are skipped instead.
 
+## Fonts
+
+Convert TTF or OTF to WOFF or WOFF2, or switch between the two web formats.
+Convertly preserves the outlines, so a web font made from a TTF can go back to
+TTF and one made from an OTF can go back to OTF. Both desktop targets appear
+for web fonts because the file extension alone cannot tell which one fits.
+Direct TTF to OTF and OTF to TTF conversions are unsupported.
+
+TTC collections are input only. Convertly takes the first font by default.
+Use `--index 1` for the second font. The same outline restriction applies to
+the selected font.
+
+Use `--subset` to keep the characters you need. Pass literal text such as
+`"Café"`, a comma-separated list such as `U+0041-005A,U+00E9`, or `latin` for
+Basic Latin and Latin-1 Supplement (U+0000–00FF). The font can also keep glyphs
+needed to draw those characters. Use `--drop-hinting` to remove instructions
+that adjust rendering at small sizes. Both options work with the original
+format as the target.
+
 ## WebP
 
 Converting to `webp` does not use a fixed quality. The converter searches for the smallest WebP

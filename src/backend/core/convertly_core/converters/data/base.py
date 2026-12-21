@@ -44,7 +44,7 @@ _SOURCES = frozenset(
     }
 )
 _TARGETS = (_SOURCES - {"xls"}) | {"md"}
-# Structured data owns JSON ↔ XML, and Pandoc owns HTML → Markdown.
+# Structured data owns JSON ↔ XML, and HTML → Markdown has a document and table converter.
 _SKIPPED = frozenset({("json", "xml"), ("xml", "json"), ("html", "md")}) | {
     (f, f) for f in _SOURCES & _TARGETS
 }

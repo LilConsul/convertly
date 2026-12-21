@@ -5,13 +5,14 @@ from typing import TYPE_CHECKING, Final, Literal, override
 
 from pydantic import Field
 
-from convertly_core.errors import MissingToolError
+from convertly_core.converters.data.base import DataConverter
+from convertly_core.errors import InvalidInputError, MissingToolError
 from convertly_core.formats import FORMATS
 from convertly_core.formats.detection import decode_text
 from convertly_core.framework import Converter, register, run_tool
 from convertly_core.framework.models import ConverterOutput
-from convertly_core.framework.options import choice_labels, only_for
-from convertly_core.framework.requirements import PANDOC
+from convertly_core.framework.options import OptionGroup, choice_labels, only_for
+from convertly_core.framework.requirements import PANDOC, check, setting_is_broken
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -20,8 +21,23 @@ _MEDIA_LINK_TARGETS: Final = frozenset({"adoc", "html", "md", "mediawiki", "org"
 _FORMAT_NAMES: Final = {"adoc": "asciidoc", "tex": "latex", "txt": "plain"}
 
 
+class MarkdownOptions(OptionGroup):
+    """Options for document conversion to Markdown."""
+
+    toc: bool = False
+    """Include a table of contents when supported by the output format."""
+
+    markdown_flavor: Literal["gfm", "commonmark"] = Field(
+        default="gfm",
+        json_schema_extra=choice_labels(
+            {"gfm": "GitHub Flavored Markdown", "commonmark": "CommonMark"}
+        ),
+    )
+    """Markdown dialect to use when reading or writing Markdown."""
+
+
 @register
-class PandocConverter(Converter):
+class PandocConverter(Converter, MarkdownOptions):
     """Convert markup and documents with Pandoc."""
 
     name = "pandoc"
@@ -44,22 +60,11 @@ class PandocConverter(Converter):
         }
     )
     targets = sources | {"adoc", "pptx"}
-    skip_pairs = frozenset((source, source) for source in sources)
+    skip_pairs = frozenset((source, source) for source in sources) | {("html", "md")}
     requires = (PANDOC,)
 
     standalone: bool = Field(default=True, json_schema_extra=only_for("html"))
     """Include the HTML document header and footer."""
-
-    toc: bool = False
-    """Include a table of contents when supported by the output format."""
-
-    markdown_flavor: Literal["gfm", "commonmark"] = Field(
-        default="gfm",
-        json_schema_extra=choice_labels(
-            {"gfm": "GitHub Flavored Markdown", "commonmark": "CommonMark"}
-        ),
-    )
-    """Markdown dialect to use when reading or writing Markdown."""
 
     extract_media: bool = True
     """Bundle DOCX or EPUB media in a ZIP when the output links to separate media files."""
@@ -106,3 +111,39 @@ class PandocConverter(Converter):
 
     def _format_name(self, name: str) -> str:
         return self.markdown_flavor if name == "md" else _FORMAT_NAMES.get(name, name)
+
+
+@register
+class HtmlMarkdownConverter(DataConverter, MarkdownOptions):
+    """Convert the whole HTML document with Pandoc.
+
+    Without Pandoc or with explicit data options, convert only the first table.
+    The legacy table option never selects an HTML table.
+    """
+
+    name = "html_markdown"
+    label = "HTML to Markdown"
+    sources = frozenset({"html"})
+    targets = frozenset({"md"})
+    skip_pairs = frozenset()
+
+    header: bool = True
+    """Convert only the first table. Off replaces its column names with column_1, column_2, ..."""
+
+    table: str | None = None
+    """Legacy option. Supplying it converts the first table regardless of its value."""
+
+    @override
+    def _convert(self, src: Path, source: str, target: str, work_dir: Path) -> ConverterOutput:
+        if self.model_fields_set.intersection(DataConverter.model_fields):
+            return super()._convert(src, source, target, work_dir)
+        problem = check(PANDOC)
+        if problem is None or self.model_fields_set or setting_is_broken(PANDOC):
+            document = PandocConverter(toc=self.toc, markdown_flavor=self.markdown_flavor)
+            return document.run(src, source, target, work_dir, progress=self._progress)
+        try:
+            return super()._convert(src, source, target, work_dir)
+        except InvalidInputError as exc:
+            raise MissingToolError(
+                f"Cannot read an HTML table. For full documents: {problem}"
+            ) from exc

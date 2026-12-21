@@ -536,7 +536,7 @@ in convertly_core. Do not edit. -->
 | `html` | `ipynb` | `pandoc` |
 | `html` | `json` | `data` |
 | `html` | `jsonl` | `data` |
-| `html` | `md` | `pandoc` |
+| `html` | `md` | `html_markdown` |
 | `html` | `mediawiki` | `pandoc` |
 | `html` | `ods` | `data` |
 | `html` | `odt` | `pandoc` |
@@ -801,10 +801,23 @@ in convertly_core. Do not edit. -->
 
 | Option | Type | Default | Range | Choices | Targets | Description |
 |:--|:--|:--|:--|:--|:--|:--|
-| `standalone` | boolean | `true` | - | - | `html` | Include the HTML document header and footer. |
 | `toc` | boolean | `false` | - | - | all | Include a table of contents when supported by the output format. |
 | `markdown_flavor` | choice | `"gfm"` | - | `gfm`, `commonmark` | all | Markdown dialect to use when reading or writing Markdown. |
+| `standalone` | boolean | `true` | - | - | `html` | Include the HTML document header and footer. |
 | `extract_media` | boolean | `true` | - | - | all | Bundle DOCX or EPUB media in a ZIP when the output links to separate media files. |
+
+### HTML to Markdown (`html_markdown`)
+
+| Option | Type | Default | Range | Choices | Targets | Description |
+|:--|:--|:--|:--|:--|:--|:--|
+| `toc` | boolean | `false` | - | - | all | Include a table of contents when supported by the output format. |
+| `markdown_flavor` | choice | `"gfm"` | - | `gfm`, `commonmark` | all | Markdown dialect to use when reading or writing Markdown. |
+| `delimiter` | text | - | - | - | all | Character between the fields of a CSV or TSV source or target. Empty: guessed when reading, a comma (CSV) or a tab (TSV) when writing. |
+| `encoding` | text | `"utf-8"` | - | - | all | Text encoding of CSV and TSV input, such as cp1251. A byte-order mark in the file wins. |
+| `sheet` | text | - | - | - | all | The sheet to read from XLSX, XLS and ODS: its name, or its number counted from 0. Empty: the first. |
+| `all_sheets` | boolean | `false` | - | - | all | Read every sheet of XLSX, XLS and ODS, not only one. |
+| `header` | boolean | `true` | - | - | all | Convert only the first table. Off replaces its column names with column_1, column_2, ... |
+| `table` | text | - | - | - | all | Legacy option. Supplying it converts the first table regardless of its value. |
 
 ### Image (`image`)
 

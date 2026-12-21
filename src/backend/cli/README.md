@@ -86,7 +86,7 @@ right-click menu of Explorer.
 | Text | ASS | ASS, SubRip, SSA, MicroDVD, WebVTT | Subtitles |
 | Text | CSV | Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Text | FictionBook | AsciiDoc, DOCX, EPUB, HTML, Jupyter notebook, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
-| Text | HTML | AsciiDoc, CSV, DOCX, EPUB, FictionBook, Feather, Jupyter notebook, JSON, JSON Lines, Markdown, MediaWiki, ODS, ODT, Org mode, PARQUET, PPTX, reStructuredText, RTF, SQLite, LaTeX, TSV, TXT, XLSX, XML | Pandoc, Tabular data |
+| Text | HTML | AsciiDoc, CSV, DOCX, EPUB, FictionBook, Feather, Jupyter notebook, JSON, JSON Lines, Markdown, MediaWiki, ODS, ODT, Org mode, PARQUET, PPTX, reStructuredText, RTF, SQLite, LaTeX, TSV, TXT, XLSX, XML | Pandoc, Tabular data, HTML to Markdown |
 | Text | Jupyter notebook | AsciiDoc, DOCX, EPUB, FictionBook, HTML, Markdown, MediaWiki, ODT, Org mode, PPTX, reStructuredText, RTF, LaTeX, TXT | Pandoc |
 | Text | JSON | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, Property list, SQLite, TOML, TSV, XLSX, XML, YAML | Tabular data, Structured data |
 | Text | JSON Lines | CSV, Feather, HTML, JSON, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |

@@ -21,10 +21,13 @@ def test_document_round_trip(tmp_path, route):
     src = tmp_path / "input.md"
     src.write_text("# A sample\n\nText with **emphasis**.\n", encoding="utf-8")
     for step, target in enumerate((*route, "md")):
+        source = detect_format(src)
         result = convert(src, target, out_dir=tmp_path / str(step))
         src = result.output
         assert detect_format(src) == target
-        assert result.converter == "pandoc"
+        assert result.converter == (
+            "html_markdown" if (source, target) == ("html", "md") else "pandoc"
+        )
     assert "**emphasis**" in src.read_text(encoding="utf-8")
 
 
@@ -80,3 +83,44 @@ def test_plain_text_input_is_literal(tmp_path):
     html = result.output.read_text(encoding="utf-8")
     assert "<p># Heading</p>" in html
     assert "<p>&lt;script&gt;</p>" in html
+
+
+@pytest.fixture
+def html_report(tmp_path):
+    src = tmp_path / "report.html"
+    src.write_text(
+        "<!DOCTYPE html><html><body><h1>Sales</h1><p>Weekly report</p>"
+        "<table><tr><th>Fruit</th></tr><tr><td>Apple</td></tr></table>"
+        "<table><tr><th>Fruit</th></tr><tr><td>Pear</td></tr></table></body></html>",
+        encoding="utf-8",
+    )
+    return src
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("pandoc")
+def test_html_document_by_default(html_report):
+    text = convert(html_report, "md").output.read_text(encoding="utf-8")
+    assert all(word in text for word in ("Sales", "Weekly report", "Apple", "Pear"))
+
+
+@pytest.mark.parametrize("options", [{"table": "second"}, {"header": False}])
+def test_html_data_options_keep_the_first_table(html_report, options):
+    from convertly_core.engine.conversion import validate_conversion
+
+    checked = validate_conversion("html", "md", options, check_requirements=False)
+    text = convert(html_report, "md", checked.submitted_options).output.read_text(encoding="utf-8")
+    assert "Apple" in text
+    assert "Sales" not in text
+    assert "Pear" not in text
+    assert ("column_1" if "header" in options else "Fruit") in text
+
+
+def test_html_without_pandoc(html_report, monkeypatch):
+    from convertly_core.framework import requirements
+
+    monkeypatch.setattr(requirements, "locate", lambda _: None)
+    requirements.clear_cache()
+    text = convert(html_report, "md").output.read_text(encoding="utf-8")
+    assert "Apple" in text
+    assert "Pear" not in text

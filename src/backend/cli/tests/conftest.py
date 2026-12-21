@@ -1,4 +1,7 @@
+import functools
 import io
+import shutil
+import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
@@ -225,6 +228,41 @@ def _default_body(_self, _src, target, work_dir):
     out = work_dir / f"out.{target}"
     out.write_bytes(b"data")
     return ConverterOutput(files=[out])
+
+
+# The bash script uses `complete -o nosort` and `compopt`, which need bash 4.4, the oldest bash Click
+# supports. macOS still ships bash 3.2 as /bin/bash.
+MIN_BASH = (4, 4)
+
+
+@functools.cache
+def supported_bash():
+    """(path, "") of the bash on PATH if the completion script runs on it, else (None, why not)."""
+    found = shutil.which("bash")
+    if found is None or "system32" in found.lower():  # not WSL's launcher
+        return None, "needs bash on PATH"
+    out = subprocess.run(
+        [found, "-c", 'echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    version = tuple(int(part) for part in out.stdout.split() if part.isdigit())
+    if len(version) != 2 or version < MIN_BASH:
+        shown = ".".join(map(str, version)) or "unknown"
+        return None, f"needs bash {'.'.join(map(str, MIN_BASH))}+, {found} is {shown}"
+    return found, ""
+
+
+needs_bash = pytest.mark.skipif(supported_bash()[0] is None, reason=supported_bash()[1])
+
+
+def bash_path():
+    """The supported bash on PATH; skips the test when there is none (see `needs_bash`)."""
+    found, why = supported_bash()
+    if found is None:
+        pytest.skip(why)
+    return found
 
 
 def complete(line, shell="bash"):

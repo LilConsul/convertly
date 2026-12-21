@@ -1,6 +1,6 @@
 import pytest
 
-from cli.tests.conftest import complete, run
+from cli.tests.conftest import bash_path, complete, needs_bash, run
 
 SHELLS = ("bash", "zsh", "fish", "powershell")
 
@@ -79,14 +79,7 @@ def test_subcommand_named_completion_is_not_a_file(tmp_path, monkeypatch):
     assert "_CONVERTLY_COMPLETE" in r.stdout
 
 
-def _real_bash():
-    import shutil
-
-    found = shutil.which("bash")
-    return None if found is None or "system32" in found.lower() else found  # not WSL's launcher
-
-
-@pytest.mark.skipif(_real_bash() is None, reason="needs bash")
+@needs_bash
 def test_bash_offers_files_and_subcommands_together(tmp_path):
     import subprocess
 
@@ -103,7 +96,7 @@ def test_bash_offers_files_and_subcommands_together(tmp_path):
         'printf "%s\n" "${COMPREPLY[@]}"\n'
     )
     out = subprocess.run(
-        [_real_bash(), "-c", body], cwd=tmp_path, capture_output=True, text=True, check=True
+        [bash_path(), "-c", body], cwd=tmp_path, capture_output=True, text=True, check=True
     ).stdout.split()
     assert "formats" in out
     assert "photo.png" in out

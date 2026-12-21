@@ -20,6 +20,12 @@ Each takes an optional SHELL: `bash`, `zsh`, `fish` or `powershell`. Left out, `
 use the shell in `$SHELL`, or PowerShell on Windows when `$SHELL` is not set; `uninstall` cleans up
 every shell.
 
+Bash completion needs Bash 4.4 or newer, the oldest Bash that
+[Click supports](https://click.palletsprojects.com/en/stable/shell-completion/). macOS still ships
+Bash 3.2 as `/bin/bash`. There the script fails to load (`complete: nosort: invalid option name`),
+so install a newer Bash, for example with `brew install bash`, or use zsh, the default macOS shell.
+Check your version with `bash --version`.
+
 ## Install
 
 ```sh

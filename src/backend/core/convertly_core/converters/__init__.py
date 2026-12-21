@@ -9,5 +9,6 @@ from convertly_core.converters import (  # noqa: F401
     pdf,
     structured,
     subtitles,
+    svg,
     webp,
 )

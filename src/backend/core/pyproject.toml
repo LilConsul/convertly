@@ -49,11 +49,12 @@ data = [
     "python-calamine==0.11.0",
     "tabulate==0.10.0",
 ]
+svg = ["cairosvg==2.9.1", "convertly-core[image]"]
 fonts = [
     "brotli==1.2.1",
     "fonttools==4.69.1",
 ]
-all = ["convertly-core[image,heif,pdf,structured,subtitles,data,fonts]"]
+all = ["convertly-core[image,heif,pdf,structured,subtitles,data,fonts,svg]"]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]

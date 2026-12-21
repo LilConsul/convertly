@@ -31,14 +31,23 @@ def parse_yaml(text: str) -> list[object]:
         raise ValueError(detail) from None
 
 
-def check_xml(text: str) -> None:
-    """Check that `text` is well-formed XML.
+def check_xml(text: str, *, roots: tuple[str, ...] = ()) -> None:
+    """Check well-formed XML, optionally matching a root name or "namespace name".
 
     Raises:
-        ValueError: If it is not.
+        ValueError: If parsing fails or the root is unexpected.
     """
+    parser = expat.ParserCreate(namespace_separator=" " if roots else None)
+
+    def check_root(name: str, _attrs: dict[str, str]) -> None:
+        if name not in roots:
+            raise ValueError(f"Expected an <{roots[0]}> root element")
+        parser.StartElementHandler = None
+
+    if roots:
+        parser.StartElementHandler = check_root
     try:
-        expat.ParserCreate().Parse(text, True)  # noqa: FBT003 - positional only
+        parser.Parse(text, True)  # noqa: FBT003 - positional only
     except expat.ExpatError as exc:
         raise ValueError(str(exc)) from None
 

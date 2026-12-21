@@ -1,10 +1,10 @@
-"""Raster image formats."""
+"""Raster and vector image formats."""
 
 import re
 from os import SEEK_END
 from typing import TYPE_CHECKING, override
 
-from convertly_core.formats.base import ImageFormat
+from convertly_core.formats.base import ImageFormat, TextFormat
 from convertly_core.formats.bmff import ftyp_brands, image_format
 
 if TYPE_CHECKING:
@@ -189,3 +189,27 @@ class Dds(ImageFormat):
     extensions = (".dds",)
     mime = "image/vnd.ms-dds"
     magic = (b"DDS |\x00\x00\x00",)  # signature followed by the 124-byte header size
+
+
+class Svg(TextFormat):
+    category = ImageFormat.category
+    extensions = (".svg",)
+    mime = "image/svg+xml"
+
+    @override
+    @classmethod
+    def check_text(cls, text: str) -> None:
+        from convertly_core.formats.parsing import check_xml
+
+        check_xml(text, roots=("svg", "http://www.w3.org/2000/svg svg"))
+
+
+class Svgz(ImageFormat):
+    extensions = (".svgz",)
+    mime = Svg.mime
+    magic = (b"\x1f\x8b",)
+
+    @override
+    @classmethod
+    def sniff(cls, head: bytes, path: Path) -> bool:
+        return path.suffix.lower() in cls.extensions and super().sniff(head, path)

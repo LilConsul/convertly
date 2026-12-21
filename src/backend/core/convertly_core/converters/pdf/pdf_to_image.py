@@ -141,15 +141,9 @@ def _encode(
         number, frame = item
         path = work_dir / f"page-{number:0{digits}}.{target}"
         if target == "webp":
-            from convertly_core.optimize.webp import Animation, optimize
+            from convertly_core.optimize.webp import encode_still
 
-            best = optimize(
-                Animation([frame]),
-                mode="auto",
-                min_ssim=core_settings.default_min_ssim,
-                target_size=None,
-            )
-            path.write_bytes(best.data)
+            path.write_bytes(encode_still(frame))
         else:
             frame.save(path, PIL_NAMES[target], dpi=(dpi, dpi))
         return path

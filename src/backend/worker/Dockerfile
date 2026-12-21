@@ -12,6 +12,10 @@ RUN groupadd --gid 10001 convertly \
 
 ENV PATH="/app/.venv/bin:$PATH"
 
+# Both queues render SVG with CairoSVG.
+RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM base AS fast
 # System tools of the fast converters go here, before the code, as in `slow-tools`.
 COPY . .

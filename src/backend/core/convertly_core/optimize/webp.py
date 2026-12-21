@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from PIL import Image
 
+from convertly_core.core_settings import core_settings
 from convertly_core.errors import TargetSizeError
 from convertly_core.optimize.ssim import Reference
 
@@ -227,3 +228,13 @@ def optimize(
     if target_size is None and final.ssim < min(min_ssim, winner.ssim):
         return winner
     return final
+
+
+def encode_still(frame: Image.Image) -> bytes:
+    """Optimize one rendered RGB or RGBA frame with the default WebP settings."""
+    return optimize(
+        Animation([frame]),
+        mode="auto",
+        min_ssim=core_settings.default_min_ssim,
+        target_size=None,
+    ).data

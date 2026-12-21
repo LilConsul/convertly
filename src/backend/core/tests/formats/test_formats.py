@@ -221,6 +221,9 @@ def test_text_starting_with_bm_is_not_bmp(tmp_path):
         ("t.yaml", b"a: 1\n", "yaml"),
         ("t.yml", b"a: 1\n---\nb: 2\n", "yaml"),  # several documents are valid YAML
         ("t.toml", b"a = 1\n", "toml"),
+        ("logo.SVG", b'<?xml version="1.0"?><!-- logo --><svg/>', "svg"),
+        ("logo.svg", b'<s:svg xmlns:s="http://www.w3.org/2000/svg"/>', "svg"),
+        ("logo.SVGZ", b"\x1f\x8b\x08", "svgz"),
         ("t.xml", b"<a>1</a>", "xml"),
         ("t.plist", b'<plist version="1.0"><true/></plist>', "plist"),
         ("t.bin", b'<?xml version="1.0"?>\n<!DOCTYPE plist PUBLIC "x" "y">\n<plist/>', "plist"),
@@ -244,6 +247,10 @@ def test_detect_text(tmp_path, name, data, fmt):
         ("bool.yaml", b"!!bool foo"),  # and KeyError
         ("deep.yaml", b"[" * 100_000),
         ("bad.toml", b"a = = 1"),
+        ("bad.svg", b"<html><svg/></html>"),
+        ("bad.svg", b"<svg-icon/>"),
+        ("bad.svg", b'<svg xmlns="urn:other"/>'),
+        ("bad.svgz", b"<svg/>"),
         ("bad.xml", b"<a><b></a>"),
         ("bad.plist", b"<a/>"),
         ("bad.txt", b"\xc3\x28\xa0"),

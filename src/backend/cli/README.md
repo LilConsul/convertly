@@ -21,6 +21,9 @@ pip install convertly-cli
 The package is `convertly-cli` and the command is `convertly`. The `convertly` package on PyPI is a
 different tool.
 
+SVG and SVGZ conversion also requires the
+[native Cairo library](https://github.com/LilConsul/convertly/blob/master/src/backend/core/README.md#svg-rendering).
+
 ## Use
 
 ```sh
@@ -59,6 +62,8 @@ right-click menu of Explorer.
 | Image | PPM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
 | Image | PSD | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
 | Image | QOI | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | SVG | JPEG, PDF, PNG, WebP | SVG |
+| Image | SVGZ | JPEG, PDF, PNG, WebP | SVG |
 | Image | TGA | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
 | Image | TIFF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
 | Image | WebP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |

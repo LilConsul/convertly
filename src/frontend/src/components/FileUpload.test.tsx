@@ -24,7 +24,7 @@ describe('FileUploadPreviewItem', () => {
     renderItem(<FileUploadPreviewItem file={text()} />)
 
     expect(screen.getByText('notes.txt')).toBeInTheDocument()
-    expect(screen.getByText('Text • 4 byte')).toBeInTheDocument()
+    expect(screen.getByText('Text • 4 B')).toBeInTheDocument()
   })
 
   it('renders from a name alone, without a type or size', () => {
@@ -43,8 +43,8 @@ describe('FileUploadPreviewItem', () => {
     )
     renderItem(<FileUploadPreviewItem file={text()} getDescription={getDescription} />)
 
-    expect(screen.getByText('Text / 4 byte / extra')).toBeInTheDocument()
-    expect(getDescription).toHaveBeenCalledWith({ type: 'Text', size: '4 byte' })
+    expect(screen.getByText('Text / 4 B / extra')).toBeInTheDocument()
+    expect(getDescription).toHaveBeenCalledWith({ type: 'Text', size: '4 B' })
   })
 
   it('announces a measured, an indeterminate or no progress', () => {
@@ -74,7 +74,7 @@ describe('FileUploadPreviewItem', () => {
   it('shows the progress as a bar under the description', () => {
     renderItem(<FileUploadPreviewItem file={text()} progress={50} />)
 
-    const content = screen.getByText('Text • 4 byte').parentElement
+    const content = screen.getByText('Text • 4 B').parentElement
     expect(content).toContainElement(screen.getByRole('progressbar'))
   })
 

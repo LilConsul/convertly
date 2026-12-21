@@ -17,7 +17,12 @@ import { hasErrorCode, messageOf, messagesByField } from '@/lib/api/errors'
 import { refreshUsage } from '@/lib/api/usage'
 import { cancelConversion } from '@/lib/converter/cancelConversion'
 import { conversionOptions } from '@/lib/converter/conversionOptions'
-import { conversionQuery, isCancellable, isFinished } from '@/lib/converter/conversionState'
+import {
+  conversionQuery,
+  isCancellable,
+  isFinished,
+  stateOfConversion,
+} from '@/lib/converter/conversionState'
 import { deleteFile } from '@/lib/converter/deleteFile'
 import { startConversion } from '@/lib/converter/startConversion'
 import { convertibleTargets } from '@/lib/converter/targets'
@@ -52,6 +57,8 @@ export type WorkspaceItem = {
   restoredFileId: string | null
   /** Why the last `remove` could not delete the item's files; the item stays until one can. */
   deleteError: string | null
+  /** A `remove` is still cancelling and deleting; nothing may start from the file meanwhile. */
+  deleting: boolean
   /** Formats picked and not started yet, in pick order. */
   targets: string[]
   /** The options set for each picked format, until it starts. */
@@ -91,15 +98,52 @@ export function liveUpload(item: WorkspaceItem, now: number): UploadResult | nul
   return item.uploaded
 }
 
-/** Asks each queued or running conversion to stop; resolves once every cancel has answered. */
+// Longer than a worker takes to stop; past it the delete is tried anyway and may be refused.
+const CANCEL_WAIT_MS = 10_000
+
+/** Resolves once every conversion in `ids` is finished in the cache, or after `CANCEL_WAIT_MS`. */
+function whenFinished(ids: string[], queryClient: QueryClient) {
+  const allFinished = () =>
+    ids.every((id) => isFinished(queryClient.getQueryData(conversionQuery(id).queryKey)))
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timeout)
+      unsubscribe()
+      resolve()
+    }
+    const timeout = setTimeout(done, CANCEL_WAIT_MS)
+    // The stream or `useConversion`'s poll writes the final state while the row stays mounted.
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      if (allFinished()) {
+        done()
+      }
+    })
+    if (allFinished()) {
+      done()
+    }
+  })
+}
+
+/**
+ * Stops each queued or running conversion and resolves once all have ended: the API frees a file
+ * in the same step that finishes the last conversion using it, so the delete that follows succeeds.
+ */
 async function cancelUnfinished(conversions: WorkspaceConversion[], queryClient: QueryClient) {
-  const cancels = conversions.flatMap(({ id }) =>
+  const ids = conversions.flatMap(({ id }) =>
     id !== null && isCancellable(queryClient.getQueryData(conversionQuery(id).queryKey))
-      ? [cancelConversion(id)]
+      ? [id]
       : [],
   )
   // The item is on its way out, so a refused cancel has nobody to tell.
-  await Promise.allSettled(cancels)
+  await Promise.allSettled(
+    ids.map(async (id) =>
+      queryClient.setQueryData(
+        conversionQuery(id).queryKey,
+        stateOfConversion(await cancelConversion(id)),
+      ),
+    ),
+  )
+  await whenFinished(ids, queryClient)
 }
 
 /** The item's files on the server: its source and the result of each done conversion. */
@@ -169,17 +213,22 @@ function withRefusedStart(
       waiting: true,
     }))
   }
-  return changeConversion(items, key, conversionKey, (started) =>
-    hasErrorCode(error, 'active_conversions_limit')
-      ? { ...started, waiting: true }
-      : {
-          ...started,
-          error: messageOf(error),
-          optionErrors: hasErrorCode(error, 'invalid_options')
-            ? messagesByField(error, 'invalid_options', 'options.')
-            : null,
-        },
-  )
+  if (hasErrorCode(error, 'active_conversions_limit')) {
+    return changeConversion(items, key, conversionKey, (started) => ({ ...started, waiting: true }))
+  }
+  const optionErrors = hasErrorCode(error, 'invalid_options')
+    ? messagesByField(error, 'invalid_options', 'options.')
+    : null
+  // Each field's message shows under it, so the status only points there instead of repeating one.
+  const message =
+    optionErrors && Object.keys(optionErrors).length > 0
+      ? 'Check the options below.'
+      : messageOf(error)
+  return changeConversion(items, key, conversionKey, (started) => ({
+    ...started,
+    error: message,
+    optionErrors,
+  }))
 }
 
 /** Drops conversion `id` from restored items, and a restored item left without any. */
@@ -218,6 +267,7 @@ function withRestored(
             uploaded: null,
             sourceGone: false,
             deleteError: null,
+            deleting: false,
             restoredFileId: entry.fileId,
             targets: [],
             targetOptions: {},
@@ -301,6 +351,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           uploaded: null,
           sourceGone: false,
           deleteError: null,
+          deleting: false,
           restoredFileId: null,
           targets: [],
           targetOptions: {},
@@ -332,7 +383,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       // The deletes wait for the cancels, and the slots those free must not start this item's formats.
       setItems((current) =>
-        changeItem(current, key, (other) => ({ ...withoutUnstarted(other), deleteError: null })),
+        changeItem(current, key, (other) => ({
+          ...withoutUnstarted(other),
+          deleteError: null,
+          deleting: true,
+        })),
       )
       // Neither step rejects: a refused cancel is dropped and a refused delete becomes `deleteError`.
       void cancelled
@@ -345,7 +400,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             return
           }
           setItems((current) =>
-            changeItem(current, key, (other) => ({ ...other, deleteError: failure })),
+            changeItem(current, key, (other) => ({
+              ...other,
+              deleteError: failure,
+              deleting: false,
+            })),
           )
         })
     },
@@ -451,7 +510,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const convertible = useMemo(
     () =>
       items.flatMap((item) => {
-        const uploaded = liveUpload(item, now)
+        const uploaded = item.deleting ? null : liveUpload(item, now)
         if (!uploaded) {
           return []
         }
@@ -498,7 +557,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const free = Math.min(maxActive, ceiling ?? Number.POSITIVE_INFINITY) - active
     const next = items
       .flatMap((item) => {
-        const uploaded = liveUpload(item, now)
+        const uploaded = item.deleting ? null : liveUpload(item, now)
         return uploaded
           ? item.conversions
               .filter(({ waiting }) => waiting)

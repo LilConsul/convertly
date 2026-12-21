@@ -20,8 +20,9 @@ export type RestoredConversion = {
 }
 
 export type ConversionState =
-  // Picked over the session's `max_active_conversions`; it starts once a slot frees.
-  | { status: 'waiting' }
+  // Held back until a slot frees (`slot`: over the session's `max_active_conversions`) or the
+  // file is uploaded again (`upload`: the upload expired or the API no longer has it).
+  | { status: 'waiting'; for: 'slot' | 'upload' }
   | { status: 'submitting' }
   // `estimatedStart` is the API's ISO 8601 `estimated_start`.
   | { status: 'queued'; position: number | null; estimatedStart: string | null }

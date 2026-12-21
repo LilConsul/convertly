@@ -354,9 +354,77 @@ describe('useConversion polling', () => {
       client.setQueryData(sessionQuery.queryKey, sessionOut, { updatedAt: Date.now() + 1000 })
     })
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2))
+    act(() => FakeEventSource.instances[1]?.open())
     await act(() => vi.advanceTimersByTimeAsync(5000))
 
     expect(requestsTo(fetchMock, '/api/v1/conversions/c1')).toHaveLength(1)
+  })
+})
+
+describe('useConversionEvents after an outage', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const streamStatus = (client: ReturnType<typeof createTestQueryClient>) =>
+    client.getQueryData(['events', 'stream'])
+
+  it('reopens a closed stream after a second and counts it open once it connects', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const client = createTestQueryClient()
+    const { stream } = await renderWithStream(client)
+    act(() => stream.open())
+
+    act(() => stream.fail())
+    expect(streamStatus(client)).toBe('closed')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+
+    expect(FakeEventSource.instances).toHaveLength(2)
+    expect(streamStatus(client)).toBe('closed')
+    act(() => FakeEventSource.instances[1]?.open())
+    expect(streamStatus(client)).toBe('open')
+  })
+
+  it('waits twice as long after each failed reopen, at most 30 s', async () => {
+    const { stream } = await renderWithStream()
+    // Without `shouldAdvanceTime`, so the wall clock never moves a timer past the 1 ms checks.
+    vi.useFakeTimers()
+    act(() => stream.fail())
+
+    for (const delay of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+      const opened = FakeEventSource.instances.length
+      await act(() => vi.advanceTimersByTimeAsync(delay - 1))
+      expect(FakeEventSource.instances).toHaveLength(opened)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(FakeEventSource.instances).toHaveLength(opened + 1)
+      act(() => FakeEventSource.instances.at(-1)?.fail())
+    }
+  })
+
+  it('starts from a second again once a reopened stream connected', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { stream } = await renderWithStream()
+    act(() => stream.fail())
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    act(() => FakeEventSource.instances[1]?.fail())
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+
+    act(() => FakeEventSource.instances[2]?.open())
+    act(() => FakeEventSource.instances[2]?.fail())
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+
+    expect(FakeEventSource.instances).toHaveLength(4)
+  })
+
+  it('opens nothing after unmount while waiting to reopen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { stream, unmount } = await renderWithStream()
+    act(() => stream.fail())
+
+    unmount()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+    expect(FakeEventSource.instances).toHaveLength(1)
   })
 })
 
@@ -395,5 +463,13 @@ describe('useConversionEvents and usage', () => {
     expect(sessionRequestsSince()).toBe(1)
     expect(FakeEventSource.instances).toEqual([stream])
     expect(stream.close).not.toHaveBeenCalled()
+  })
+
+  it('refreshes usage on a snapshot', async () => {
+    const { stream, sessionRequestsSince } = await renderWithUsage()
+
+    act(() => stream.emit('snapshot', { items: [] }))
+
+    await waitFor(() => expect(sessionRequestsSince()).toBe(1))
   })
 })

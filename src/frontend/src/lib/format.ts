@@ -16,13 +16,20 @@ export function formatBytes(bytes: number, options: ByteFormatOptions = {}): str
     value /= 1000
     unit += 1
   }
+  const number = {
+    // Intl throws when the minimum exceeds the maximum, so the default maximum yields to it.
+    maximumFractionDigits: Math.max(1, options.minimumFractionDigits ?? 0),
+    ...options,
+  }
+  if (unit === 0) {
+    // Intl's short `byte` is the whole word ("0 byte"), so the symbol is added here.
+    return `${new Intl.NumberFormat('en', number).format(value)} B`
+  }
   return new Intl.NumberFormat('en', {
     style: 'unit',
     unit: BYTE_UNITS[unit],
     unitDisplay: 'short',
-    // Intl throws when the minimum exceeds the maximum, so the default maximum yields to it.
-    maximumFractionDigits: Math.max(1, options.minimumFractionDigits ?? 0),
-    ...options,
+    ...number,
   }).format(value)
 }
 

@@ -1,7 +1,7 @@
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
 import { useWorkspace, WorkspaceProvider } from '@/hooks/useWorkspace'
 import { AppContextProvider, useAppContext } from '@/lib/api/AppContext'
@@ -62,6 +62,8 @@ let restored: RestoredConversion[] = []
 let fetchMock: ReturnType<typeof stubApi>
 let maxActive: number | undefined
 let fileDelete: () => Response
+let cancelAnswer: ReturnType<typeof conversionOut>
+const inUse = errorBody('file_in_use', 409, 'A conversion still uses this file; retry later.')
 
 /** Paths of every DELETE sent, in call order. */
 const deletedPaths = () =>
@@ -69,11 +71,16 @@ const deletedPaths = () =>
     input instanceof Request && input.method === 'DELETE' ? [new URL(input.url).pathname] : [],
   )
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 beforeEach(() => {
   queryClient = createTestQueryClient()
   restored = []
   maxActive = undefined
   fileDelete = () => new Response(null, { status: 204 })
+  cancelAnswer = conversionOut({ id: 'c1', status: 'cancelled' })
   vi.mocked(useRestoredConversions).mockImplementation(() => restored)
   vi.mocked(startConversion).mockImplementation(() => new Promise(() => undefined))
   fetchMock = stubApi({
@@ -102,7 +109,7 @@ beforeEach(() => {
       maxActive === undefined
         ? new Response(null, { status: 404 })
         : Response.json({ max_active_conversions: maxActive }),
-    '/api/v1/conversions/c1': () => Response.json(conversionOut({ id: 'c1', status: 'cancelled' })),
+    '/api/v1/conversions/c1': () => Response.json(cancelAnswer),
   })
 })
 
@@ -427,7 +434,7 @@ describe('useWorkspace', () => {
 
     await waitFor(() =>
       expect(workspace().items[0]?.conversions[0]).toMatchObject({
-        error: QUALITY_TOO_HIGH,
+        error: 'Check the options below.',
         options: { quality: 150 },
         optionErrors: { quality: QUALITY_TOO_HIGH },
       }),
@@ -526,27 +533,72 @@ describe('useWorkspace', () => {
     expect(deletedPaths().toSorted()).toEqual(['/api/v1/files/f1', '/api/v1/files/r1'])
   })
 
-  it('keeps the item with the message when a conversion still uses its file', async () => {
-    const inUse = errorBody('file_in_use', 409, 'A conversion still uses this file; retry later.')
-    let deletes = 0
-    fileDelete = () => {
-      deletes += 1
-      return deletes === 1
-        ? Response.json(inUse, { status: 409 })
-        : new Response(null, { status: 204 })
-    }
-    const { workspace, key } = await uploadedItem()
+  async function runningItem() {
+    vi.mocked(startConversion).mockResolvedValueOnce('c1')
+    const item = await uploadedItem()
+    await act(async () => item.workspace().convert())
+    queryClient.setQueryData(conversionQuery('c1').queryKey, { status: 'running', percent: 10 })
+    cancelAnswer = conversionOut({ id: 'c1', status: 'in_progress', cancel_requested: true })
+    return item
+  }
+  const filesDeleted = () => deletedPaths().filter((path) => path.startsWith('/api/v1/files/'))
+
+  it('deletes the file of a running conversion only once its cancel finished', async () => {
+    const { workspace, key } = await runningItem()
 
     act(() => workspace().remove(key))
+    await waitFor(() =>
+      expect(queryClient.getQueryData(conversionQuery('c1').queryKey)).toEqual({
+        status: 'cancelling',
+      }),
+    )
+    expect(filesDeleted()).toEqual([])
+    act(() => queryClient.setQueryData(conversionQuery('c1').queryKey, { status: 'cancelled' }))
+
+    await waitFor(() => expect(workspace().items).toEqual([]))
+    expect(filesDeleted()).toEqual(['/api/v1/files/f1'])
+  })
+
+  it('starts nothing from a file while it is being deleted', async () => {
+    const { workspace, key } = await runningItem()
+
+    act(() => workspace().remove(key))
+    expect(workspace().items[0]?.deleting).toBe(true)
+    act(() => workspace().setTargets(key, ['png']))
+    await act(async () => workspace().convert())
+
+    expect(workspace().convertible).toBe(0)
+    expect(startConversion).toHaveBeenCalledTimes(1)
+  })
+
+  it('tries the delete once the cancel has not finished within 10 s and keeps the refusal', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fileDelete = () => Response.json(inUse, { status: 409 })
+    const { workspace, key } = await runningItem()
+
+    act(() => workspace().remove(key))
+    await act(() => vi.advanceTimersByTimeAsync(9_000))
+    expect(filesDeleted()).toEqual([])
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+
     await waitFor(() =>
       expect(workspace().items[0]?.deleteError).toBe(
         'A conversion still uses this file; retry later.',
       ),
     )
+    expect(filesDeleted()).toHaveLength(1)
+    expect(workspace().items[0]?.deleting).toBe(false)
+  })
+
+  it('does not retry a delete refused for another reason', async () => {
+    fileDelete = () =>
+      Response.json(errorBody('internal_error', 500, 'Something broke.'), { status: 500 })
+    const { workspace, key } = await uploadedItem()
 
     act(() => workspace().remove(key))
-    expect(workspace().items[0]?.deleteError).toBeNull()
-    await waitFor(() => expect(workspace().items).toEqual([]))
+
+    await waitFor(() => expect(workspace().items[0]?.deleteError).toBe('Something broke.'))
+    expect(deletedPaths()).toHaveLength(1)
   })
 
   it('does not delete a file another item still holds', async () => {
@@ -579,7 +631,9 @@ describe('useWorkspace', () => {
       estimatedStart: null,
     })
 
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     act(() => workspace().remove(key))
+    await act(() => vi.advanceTimersByTimeAsync(8_000))
     await waitFor(() => expect(workspace().items[0]?.deleteError).not.toBeNull())
     act(() => queryClient.setQueryData(conversionQuery('c1').queryKey, { status: 'cancelled' }))
 
@@ -825,7 +879,9 @@ describe('useWorkspace', () => {
       const { workspace, key } = await uploadedItem()
       seedUsage()
 
+      vi.useFakeTimers({ shouldAdvanceTime: true })
       act(() => workspace().remove(key))
+      await act(() => vi.advanceTimersByTimeAsync(8_000))
 
       await waitFor(() => expect(workspace().items[0]?.deleteError).not.toBeNull())
       expect(usageStale()).toBe(true)

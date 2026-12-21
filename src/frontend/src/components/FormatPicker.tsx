@@ -90,7 +90,7 @@ export function FormatPicker({
 
   const category = data?.formats.find((row) => row.format === source)?.category
   const categoryLabel = data?.categories.find(({ name }) => name === category)?.label
-  const { popular, other } = groupTargets(options, category)
+  const { popular, other } = groupTargets(options, category, source)
   const labels = new Map(options.map(({ format, label }) => [format, label]))
   const hints = new Map(popular.map(({ format, hint }) => [format, hint]))
   const groups: Group[] = [
@@ -108,7 +108,12 @@ export function FormatPicker({
       autoHighlight
       items={groups}
       value={value}
-      onValueChange={(next) => onPendingChange(next.filter((target) => !started.has(target)))}
+      onValueChange={(next, { reason }) => {
+        // Base UI clears every value on Escape while the list is closed; Escape only closes here.
+        if (reason !== 'escape-key') {
+          onPendingChange(next.filter((target) => !started.has(target)))
+        }
+      }}
       itemToStringLabel={(target) => labels.get(target) ?? target}
     >
       <ComboboxChips ref={anchor} className="pointer-coarse:min-h-11">

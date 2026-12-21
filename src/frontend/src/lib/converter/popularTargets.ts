@@ -28,13 +28,18 @@ type Option = { format: string; label: string }
 
 /**
  * Splits `options` into the popular ones for `category`, in the table's order and with their hint,
- * and the rest in their own order.
+ * and the rest in their own order. The `source` format itself is never popular: converting a PDF
+ * to PDF is rarely what the user came for, so it stays among the rest.
  */
-export function groupTargets(options: Option[], category: string | undefined) {
+export function groupTargets(
+  options: Option[],
+  category: string | undefined,
+  source: string | undefined,
+) {
   const popular = (category === undefined ? [] : (POPULAR_TARGETS[category] ?? [])).flatMap(
     ({ format, hint }) => {
       const option = options.find((candidate) => candidate.format === format)
-      return option ? [{ ...option, hint }] : []
+      return option && format !== source ? [{ ...option, hint }] : []
     },
   )
   const other = options.filter(({ format }) => !popular.some((pick) => pick.format === format))

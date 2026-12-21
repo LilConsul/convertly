@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileUpload, FileUploadPreviewContainer } from '@/components/FileUpload'
 import { useConversion } from '@/hooks/useConversion'
 import { useRestoredConversions } from '@/hooks/useRestoredConversions'
@@ -34,6 +34,10 @@ let uploadState: UploadState = { status: 'idle' }
 let liveState: ConversionState | undefined
 let cancelError: string | null = null
 let restored: RestoredConversion[] = []
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 beforeEach(() => {
   uploadState = { status: 'idle' }
@@ -227,8 +231,10 @@ describe('WorkspaceRow', () => {
     upload.mockResolvedValue({ fileId: 'f1', format: 'jpg', expiresAt: '2999-01-01T00:00:00Z' })
     const { user } = await renderRow()
     await screen.findByText(/Ready/)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
 
     await user.click(screen.getByRole('button', { name: 'Delete a.jpg' }))
+    await act(() => vi.advanceTimersByTimeAsync(8_000))
 
     expect(
       await screen.findByText("Couldn't delete: A conversion still uses this file; retry later."),
@@ -385,7 +391,7 @@ describe('WorkspaceRow', () => {
     )
   })
 
-  it('a restored item shows its conversions without a picker or remove button', async () => {
+  it('a restored item shows its conversions without a picker or Retry', async () => {
     restored = [
       { conversionId: 'c8', fileId: 'f9', name: 'old.png', target: 'jpg' },
       { conversionId: 'c9', fileId: 'f9', name: 'old.png', target: 'webp' },
@@ -396,9 +402,61 @@ describe('WorkspaceRow', () => {
     const row = fileRow()
     const formats = within(row).getByRole('list', { name: 'Formats for old.png' })
     expect(within(formats).getAllByRole('listitem')).toHaveLength(2)
-    expect(within(row).queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument()
     expect(within(row).queryByRole('combobox')).not.toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('deletes a restored file and its row', async () => {
+    const user = userEvent.setup()
+    restored = [{ conversionId: 'c8', fileId: 'f9', name: 'old.png', target: 'jpg' }]
+    renderTree()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete old.png' }))
+
+    await waitFor(() => expect(screen.queryByText('old.png')).not.toBeInTheDocument())
+    const deleted = vi
+      .mocked(fetch)
+      .mock.calls.flatMap(([input]) =>
+        input instanceof Request && input.method === 'DELETE' ? [new URL(input.url).pathname] : [],
+      )
+    expect(deleted).toEqual(['/api/v1/files/f9'])
+  })
+
+  it('shows a file as deleting, without its remove button, while the delete runs', async () => {
+    const user = userEvent.setup()
+    // The delete never answers, so the row stays mid-delete.
+    vi.mocked(fetch).mockImplementation((input) =>
+      input instanceof Request && input.method === 'DELETE'
+        ? new Promise(() => undefined)
+        : Promise.resolve(fileList(fileOut())),
+    )
+    restored = [{ conversionId: 'c8', fileId: 'f9', name: 'old.png', target: 'jpg' }]
+    renderTree()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete old.png' }))
+
+    expect(await screen.findByText('Deleting…')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Delete old.png' })).not.toBeInTheDocument()
+  })
+
+  it('shows why a restored file could not be deleted', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const inUse = errorBody('file_in_use', 409, 'A conversion still uses this file; retry later.')
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      input instanceof Request && input.method === 'DELETE'
+        ? Response.json(inUse, { status: 409 })
+        : fileList(fileOut()),
+    )
+    restored = [{ conversionId: 'c8', fileId: 'f9', name: 'old.png', target: 'jpg' }]
+    renderTree()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete old.png' }))
+    await act(() => vi.advanceTimersByTimeAsync(8_000))
+
+    expect(
+      await screen.findByText("Couldn't delete: A conversion still uses this file; retry later."),
+    ).toBeVisible()
   })
 })

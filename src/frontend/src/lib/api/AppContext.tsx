@@ -6,12 +6,18 @@ import { sessionQuery } from '@/lib/api/session'
 function useAppQueries() {
   // Only writes and the event stream create a session, so the reads below need not wait for it.
   const session = useQuery(sessionQuery)
-  // Polled so the status recovers from an outage without a reload.
-  const health = $api.useQuery('get', '/api/v1/health', undefined, { refetchInterval: 5 * 60_000 })
+  // Polled so the status recovers from an outage without a reload; while it fails, as often as
+  // the queue load, so the header and the event stream come back soon after the API.
+  const health = $api.useQuery('get', '/api/v1/health', undefined, {
+    refetchInterval: (query) => (query.state.status === 'error' ? 30_000 : 5 * 60_000),
+    meta: { isStatus: true },
+  })
   // Whether the service can convert everything; its 503 is an answer, not a blip, so no retries.
+  // Workers come and go, so it is polled as often as the queue load.
   const ready = $api.useQuery('get', '/api/v1/ready', undefined, {
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 30_000,
     retry: false,
+    meta: { isStatus: true },
   })
   // Limits change only when the server is redeployed.
   const limits = $api.useQuery('get', '/api/v1/limits', undefined, { staleTime: 5 * 60_000 })

@@ -137,7 +137,10 @@ describe('stateOfConversion', () => {
 
 const states: [ConversionState | undefined, { finished: boolean; cancellable: boolean }][] = [
   [undefined, { finished: false, cancellable: false }],
-  [{ status: 'waiting' }, { finished: false, cancellable: false }],
+  [
+    { status: 'waiting', for: 'slot' },
+    { finished: false, cancellable: false },
+  ],
   [{ status: 'submitting' }, { finished: false, cancellable: false }],
   [
     { status: 'queued', position: null, estimatedStart: null },

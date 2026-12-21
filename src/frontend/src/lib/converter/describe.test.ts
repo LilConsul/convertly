@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   conversionStatusText,
   detectedLabel,
+  downloadLabel,
   estimatedStartText,
   queueLoadText,
   targetLabel,
@@ -11,6 +12,8 @@ import type { ConversionState, UploadState } from './types'
 
 describe('conversionStatusText', () => {
   it.each([
+    [{ status: 'waiting', for: 'slot' }, 'Waiting for a free slot'],
+    [{ status: 'waiting', for: 'upload' }, 'Waiting for the file to be uploaded again'],
     [{ status: 'submitting' }, 'Starting…'],
     [{ status: 'queued', position: 3, estimatedStart: null }, 'Queued, position 3'],
     [{ status: 'queued', position: null, estimatedStart: null }, 'Queued'],
@@ -73,6 +76,17 @@ describe('detectedLabel', () => {
   it('names nothing before the upload detects a format or without format rows', () => {
     expect(detectedLabel('photo.png', undefined, rows)).toBeUndefined()
     expect(detectedLabel('photo.png', 'jpg', undefined)).toBeUndefined()
+  })
+})
+
+describe('downloadLabel', () => {
+  it('adds ZIP to the label of a zipped result', () => {
+    expect(downloadLabel('PNG', 'zip')).toBe('PNG (ZIP)')
+  })
+
+  it('keeps the label of any other result, or before its format is known', () => {
+    expect(downloadLabel('JPEG', 'jpeg')).toBe('JPEG')
+    expect(downloadLabel('PNG', undefined)).toBe('PNG')
   })
 })
 

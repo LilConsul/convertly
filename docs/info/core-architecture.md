@@ -234,6 +234,14 @@ default. Formats that share a container are told apart by what is inside (`forma
 from `m4a` by the codec, `mka` from `mkv` and `wma` from `wmv` by having no video. `aac` and `mp3` differ in
 the layer bits of the first frame, which is looked up after an ID3 tag.
 
+**Raster images** share Pillow decoding, orientation and pixel mode handling in `converters/raster.py`.
+PSD conversions read the flattened composite. `formats/bmff.py` reads the container brands used to
+distinguish AVIF and HEIC images from MP4. `converters/heic.py` registers separate HEIC converters for
+raster images, WebP and PDF. They reuse the existing conversion code and register the `pillow-heif`
+plugin when conversion starts. The `heif` extra installs the plugin and `all` includes it, so the CLI
+and workers get HEIC support with their other converters. Availability follows the plugin requirement
+for HEIC pairs only.
+
 ## What the services share
 
 The API and the worker never import each other, so what both must agree on lives in core, as
@@ -307,6 +315,7 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `framework/options.py` | Shared option config (kebab-case aliases, form titles), option types, the option groups `Resizable` and `StripMetadata` |
 | `formats/base.py` | `Format`, `TextFormat`, the format registry, `normalize_format` |
 | `formats/detection.py` | `detect_format`: content first, extension for text |
+| `formats/bmff.py` | ISO media brand detection shared by AVIF, HEIC and video format sniffers |
 | `formats/parsing.py` | Safe parsers for YAML, XML and property lists, shared by `check_text` and the structured converter |
 | `formats/image.py`, `audio.py`, `video.py`, `document.py`, `archive.py`, `text.py`, `data.py` | Built-in formats by family (`zip` is an archive: a batch's input, never converted) |
 | `formats/ole.py` | Reads the stream names of an OLE2 file, so `Xls` tells an Excel workbook from other OLE files |
@@ -321,3 +330,6 @@ the batch. They are exported from `convertly_core.engine`, not from `convertly_c
 | `converters/structured.py` | `StructuredDataConverter`: JSON, YAML, TOML, XML and property lists through plain Python data (`[structured]` extra) |
 | `converters/data/` | `DataConverter`: tables between CSV, TSV, JSON, JSON Lines, XLSX, XLS, ODS, Parquet, Feather, HTML, Markdown, XML and SQLite, through pandas DataFrames (`[data]` extra); `ods.py` is our own ODS writer, `extents.py` counts a spreadsheet's cells from its XML so that `max_table_cells` is checked before calamine reads it |
 | `converters/image.py` | `ImageConverter`: raster formats with Pillow (`[image]` extra) |
+| `converters/svg.py` | `SvgConverter` renders SVG and SVGZ through CairoSVG (`[svg]` extra). Both worker queues include native Cairo so large inputs can run on the slow queue. PDF keeps vector paths and WebP uses the same optimizer as PDF pages. |
+| `converters/raster.py` | Shared Pillow decoding, orientation, resize and pixel mode handling |
+| `converters/heic.py` | HEIC conversion to and from raster formats, plus WebP and PDF output (`[heif]` extra) |

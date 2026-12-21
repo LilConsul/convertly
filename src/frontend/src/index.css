@@ -43,6 +43,7 @@
   --color-background: var(--background);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-success: var(--success);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -70,6 +71,7 @@
 :root {
   --brand: oklch(0.6863 0.1743 34.2614);
   --brand-foreground: oklch(0.9195 0.0169 88.003);
+  --success: oklch(0.5 0.13 150);
   --background: oklch(0.9195 0.0169 88.003);
   --foreground: oklch(0.235 0 0);
   --card: oklch(0.953 0.0156 86.4257);
@@ -121,6 +123,7 @@
 .dark {
   --brand: oklch(0.7 0.16 36);
   --brand-foreground: oklch(0.1913 0 0);
+  --success: oklch(0.75 0.15 150);
   --background: oklch(0.1913 0 0);
   --foreground: oklch(0.9173 0.0133 82.4015);
   --card: oklch(0.2264 0 0);

@@ -28,7 +28,14 @@ export function useRestoredConversions(): RestoredConversion[] {
       const name = names.get(conversion.source.file_id)
       return name === undefined
         ? []
-        : [{ conversionId: conversion.id, name, target: conversion.target }]
+        : [
+            {
+              conversionId: conversion.id,
+              fileId: conversion.source.file_id,
+              name,
+              target: conversion.target,
+            },
+          ]
     })
   }, [conversions, files])
 }

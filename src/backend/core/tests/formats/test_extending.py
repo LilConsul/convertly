@@ -39,17 +39,17 @@ def restore_formats():
 
 
 def test_new_binary_format_is_registered_and_detected(tmp_path):
-    class Qoi(ImageFormat):
-        extensions = (".qoi",)
-        mime = "image/qoi"
-        aliases = ("quiteok",)
-        magic = (b"qoif",)
+    class Farbfeld(ImageFormat):
+        extensions = (".ff",)
+        mime = "image/x-farbfeld"
+        aliases = ("ff",)
+        magic = (b"farbfeld",)
 
-    assert FORMATS["qoi"] is Qoi
-    assert normalize_format("QuiteOK") == "qoi"
+    assert FORMATS["farbfeld"] is Farbfeld
+    assert normalize_format("FF") == "farbfeld"
     p = tmp_path / "a.bin"
-    p.write_bytes(b"qoif" + b"\x00" * 16)
-    assert detect_format(p) == "qoi"
+    p.write_bytes(b"farbfeld" + b"\x00" * 16)
+    assert detect_format(p) == "farbfeld"
 
 
 def test_custom_sniff_overrides_magic(tmp_path):
@@ -150,20 +150,29 @@ def test_category_comes_from_the_family_base(base, category):
 
 
 def test_families_register_their_categories_in_order():
-    assert list(CATEGORIES) == ["image", "audio", "video", "document", "archive", "text", "data"]
+    assert list(CATEGORIES) == [
+        "image",
+        "audio",
+        "video",
+        "document",
+        "archive",
+        "text",
+        "data",
+        "font",
+    ]
 
 
 def test_a_new_family_adds_a_category():
-    class FontFormat(Format, family="font"):
-        """Base for font formats."""
+    class ModelFormat(Format, family="model"):
+        """Base for 3D models."""
 
-    class Woff2(FontFormat):
-        extensions = (".woff2",)
-        mime = "font/woff2"
+    class Stl(ModelFormat):
+        extensions = (".stl",)
+        mime = "model/stl"
 
-    assert CATEGORIES["font"] is FontFormat
-    assert Woff2.category == "font"
-    assert "fontformat" not in FORMATS  # a family is not a format
+    assert CATEGORIES["model"] is ModelFormat
+    assert Stl.category == "model"
+    assert "modelformat" not in FORMATS  # a family is not a format
 
 
 def test_a_category_belongs_to_one_family():
@@ -181,17 +190,17 @@ def test_format_outside_a_family_is_rejected():
 
 
 def test_label_defaults_to_upper_name():
-    class Heic(ImageFormat):
-        extensions = (".heic",)
+    class Pict(ImageFormat):
+        extensions = (".pict",)
 
-    assert Heic.label == "HEIC"
+    assert Pict.label == "PICT"
 
 
 def test_label_override():
-    class Avif(ImageFormat):
-        label = "AVIF image"
+    class Sgi(ImageFormat):
+        label = "Silicon Graphics"
 
-    assert Avif.label == "AVIF image"
+    assert Sgi.label == "Silicon Graphics"
 
 
 def test_label_is_not_inherited_from_a_concrete_format():
@@ -204,9 +213,6 @@ def test_label_is_not_inherited_from_a_concrete_format():
 
 
 def test_family_label_default_and_override():
-    class FontFormat(Format, family="font"):
-        """Base for font formats."""
-
     class ModelFormat(Format, family="model3d", label="3D model"):
         """Base for 3D model formats."""
 

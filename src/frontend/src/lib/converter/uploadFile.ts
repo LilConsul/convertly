@@ -9,16 +9,23 @@ import { isObject } from '@/lib/utils'
 
 type FileOut = components['schemas']['FileOut']
 
-const resultOf = (file: FileOut): UploadResult => ({ fileId: file.id, format: file.format })
+const resultOf = (file: FileOut): UploadResult => ({
+  fileId: file.id,
+  format: file.format,
+  expiresAt: file.expires_at,
+})
 
-/** The id and format of an upload answer's `FileOut`, or `null` when it lacks them. */
+/** The id, format and expiry of an upload answer's `FileOut`, or `null` when it lacks them. */
 function resultOfBody(body: unknown): UploadResult | null {
   if (!isObject(body)) {
     return null
   }
   const fileId: unknown = Reflect.get(body, 'id')
   const format: unknown = Reflect.get(body, 'format')
-  return typeof fileId === 'string' && typeof format === 'string' ? { fileId, format } : null
+  const expiresAt: unknown = Reflect.get(body, 'expires_at')
+  return typeof fileId === 'string' && typeof format === 'string' && typeof expiresAt === 'string'
+    ? { fileId, format, expiresAt }
+    : null
 }
 
 /** The RFC 9530 `Content-Digest` for a hex SHA-256, e.g. `sha-256=:ungWv4…:`. */

@@ -21,6 +21,9 @@ pip install convertly-cli
 The package is `convertly-cli` and the command is `convertly`. The `convertly` package on PyPI is a
 different tool.
 
+SVG and SVGZ conversion also requires the
+[native Cairo library](https://github.com/LilConsul/convertly/blob/master/src/backend/core/README.md#svg-rendering).
+
 ## Use
 
 ```sh
@@ -43,13 +46,27 @@ right-click menu of Explorer.
 
 | Category | From | To | Converter |
 |:--|:--|:--|:--|
-| Image | BMP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | GIF | AVI, BMP, GIF, JPEG, MKV, MOV, MP4, PDF, PNG, TIFF, WebM, WebP | Animation, Image, Image to PDF, WebP |
-| Image | JPEG 2000 | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | JPEG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | PNG | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | TIFF | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
-| Image | WebP | BMP, GIF, JPEG, PDF, PNG, TIFF, WebP | Image, Image to PDF, WebP |
+| Image | AVIF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | BMP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | DDS | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | GIF | AVI, AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, MKV, MOV, MP4, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebM, WebP | Animation, Image, HEIC image, Image to PDF, WebP |
+| Image | HEIC / HEIF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | HEIC image, HEIC to PDF, HEIC to WebP |
+| Image | ICO | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG 2000 codestream | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG 2000 | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | JPEG | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PBM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PCX | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PGM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PNG | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PPM | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | PSD | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | QOI | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | SVG | JPEG, PDF, PNG, WebP | SVG |
+| Image | SVGZ | JPEG, PDF, PNG, WebP | SVG |
+| Image | TGA | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | TIFF | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
+| Image | WebP | AVIF, BMP, GIF, HEIC / HEIF, ICO, JPEG 2000 codestream, JPEG 2000, JPEG, PBM, PCX, PDF, PGM, PNG, PPM, QOI, TGA, TIFF, WebP | Image, HEIC image, Image to PDF, WebP |
 | Audio | AAC | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
 | Audio | AC3 | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
 | Audio | AIFF | AAC, AIFF, ALAC, FLAC, M4A, MP3, Ogg, Opus, WAV | Audio |
@@ -109,6 +126,11 @@ right-click menu of Explorer.
 | Data | Feather | CSV, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, SQLite, TSV, XLSX, XML | Tabular data |
 | Data | PARQUET | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, SQLite, TSV, XLSX, XML | Tabular data |
 | Data | SQLite | CSV, Feather, HTML, JSON, JSON Lines, Markdown, ODS, PARQUET, TSV, XLSX, XML | Tabular data |
+| Font | OTF | OTF, WOFF, WOFF2 | Fonts |
+| Font | TTC | OTF, TTF, WOFF, WOFF2 | Fonts |
+| Font | TTF | TTF, WOFF, WOFF2 | Fonts |
+| Font | WOFF | OTF, TTF, WOFF, WOFF2 | Fonts |
+| Font | WOFF2 | OTF, TTF, WOFF, WOFF2 | Fonts |
 
 <!-- formats:end -->
 

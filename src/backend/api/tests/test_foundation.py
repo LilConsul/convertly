@@ -95,6 +95,18 @@ def test_formats_come_from_live_workers(client, add_worker):
     assert PNG_TO_JPG in targets(client.get("/api/v1/formats").json(), "png")
 
 
+def test_svg_formats(client, add_worker):
+    add_worker("w1", "fast", ["svg"])
+    body = client.get("/api/v1/formats").json()
+    for source in ("svg", "svgz"):
+        assert {t["format"] for t in targets(body, source) if t["available"]} == {
+            "png",
+            "jpg",
+            "webp",
+            "pdf",
+        }
+
+
 def test_pdf_image_formats(client, add_worker):
     add_worker("w1", "fast", ["image_to_pdf"])
     add_worker("w2", "slow", ["pdf_to_image"])
@@ -132,7 +144,7 @@ def test_formats_list_every_converter_with_its_options(client):
     quality = next(o for o in image["options"] if o["name"] == "quality")
     assert quality["type"] == "integer"
     assert quality["description"]
-    assert quality["targets"] == ["jpg"]
+    assert quality["targets"] == ["avif", "jpg"]
     assert image["label"] == "Image"
     assert all("label" in o for c in converters for o in c["options"])
 

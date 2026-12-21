@@ -21,6 +21,10 @@ ENV PATH="/app/.venv/bin:$PATH"
 # The official static build embeds the templates needed by DOCX and other sandboxed writers.
 COPY --from=pandoc /usr/local/bin/pandoc /usr/local/bin/pandoc
 
+# Both queues render SVG with CairoSVG.
+RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM base AS fast
 # System tools of the fast converters go here, before the code, as in `slow-tools`.
 COPY . .

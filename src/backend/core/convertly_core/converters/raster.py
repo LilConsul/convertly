@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from collections.abc import Collection
     from pathlib import Path
 
+    from PIL.Image import Image
+
 _MAX_8BIT = 255
 _UNKNOWN_DURATION_MS = 100  # for a frame without a duration, when other frames have one
 _EXIF_ORIENTATION = 274
@@ -28,6 +30,8 @@ _ORIENTATIONS = {
     8: "rotated 270°",
 }
 _BIT_DEPTHS = {"1": 1, "I": 32, "F": 32}
+_FIXED_MODES = {"ico": "RGBA", "pbm": "1", "pgm": "L", "ppm": "RGB"}
+_JPEG2000_MODES = {"L", "LA", "RGB", "RGBA", "CMYK"}
 
 # Pillow's `Image.info`: mostly string keys, but some plugins use (int, int) tuples.
 type ImageInfo = dict[str | tuple[int, int], Any]
@@ -44,6 +48,12 @@ def open_image(src: Path, *, passthrough: Collection[str] = ()) -> Any:
             im = Image.open(src)
             if im.format not in passthrough:
                 im.load()
+                if im.format == "PPM" and im.mode == "I":
+                    # Pillow exposes 16-bit PGM samples as 32-bit integers.
+                    with im:
+                        pgm = im.convert("I;16")
+                        pgm.format = im.format
+                    return pgm
         except Image.DecompressionBombWarning, Image.DecompressionBombError:
             raise InputTooLargeError(f"{src.name} has too many pixels") from None
         except OSError, SyntaxError:
@@ -90,6 +100,7 @@ class RasterConverter(Converter, StripMetadata, Resizable, ABC):
             source_mode = im.mode
             keep_frames = (
                 all_frames
+                and im.format != "PSD"  # Pillow exposes layers as frames after the composite
                 and getattr(im, "n_frames", 1) > 1
                 and (frames_from is None or im.format in frames_from)
             )
@@ -151,20 +162,44 @@ def _profile_name(icc: bytes | None) -> str:
 def fit_mode(frame: Any, target: str) -> Any:
     """Convert `frame` to a pixel mode the target format can store, without losing tone.
 
-    TIFF stores every mode. PNG keeps 16-bit gray. Other high-depth images (16/32-bit
-    integer, float) are scaled to 8-bit gray rather than clipped. YCbCr becomes RGB, and so does
-    CMYK except for JPEG. BMP has no gray+alpha, so LA/PA become RGBA.
+    TIFF stores every mode. PNG, PGM and JPEG 2000 keep 16-bit gray. Other high-depth
+    images (16/32-bit integer, float) are scaled to 8-bit gray rather than clipped.
     """
     mode = frame.mode
-    if target == "tiff" or (target == "png" and mode.startswith("I;16")):
+    if target == "tiff":
         return frame
+    if mode.startswith("I;16") and target in ("png", "pgm", "jp2", "j2k"):
+        # JPEG 2000 expects little-endian samples. Pillow clips a direct I;16B -> I;16 conversion.
+        return frame if mode == "I;16" else frame.convert("I").convert("I;16")
     if mode in ("I", "F") or mode.startswith("I;16"):
         frame = _to_8bit(frame)
-    elif mode == "YCbCr" or (mode == "CMYK" and target != "jpg"):
+    # The raw JPEG 2000 codestream has no colour-space box to identify CMYK.
+    elif mode == "YCbCr" or (mode == "CMYK" and target not in ("jpg", "jp2")):
         frame = frame.convert("RGB")
     elif target == "bmp" and mode in ("LA", "PA"):
         frame = frame.convert("RGBA")
-    return frame
+    mode = _encoder_mode(frame, target)
+    return frame.convert(mode) if mode != frame.mode else frame
+
+
+def _encoder_mode(frame: Image, target: str) -> str:
+    """Choose a supported mode for the encoder after normalizing the source pixels."""
+    if target in _FIXED_MODES:
+        return _FIXED_MODES[target]
+    rgb = "RGBA" if frame.has_transparency_data else "RGB"
+    if target in ("qoi", "webp", "heic"):
+        return rgb
+    if (
+        target in ("avif", "tga", "jp2", "j2k")
+        and rgb == "RGBA"
+        and frame.mode not in ("LA", "RGBA")
+    ):
+        return "RGBA"
+    if target == "pcx" and frame.mode not in ("1", "L", "P", "RGB"):
+        return "RGB"
+    if target in ("jp2", "j2k") and frame.mode not in _JPEG2000_MODES:
+        return "L" if frame.mode == "1" else rgb
+    return frame.mode
 
 
 def _to_8bit(frame: Any) -> Any:

@@ -8,6 +8,10 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
+  optimizeDeps: {
+    // Only the hashing worker imports it, so Vite would find it on the first upload and reload the page.
+    include: ['hash-wasm'],
+  },
   server: {
     // Forward API calls to the backend during local development.
     proxy: { '/api': process.env['API_URL'] ?? 'http://localhost:8000' },

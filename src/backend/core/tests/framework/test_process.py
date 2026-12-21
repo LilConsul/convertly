@@ -1,3 +1,5 @@
+import io
+import queue
 import subprocess
 import sys
 import threading
@@ -264,6 +266,25 @@ def test_cancel_with_on_line(tmp_path):
     with cancel_scope(log.exists), pytest.raises(ConversionCancelledError):
         run_tool([PY, "-c", _grows(log)], on_line=lambda _: None)
     _assert_stopped(log)
+
+
+def _closed_pipe():
+    pipe = io.BytesIO(b"late line\n")
+    pipe.close()
+    return pipe
+
+
+def test_line_reader_ends_quietly_on_a_closed_pipe():
+    # run_tool closes the pipes of a stopped program without waiting for its readers
+    lines: queue.SimpleQueue[str | None] = queue.SimpleQueue()
+    process._read_lines(_closed_pipe(), lines)
+    assert lines.get_nowait() is None
+
+
+def test_error_reader_ends_quietly_on_a_closed_pipe():
+    errors: list[bytes] = []
+    process._read_errors(_closed_pipe(), errors)
+    assert errors == []
 
 
 def test_failure_with_on_line_keeps_stderr():

@@ -178,4 +178,4 @@ def test_all_formats_explains_missing_pandoc(monkeypatch):
     monkeypatch.setattr(programs, "_on_path", lambda _name: None)
     result = run("formats", "--all", "--converter", "pandoc")
     assert result.exit_code == 0
-    assert "pandoc not found (set CONVERTLY_PANDOC_PATH)" in result.stdout
+    assert "pandoc not found on PATH (install: convertly install pandoc)" in result.stdout

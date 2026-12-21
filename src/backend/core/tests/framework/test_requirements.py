@@ -61,7 +61,7 @@ def test_program_found_on_path(monkeypatch):
     [
         ("windows", "ffmpeg not found on PATH (install: winget install ffmpeg)"),
         ("macos", "ffmpeg not found on PATH (install: brew install ffmpeg)"),
-        ("linux", "ffmpeg not found (set CONVERTLY_FFMPEG_PATH)"),
+        ("linux", "ffmpeg not found on PATH"),
     ],
 )
 def test_program_missing_reason_has_install_command_for_this_os(monkeypatch, os_name, reason):
@@ -147,3 +147,32 @@ def test_broken_setting_reason(tmp_path, use_core_settings):
         f"CONVERTLY_FFMPEG_PATH points to {path}, which is not a program"
     )
     assert req.version() is None
+
+
+@pytest.mark.parametrize("version", ["2.9", "3.1.3", "3.1.5", "unknown", None])
+def test_pandoc_refuses_old_or_unknown_versions(monkeypatch, version):
+    monkeypatch.setattr(r, "locate", lambda _: Found(Path("/bin/pandoc"), "path"))
+    monkeypatch.setattr(r, "locate_managed", lambda _: None)
+    monkeypatch.setattr(r.Program, "_version", lambda *_: version)
+    assert r.PANDOC.locate() is None
+    reason = r.PANDOC.missing_reason() or ""
+    assert "3.1.6" in reason
+    assert "convertly install pandoc" in reason
+
+
+@pytest.mark.parametrize("version", ["3.1.6", "3.1.6.1", "3.15"])
+def test_pandoc_uses_compatible_managed_copy_unless_setting_is_explicit(monkeypatch, version):
+    system = Found(Path("/bin/pandoc"), "path")
+    own = Found(Path("/tools/pandoc"), "managed")
+    monkeypatch.setattr(r, "locate", lambda _: system)
+    monkeypatch.setattr(r, "locate_managed", lambda _: own)
+
+    def run(cmd, **_):
+        tag = version if cmd[0] == str(own.path) else "3.1.3"
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"pandoc {tag}\nFeatures: ...")
+
+    monkeypatch.setattr(r.subprocess, "run", run)
+    assert r.PANDOC.locate() == own
+    assert r.PANDOC.version() == version
+    monkeypatch.setattr(r, "locate", lambda _: Found(system.path, "setting"))
+    assert "CONVERTLY_PANDOC_PATH" in (r.PANDOC.missing_reason() or "")

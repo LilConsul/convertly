@@ -8,14 +8,14 @@ from pydantic import Field
 from convertly_core.errors import MissingToolError
 from convertly_core.formats import FORMATS
 from convertly_core.formats.detection import decode_text
-from convertly_core.framework import Converter, Program, register, run_tool
+from convertly_core.framework import Converter, register, run_tool
 from convertly_core.framework.models import ConverterOutput
 from convertly_core.framework.options import choice_labels, only_for
+from convertly_core.framework.requirements import PANDOC
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-PANDOC: Final = Program("pandoc")
 _MEDIA_LINK_TARGETS: Final = frozenset({"adoc", "html", "md", "mediawiki", "org", "rst", "tex"})
 _FORMAT_NAMES: Final = {"adoc": "asciidoc", "tex": "latex", "txt": "plain"}
 

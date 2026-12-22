@@ -93,11 +93,14 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2
       - if: runner.os == 'macOS'
-        run: brew install cairo
+        run: |
+          brew install cairo
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib:/usr/local/lib:/usr/lib" >> "$GITHUB_ENV"
       - if: runner.os == 'Windows'
         run: |
           C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-cairo"
           "CAIROCFFI_DLL_DIRECTORIES=C:\msys64\ucrt64\bin" >> $env:GITHUB_ENV
+          "C:\msys64\ucrt64\bin" >> $env:GITHUB_PATH
       - name: Install with uv and convert a file
         run: uv run --no-project --python 3.14 python .github/scripts/smoke_cli.py dist --installer uv --target-python ${{ matrix.python }}
       - name: Install with pipx and convert a file

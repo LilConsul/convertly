@@ -41,6 +41,9 @@ Denys led the development: designed the project, planned the backend work and re
 
 ## Yehor Karabanov
 
+Yehor turned the conversion engine into a service: built the API and its workers, and everything needed to run,
+protect and monitor them.
+
 - **Project setup.** Set up the tooling, the first CI workflow and the API contract
   ([#54](https://github.com/LilConsul/convertly/pull/54)).
 - **API.** Built the HTTP API: sessions, uploads, conversions, live progress, batches and zip input,

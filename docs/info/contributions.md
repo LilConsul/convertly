@@ -11,7 +11,7 @@ convertly was built by four people. This page says what each of them was respons
 | Denys Shevchenko | [@LilConsul](https://github.com/LilConsul) | Core architecture, CLI, code review, releases, repository |
 | Yehor Karabanov | [@yehorkarabanov](https://github.com/yehorkarabanov), [@doting212](https://github.com/doting212) | API, workers, scheduler, nginx, monitoring, load testing |
 | Valerii Matviiv | [@valmtv](https://github.com/valmtv) | Conversion targets: new formats and converters |
-| Michał Rawski | [@Gilgamesh15](https://github.com/Gilgamesh15) | Frontend |
+| Michał Rawski | [@Gilgamesh15](https://github.com/Gilgamesh15) | The original idea, frontend |
 
 ## Denys Shevchenko
 
@@ -19,7 +19,7 @@ convertly was built by four people. This page says what each of them was respons
   share: format detection, the converter framework, the registry and typed options
   ([#21](https://github.com/LilConsul/convertly/pull/21)). Described it in
   [Core architecture](core-architecture.md) and [How to extend the core](../howto/extend-core.md).
-- **Project outline.** Wrote the [initial project design](initial-project-design.md), the
+- **Project design.** Turned Michał's idea into a design: wrote the [initial project design](initial-project-design.md), the
   [Redis key map](redis-keys.md) and the plan for the API and workers.
 - **Backend plan in issues.** Opened 40 backend issues. 33 of them lay out the whole plan of what to build: three epics
   with 30 sub-issues, for the conversion targets ([#22](https://github.com/LilConsul/convertly/issues/22), 15),
@@ -74,7 +74,8 @@ He also split the first version of the web app into issues
 
 ## Michał Rawski
 
-Michał built the web app, starting from Denys's rough design outline:
+The idea to create convertly was Michał's; the design of the project was Denys's. Michał built the web app, starting
+from Denys's rough design outline:
 
 - **Workspace.** The drop zone and the per-file workspace, where files are uploaded and formats picked
   ([#98](https://github.com/LilConsul/convertly/pull/98),

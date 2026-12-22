@@ -8,12 +8,14 @@ convertly was built by four people. This page says what each of them was respons
 
 | Person | GitHub | Responsible for |
 |:--|:--|:--|
-| Denys Shevchenko | [@LilConsul](https://github.com/LilConsul) | Core architecture, CLI, code review, releases, repository |
+| Denys Shevchenko | [@LilConsul](https://github.com/LilConsul) | Lead developer: core architecture, CLI, code review, releases, repository |
 | Yehor Karabanov | [@yehorkarabanov](https://github.com/yehorkarabanov), [@doting212](https://github.com/doting212) | API, workers, scheduler, nginx, monitoring, load testing |
 | Valerii Matviiv | [@valmtv](https://github.com/valmtv) | Conversion targets: new formats and converters |
 | Michał Rawski | [@Gilgamesh15](https://github.com/Gilgamesh15) | The original idea, frontend |
 
 ## Denys Shevchenko
+
+Denys led the development: designed the project, planned the backend work and reviewed the team's code.
 
 - **Core architecture.** Designed and built the conversion engine that the CLI, the API and the workers
   share: format detection, the converter framework, the registry and typed options

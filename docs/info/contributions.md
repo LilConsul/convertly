@@ -20,7 +20,11 @@ convertly was built by four people. This page says what each of them was respons
   ([#21](https://github.com/LilConsul/convertly/pull/21)). Described it in
   [Core architecture](core-architecture.md) and [How to extend the core](../howto/extend-core.md).
 - **Project outline.** Wrote the [initial project design](initial-project-design.md), the
-  [Redis key map](redis-keys.md) and the plan for the API and workers, and split the backend work into issues.
+  [Redis key map](redis-keys.md) and the plan for the API and workers.
+- **Backend plan in issues.** Opened 40 backend issues. 33 of them lay out the whole plan of what to build: three epics
+  with 30 sub-issues, for the conversion targets ([#22](https://github.com/LilConsul/convertly/issues/22), 15),
+  the CLI ([#38](https://github.com/LilConsul/convertly/issues/38), 5) and the API and workers
+  ([#44](https://github.com/LilConsul/convertly/issues/44), 10).
 - **CLI.** Built the `convertly` command: single files and whole folders, the wizard, Tab completion,
   the right-click menu on Windows and macOS, links and the clipboard, and the inspection commands.
   The [CLI guide](../cli/README.md) covers all of it.
@@ -89,5 +93,5 @@ Michał built the web app, starting from Denys's rough design outline:
 
 ---
 
-The review numbers come from GitHub on 2026-12-22. They count inline comments that start a thread on a teammate's
+The issue and review numbers come from GitHub on 2026-12-22. The review numbers count inline comments that start a thread on a teammate's
 pull request, without replies, comments on his own pull requests, or reviews of Dependabot updates.

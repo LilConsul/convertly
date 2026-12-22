@@ -94,5 +94,8 @@ from Denys's rough design outline:
 
 ---
 
+Built in about three weeks, from 30 November to 21 December 2026: 96 commits on `master` and about 89,000 lines of
+Python and TypeScript, tests included.
+
 The issue and review numbers come from GitHub on 2026-12-22. The review numbers count inline comments that start a thread on a teammate's
 pull request, without replies, comments on his own pull requests, or reviews of Dependabot updates.

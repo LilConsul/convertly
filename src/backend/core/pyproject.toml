@@ -1,6 +1,6 @@
 [project]
 name = "convertly-core"
-version = "0.5.0"
+version = "0.5.1"
 description = "Conversion engine: converters and format registry. No web dependencies."
 readme = "README.md"
 license = "MIT"

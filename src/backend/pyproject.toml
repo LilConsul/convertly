@@ -22,11 +22,11 @@ all = ["convertly[cli,api,worker,scheduler]"]
 
 [dependency-groups]
 dev = [
-  "ruff==0.17.7",
+  "ruff==0.17.8",
   "pytest==9.2.0",
   "pytest-xdist==3.9.0",
   "pytest-cov==7.1.0",
-  "ty==1.4.0",
+  "ty==1.5.0",
   "pre-commit==4.7.0",
   "fakeredis[lua]==2.41.0",
   "xlwt==1.3.0",

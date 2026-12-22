@@ -274,7 +274,7 @@ services:
   # See docs/howto/monitoring.md. Prometheus scrapes the API's /metrics on the internal network;
   # Grafana reads Prometheus over the monitoring network. Both bind to 127.0.0.1 only.
   prometheus:
-    image: prom/prometheus:v3.7.3
+    image: prom/prometheus:v3.17.0
     profiles: [monitoring]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -294,7 +294,7 @@ services:
       - monitoring
 
   redis-exporter:
-    image: oliver006/redis_exporter:v1.80.0
+    image: oliver006/redis_exporter:v1.100.0
     profiles: [monitoring]
     environment:
       REDIS_ADDR: redis://redis:6379
@@ -306,7 +306,7 @@ services:
 
   # http://localhost:3000/ (Prometheus: http://localhost:9090/).
   grafana:
-    image: grafana/grafana:12.2.1
+    image: grafana/grafana:13.4.0
     profiles: [monitoring]
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
@@ -332,7 +332,7 @@ services:
   # broken files) so the monitoring dashboard has something to show. Web UI: http://localhost:8089/.
   # It talks to api:8000 on the internal network, each visitor with its own session and client IP.
   loadtest:
-    image: locustio/locust:2.42.6
+    image: locustio/locust:2.48.0
     profiles: [loadtest]
     command:
       - -f
